@@ -1,0 +1,7 @@
+Configuration store SDK notes.
+
+- Request bodies sent to PUT /configurationStores only carry mutable fields
+  (location, tags, properties); read-only fields returned by GET are omitted.
+- path.txt / patch.txt hold example request payloads for the PATCH operation
+  (ConfigurationStoreUpdateParameters) used when manually probing the mock HTTP
+  suite with `bun test`.
