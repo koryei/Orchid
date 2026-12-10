@@ -123,6 +123,9 @@ export type QueryBag = Record<string, QueryValue | readonly QueryValue[]>;
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** Supplies a fresh credential after the previous one expired. */
+export type TokenProvider = () => Promise<string>;
+
 /** Per-call options. */
 export interface RequestOptions {
   signal?: AbortSignal;
@@ -387,11 +390,13 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Value for the required `Training-Key` header. */
   apiKey?: string;
+  /** Refreshes {@link ClientOptions.apiKey} once on `401` (single-flight). */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 401 refreshes, 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
@@ -405,7 +410,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -416,21 +421,122 @@ const DEFAULT_BASE_URL =
   "https://southcentralus.api.cognitive.microsoft.com/customvision/v3.1/training";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+/** Keys that can rewrite an object prototype when merged. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype"]);
+
+/** Maximum accepted length of a single path parameter. */
+const MAX_PATH_PARAM_LENGTH = 512;
+
+/** Maximum accepted depth of a JSON request body. */
+const MAX_BODY_DEPTH = 32;
+
+const TOKEN_PATTERNS: readonly RegExp[] = [
+  /(Training-Key["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
+  /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi,
+  /\b(api[_-]?key["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi,
+];
+
+/**
+ * Remove credentials from a message before it can reach a log or an MCP tool
+ * result.
+ */
+export function redactSecrets(message: string, secret?: string): string {
+  let out = message;
+  if (secret && secret.length >= 4) {
+    out = out.split(secret).join("[redacted]");
+  }
+  for (const pattern of TOKEN_PATTERNS) {
+    out = out.replace(pattern, "$1[redacted]");
+  }
+  return out;
+}
+
+function redactValue(value: unknown, secret: string | undefined, depth = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    return "[truncated]";
+  }
+  if (typeof value === "string") {
+    return redactSecrets(value, secret);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactValue(item, secret, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = redactValue(item, secret, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  const lower = name.toLowerCase();
+  if (FORBIDDEN_KEYS.has(lower) || lower === "constructor") {
+    throw new Error("Unsafe header name");
+  }
+  return name;
+}
+
 function sanitizeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/**
+ * Reject traversal, encoded separators, double encoding and control characters
+ * before a path parameter is interpolated into a URL.
+ */
 function sanitizePathParam(value: string): string {
   if (value.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (value.includes("..") || value.includes("/") || value.includes("\\") || /%2e|%2f/i.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter too long");
+  }
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error("Malformed path parameter encoding");
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (decoded.includes("..") || /[/\\]/.test(decoded) || /[\u0000-\u001f\u007f]/.test(decoded)) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(value);
+}
+
+function sanitizeQueryKey(key: string): string {
+  if (!/^[A-Za-z0-9_.-]+$/.test(key)) {
+    throw new Error("Unsafe query parameter name");
+  }
+  if (FORBIDDEN_KEYS.has(key) || key === "constructor") {
+    throw new Error("Unsafe query parameter name");
+  }
+  return key;
+}
+
+function sanitizeQueryValue(value: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error("Unsafe query parameter value");
+  }
+  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -439,12 +545,20 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/**
+ * Parse JSON while dropping keys that could poison a prototype when the result
+ * is later merged into another object.
+ */
+function parseJsonSafe(text: string): unknown {
+  return JSON.parse(text, (key: string, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return parseJsonSafe(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -463,6 +577,30 @@ function isRawBody(body: unknown): body is BodyInit {
   );
 }
 
+/**
+ * Walk a JSON body and reject prototype-polluting keys or absurd nesting before
+ * it is serialised.
+ */
+function assertSafeJson(value: unknown, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeJson(item, depth + 1);
+    }
+    return;
+  }
+  if (value && typeof value === "object" && !isRawBody(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error("Unsafe object key in request body");
+      }
+      assertSafeJson(item, depth + 1);
+    }
+  }
+}
+
 /** Image listing query shared by the tagged/untagged/performance endpoints. */
 export interface ImageQuery {
   iterationId?: string;
@@ -470,10 +608,15 @@ export interface ImageQuery {
   orderBy?: OrderBy;
   take?: number;
   skip?: number;
+  readonly [key: string]: QueryValue | readonly QueryValue[] | undefined;
 }
 
 /**
  * Typed client for the Custom Vision Training API v3.1.
+ *
+ * Every path parameter, query key/value, header and JSON body is validated
+ * before it can reach the network, and credentials are refreshed once from a
+ * single shared promise so concurrent `401`s never stampede the token endpoint.
  *
  * @example
  * const client = new TrainingClient({ apiKey: "training-key" });
@@ -481,19 +624,30 @@ export interface ImageQuery {
  */
 export class TrainingClient {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
+  private headers: Record<string, string>;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshInFlight: Promise<string> | null = null;
+  private tokenGeneration = 0;
 
   constructor(options: ClientOptions = {}) {
+    const base = new URL(options.baseUrl ?? DEFAULT_BASE_URL);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    const headers: Record<string, string> = { ...(options.headers ?? {}) };
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      headers[sanitizeHeaderName(key)] = value;
+    }
     if (options.apiKey) {
       headers["Training-Key"] = options.apiKey;
     }
     this.headers = headers;
+    this.tokenProvider = options.tokenProvider;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -513,6 +667,9 @@ export class TrainingClient {
       }
       return sanitizePathParam(value);
     });
+    if (/[?#]/.test(resolved)) {
+      throw new Error("Unsafe endpoint path");
+    }
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
@@ -523,7 +680,16 @@ export class TrainingClient {
       if (raw === undefined || raw === null || raw === "") {
         continue;
       }
-      url.searchParams.set(key, Array.isArray(raw) ? raw.join(",") : String(raw));
+      const name = sanitizeQueryKey(key);
+      const entries: readonly QueryValue[] = Array.isArray(raw) ? raw : [raw as QueryValue];
+      const joined = entries
+        .filter((entry) => entry !== undefined && entry !== null)
+        .map((entry) => String(entry))
+        .join(",");
+      if (joined.length === 0) {
+        continue;
+      }
+      url.searchParams.set(name, sanitizeQueryValue(joined));
     }
     return url;
   }
@@ -538,7 +704,11 @@ export class TrainingClient {
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    if (!isRawBody(body) && body !== undefined) {
+      assertSafeJson(body);
+    }
     let lastError: unknown = null;
+    let refreshAttempted = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -548,7 +718,7 @@ export class TrainingClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeader(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeader(value));
         }
         headers.set("Accept", "application/json");
         let payload: BodyInit | undefined;
@@ -559,6 +729,8 @@ export class TrainingClient {
           payload = JSON.stringify(body);
         }
 
+        const secret = this.headers["Training-Key"];
+        const generation = this.tokenGeneration;
         const response = await this.fetchFn(url, {
           method,
           headers,
@@ -571,11 +743,21 @@ export class TrainingClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && !refreshAttempted && this.tokenProvider) {
+          refreshAttempted = true;
+          await this.ensureFreshToken(generation);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const detail = typeof parsed === "string" ? parsed.slice(0, 200) : "";
+        const message = redactSecrets(
+          `HTTP ${response.status} for ${method} ${path}${detail ? `: ${detail}` : ""}`,
+          secret
+        );
+        throw new ApiError(message, response.status, redactValue(parsed, secret));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -596,6 +778,37 @@ export class TrainingClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /**
+   * Make sure the credential observed at `generation` is refreshed exactly once
+   * across concurrent callers: the first caller performs the exchange, everyone
+   * else awaits the same in-flight promise or simply retries with the token the
+   * winner already installed.
+   */
+  private async ensureFreshToken(generation: number): Promise<void> {
+    if (this.refreshInFlight) {
+      await this.refreshInFlight;
+      return;
+    }
+    if (generation !== this.tokenGeneration) {
+      return;
+    }
+    const provider = this.tokenProvider;
+    if (!provider) {
+      return;
+    }
+    this.tokenGeneration += 1;
+    this.refreshInFlight = (async () => {
+      try {
+        const token = await provider();
+        this.headers["Training-Key"] = sanitizeHeader(token);
+        return token;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+    await this.refreshInFlight;
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -1161,12 +1374,4 @@ export class TrainingClient {
 /** Convenience factory mirroring `new TrainingClient(options)`. */
 export function createClient(options: ClientOptions = {}): TrainingClient {
   return new TrainingClient(options);
-}
-
-/**
- * Index signature merged into {@link ImageQuery} so the shared image listing
- * query is directly usable as a query-string bag.
- */
-export interface ImageQuery {
-  readonly [key: string]: QueryValue | readonly QueryValue[] | undefined;
 }

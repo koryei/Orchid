@@ -3,6 +3,7 @@ export {
   SDK_ENDPOINTS,
   TrainingClient,
   createClient,
+  redactSecrets,
   type BoundingBox,
   type ClassificationType,
   type ClientOptions,
@@ -38,6 +39,7 @@ export {
   type SuggestedTagAndRegionQueryToken,
   type Tag,
   type TagType,
+  type TokenProvider,
 } from "./client";
 
 export {
