@@ -12,141 +12,60 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** Compact method codes: one letter per HTTP verb. */
+const VERBS = { G: "GET", P: "POST", D: "DELETE", A: "PATCH" } as const;
+
+/** Every OpenAPI path once, prefixed by the verbs it supports. */
+const ROUTE_TABLE = `GP /apps
+G /apps/bySafeName/{safeName}
+G /apps/textSearch
+G /apps/versions
+DG /apps/{appId}
+P /apps/{appId}/live
+P /apps/{appId}/publish
+DGAP /apps/{appId}/versions/{version}
+P /apps/{appId}/versions/{version}/status
+P /custom-gateway/payment/{ownershipId}
+P /custom-gateway/refund/{ownershipId}
+G /developerAccounts
+DGAP /developerAccounts/{developerAccountId}
+G /developers
+DGAP /developers/{developerId}
+G /events/{eventId}
+GP /files
+G /files/byIdOrUrl
+G /files/download
+P /files/url
+G /markets/this
+G /ownership
+P /ownership/install
+P /ownership/uninstall/{ownershipId}
+GAP /ownership/{ownershipId}
+DGP /permission/apps/{appId}
+GP /reviews
+DGAP /reviews/{reviewId}
+P /stats/increment/{field}
+G /stats/series/{period}/{fields}
+G /stats/total
+GP /stripe-gateway/developer/{developerId}/accounts
+D /stripe-gateway/developer/{developerId}/accounts/{stripeId}
+GP /stripe-gateway/user/{userId}/cards
+DP /stripe-gateway/user/{userId}/cards/{cardId}
+G /transactions
+DGP /transactions/{transactionId}
+G /userAccounts
+DGAP /userAccounts/{userAccountId}
+G /users
+DGAP /users/{userId}`;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/apps", operationId: "get_apps" },
-  { method: "POST", path: "/apps", operationId: "post_apps" },
-  { method: "GET", path: "/apps/bySafeName/{safeName}", operationId: "get_apps_bySafeName_safeName" },
-  { method: "GET", path: "/apps/textSearch", operationId: "get_apps_textSearch" },
-  { method: "GET", path: "/apps/versions", operationId: "get_apps_versions" },
-  { method: "DELETE", path: "/apps/{appId}", operationId: "delete_apps_appId" },
-  { method: "GET", path: "/apps/{appId}", operationId: "get_apps_appId" },
-  { method: "POST", path: "/apps/{appId}/live", operationId: "post_apps_appId_live" },
-  { method: "POST", path: "/apps/{appId}/publish", operationId: "post_apps_appId_publish" },
-  { method: "DELETE", path: "/apps/{appId}/versions/{version}", operationId: "delete_apps_appId_versions_version" },
-  { method: "GET", path: "/apps/{appId}/versions/{version}", operationId: "get_apps_appId_versions_version" },
-  { method: "PATCH", path: "/apps/{appId}/versions/{version}", operationId: "patch_apps_appId_versions_version" },
-  { method: "POST", path: "/apps/{appId}/versions/{version}", operationId: "post_apps_appId_versions_version" },
-  {
-    method: "POST",
-    path: "/apps/{appId}/versions/{version}/status",
-    operationId: "post_apps_appId_versions_version_status",
-  },
-  {
-    method: "POST",
-    path: "/custom-gateway/payment/{ownershipId}",
-    operationId: "post_custom_gateway_payment_ownershipId",
-  },
-  {
-    method: "POST",
-    path: "/custom-gateway/refund/{ownershipId}",
-    operationId: "post_custom_gateway_refund_ownershipId",
-  },
-  { method: "GET", path: "/developerAccounts", operationId: "get_developerAccounts" },
-  {
-    method: "DELETE",
-    path: "/developerAccounts/{developerAccountId}",
-    operationId: "delete_developerAccounts_developerAccountId",
-  },
-  {
-    method: "GET",
-    path: "/developerAccounts/{developerAccountId}",
-    operationId: "get_developerAccounts_developerAccountId",
-  },
-  {
-    method: "PATCH",
-    path: "/developerAccounts/{developerAccountId}",
-    operationId: "patch_developerAccounts_developerAccountId",
-  },
-  {
-    method: "POST",
-    path: "/developerAccounts/{developerAccountId}",
-    operationId: "post_developerAccounts_developerAccountId",
-  },
-  { method: "GET", path: "/developers", operationId: "get_developers" },
-  { method: "DELETE", path: "/developers/{developerId}", operationId: "delete_developers_developerId" },
-  { method: "GET", path: "/developers/{developerId}", operationId: "get_developers_developerId" },
-  { method: "PATCH", path: "/developers/{developerId}", operationId: "patch_developers_developerId" },
-  { method: "POST", path: "/developers/{developerId}", operationId: "post_developers_developerId" },
-  { method: "GET", path: "/events/{eventId}", operationId: "get_events_eventId" },
-  { method: "GET", path: "/files", operationId: "get_files" },
-  { method: "POST", path: "/files", operationId: "post_files" },
-  { method: "GET", path: "/files/byIdOrUrl", operationId: "get_files_byIdOrUrl" },
-  { method: "GET", path: "/files/download", operationId: "get_files_download" },
-  { method: "POST", path: "/files/url", operationId: "post_files_url" },
-  { method: "GET", path: "/markets/this", operationId: "get_markets_this" },
-  { method: "GET", path: "/ownership", operationId: "get_ownership" },
-  { method: "POST", path: "/ownership/install", operationId: "post_ownership_install" },
-  {
-    method: "POST",
-    path: "/ownership/uninstall/{ownershipId}",
-    operationId: "post_ownership_uninstall_ownershipId",
-  },
-  { method: "GET", path: "/ownership/{ownershipId}", operationId: "get_ownership_ownershipId" },
-  { method: "PATCH", path: "/ownership/{ownershipId}", operationId: "patch_ownership_ownershipId" },
-  { method: "POST", path: "/ownership/{ownershipId}", operationId: "post_ownership_ownershipId" },
-  { method: "DELETE", path: "/permission/apps/{appId}", operationId: "delete_permission_apps_appId" },
-  { method: "GET", path: "/permission/apps/{appId}", operationId: "get_permission_apps_appId" },
-  { method: "POST", path: "/permission/apps/{appId}", operationId: "post_permission_apps_appId" },
-  { method: "GET", path: "/reviews", operationId: "get_reviews" },
-  { method: "POST", path: "/reviews", operationId: "post_reviews" },
-  { method: "DELETE", path: "/reviews/{reviewId}", operationId: "delete_reviews_reviewId" },
-  { method: "GET", path: "/reviews/{reviewId}", operationId: "get_reviews_reviewId" },
-  { method: "PATCH", path: "/reviews/{reviewId}", operationId: "patch_reviews_reviewId" },
-  { method: "POST", path: "/reviews/{reviewId}", operationId: "post_reviews_reviewId" },
-  { method: "POST", path: "/stats/increment/{field}", operationId: "post_stats_increment_field" },
-  { method: "GET", path: "/stats/series/{period}/{fields}", operationId: "get_stats_series_period_fields" },
-  { method: "GET", path: "/stats/total", operationId: "get_stats_total" },
-  {
-    method: "GET",
-    path: "/stripe-gateway/developer/{developerId}/accounts",
-    operationId: "get_stripe_gateway_developer_developerId_accounts",
-  },
-  {
-    method: "POST",
-    path: "/stripe-gateway/developer/{developerId}/accounts",
-    operationId: "post_stripe_gateway_developer_developerId_accounts",
-  },
-  {
-    method: "DELETE",
-    path: "/stripe-gateway/developer/{developerId}/accounts/{stripeId}",
-    operationId: "delete_stripe_gateway_developer_developerId_accounts_stripeId",
-  },
-  {
-    method: "GET",
-    path: "/stripe-gateway/user/{userId}/cards",
-    operationId: "get_stripe_gateway_user_userId_cards",
-  },
-  {
-    method: "POST",
-    path: "/stripe-gateway/user/{userId}/cards",
-    operationId: "post_stripe_gateway_user_userId_cards",
-  },
-  {
-    method: "DELETE",
-    path: "/stripe-gateway/user/{userId}/cards/{cardId}",
-    operationId: "delete_stripe_gateway_user_userId_cards_cardId",
-  },
-  {
-    method: "POST",
-    path: "/stripe-gateway/user/{userId}/cards/{cardId}",
-    operationId: "post_stripe_gateway_user_userId_cards_cardId",
-  },
-  { method: "GET", path: "/transactions", operationId: "get_transactions" },
-  { method: "DELETE", path: "/transactions/{transactionId}", operationId: "delete_transactions_transactionId" },
-  { method: "GET", path: "/transactions/{transactionId}", operationId: "get_transactions_transactionId" },
-  { method: "POST", path: "/transactions/{transactionId}", operationId: "post_transactions_transactionId" },
-  { method: "GET", path: "/userAccounts", operationId: "get_userAccounts" },
-  { method: "DELETE", path: "/userAccounts/{userAccountId}", operationId: "delete_userAccounts_userAccountId" },
-  { method: "GET", path: "/userAccounts/{userAccountId}", operationId: "get_userAccounts_userAccountId" },
-  { method: "PATCH", path: "/userAccounts/{userAccountId}", operationId: "patch_userAccounts_userAccountId" },
-  { method: "POST", path: "/userAccounts/{userAccountId}", operationId: "post_userAccounts_userAccountId" },
-  { method: "GET", path: "/users", operationId: "get_users" },
-  { method: "DELETE", path: "/users/{userId}", operationId: "delete_users_userId" },
-  { method: "GET", path: "/users/{userId}", operationId: "get_users_userId" },
-  { method: "PATCH", path: "/users/{userId}", operationId: "patch_users_userId" },
-  { method: "POST", path: "/users/{userId}", operationId: "post_users_userId" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.split("\n").flatMap((line) => {
+  const [codes, path] = line.split(" ");
+  return [...(codes ?? "")].map((code) => {
+    const method = VERBS[code as keyof typeof VERBS];
+    return { method, path: path ?? "", operationId: `${method.toLowerCase()}_${(path ?? "").slice(1).replace(/[/{}]/g, "_")}` };
+  });
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
