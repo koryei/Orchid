@@ -2,6 +2,7 @@ export {
   ApiError,
   IotHubClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type CertificateBodyDescription,
   type CertificateDescription,
@@ -73,3 +74,10 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  OAuthTokenProvider,
+  createTokenProvider,
+  type OAuthTokenProviderOptions,
+  type TokenResponse,
+} from "./auth";

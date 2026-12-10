@@ -555,6 +555,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when every attempt exceeded the configured per-attempt timeout. */
+export class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-03-22-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
@@ -579,9 +587,28 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new Error("The operation was aborted");
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortReason(signal));
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = (): void => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      reject(abortReason(signal as AbortSignal));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -670,9 +697,12 @@ export class IotHubClient {
 
   /** `GET /providers/Microsoft.Devices/operations` - list every IoT Hub REST operation. */
   async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.call<OperationListResult>("GET", "/providers/Microsoft.Devices/operations", {}, {
-      signal: options.signal,
-    });
+    return this.call<OperationListResult>(
+      "GET",
+      "/providers/Microsoft.Devices/operations",
+      {},
+      { signal: options.signal }
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs`. */
@@ -1182,11 +1212,19 @@ export class IotHubClient {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
+    let timedOut = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortReason(options.signal);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
+      let timedOutThisAttempt = false;
+      const timer = setTimeout(() => {
+        timedOutThisAttempt = true;
+        controller.abort(new TimeoutError(`Request timed out after ${this.timeoutMs}ms`));
+      }, this.timeoutMs);
+      const forwardAbort = (): void => controller.abort(abortReason(options.signal as AbortSignal));
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
@@ -1219,7 +1257,7 @@ export class IotHubClient {
           return { status: response.status, headers: response.headers, data: parsed };
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1227,9 +1265,13 @@ export class IotHubClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw abortReason(options.signal);
+        }
         lastError = error;
+        timedOut = timedOutThisAttempt;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw error;
@@ -1239,6 +1281,9 @@ export class IotHubClient {
       }
     }
 
+    if (timedOut) {
+      throw new TimeoutError(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`);
+    }
     if (lastError instanceof Error) {
       throw lastError;
     }
@@ -1246,7 +1291,8 @@ export class IotHubClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    const header = response.headers.get("Retry-After");
+    const retryAfter = header === null ? 0 : Number(header);
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
