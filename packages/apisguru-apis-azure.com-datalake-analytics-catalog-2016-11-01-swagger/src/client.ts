@@ -526,7 +526,7 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Default `api-version` query parameter value. */
   apiVersion?: string;
-  /** Bearer token sent in the `Authorization` header. */
+  /** Bearer token, or a token provider shared through a single-flight refresh. */
   accessToken?: string | (() => string | Promise<string>);
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
@@ -536,6 +536,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to a server supplied `Retry-After` delay (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -648,6 +650,9 @@ function tableParams(
 /**
  * Typed client for the Azure Data Lake Analytics catalog service.
  *
+ * Token providers are resolved through a single-flight lock so that concurrent
+ * requests never trigger more than one OAuth refresh at a time.
+ *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
  * const databases = await client.catalogListDatabases({ top: 10 });
@@ -660,7 +665,9 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenRefresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -670,6 +677,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -1331,11 +1339,30 @@ export class OrchidClient {
     });
   }
 
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into one in-flight
+   * provider call (single-flight OAuth refresh).
+   */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    const source = this.accessToken;
+    if (source === undefined) {
+      return undefined;
     }
-    return this.accessToken;
+    if (typeof source !== "function") {
+      return source;
+    }
+    if (this.tokenRefresh !== null) {
+      return this.tokenRefresh;
+    }
+    const pending = (async (): Promise<string> => {
+      try {
+        return await source();
+      } finally {
+        this.tokenRefresh = null;
+      }
+    })();
+    this.tokenRefresh = pending;
+    return pending;
   }
 
   private async request<T>(method: string, pathTemplate: string, config: RequestConfig): Promise<T> {
@@ -1387,6 +1414,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1407,7 +1437,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxRetryAfterMs);
     }
     return this.baseDelayMs * (attempt + 1);
   }
