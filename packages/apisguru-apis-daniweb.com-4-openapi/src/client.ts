@@ -2,7 +2,9 @@
  * Zero-dependency TypeScript SDK for the DaniWeb Connect API (v4).
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `URLSearchParams`,
- * `Headers`, `FormData`, `AbortController`.
+ * `Headers`, `FormData`, `AbortController`. Every operation is described once in
+ * a compact route table; the typed method surface is declared separately and
+ * generated at runtime, which keeps the shipped bundle tiny.
  */
 import type {
   App,
@@ -103,82 +105,84 @@ export class ApiError extends Error {
   }
 }
 
-const op = (method: HttpMethod, path: string, operationId: string): EndpointSpec => ({
-  method,
-  path,
-  operationId,
-});
+/** `[key, method, path, operationId, methodName, argumentKind]`. */
+type Route = readonly [string, HttpMethod, string, string, string, "" | "q" | "f"];
+
+/** Every OpenAPI operation: key, verb, path template, operation id, SDK method, argument kind. */
+const ROUTES: readonly Route[] = [
+  ["apps", "GET", "/apps", "getApps", "getApps", "q"],
+  ["appsShow", "GET", "/apps/{ID}", "getAppsById", "getAppsById", ""],
+  ["audiences", "GET", "/audiences", "getAudiences", "getAudiences", "q"],
+  ["audiencesShow", "GET", "/audiences/{ID}", "getAudiencesById", "getAudiencesById", ""],
+  ["audiencesMembershipsCreate", "POST", "/audiences/{ID}/memberships", "postAudiencesMemberships", "postAudiencesMemberships", ""],
+  ["autocompletes", "GET", "/autocompletes", "getAutocompletes", "getAutocompletes", "q"],
+  ["conversationsSchedules", "POST", "/conversations/schedules", "postConversationsSchedules", "postConversationsSchedules", "f"],
+  ["conversationsSearches", "POST", "/conversations/searches", "postConversationsSearches", "postConversationsSearches", "f"],
+  ["conversationsStatuses", "GET", "/conversations/statuses", "getConversationsStatuses", "getConversationsStatuses", "q"],
+  ["conversationsShow", "GET", "/conversations/{ID}", "getConversationsById", "getConversationsById", ""],
+  ["conversationsMessages", "GET", "/conversations/{ID}/messages", "getConversationsMessages", "getConversationsMessages", "q"],
+  ["conversationsMessagesCreate", "POST", "/conversations/{ID}/messages", "postConversationsMessages", "postConversationsMessages", "f"],
+  ["conversationsIdSchedules", "POST", "/conversations/{ID}/schedules", "postConversationsIdSchedules", "postConversationsIdSchedules", "f"],
+  ["conversationsIdSearches", "POST", "/conversations/{ID}/searches", "postConversationsIdSearches", "postConversationsIdSearches", "f"],
+  ["conversationsIdStatuses", "GET", "/conversations/{ID}/statuses", "getConversationsIdStatuses", "getConversationsIdStatuses", ""],
+  ["conversationsIdStatusesUpdate", "PATCH", "/conversations/{ID}/statuses", "patchConversationsIdStatuses", "patchConversationsIdStatuses", "f"],
+  ["groups", "GET", "/groups", "getGroups", "getGroups", "q"],
+  ["groupsCreate", "POST", "/groups", "postGroups", "postGroups", "f"],
+  ["groupsMessagesMetadataFilters", "POST", "/groups/messages/metadata/filters", "postGroupsMessagesMetadataFilters", "postGroupsMessagesMetadataFilters", "f"],
+  ["groupsMessagesDelete", "DELETE", "/groups/messages/{ID}", "deleteGroupsMessages", "deleteGroupsMessages", ""],
+  ["groupsMessages", "GET", "/groups/messages/{ID}", "getGroupsMessages", "getGroupsMessages", ""],
+  ["groupsMessagesMetadata", "GET", "/groups/messages/{ID}/metadata", "getGroupsMessagesMetadata", "getGroupsMessagesMetadata", "q"],
+  ["groupsMessagesMetadataCreate", "POST", "/groups/messages/{ID}/metadata", "postGroupsMessagesMetadata", "postGroupsMessagesMetadata", "f"],
+  ["groupsMessagesMetadataCollections", "GET", "/groups/messages/{ID}/metadata/collections", "getGroupsMessagesMetadataCollections", "getGroupsMessagesMetadataCollections", ""],
+  ["groupsSchedules", "POST", "/groups/schedules", "postGroupsSchedules", "postGroupsSchedules", "f"],
+  ["groupsStatuses", "GET", "/groups/statuses", "getGroupsStatuses", "getGroupsStatuses", "q"],
+  ["groupsShow", "GET", "/groups/{ID}", "getGroupsById", "getGroupsById", ""],
+  ["groupsUpdate", "PATCH", "/groups/{ID}", "patchGroupsById", "patchGroupsById", "f"],
+  ["groupsMembershipsDelete", "DELETE", "/groups/{ID}/memberships", "deleteGroupsMemberships", "deleteGroupsMemberships", ""],
+  ["groupsMemberships", "GET", "/groups/{ID}/memberships", "getGroupsMemberships", "getGroupsMemberships", "q"],
+  ["groupsMembershipsUpdate", "PATCH", "/groups/{ID}/memberships", "patchGroupsMemberships", "patchGroupsMemberships", "f"],
+  ["groupsMembershipsCreate", "POST", "/groups/{ID}/memberships", "postGroupsMemberships", "postGroupsMemberships", "f"],
+  ["groupsIdMessages", "GET", "/groups/{ID}/messages", "getGroupsIdMessages", "getGroupsIdMessages", "q"],
+  ["groupsIdMessagesCreate", "POST", "/groups/{ID}/messages", "postGroupsIdMessages", "postGroupsIdMessages", "f"],
+  ["groupsIdSchedules", "POST", "/groups/{ID}/schedules", "postGroupsIdSchedules", "postGroupsIdSchedules", "f"],
+  ["groupsIdStatuses", "GET", "/groups/{ID}/statuses", "getGroupsIdStatuses", "getGroupsIdStatuses", ""],
+  ["industries", "GET", "/industries", "getIndustries", "getIndustries", ""],
+  ["markdown", "POST", "/markdown", "postMarkdown", "postMarkdown", "f"],
+  ["markdownEmoticons", "GET", "/markdown/emoticons", "getMarkdownEmoticons", "getMarkdownEmoticons", ""],
+  ["messagesMetadataFilters", "POST", "/messages/metadata/filters", "postMessagesMetadataFilters", "postMessagesMetadataFilters", "f"],
+  ["messages", "GET", "/messages/{ID}", "getMessages", "getMessages", ""],
+  ["messagesMetadata", "GET", "/messages/{ID}/metadata", "getMessagesMetadata", "getMessagesMetadata", "q"],
+  ["messagesMetadataCreate", "POST", "/messages/{ID}/metadata", "postMessagesMetadata", "postMessagesMetadata", "f"],
+  ["messagesMetadataCollections", "GET", "/messages/{ID}/metadata/collections", "getMessagesMetadataCollections", "getMessagesMetadataCollections", ""],
+  ["positionsCreate", "POST", "/positions", "postPositions", "postPositions", "f"],
+  ["positionsDelete", "DELETE", "/positions/{ID}", "deletePositions", "deletePositions", ""],
+  ["positionsUpdate", "PATCH", "/positions/{ID}", "patchPositions", "patchPositions", "f"],
+  ["users", "GET", "/users", "getUsers", "getUsers", "q"],
+  ["usersInvites", "POST", "/users/invites", "postUsersInvites", "postUsersInvites", "f"],
+  ["usersMetadataFilters", "POST", "/users/metadata/filters", "postUsersMetadataFilters", "postUsersMetadataFilters", "f"],
+  ["usersNearby", "GET", "/users/nearby", "getUsersNearby", "getUsersNearby", "q"],
+  ["usersSearches", "POST", "/users/searches", "postUsersSearches", "postUsersSearches", "f"],
+  ["usersShow", "GET", "/users/{ID}", "getUsersById", "getUsersById", ""],
+  ["usersGroups", "GET", "/users/{ID}/groups", "getUsersGroups", "getUsersGroups", ""],
+  ["usersGroupsMessages", "GET", "/users/{ID}/groups/messages", "getUsersGroupsMessages", "getUsersGroupsMessages", "q"],
+  ["usersMessagesCreate", "POST", "/users/{ID}/messages", "postUsersMessages", "postUsersMessages", "f"],
+  ["usersMetadata", "GET", "/users/{ID}/metadata", "getUsersMetadata", "getUsersMetadata", "q"],
+  ["usersMetadataCreate", "POST", "/users/{ID}/metadata", "postUsersMetadata", "postUsersMetadata", "f"],
+  ["usersMetadataCollections", "GET", "/users/{ID}/metadata/collections", "getUsersMetadataCollections", "getUsersMetadataCollections", ""],
+  ["usersPositions", "GET", "/users/{ID}/positions", "getUsersPositions", "getUsersPositions", "q"],
+  ["usersSynergies", "GET", "/users/{ID}/synergies", "getUsersSynergies", "getUsersSynergies", ""],
+  ["usersSynergiesUpdate", "PATCH", "/users/{ID}/synergies", "patchUsersSynergies", "patchUsersSynergies", "f"],
+  ["usersMe", "GET", "/users/~", "getUsersMe", "getUsersMe", ""],
+  ["usersMeUpdate", "PATCH", "/users/~", "patchUsersMe", "patchUsersMe", "f"],
+  ["webhooks", "GET", "/webhooks", "getWebhooks", "getWebhooks", ""],
+  ["webhooksCreate", "POST", "/webhooks", "postWebhooks", "postWebhooks", "f"],
+  ["webhooksDelete", "DELETE", "/webhooks/{ID}", "deleteWebhooks", "deleteWebhooks", ""],
+];
 
 /** Every OpenAPI operation, keyed by a stable short name. */
-export const ENDPOINTS = {
-  apps: op("GET", "/apps", "getApps"),
-  appsShow: op("GET", "/apps/{ID}", "getAppsById"),
-  audiences: op("GET", "/audiences", "getAudiences"),
-  audiencesShow: op("GET", "/audiences/{ID}", "getAudiencesById"),
-  audiencesMembershipsCreate: op("POST", "/audiences/{ID}/memberships", "postAudiencesMemberships"),
-  autocompletes: op("GET", "/autocompletes", "getAutocompletes"),
-  conversationsSchedules: op("POST", "/conversations/schedules", "postConversationsSchedules"),
-  conversationsSearches: op("POST", "/conversations/searches", "postConversationsSearches"),
-  conversationsStatuses: op("GET", "/conversations/statuses", "getConversationsStatuses"),
-  conversationsShow: op("GET", "/conversations/{ID}", "getConversationsById"),
-  conversationsMessages: op("GET", "/conversations/{ID}/messages", "getConversationsMessages"),
-  conversationsMessagesCreate: op("POST", "/conversations/{ID}/messages", "postConversationsMessages"),
-  conversationsIdSchedules: op("POST", "/conversations/{ID}/schedules", "postConversationsIdSchedules"),
-  conversationsIdSearches: op("POST", "/conversations/{ID}/searches", "postConversationsIdSearches"),
-  conversationsIdStatuses: op("GET", "/conversations/{ID}/statuses", "getConversationsIdStatuses"),
-  conversationsIdStatusesUpdate: op("PATCH", "/conversations/{ID}/statuses", "patchConversationsIdStatuses"),
-  groups: op("GET", "/groups", "getGroups"),
-  groupsCreate: op("POST", "/groups", "postGroups"),
-  groupsMessagesMetadataFilters: op("POST", "/groups/messages/metadata/filters", "postGroupsMessagesMetadataFilters"),
-  groupsMessagesDelete: op("DELETE", "/groups/messages/{ID}", "deleteGroupsMessages"),
-  groupsMessages: op("GET", "/groups/messages/{ID}", "getGroupsMessages"),
-  groupsMessagesMetadata: op("GET", "/groups/messages/{ID}/metadata", "getGroupsMessagesMetadata"),
-  groupsMessagesMetadataCreate: op("POST", "/groups/messages/{ID}/metadata", "postGroupsMessagesMetadata"),
-  groupsMessagesMetadataCollections: op("GET", "/groups/messages/{ID}/metadata/collections", "getGroupsMessagesMetadataCollections"),
-  groupsSchedules: op("POST", "/groups/schedules", "postGroupsSchedules"),
-  groupsStatuses: op("GET", "/groups/statuses", "getGroupsStatuses"),
-  groupsShow: op("GET", "/groups/{ID}", "getGroupsById"),
-  groupsUpdate: op("PATCH", "/groups/{ID}", "patchGroupsById"),
-  groupsMembershipsDelete: op("DELETE", "/groups/{ID}/memberships", "deleteGroupsMemberships"),
-  groupsMemberships: op("GET", "/groups/{ID}/memberships", "getGroupsMemberships"),
-  groupsMembershipsUpdate: op("PATCH", "/groups/{ID}/memberships", "patchGroupsMemberships"),
-  groupsMembershipsCreate: op("POST", "/groups/{ID}/memberships", "postGroupsMemberships"),
-  groupsIdMessages: op("GET", "/groups/{ID}/messages", "getGroupsIdMessages"),
-  groupsIdMessagesCreate: op("POST", "/groups/{ID}/messages", "postGroupsIdMessages"),
-  groupsIdSchedules: op("POST", "/groups/{ID}/schedules", "postGroupsIdSchedules"),
-  groupsIdStatuses: op("GET", "/groups/{ID}/statuses", "getGroupsIdStatuses"),
-  industries: op("GET", "/industries", "getIndustries"),
-  markdown: op("POST", "/markdown", "postMarkdown"),
-  markdownEmoticons: op("GET", "/markdown/emoticons", "getMarkdownEmoticons"),
-  messagesMetadataFilters: op("POST", "/messages/metadata/filters", "postMessagesMetadataFilters"),
-  messages: op("GET", "/messages/{ID}", "getMessages"),
-  messagesMetadata: op("GET", "/messages/{ID}/metadata", "getMessagesMetadata"),
-  messagesMetadataCreate: op("POST", "/messages/{ID}/metadata", "postMessagesMetadata"),
-  messagesMetadataCollections: op("GET", "/messages/{ID}/metadata/collections", "getMessagesMetadataCollections"),
-  positionsCreate: op("POST", "/positions", "postPositions"),
-  positionsDelete: op("DELETE", "/positions/{ID}", "deletePositions"),
-  positionsUpdate: op("PATCH", "/positions/{ID}", "patchPositions"),
-  users: op("GET", "/users", "getUsers"),
-  usersInvites: op("POST", "/users/invites", "postUsersInvites"),
-  usersMetadataFilters: op("POST", "/users/metadata/filters", "postUsersMetadataFilters"),
-  usersNearby: op("GET", "/users/nearby", "getUsersNearby"),
-  usersSearches: op("POST", "/users/searches", "postUsersSearches"),
-  usersShow: op("GET", "/users/{ID}", "getUsersById"),
-  usersGroups: op("GET", "/users/{ID}/groups", "getUsersGroups"),
-  usersGroupsMessages: op("GET", "/users/{ID}/groups/messages", "getUsersGroupsMessages"),
-  usersMessagesCreate: op("POST", "/users/{ID}/messages", "postUsersMessages"),
-  usersMetadata: op("GET", "/users/{ID}/metadata", "getUsersMetadata"),
-  usersMetadataCreate: op("POST", "/users/{ID}/metadata", "postUsersMetadata"),
-  usersMetadataCollections: op("GET", "/users/{ID}/metadata/collections", "getUsersMetadataCollections"),
-  usersPositions: op("GET", "/users/{ID}/positions", "getUsersPositions"),
-  usersSynergies: op("GET", "/users/{ID}/synergies", "getUsersSynergies"),
-  usersSynergiesUpdate: op("PATCH", "/users/{ID}/synergies", "patchUsersSynergies"),
-  usersMe: op("GET", "/users/~", "getUsersMe"),
-  usersMeUpdate: op("PATCH", "/users/~", "patchUsersMe"),
-  webhooks: op("GET", "/webhooks", "getWebhooks"),
-  webhooksCreate: op("POST", "/webhooks", "postWebhooks"),
-  webhooksDelete: op("DELETE", "/webhooks/{ID}", "deleteWebhooks"),
-} as const;
+export const ENDPOINTS: Readonly<Record<string, EndpointSpec>> = Object.fromEntries(
+  ROUTES.map(([key, method, path, operationId]) => [key, { method, path, operationId }]),
+);
 
 /** Manifest of every OpenAPI operation implemented by this SDK. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(ENDPOINTS);
@@ -196,20 +200,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function unsafe(value: string): boolean {
+  return value.includes("/") || value.includes("\\") || value.includes("..");
+}
+
 function encodePathValue(value: PathValue): string {
   if (typeof value === "string" || typeof value === "number") {
     const raw = String(value);
-    if (raw.includes("/") || raw.includes("\\") || raw.includes("..")) {
-      throw new Error(`Unsafe path parameter: ${raw}`);
-    }
+    if (unsafe(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
     return encodeURIComponent(raw);
   }
   return value
     .map((item) => {
       const raw = String(item);
-      if (raw.includes("/") || raw.includes("\\") || raw.includes("..")) {
-        throw new Error(`Unsafe path parameter: ${raw}`);
-      }
+      if (unsafe(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
       return encodeURIComponent(raw);
     })
     .join(",");
@@ -273,6 +277,21 @@ export class DaniWebClient {
   constructor(config: DaniWebClientConfig = {}) {
     this.config = config;
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const methods = this as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    for (const [, method, path, operationId, name, kind] of ROUTES) {
+      const endpoint: EndpointSpec = { method, path, operationId };
+      const hasId = path.includes("{ID}");
+      methods[name] = (...args: unknown[]): Promise<unknown> => {
+        let index = 0;
+        const id = hasId ? args[index++] : undefined;
+        const payload = kind ? args[index++] : undefined;
+        const options: RequestOptions = { ...(args[index] as RequestOptions | undefined) };
+        if (id !== undefined) options.pathParams = { ID: id as PathValue };
+        if (kind === "q") options.query = payload as QueryParams | undefined;
+        else if (kind === "f") options.form = payload as FormFields | undefined;
+        return this.request(endpoint, options);
+      };
+    }
   }
 
   private async authHeader(): Promise<string | undefined> {
@@ -379,538 +398,144 @@ export class DaniWebClient {
       }
     }
   }
+}
 
+/** Typed method surface of {@link DaniWebClient}, generated from {@link ROUTES}. */
+export interface DaniWebClient {
   /** Fetch all Daniapps that are currently in production mode. */
-  getApps(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly App[]>> {
-    return this.request<Envelope<readonly App[]>>(ENDPOINTS.apps, { ...options, query });
-  }
-
+  getApps(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly App[]>>;
   /** Fetch an array of Daniapps by ID. */
-  getAppsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly App[]>> {
-    return this.request<Envelope<readonly App[]>>(ENDPOINTS.appsShow, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getAppsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly App[]>>;
   /** Fetch all audience segments that comprise the access token's bubble. */
-  getAudiences(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Bubble[]>> {
-    return this.request<Envelope<readonly Bubble[]>>(ENDPOINTS.audiences, { ...options, query });
-  }
-
+  getAudiences(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Bubble[]>>;
   /** Fetch an array of audience segments by ID. */
-  getAudiencesById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Bubble[]>> {
-    return this.request<Envelope<readonly Bubble[]>>(ENDPOINTS.audiencesShow, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getAudiencesById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Bubble[]>>;
   /** Create a membership record for the OAuth'ed end-user. */
-  postAudiencesMemberships(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.audiencesMembershipsCreate, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  postAudiencesMemberships(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Retrieve names and locations beginning with a query string. */
-  getAutocompletes(query?: QueryParams, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.autocompletes, { ...options, query });
-  }
-
+  getAutocompletes(query?: QueryParams, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Paginated report of messages contributed by conversation and date. */
-  postConversationsSchedules(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly ConversationSchedule[]>> {
-    return this.request<Envelope<readonly ConversationSchedule[]>>(ENDPOINTS.conversationsSchedules, {
-      ...options,
-      form,
-    });
-  }
-
+  postConversationsSchedules(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly ConversationSchedule[]>>;
   /** Search messages authored within the current bubble. */
-  postConversationsSearches(form: FormFields, options?: RequestOptions): Promise<Envelope<readonly Scored<Message>[]>> {
-    return this.request<Envelope<readonly Scored<Message>[]>>(ENDPOINTS.conversationsSearches, { ...options, form });
-  }
-
+  postConversationsSearches(form: FormFields, options?: RequestOptions): Promise<Envelope<readonly Scored<Message>[]>>;
   /** Retrieve conversations you participate in with their relationship status. */
-  getConversationsStatuses(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.conversationsStatuses, { ...options, query });
-  }
-
+  getConversationsStatuses(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Fetch an array of conversations by ID. */
-  getConversationsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Conversation[]>> {
-    return this.request<Envelope<readonly Conversation[]>>(ENDPOINTS.conversationsShow, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getConversationsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Conversation[]>>;
   /** Retrieve the last messages in a conversation. */
-  getConversationsMessages(
-    id: PathValue,
-    query?: QueryParams,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly Message[]>> {
-    return this.request<Envelope<readonly Message[]>>(ENDPOINTS.conversationsMessages, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getConversationsMessages(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Message[]>>;
   /** Post a message to a conversation. */
-  postConversationsMessages(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Message>> {
-    return this.request<Envelope<Message>>(ENDPOINTS.conversationsMessagesCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postConversationsMessages(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Message>>;
   /** Paginated report of messages contributed by conversation and date, for specific conversations. */
-  postConversationsIdSchedules(
-    id: PathValue,
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly ConversationSchedule[]>> {
-    return this.request<Envelope<readonly ConversationSchedule[]>>(ENDPOINTS.conversationsIdSchedules, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postConversationsIdSchedules(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly ConversationSchedule[]>>;
   /** Search messages authored within specified conversations. */
-  postConversationsIdSearches(
-    id: PathValue,
-    form: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly Scored<Message>[]>> {
-    return this.request<Envelope<readonly Scored<Message>[]>>(ENDPOINTS.conversationsIdSearches, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postConversationsIdSearches(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<readonly Scored<Message>[]>>;
   /** Status information about one or more conversations. */
-  getConversationsIdStatuses(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.conversationsIdStatuses, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getConversationsIdStatuses(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Archive or unarchive a conversation. */
-  patchConversationsIdStatuses(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Conversation>> {
-    return this.request<Envelope<Conversation>>(ENDPOINTS.conversationsIdStatusesUpdate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  patchConversationsIdStatuses(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Conversation>>;
   /** Fetch an array of groups. */
-  getGroups(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Group[]>> {
-    return this.request<Envelope<readonly Group[]>>(ENDPOINTS.groups, { ...options, query });
-  }
-
+  getGroups(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Group[]>>;
   /** Create a new group. */
-  postGroups(form: FormFields, options?: RequestOptions): Promise<Envelope<Group>> {
-    return this.request<Envelope<Group>>(ENDPOINTS.groupsCreate, { ...options, form });
-  }
-
+  postGroups(form: FormFields, options?: RequestOptions): Promise<Envelope<Group>>;
   /** Filter group messages by arbitrary metadata criteria. */
-  postGroupsMessagesMetadataFilters(
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataMatch<GroupMessage>[]>> {
-    return this.request<Envelope<readonly MetadataMatch<GroupMessage>[]>>(
-      ENDPOINTS.groupsMessagesMetadataFilters,
-      { ...options, form },
-    );
-  }
-
+  postGroupsMessagesMetadataFilters(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly MetadataMatch<GroupMessage>[]>>;
   /** Delete an array of group messages. */
-  deleteGroupsMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>> {
-    return this.request<Envelope<readonly GroupMessage[]>>(ENDPOINTS.groupsMessagesDelete, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  deleteGroupsMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>>;
   /** Fetch an array of group messages. */
-  getGroupsMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>> {
-    return this.request<Envelope<readonly GroupMessage[]>>(ENDPOINTS.groupsMessages, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getGroupsMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>>;
   /** Retrieve metadata attached to a group message. */
-  getGroupsMessagesMetadata(
-    id: PathValue,
-    query?: QueryParams,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataRecord[]>> {
-    return this.request<Envelope<readonly MetadataRecord[]>>(ENDPOINTS.groupsMessagesMetadata, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getGroupsMessagesMetadata(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly MetadataRecord[]>>;
   /** Attach metadata key/value pairs to a group message. */
-  postGroupsMessagesMetadata(
-    id: PathValue,
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.groupsMessagesMetadataCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postGroupsMessagesMetadata(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Retrieve metadata attached to a group message, grouped by key. */
-  getGroupsMessagesMetadataCollections(
-    id: PathValue,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.groupsMessagesMetadataCollections, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getGroupsMessagesMetadataCollections(id: PathValue, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Paginated report of messages contributed by group and date. */
-  postGroupsSchedules(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupSchedule[]>> {
-    return this.request<Envelope<readonly GroupSchedule[]>>(ENDPOINTS.groupsSchedules, { ...options, form });
-  }
-
+  postGroupsSchedules(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupSchedule[]>>;
   /** Retrieve groups with your current relationship status. */
-  getGroupsStatuses(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.groupsStatuses, { ...options, query });
-  }
-
+  getGroupsStatuses(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Fetch an array of groups by ID. */
-  getGroupsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Group[]>> {
-    return this.request<Envelope<readonly Group[]>>(ENDPOINTS.groupsShow, { ...options, pathParams: { ID: id } });
-  }
-
+  getGroupsById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Group[]>>;
   /** Modify a group you created. */
-  patchGroupsById(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Group>> {
-    return this.request<Envelope<Group>>(ENDPOINTS.groupsUpdate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  patchGroupsById(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Group>>;
   /** Leave a group you are a member of. */
-  deleteGroupsMemberships(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.groupsMembershipsDelete, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  deleteGroupsMemberships(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Fetch users who are members of specific groups. */
-  getGroupsMemberships(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.groupsMemberships, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getGroupsMemberships(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Promote or demote a member's privileges within a group. */
-  patchGroupsMemberships(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.groupsMembershipsUpdate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  patchGroupsMemberships(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Join a group, or join other users into a group you created. */
-  postGroupsMemberships(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.groupsMembershipsCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postGroupsMemberships(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Retrieve the last messages in a group. */
-  getGroupsIdMessages(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>> {
-    return this.request<Envelope<readonly GroupMessage[]>>(ENDPOINTS.groupsIdMessages, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getGroupsIdMessages(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>>;
   /** Post a message to a group. */
-  postGroupsIdMessages(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>> {
-    return this.request<Envelope<readonly GroupMessage[]>>(ENDPOINTS.groupsIdMessagesCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postGroupsIdMessages(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>>;
   /** Paginated report of group messages for specific groups. */
-  postGroupsIdSchedules(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupSchedule[]>> {
-    return this.request<Envelope<readonly GroupSchedule[]>>(ENDPOINTS.groupsIdSchedules, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postGroupsIdSchedules(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly GroupSchedule[]>>;
   /** Status information about one or more groups. */
-  getGroupsIdStatuses(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.groupsIdStatuses, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getGroupsIdStatuses(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Fetch the list of industries. */
-  getIndustries(options?: RequestOptions): Promise<Envelope<readonly string[]>> {
-    return this.request<Envelope<readonly string[]>>(ENDPOINTS.industries, options);
-  }
-
+  getIndustries(options?: RequestOptions): Promise<Envelope<readonly string[]>>;
   /** Parse raw markdown into its rendered form. */
-  postMarkdown(form: FormFields, options?: RequestOptions): Promise<Envelope<{ parsed?: string; raw?: string }>> {
-    return this.request<Envelope<{ parsed?: string; raw?: string }>>(ENDPOINTS.markdown, { ...options, form });
-  }
-
+  postMarkdown(form: FormFields, options?: RequestOptions): Promise<Envelope<{ parsed?: string; raw?: string }>>;
   /** Fetch the supported emoticon mapping. */
-  getMarkdownEmoticons(options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.markdownEmoticons, options);
-  }
-
+  getMarkdownEmoticons(options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Filter messages by arbitrary metadata criteria. */
-  postMessagesMetadataFilters(
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataMatch<Message>[]>> {
-    return this.request<Envelope<readonly MetadataMatch<Message>[]>>(ENDPOINTS.messagesMetadataFilters, {
-      ...options,
-      form,
-    });
-  }
-
+  postMessagesMetadataFilters(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly MetadataMatch<Message>[]>>;
   /** Fetch an array of messages by ID. */
-  getMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Message[]>> {
-    return this.request<Envelope<readonly Message[]>>(ENDPOINTS.messages, { ...options, pathParams: { ID: id } });
-  }
-
+  getMessages(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Message[]>>;
   /** Retrieve metadata attached to a message. */
-  getMessagesMetadata(
-    id: PathValue,
-    query?: QueryParams,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataRecord[]>> {
-    return this.request<Envelope<readonly MetadataRecord[]>>(ENDPOINTS.messagesMetadata, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getMessagesMetadata(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly MetadataRecord[]>>;
   /** Attach metadata key/value pairs to a message. */
-  postMessagesMetadata(
-    id: PathValue,
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.messagesMetadataCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postMessagesMetadata(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Retrieve metadata attached to a message, grouped by key. */
-  getMessagesMetadataCollections(
-    id: PathValue,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.messagesMetadataCollections, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getMessagesMetadataCollections(id: PathValue, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Add a position to the OAuth'ed end user's CV. */
-  postPositions(form: FormFields, options?: RequestOptions): Promise<Envelope<Position>> {
-    return this.request<Envelope<Position>>(ENDPOINTS.positionsCreate, { ...options, form });
-  }
-
+  postPositions(form: FormFields, options?: RequestOptions): Promise<Envelope<Position>>;
   /** Remove an item from the OAuth'ed end user's CV. */
-  deletePositions(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.positionsDelete, { ...options, pathParams: { ID: id } });
-  }
-
+  deletePositions(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Update an existing position on the OAuth'ed end user's CV. */
-  patchPositions(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Position>> {
-    return this.request<Envelope<Position>>(ENDPOINTS.positionsUpdate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  patchPositions(id: PathValue, form: FormFields, options?: RequestOptions): Promise<Envelope<Position>>;
   /** Fetch users you have been matched with, connected with, skipped or muted. */
-  getUsers(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly User[]>> {
-    return this.request<Envelope<readonly User[]>>(ENDPOINTS.users, { ...options, query });
-  }
-
+  getUsers(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly User[]>>;
   /** Invite users into your current bubble by email or CSV upload. */
-  postUsersInvites(form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.usersInvites, { ...options, form });
-  }
-
+  postUsersInvites(form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Filter users by arbitrary metadata criteria. */
-  postUsersMetadataFilters(
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataMatch<User>[]>> {
-    return this.request<Envelope<readonly MetadataMatch<User>[]>>(ENDPOINTS.usersMetadataFilters, {
-      ...options,
-      form,
-    });
-  }
-
+  postUsersMetadataFilters(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly MetadataMatch<User>[]>>;
   /** Fetch users geographically close to a set of coordinates. */
-  getUsersNearby(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.usersNearby, { ...options, query });
-  }
-
+  getUsersNearby(query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Weighted search across user profile, CV and metadata fields. */
-  postUsersSearches(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly Scored<User>[]>> {
-    return this.request<Envelope<readonly Scored<User>[]>>(ENDPOINTS.usersSearches, { ...options, form });
-  }
-
+  postUsersSearches(form?: FormFields, options?: RequestOptions): Promise<Envelope<readonly Scored<User>[]>>;
   /** Fetch an array of users by ID. */
-  getUsersById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly User[]>> {
-    return this.request<Envelope<readonly User[]>>(ENDPOINTS.usersShow, { ...options, pathParams: { ID: id } });
-  }
-
+  getUsersById(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly User[]>>;
   /** Retrieve groups created by a specific user. */
-  getUsersGroups(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Group[]>> {
-    return this.request<Envelope<readonly Group[]>>(ENDPOINTS.usersGroups, { ...options, pathParams: { ID: id } });
-  }
-
+  getUsersGroups(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly Group[]>>;
   /** Paginated transcript of group messages authored by a user. */
-  getUsersGroupsMessages(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>> {
-    return this.request<Envelope<readonly GroupMessage[]>>(ENDPOINTS.usersGroupsMessages, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getUsersGroupsMessages(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly GroupMessage[]>>;
   /** Initiate a conversation with a user by sending an introductory message. */
-  postUsersMessages(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Message>> {
-    return this.request<Envelope<Message>>(ENDPOINTS.usersMessagesCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postUsersMessages(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Message>>;
   /** Retrieve metadata attached to a user. */
-  getUsersMetadata(
-    id: PathValue,
-    query?: QueryParams,
-    options?: RequestOptions,
-  ): Promise<Envelope<readonly MetadataRecord[]>> {
-    return this.request<Envelope<readonly MetadataRecord[]>>(ENDPOINTS.usersMetadata, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getUsersMetadata(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly MetadataRecord[]>>;
   /** Attach metadata key/value pairs to a user. */
-  postUsersMetadata(
-    id: PathValue,
-    form?: FormFields,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.usersMetadataCreate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  postUsersMetadata(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Retrieve metadata attached to a user, grouped by key. */
-  getUsersMetadataCollections(
-    id: PathValue,
-    options?: RequestOptions,
-  ): Promise<Envelope<Record<string, readonly string[]>>> {
-    return this.request<Envelope<Record<string, readonly string[]>>>(ENDPOINTS.usersMetadataCollections, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getUsersMetadataCollections(id: PathValue, options?: RequestOptions): Promise<Envelope<Record<string, readonly string[]>>>;
   /** Retrieve the CV of a user. */
-  getUsersPositions(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Position[]>> {
-    return this.request<Envelope<readonly Position[]>>(ENDPOINTS.usersPositions, {
-      ...options,
-      pathParams: { ID: id },
-      query,
-    });
-  }
-
+  getUsersPositions(id: PathValue, query?: QueryParams, options?: RequestOptions): Promise<Envelope<readonly Position[]>>;
   /** Determine your match relationship with one or more users. */
-  getUsersSynergies(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>> {
-    return this.request<Envelope<readonly unknown[]>>(ENDPOINTS.usersSynergies, {
-      ...options,
-      pathParams: { ID: id },
-    });
-  }
-
+  getUsersSynergies(id: PathValue, options?: RequestOptions): Promise<Envelope<readonly unknown[]>>;
   /** Skip, mute or unmute a user you have been matched with. */
-  patchUsersSynergies(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.usersSynergiesUpdate, {
-      ...options,
-      pathParams: { ID: id },
-      form,
-    });
-  }
-
+  patchUsersSynergies(id: PathValue, form?: FormFields, options?: RequestOptions): Promise<Envelope<unknown>>;
   /** Retrieve the currently OAuth'ed end-user. */
-  getUsersMe(options?: RequestOptions): Promise<Envelope<Me>> {
-    return this.request<Envelope<Me>>(ENDPOINTS.usersMe, options);
-  }
-
+  getUsersMe(options?: RequestOptions): Promise<Envelope<Me>>;
   /** Update the OAuth'ed end user's account profile. */
-  patchUsersMe(form?: FormFields, options?: RequestOptions): Promise<Envelope<Me>> {
-    return this.request<Envelope<Me>>(ENDPOINTS.usersMeUpdate, { ...options, form });
-  }
-
+  patchUsersMe(form?: FormFields, options?: RequestOptions): Promise<Envelope<Me>>;
   /** Fetch a listing of all webhooks owned by the current user/bubble combination. */
-  getWebhooks(options?: RequestOptions): Promise<Envelope<readonly Webhook[]>> {
-    return this.request<Envelope<readonly Webhook[]>>(ENDPOINTS.webhooks, options);
-  }
-
+  getWebhooks(options?: RequestOptions): Promise<Envelope<readonly Webhook[]>>;
   /** Register a new webhook. */
-  postWebhooks(form: FormFields, options?: RequestOptions): Promise<Envelope<Webhook>> {
-    return this.request<Envelope<Webhook>>(ENDPOINTS.webhooksCreate, { ...options, form });
-  }
-
+  postWebhooks(form: FormFields, options?: RequestOptions): Promise<Envelope<Webhook>>;
   /** Delete a webhook. */
-  deleteWebhooks(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>> {
-    return this.request<Envelope<unknown>>(ENDPOINTS.webhooksDelete, { ...options, pathParams: { ID: id } });
-  }
+  deleteWebhooks(id: PathValue, options?: RequestOptions): Promise<Envelope<unknown>>;
 }
 
 /** Create a {@link DaniWebClient}. */
