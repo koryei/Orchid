@@ -1,0 +1,31 @@
+export {
+  ApiError,
+  KeyVaultClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type AccessPolicyEntry,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type Permissions,
+  type QueryValue,
+  type RequestOptions,
+  type Resource,
+  type ResourceListResult,
+  type Sku,
+  type Vault,
+  type VaultCreateOrUpdateParameters,
+  type VaultListResult,
+  type VaultProperties,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
