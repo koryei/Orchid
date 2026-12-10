@@ -91,7 +91,20 @@ export {
 
 export type { RetryContext, RetryOptions, RetryPolicy } from "./transport";
 
-export { SingleFlightTokenProvider } from "./auth";
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_STRING_LENGTH,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  assertSafeRegion,
+  isControlFree,
+  redactSecrets,
+} from "./guards";
+
+export { SingleFlightTokenProvider, TokenError } from "./auth";
 
 export type { OAuthToken, TokenProvider, TokenProviderOptions } from "./auth";
 

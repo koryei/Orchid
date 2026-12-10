@@ -3,6 +3,11 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Hostile input hardening: every handler screens its raw input for prototype
+ * polluting keys, excessive nesting, oversized strings and unbounded node
+ * counts before Zod runs, every schema bounds its strings and collections, and
+ * record schemas reject dangerous keys outright.
  */
 import { z } from "zod";
 import {
@@ -41,24 +46,37 @@ import {
   type UpdateReplicationConfigurationRequest,
   type UpdateReplicationConfigurationTemplateRequest,
 } from "./client";
+import { assertSafeJson, isControlFree, redactSecrets } from "./guards";
+
+/** A bounded string that carries no CRLF / NUL characters. */
+function safeString(max: number, label: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(max)
+    .refine(isControlFree, `${label} must not contain control characters`);
+}
 
 const sourceServerIDSchema = z
   .string()
+  .max(64)
   .regex(/^s-[0-9a-zA-Z]{17}$/)
   .describe("Source Server ID, for example s-1234567890abcdef0.");
 
 const recoveryInstanceIDSchema = z
   .string()
+  .max(64)
   .regex(/^i-[0-9a-fA-F]{8,}$/)
   .describe("Recovery Instance ID (an EC2 instance id), for example i-0123456789abcdef0.");
 
 const sourceNetworkIDSchema = z
   .string()
+  .max(64)
   .regex(/^sn-[0-9a-zA-Z]{17}$/)
   .describe("Source Network ID, for example sn-1234567890abcdef0.");
 
 const jobIDSchema = z
   .string()
+  .max(64)
   .regex(/^drsjob-[0-9a-zA-Z]{17}$/)
   .describe("Job ID, for example drsjob-1234567890abcdef0.");
 
@@ -67,20 +85,24 @@ const arnSchema = z
   .min(20)
   .max(2048)
   .regex(/^arn:.{16,2044}$/)
+  .refine(isControlFree, "ARN must not contain control characters")
   .describe("Amazon Resource Name of a DRS resource.");
 
 const launchConfigurationTemplateIDSchema = z
   .string()
+  .max(64)
   .regex(/^lct-[0-9a-zA-Z]{17}$/)
   .describe("Launch Configuration Template ID, for example lct-1234567890abcdef0.");
 
 const replicationConfigurationTemplateIDSchema = z
   .string()
+  .max(64)
   .regex(/^rct-[0-9a-zA-Z]{17}$/)
   .describe("Replication Configuration Template ID, for example rct-1234567890abcdef0.");
 
 const accountIDSchema = z
   .string()
+  .max(12)
   .regex(/^[0-9]{12}$/)
   .describe("12 digit AWS account ID.");
 
@@ -88,22 +110,36 @@ const awsRegionSchema = z
   .string()
   .min(1)
   .max(255)
+  .regex(/^[a-z0-9-]+$/)
   .describe("AWS region name, for example us-east-1.");
 
+const DANGEROUS_KEYS = ["__proto__", "constructor", "prototype"];
+
+const tagKeySchema = z
+  .string()
+  .max(256)
+  .refine(isControlFree, "Tag key must not contain control characters")
+  .refine((key) => !DANGEROUS_KEYS.includes(key), "Unsafe tag key");
+
 const tagsMapSchema = z
-  .record(z.string().max(256))
+  .record(tagKeySchema, safeString(256, "Tag value"))
+  .refine((tags) => Object.keys(tags).length <= 100, "Too many tags")
   .describe("Map of tag key to tag value.");
 
 const nextTokenSchema = z
   .string()
   .max(2048)
+  .refine(isControlFree, "Pagination token must not contain control characters")
   .describe("Opaque pagination token from a previous truncated response.");
 
 const maxResultsSchema = z
   .number()
   .int()
   .min(1)
+  .max(1000)
   .describe("Maximum number of items to return in this page.");
+
+const timestampSchema = safeString(64, "Timestamp").describe("ISO-8601 timestamp.");
 
 const launchDispositionSchema = z
   .enum(["STOPPED", "STARTED"])
@@ -135,7 +171,7 @@ const pitPolicySchema = z
 
 const replicatedDiskSchema = z
   .object({
-    deviceName: z.string().max(256).optional().describe("Name of the device."),
+    deviceName: safeString(256, "Device name").optional().describe("Name of the device."),
     iops: z.number().int().min(0).optional().describe("Requested IOPS."),
     isBootDisk: z.boolean().optional().describe("Whether this disk is the boot disk."),
     stagingDiskType: z
@@ -147,19 +183,19 @@ const replicatedDiskSchema = z
   .describe("Configuration of a disk to replicate.");
 
 const securityGroupIDsSchema = z
-  .array(z.string().regex(/^sg-[0-9a-fA-F]{8,}$/))
+  .array(z.string().max(64).regex(/^sg-[0-9a-fA-F]{8,}$/))
   .max(32)
   .describe("Security group IDs used by the replication server.");
 
 const subnetIDSchema = z
   .string()
+  .max(64)
   .regex(/^subnet-[0-9a-fA-F]{8,}$/)
   .describe("Subnet used by the replication staging area.");
 
-const replicationServerInstanceTypeSchema = z
-  .string()
-  .max(255)
-  .describe("EC2 instance type of the replication server.");
+const replicationServerInstanceTypeSchema = safeString(255, "Instance type").describe(
+  "EC2 instance type of the replication server."
+);
 
 const paginationFields = {
   maxResults: maxResultsSchema.optional(),
@@ -217,7 +253,14 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: async (input: unknown, client?: DrsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as JsonObject;
+      assertSafeJson(input);
+      let parsed: JsonObject;
+      try {
+        parsed = spec.inputSchema.parse(input) as JsonObject;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`Invalid input for ${spec.name}: ${message}`));
+      }
       return spec.run(client ?? getSharedClient(), parsed);
     },
   };
@@ -231,7 +274,12 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/AssociateSourceNetworkStack",
     inputSchema: z.object({
-      cfnStackName: z.string().min(1).max(128).describe("CloudFormation template to associate."),
+      cfnStackName: z
+        .string()
+        .min(1)
+        .max(128)
+        .refine(isControlFree, "Stack name must not contain control characters")
+        .describe("CloudFormation template to associate."),
       sourceNetworkID: sourceNetworkIDSchema,
     }),
     run: (client, input) =>
@@ -301,7 +349,7 @@ export const MCP_TOOLS: McpTool[] = [
       originAccountID: accountIDSchema,
       originRegion: awsRegionSchema,
       tags: tagsMapSchema.optional(),
-      vpcID: z.string().regex(/^vpc-[0-9a-fA-F]{8,}$/).describe("VPC ID to protect."),
+      vpcID: z.string().max(64).regex(/^vpc-[0-9a-fA-F]{8,}$/).describe("VPC ID to protect."),
     }),
     run: (client, input) => client.createSourceNetwork(input as CreateSourceNetworkRequest),
   }),
@@ -376,9 +424,9 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       filters: z
         .object({
-          fromDate: z.string().optional().describe("Start date in a date range query."),
+          fromDate: timestampSchema.optional(),
           jobIDs: z.array(jobIDSchema).max(1000).optional(),
-          toDate: z.string().optional().describe("End date in a date range query."),
+          toDate: timestampSchema.optional(),
         })
         .optional(),
       ...paginationFields,
@@ -409,7 +457,7 @@ export const MCP_TOOLS: McpTool[] = [
       filters: z
         .object({
           recoveryInstanceIDs: z.array(recoveryInstanceIDSchema).max(200).optional(),
-          sourceServerIDs: z.array(sourceServerIDSchema).optional(),
+          sourceServerIDs: z.array(sourceServerIDSchema).max(200).optional(),
         })
         .optional(),
       ...paginationFields,
@@ -425,8 +473,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       filters: z
         .object({
-          fromDateTime: z.string().optional(),
-          toDateTime: z.string().optional(),
+          fromDateTime: timestampSchema.optional(),
+          toDateTime: timestampSchema.optional(),
         })
         .optional(),
       ...paginationFields,
@@ -480,7 +528,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       filters: z
         .object({
-          hardwareId: z.string().max(256).optional(),
+          hardwareId: safeString(256, "Hardware id").optional(),
           sourceServerIDs: z.array(sourceServerIDSchema).max(200).optional(),
           stagingAccountIDs: z.array(accountIDSchema).max(200).optional(),
         })
@@ -621,7 +669,7 @@ export const MCP_TOOLS: McpTool[] = [
       sourceServers: z
         .array(
           z.object({
-            recoverySnapshotID: z.string().optional(),
+            recoverySnapshotID: safeString(256, "Snapshot id").optional(),
             sourceServerID: sourceServerIDSchema,
           })
         )
@@ -649,7 +697,7 @@ export const MCP_TOOLS: McpTool[] = [
       sourceNetworks: z
         .array(
           z.object({
-            cfnStackName: z.string().max(128).optional(),
+            cfnStackName: safeString(128, "Stack name").optional(),
             sourceNetworkID: sourceNetworkIDSchema,
           })
         )
@@ -712,7 +760,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/tags/{resourceArn}#tagKeys",
     inputSchema: z.object({
       resourceArn: arnSchema,
-      tagKeys: z.array(z.string().max(256)).min(1).describe("Tag keys to remove."),
+      tagKeys: z.array(tagKeySchema).min(1).max(50).describe("Tag keys to remove."),
     }),
     run: (client, input) =>
       client.untagResource(String(input.resourceArn), queryOf(input).tagKeys ?? []),
@@ -724,7 +772,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/UpdateFailbackReplicationConfiguration",
     inputSchema: z.object({
       bandwidthThrottling: z.number().int().min(0).optional(),
-      name: z.string().max(256).optional(),
+      name: safeString(256, "Name").optional(),
       recoveryInstanceID: recoveryInstanceIDSchema,
       usePrivateIP: z.boolean().optional(),
     }),
@@ -743,7 +791,7 @@ export const MCP_TOOLS: McpTool[] = [
       copyTags: z.boolean().optional(),
       launchDisposition: launchDispositionSchema.optional(),
       licensing: licensingSchema.optional(),
-      name: z.string().max(128).optional(),
+      name: safeString(128, "Name").optional(),
       sourceServerID: sourceServerIDSchema,
       targetInstanceTypeRightSizingMethod: rightSizingSchema.optional(),
     }),
@@ -781,7 +829,7 @@ export const MCP_TOOLS: McpTool[] = [
       defaultLargeStagingDiskType: z.enum(["GP2", "GP3", "ST1", "AUTO"]).optional(),
       ebsEncryption: z.enum(["DEFAULT", "CUSTOM", "NONE"]).optional(),
       ebsEncryptionKeyArn: arnSchema.optional(),
-      name: z.string().max(128).optional(),
+      name: safeString(128, "Name").optional(),
       pitPolicy: pitPolicySchema.optional(),
       replicatedDisks: z.array(replicatedDiskSchema).max(60).optional(),
       replicationServerInstanceType: replicationServerInstanceTypeSchema.optional(),
@@ -837,7 +885,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${redactSecrets(name)}`);
   }
   return tool.handler(input, client);
 }

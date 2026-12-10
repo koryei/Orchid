@@ -8,7 +8,10 @@
  *
  * Transport hardening (retry budgets, `Retry-After` parsing, abort aware
  * backoff and credential redaction) lives in `./transport` and is reused here
- * so the retry semantics are identical everywhere.
+ * so the retry semantics are identical everywhere. Hostile-input hardening
+ * (origin locking, path traversal, header injection, prototype pollution and
+ * payload size limits) lives in `./guards` and is applied to every request
+ * this client builds.
  */
 import {
   DEFAULT_RETRY_POLICY,
@@ -17,6 +20,14 @@ import {
   backoffDelay,
   parseRetryAfter,
 } from "./transport";
+import {
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  assertSafeRegion,
+  redactSecrets,
+} from "./guards";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -571,13 +582,14 @@ function parseBody(text: string): unknown {
   }
 }
 
+/** Fills `{param}` placeholders, validating each value before it is encoded. */
 function fillPath(path: string, params: Record<string, string> | undefined): string {
   const filled = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params?.[key];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
   const relative = filled.startsWith("/") ? filled : `/${filled}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
@@ -591,13 +603,13 @@ function appendQuery(url: URL, query: QueryOptions | undefined): void {
     return;
   }
   if (query.maxResults !== undefined) {
-    url.searchParams.set("maxResults", String(query.maxResults));
+    url.searchParams.set("maxResults", assertSafeQueryValue("maxResults", String(query.maxResults)));
   }
   if (query.nextToken !== undefined && query.nextToken !== "") {
-    url.searchParams.set("nextToken", query.nextToken);
+    url.searchParams.set("nextToken", assertSafeQueryValue("nextToken", query.nextToken));
   }
   for (const key of query.tagKeys ?? []) {
-    url.searchParams.append("tagKeys", key);
+    url.searchParams.append("tagKeys", assertSafeQueryValue("tagKeys", key));
   }
 }
 
@@ -614,6 +626,9 @@ export function buildRequestUrl(
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Refusing to send credentials embedded in the base URL");
   }
   const relative = fillPath(path, pathParams);
   const url = new URL(`${base.origin}${relative}`);
@@ -646,6 +661,16 @@ function isRetryable(error: unknown): boolean {
   return !(error instanceof Error && (error.name === "AbortError" || error.name === "DrsAbortError"));
 }
 
+/** Validates every header of a record before it reaches `Headers`. */
+function safeHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    assertSafeHeader(name, value);
+    out[name] = value;
+  }
+  return out;
+}
+
 /**
  * Client for AWS Elastic Disaster Recovery.
  *
@@ -663,13 +688,13 @@ export class DrsClient {
   private readonly signer: Signer | undefined;
 
   constructor(config: DrsClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
+    const region = assertSafeRegion(config.region ?? DEFAULT_REGION);
     this.baseUrl = (config.baseUrl ?? `https://drs.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    this.defaultHeaders = safeHeaders({
       "Content-Type": "application/json",
       Accept: "application/json",
       ...config.headers,
-    };
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxRetries = Math.max(0, config.maxRetries ?? DEFAULT_RETRY_POLICY.maxRetries);
@@ -702,11 +727,13 @@ export class DrsClient {
     try {
       const headerRecord: Record<string, string> = { ...this.defaultHeaders };
       for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        assertSafeHeader(key, value);
         headerRecord[key] = value;
       }
       if (this.signer !== undefined) {
         const signed = await this.signer({ method, url, headers: headerRecord, body: payload });
         for (const [key, value] of Object.entries(signed)) {
+          assertSafeHeader(key, value);
           headerRecord[key] = value;
         }
       }
@@ -721,7 +748,11 @@ export class DrsClient {
       if (!response.ok) {
         return {
           ok: false,
-          error: new DrsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed),
+          error: new DrsApiError(
+            redactSecrets(`HTTP ${response.status} for ${operationId}`),
+            response.status,
+            parsed
+          ),
           retryAfterMs: parseRetryAfter(response.headers.get("Retry-After")),
         };
       }
@@ -753,10 +784,15 @@ export class DrsClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, sendOptions?.pathParams, sendOptions?.query);
-    const payload = sendOptions?.body === undefined ? undefined : JSON.stringify(sendOptions.body);
+    const body = sendOptions?.body;
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     const external: AbortSignal | undefined = options?.signal ?? this.signal;
+    let lastError: unknown = undefined;
 
-    for (let attempt = 0; ; attempt += 1) {
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (external !== undefined && external.aborted) {
         throw abortReason(external);
       }
@@ -764,17 +800,19 @@ export class DrsClient {
       if (outcome.ok) {
         return outcome.value as T;
       }
+      lastError = outcome.error;
       if (external !== undefined && external.aborted) {
         throw abortReason(external);
       }
       if (attempt >= this.maxRetries || !isRetryable(outcome.error)) {
-        throw outcome.error;
+        break;
       }
       await abortableSleep(
         backoffDelay(attempt, DEFAULT_RETRY_POLICY, outcome.retryAfterMs),
         external
       );
     }
+    throw lastError;
   }
 
   /** Associates a Source Network with an existing CloudFormation stack. */
