@@ -1,0 +1,1 @@
+feat(apisguru-apis-amazonaws.com-kinesis-2013-12-02-openapi): add zero-dependency Kinesis SDK and semantic MCP server
