@@ -10,6 +10,22 @@ export type {
   RequestOptions,
   SdkEndpoint,
 } from "./client";
+export { HardenedDirectoryClient, singleFlightToken } from "./hardened";
+export {
+  MAX_PATH_PARAM,
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_STRING,
+  assertSafeBaseUrlString,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  encodePathValue,
+  inspectPayload,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizePayload,
+} from "./security";
 export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "./mcp";
+export { HARDENED_MCP_TOOLS, HARDENED_MCP_TOOLS_BY_NAME, callHardenedMcpTool } from "./mcp_guard";
 export type { McpTool } from "./mcp";
 export type * from "./types";

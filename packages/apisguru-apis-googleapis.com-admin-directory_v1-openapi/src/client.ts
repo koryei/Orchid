@@ -6,6 +6,11 @@
  *
  * {@link SDK_ENDPOINTS} mirrors every `(METHOD, path)` operation of
  * `specs/valid/apisguru-apis-googleapis.com-admin-directory_v1-openapi.json`.
+ *
+ * Every URL is built from the configured origin only: path parameters are
+ * traversal-checked, query and header names are validated, and the origin is
+ * re-verified after resolution, so a hostile parameter can neither redirect
+ * the request (SSRF) nor inject headers (CRLF).
  */
 import type {
   Alias,
@@ -74,6 +79,7 @@ import type {
   Users,
   VerificationCodes,
 } from "./types";
+import { assertSafeBaseUrlString, assertSafeHeader, assertSafeQueryKey, encodePathValue } from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -150,39 +156,9 @@ const P = {
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://admin.googleapis.com";
 
-function hdr(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-/**
- * Encodes a single path parameter. Slashes are preserved segment by segment
- * (Google resource names embed them) while empty, `.` and `..` segments are
- * rejected to block path traversal.
- */
-function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  return raw
-    .split("/")
-    .map((segment) => {
-      if (segment.length === 0 || segment === "." || segment === "..") {
-        throw new Error(`Unsafe path parameter segment: ${JSON.stringify(segment)}`);
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-}
-
 /**
  * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the configured origin (SSRF / path traversal).
+ * input that could escape the configured origin (SSRF) or traverse the path.
  */
 export function buildUrl(
   baseUrl: string,
@@ -190,9 +166,9 @@ export function buildUrl(
   pathParams?: PathParams,
   query?: QueryParams
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  const base = new URL(assertSafeBaseUrlString(baseUrl));
+  if (!pathTemplate.startsWith("/")) {
+    throw new Error("Path template must be absolute");
   }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
@@ -202,14 +178,14 @@ export function buildUrl(
     return encodePathValue(String(value));
   });
   const basePath = base.pathname.replace(/\/+$/, "");
-  const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${basePath}${relative}`);
+  const url = new URL(`${base.origin}${basePath}${resolved}`);
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
+        assertSafeQueryKey(key);
         url.searchParams.set(key, String(value));
       }
     }
@@ -295,11 +271,11 @@ export class DirectoryClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries({ ...this.headers, ...opts.headers })) {
-      headers.set(key, hdr(value));
+      headers.set(key, assertSafeHeader(key, value));
     }
     const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
     if (bearer) {
-      headers.set("Authorization", hdr(`Bearer ${bearer}`));
+      headers.set("Authorization", assertSafeHeader("Authorization", `Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
