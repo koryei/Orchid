@@ -5,17 +5,57 @@
  * path can never redirect a request to a foreign host (SSRF guard).
  */
 
+/** A path segment that the URL parser would treat as a dot segment. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/** Rejects control characters that could split a header or a request line. */
+export function assertNoControlChars(value: string, label: string): void {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`${label} contains control characters`);
+  }
+}
+
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Validates a configured base URL: only plain `http(s)` origins with no
+ * embedded credentials, query, fragment or path are accepted.
+ *
+ * @throws Error when the base URL could route requests somewhere unexpected.
+ */
+export function assertSafeOrigin(baseUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported base URL protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new Error("Base URL must not contain a query or fragment");
+  }
+  return parsed;
+}
+
+/**
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled, control-character or dot-segment paths that would
+ * escape the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const base = assertSafeOrigin(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
+  assertNoControlChars(relative, "Request path");
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (relative.split("/").some((part) => DOT_SEGMENT.test(part))) {
+    throw new Error("Refusing to send a request with a dot-segment path");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {

@@ -7,9 +7,37 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, resolveSameOrigin, stripFragment } from "./url";
+export {
+  appendQuery,
+  assertNoControlChars,
+  assertSafeOrigin,
+  resolveSameOrigin,
+  stripFragment,
+} from "./url";
 
 export type { QueryValue } from "./url";
+
+export { assertSafeHeader, assertSafeHeaderName, assertSafeHeaderValue } from "./headers";
+
+export {
+  DEFAULT_MAX_BYTES,
+  DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_NODES,
+  DEFAULT_MAX_STRING,
+  assertBoundedPayload,
+  isDangerousKey,
+  sanitizeJsonValue,
+} from "./guard";
+
+export type { PayloadLimits } from "./guard";
+
+export { MAX_RESPONSE_CHARS, parseJsonSafely } from "./parse";
+
+export { REDACTED, redactMessage, toRedactedError } from "./redact";
+
+export { SingleFlightTokenProvider } from "./auth";
+
+export type { TokenSource } from "./auth";
 
 export type {
   CreateWorkflowRequest,

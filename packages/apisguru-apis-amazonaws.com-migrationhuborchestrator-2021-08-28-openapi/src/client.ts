@@ -6,8 +6,17 @@
  * AbortController. Every operation declared in
  * `specs/valid/apisguru-apis-amazonaws.com-migrationhuborchestrator-2021-08-28-openapi.json`
  * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
+ *
+ * Hostile input is treated as hostile: request paths are origin-locked, path
+ * parameters cannot escape their segment, header names/values are validated,
+ * request and response bodies are size/depth bounded and prototype-safe, and
+ * error messages are redacted before they escape the client.
  */
-import { appendQuery, resolveSameOrigin, stripFragment } from "./url";
+import { appendQuery, assertSafeOrigin, resolveSameOrigin, stripFragment } from "./url";
+import { assertSafeHeader } from "./headers";
+import { assertBoundedPayload, sanitizeJsonValue } from "./guard";
+import { parseJsonSafely } from "./parse";
+import { redactMessage } from "./redact";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -728,9 +737,14 @@ export const SDK_ENDPOINTS = [
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
-/** Encodes a single path segment so it can never escape its slot. */
+/**
+ * Encodes a single path segment so it can never escape its slot: `..`, `/`,
+ * `\`, `%2e%2e`, `%2f` and control characters all become inert text.
+ */
 function segment(value: string): string {
-  return encodeURIComponent(value);
+  return encodeURIComponent(value).replace(/[!'()*]/g, (char) => {
+    return `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+  });
 }
 
 /** Fills `{name}` placeholders of a templated path with encoded values. */
@@ -742,17 +756,6 @@ function template(path: string, params: Record<string, string>): string {
     }
     return segment(value);
   });
-}
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -769,11 +772,22 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Validates and copies caller supplied headers. @throws Error on injection. */
+function safeHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    assertSafeHeader(name, value);
+    out[name] = value;
+  }
+  return out;
+}
+
 /**
  * Client for the AWS Migration Hub Orchestrator API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (origin locking, timeouts, abort signals, retry with
+ * backoff, redaction) live in one place so each endpoint method stays a thin,
+ * typed wrapper.
  */
 export class MigrationHubOrchestratorClient {
   private readonly baseUrl: string;
@@ -785,13 +799,12 @@ export class MigrationHubOrchestratorClient {
 
   constructor(config: MigrationHubOrchestratorClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://migrationhub-orchestrator.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    const baseUrl = config.baseUrl ?? `https://migrationhub-orchestrator.${region}.amazonaws.com`;
+    this.baseUrl = assertSafeOrigin(baseUrl).origin;
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
+      ...safeHeaders(config.headers),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -817,7 +830,12 @@ export class MigrationHubOrchestratorClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertBoundedPayload(body);
+      payload = JSON.stringify(sanitizeJsonValue(body));
+    }
+    const extraHeaders = safeHeaders(options?.headers);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -829,7 +847,7 @@ export class MigrationHubOrchestratorClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `MigrationHubOrchestrator.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -838,7 +856,7 @@ export class MigrationHubOrchestratorClient {
         }
         const response = await this.fetchImpl(url, init);
         const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseJsonSafely(text);
         if (response.ok) {
           return parsed as T;
         }
@@ -847,7 +865,7 @@ export class MigrationHubOrchestratorClient {
           continue;
         }
         throw new MigrationHubOrchestratorApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          redactMessage(`HTTP ${response.status} for ${operationId}`),
           response.status,
           parsed
         );
@@ -860,13 +878,15 @@ export class MigrationHubOrchestratorClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactMessage(message));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    const fallback = lastError instanceof Error ? lastError.message : String(lastError);
+    throw new Error(redactMessage(fallback));
   }
 
   /** Create a workflow to orchestrate your migrations. */
@@ -1037,13 +1057,7 @@ export class MigrationHubOrchestratorClient {
       templateId: query.templateId,
       stepGroupId: query.stepGroupId,
     });
-    return this.request<GetTemplateStepResponse>(
-      "GetTemplateStep",
-      "GET",
-      path,
-      undefined,
-      options
-    );
+    return this.request<GetTemplateStepResponse>("GetTemplateStep", "GET", path, undefined, options);
   }
 
   /** Get a step group in a template. */
@@ -1139,7 +1153,12 @@ export class MigrationHubOrchestratorClient {
 
   /** List the steps in a template. */
   listTemplateSteps(
-    query: { maxResults?: MaxResults; nextToken?: NextToken; templateId: string; stepGroupId: EntityId },
+    query: {
+      maxResults?: MaxResults;
+      nextToken?: NextToken;
+      templateId: string;
+      stepGroupId: EntityId;
+    },
     options?: RequestOptions
   ): Promise<ListTemplateStepsResponse> {
     const path = appendQuery("/templatesteps", {

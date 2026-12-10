@@ -4,6 +4,10 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Schemas are hostile-input safe: every string, array and record is length
+ * bounded, prototype-polluting keys are rejected before parsing, and each
+ * payload is size and depth checked before Zod ever runs.
  */
 import { z } from "zod";
 import {
@@ -26,6 +30,33 @@ import {
   type WorkflowStepAutomationConfiguration,
   type WorkflowStepOutput,
 } from "./client";
+import { assertBoundedPayload, isDangerousKey } from "./guard";
+
+/** Depth, node and size budget applied to every inbound tool payload. */
+const MCP_INPUT_LIMITS = { maxDepth: 12, maxNodes: 5_000, maxBytes: 262_144, maxString: 4_096 };
+
+/**
+ * A string-keyed record that rejects `__proto__`, `constructor` and
+ * `prototype` keys on the raw input, before Zod builds the parsed object
+ * (prototype-pollution guard).
+ */
+function safeRecord<V extends z.ZodTypeAny>(
+  key: z.ZodType<string>,
+  value: V,
+  description: string
+): z.ZodType<Record<string, z.infer<V>>> {
+  const guard = z.custom<Record<string, unknown>>(
+    (input) => {
+      if (input === null || typeof input !== "object") {
+        return true;
+      }
+      return !Object.keys(input).some((entry) => isDangerousKey(entry));
+    },
+    { message: "Record contains an unsafe key (__proto__, constructor or prototype)" }
+  );
+  const schema = guard.pipe(z.record(key, value)).describe(description);
+  return schema as unknown as z.ZodType<Record<string, z.infer<V>>>;
+}
 
 const idSchema = z
   .string()
@@ -60,14 +91,20 @@ const maxResultsSchema = z
 
 const resourceArnSchema = z
   .string()
-  .regex(/^arn:aws:migrationhub-orchestrator:[a-z0-9-]+:[0-9]+:workflow\/.*$/)
+  .min(20)
+  .max(2048)
+  .regex(
+    /^arn:aws:migrationhub-orchestrator:[a-z0-9-]{1,32}:[0-9]{1,20}:workflow\/[A-Za-z0-9._/-]{1,512}$/
+  )
   .describe(
     "The ARN of the resource, e.g. arn:aws:migrationhub-orchestrator:us-east-1:123456789012:workflow/wf-1234."
   );
 
-const tagMapSchema = z
-  .record(z.string().min(1).max(128), z.string().max(256))
-  .describe("A collection of labels, in the form of key:value pairs.");
+const tagMapSchema = safeRecord(
+  z.string().min(1).max(128),
+  z.string().max(256),
+  "A collection of labels, in the form of key:value pairs."
+);
 
 const tagKeysSchema = z
   .array(z.string().min(1).max(128))
@@ -75,14 +112,25 @@ const tagKeysSchema = z
   .max(50)
   .describe("One or more tag keys. Specify only the tag keys, not the tag values.");
 
-const stringListSchema = z.array(z.string().max(100)).describe("A list of string values.");
+const stringListSchema = z
+  .array(z.string().max(100))
+  .max(100)
+  .describe("A list of string values.");
 
 const stepActionTypeSchema = z
   .enum(["MANUAL", "AUTOMATED"])
   .describe("The action type of the step.");
 
 const stepStatusSchema = z
-  .enum(["AWAITING_DEPENDENCIES", "READY", "IN_PROGRESS", "COMPLETED", "FAILED", "PAUSED", "USER_ATTENTION_REQUIRED"])
+  .enum([
+    "AWAITING_DEPENDENCIES",
+    "READY",
+    "IN_PROGRESS",
+    "COMPLETED",
+    "FAILED",
+    "PAUSED",
+    "USER_ATTENTION_REQUIRED",
+  ])
   .describe("The status of the step.");
 
 const workflowStatusSchema = z
@@ -113,9 +161,11 @@ const stepInputSchema = z
   })
   .describe("A value supplied to a workflow step input parameter.");
 
-const inputParametersSchema = z
-  .record(z.string().min(1).max(100), stepInputSchema)
-  .describe("The input parameters required by the workflow, keyed by parameter name.");
+const inputParametersSchema = safeRecord(
+  z.string().min(1).max(100),
+  stepInputSchema,
+  "The input parameters required by the workflow, keyed by parameter name."
+);
 
 const platformScriptKeySchema = z
   .object({
@@ -126,8 +176,8 @@ const platformScriptKeySchema = z
 
 const platformCommandSchema = z
   .object({
-    linux: z.string().optional(),
-    windows: z.string().optional(),
+    linux: z.string().max(4096).optional(),
+    windows: z.string().max(4096).optional(),
   })
   .describe("The command to run on a particular operating system.");
 
@@ -156,7 +206,7 @@ const stepOutputSchema = z
   })
   .describe("An output produced by a workflow step.");
 
-const outputsSchema = z.array(stepOutputSchema).describe("The outputs of a step.");
+const outputsSchema = z.array(stepOutputSchema).max(100).describe("The outputs of a step.");
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -204,6 +254,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: MigrationHubOrchestratorClient): Promise<unknown> => {
+      assertBoundedPayload(input, MCP_INPUT_LIMITS);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
@@ -581,7 +632,7 @@ export const MCP_TOOLS: McpTool[] = [
       templateId: nameSchema.optional(),
       adsApplicationConfigurationName: nameSchema.optional(),
       status: workflowStatusSchema.optional(),
-      name: z.string().describe("The name of the migration workflow.").optional(),
+      name: nameSchema.optional(),
     }),
     handler: (input, client) => {
       const query: ListWorkflowsQuery = {};
