@@ -59,6 +59,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
+/** Query parameter bag accepted by every SDK method. */
+export type QueryBag = Record<string, QueryValue>;
+
 /** Any JSON value. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -66,16 +69,16 @@ export type JsonValue = string | number | boolean | null | JsonValue[] | { [key:
 export type JsonObject = { [key: string]: JsonValue };
 
 /** Pagination parameters shared by every `list` endpoint. */
-export interface PageParams {
+export type PageParams = {
   pageSize?: number;
   pageToken?: string;
-}
+};
 
 /** Pagination plus filtering parameters used by collection listings. */
-export interface ListParams extends PageParams {
+export type ListParams = PageParams & {
   filter?: string;
   orderBy?: string;
-}
+};
 
 /** Constructor options for {@link NetworkSecurityClient}. */
 export interface ClientOptions {
@@ -97,7 +100,7 @@ export interface ClientOptions {
 export interface RequestOptions {
   signal?: AbortSignal;
   /** Extra query parameters (the Google `alt`, `fields`, `key`, ... parameters). */
-  query?: Record<string, QueryValue>;
+  query?: QueryBag;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -113,18 +116,17 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://networksecurity.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://networksecurity.googleapis.com";
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function sanitizeHeaderValue(value: string): string {
+/** Reject CRLF sequences so header values cannot be injected. */
+function guard(value: string, message: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+    throw new Error(message);
   }
   return value;
 }
@@ -132,7 +134,7 @@ function sanitizeHeaderValue(value: string): string {
 function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = params[key];
-    if (value === undefined || value === "") {
+    if (!value) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
     if (/[\r\n]/.test(value) || value.split("/").includes("..")) {
@@ -143,7 +145,7 @@ function fillPath(template: string, params: Record<string, string>): string {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -575,9 +577,6 @@ export interface TestIamPermissionsResponse {
   permissions?: string[];
 }
 
-/** Query parameter bag accepted by every SDK method. */
-type QueryBag = Record<string, QueryValue>;
-
 /**
  * Typed client for the Network Security API.
  *
@@ -588,24 +587,24 @@ type QueryBag = Record<string, QueryValue>;
 export class NetworkSecurityClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly backoff: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.backoff = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Expand a path template and attach query parameters. */
   buildUrl(template: string, pathParams: Record<string, string> = {}, query: QueryBag = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${fillPath(template, pathParams)}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + fillPath(template, pathParams));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -620,26 +619,30 @@ export class NetworkSecurityClient {
     return url;
   }
 
+  /**
+   * Execute one request with timeout, retries, abort forwarding and JSON parsing.
+   * `query` keys are sent verbatim; empty values are dropped.
+   */
   private async call<T>(
     method: string,
     template: string,
     pathParams: Record<string, string>,
-    query: Record<string, QueryValue | undefined>,
-    body: unknown,
-    options: RequestOptions
+    query: QueryBag,
+    options: RequestOptions,
+    body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(template, pathParams, { ...query, ...options.query });
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, guard(value, "Invalid CRLF sequence in header value"));
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -649,14 +652,14 @@ export class NetworkSecurityClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.backoff * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
@@ -665,8 +668,8 @@ export class NetworkSecurityClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.backoff * (attempt + 1));
           continue;
         }
         throw error;
@@ -676,18 +679,7 @@ export class NetworkSecurityClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${template}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw lastError instanceof Error ? lastError : new Error(`Request failed: ${method} ${template}`);
   }
 
   /** Adds items to an address group. */
@@ -696,7 +688,7 @@ export class NetworkSecurityClient {
     body: AddAddressGroupItemsRequest,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>("POST", "/v1beta1/{addressGroup}:addItems", { addressGroup }, {}, body, options);
+    return this.call("POST", "/v1beta1/{addressGroup}:addItems", { addressGroup }, {}, options, body);
   }
 
   /** Clones items from one address group to another. */
@@ -705,7 +697,7 @@ export class NetworkSecurityClient {
     body: CloneAddressGroupItemsRequest,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>("POST", "/v1beta1/{addressGroup}:cloneItems", { addressGroup }, {}, body, options);
+    return this.call("POST", "/v1beta1/{addressGroup}:cloneItems", { addressGroup }, {}, options, body);
   }
 
   /** Lists references of an address group. */
@@ -714,14 +706,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListAddressGroupReferencesResponse> {
-    return this.call<ListAddressGroupReferencesResponse>(
-      "GET",
-      "/v1beta1/{addressGroup}:listReferences",
-      { addressGroup },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{addressGroup}:listReferences", { addressGroup }, params, options);
   }
 
   /** Removes items from an address group. */
@@ -730,17 +715,17 @@ export class NetworkSecurityClient {
     body: RemoveAddressGroupItemsRequest,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>("POST", "/v1beta1/{addressGroup}:removeItems", { addressGroup }, {}, body, options);
+    return this.call("POST", "/v1beta1/{addressGroup}:removeItems", { addressGroup }, {}, options, body);
   }
 
   /** Deletes a single URL list. */
   deleteUrlList(name: string, params: { force?: boolean } = {}, options: RequestOptions = {}): Promise<Operation> {
-    return this.call<Operation>("DELETE", "/v1beta1/{name}", { name }, { force: params.force }, undefined, options);
+    return this.call("DELETE", "/v1beta1/{name}", { name }, params, options);
   }
 
   /** Gets details of a single URL list. */
   getUrlList(name: string, options: RequestOptions = {}): Promise<UrlList> {
-    return this.call<UrlList>("GET", "/v1beta1/{name}", { name }, {}, undefined, options);
+    return this.call("GET", "/v1beta1/{name}", { name }, {}, options);
   }
 
   /** Updates the parameters of a single URL list. */
@@ -750,36 +735,22 @@ export class NetworkSecurityClient {
     params: { updateMask?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>("PATCH", "/v1beta1/{name}", { name }, { updateMask: params.updateMask }, body, options);
+    return this.call("PATCH", "/v1beta1/{name}", { name }, params, options, body);
   }
 
   /** Lists information about the supported locations for this service. */
   listLocations(name: string, params: ListParams = {}, options: RequestOptions = {}): Promise<ListLocationsResponse> {
-    return this.call<ListLocationsResponse>(
-      "GET",
-      "/v1beta1/{name}/locations",
-      { name },
-      { filter: params.filter, pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{name}/locations", { name }, params, options);
   }
 
   /** Lists operations that match the specified filter in the request. */
   listOperations(name: string, params: ListParams = {}, options: RequestOptions = {}): Promise<ListOperationsResponse> {
-    return this.call<ListOperationsResponse>(
-      "GET",
-      "/v1beta1/{name}/operations",
-      { name },
-      { filter: params.filter, pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{name}/operations", { name }, params, options);
   }
 
   /** Starts asynchronous cancellation on a long-running operation. */
   cancelOperation(name: string, body: CancelOperationRequest = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.call<Empty>("POST", "/v1beta1/{name}:cancel", { name }, {}, body, options);
+    return this.call("POST", "/v1beta1/{name}:cancel", { name }, {}, options, body);
   }
 
   /** Lists address groups in a given project and location. */
@@ -788,14 +759,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListAddressGroupsResponse> {
-    return this.call<ListAddressGroupsResponse>(
-      "GET",
-      "/v1beta1/{parent}/addressGroups",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/addressGroups", { parent }, params, options);
   }
 
   /** Creates a new address group in a given project and location. */
@@ -805,14 +769,7 @@ export class NetworkSecurityClient {
     params: { addressGroupId?: string; requestId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/addressGroups",
-      { parent },
-      { addressGroupId: params.addressGroupId, requestId: params.requestId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/addressGroups", { parent }, params, options, body);
   }
 
   /** Lists authorization policies in a given project and location. */
@@ -821,14 +778,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListAuthorizationPoliciesResponse> {
-    return this.call<ListAuthorizationPoliciesResponse>(
-      "GET",
-      "/v1beta1/{parent}/authorizationPolicies",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/authorizationPolicies", { parent }, params, options);
   }
 
   /** Creates a new authorization policy in a given project and location. */
@@ -838,14 +788,7 @@ export class NetworkSecurityClient {
     params: { authorizationPolicyId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/authorizationPolicies",
-      { parent },
-      { authorizationPolicyId: params.authorizationPolicyId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/authorizationPolicies", { parent }, params, options, body);
   }
 
   /** Lists client TLS policies in a given project and location. */
@@ -854,14 +797,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListClientTlsPoliciesResponse> {
-    return this.call<ListClientTlsPoliciesResponse>(
-      "GET",
-      "/v1beta1/{parent}/clientTlsPolicies",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/clientTlsPolicies", { parent }, params, options);
   }
 
   /** Creates a new client TLS policy in a given project and location. */
@@ -871,14 +807,7 @@ export class NetworkSecurityClient {
     params: { clientTlsPolicyId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/clientTlsPolicies",
-      { parent },
-      { clientTlsPolicyId: params.clientTlsPolicyId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/clientTlsPolicies", { parent }, params, options, body);
   }
 
   /** Lists firewall endpoint associations in a given project and location. */
@@ -887,14 +816,7 @@ export class NetworkSecurityClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<ListFirewallEndpointAssociationsResponse> {
-    return this.call<ListFirewallEndpointAssociationsResponse>(
-      "GET",
-      "/v1beta1/{parent}/firewallEndpointAssociations",
-      { parent },
-      { filter: params.filter, orderBy: params.orderBy, pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/firewallEndpointAssociations", { parent }, params, options);
   }
 
   /** Creates a new firewall endpoint association in a given project and location. */
@@ -904,14 +826,7 @@ export class NetworkSecurityClient {
     params: { firewallEndpointAssociationId?: string; requestId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/firewallEndpointAssociations",
-      { parent },
-      { firewallEndpointAssociationId: params.firewallEndpointAssociationId, requestId: params.requestId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/firewallEndpointAssociations", { parent }, params, options, body);
   }
 
   /** Lists firewall endpoints in a given project or organization and location. */
@@ -920,14 +835,7 @@ export class NetworkSecurityClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<ListFirewallEndpointsResponse> {
-    return this.call<ListFirewallEndpointsResponse>(
-      "GET",
-      "/v1beta1/{parent}/firewallEndpoints",
-      { parent },
-      { filter: params.filter, orderBy: params.orderBy, pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/firewallEndpoints", { parent }, params, options);
   }
 
   /** Creates a new firewall endpoint in a given project or organization and location. */
@@ -937,14 +845,7 @@ export class NetworkSecurityClient {
     params: { firewallEndpointId?: string; requestId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/firewallEndpoints",
-      { parent },
-      { firewallEndpointId: params.firewallEndpointId, requestId: params.requestId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/firewallEndpoints", { parent }, params, options, body);
   }
 
   /** Lists gateway security policies in a given project and location. */
@@ -953,14 +854,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListGatewaySecurityPoliciesResponse> {
-    return this.call<ListGatewaySecurityPoliciesResponse>(
-      "GET",
-      "/v1beta1/{parent}/gatewaySecurityPolicies",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/gatewaySecurityPolicies", { parent }, params, options);
   }
 
   /** Creates a new gateway security policy in a given project and location. */
@@ -970,14 +864,7 @@ export class NetworkSecurityClient {
     params: { gatewaySecurityPolicyId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/gatewaySecurityPolicies",
-      { parent },
-      { gatewaySecurityPolicyId: params.gatewaySecurityPolicyId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/gatewaySecurityPolicies", { parent }, params, options, body);
   }
 
   /** Lists gateway security policy rules in a given policy. */
@@ -986,14 +873,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListGatewaySecurityPolicyRulesResponse> {
-    return this.call<ListGatewaySecurityPolicyRulesResponse>(
-      "GET",
-      "/v1beta1/{parent}/rules",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/rules", { parent }, params, options);
   }
 
   /** Creates a new gateway security policy rule in a given policy. */
@@ -1003,14 +883,7 @@ export class NetworkSecurityClient {
     params: { gatewaySecurityPolicyRuleId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/rules",
-      { parent },
-      { gatewaySecurityPolicyRuleId: params.gatewaySecurityPolicyRuleId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/rules", { parent }, params, options, body);
   }
 
   /** Lists security profile groups in a given organization and location. */
@@ -1019,14 +892,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListSecurityProfileGroupsResponse> {
-    return this.call<ListSecurityProfileGroupsResponse>(
-      "GET",
-      "/v1beta1/{parent}/securityProfileGroups",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/securityProfileGroups", { parent }, params, options);
   }
 
   /** Creates a new security profile group in a given organization and location. */
@@ -1036,14 +902,7 @@ export class NetworkSecurityClient {
     params: { securityProfileGroupId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/securityProfileGroups",
-      { parent },
-      { securityProfileGroupId: params.securityProfileGroupId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/securityProfileGroups", { parent }, params, options, body);
   }
 
   /** Lists security profiles in a given organization and location. */
@@ -1052,14 +911,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListSecurityProfilesResponse> {
-    return this.call<ListSecurityProfilesResponse>(
-      "GET",
-      "/v1beta1/{parent}/securityProfiles",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/securityProfiles", { parent }, params, options);
   }
 
   /** Creates a new security profile in a given organization and location. */
@@ -1069,14 +921,7 @@ export class NetworkSecurityClient {
     params: { securityProfileId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/securityProfiles",
-      { parent },
-      { securityProfileId: params.securityProfileId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/securityProfiles", { parent }, params, options, body);
   }
 
   /** Lists server TLS policies in a given project and location. */
@@ -1085,14 +930,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListServerTlsPoliciesResponse> {
-    return this.call<ListServerTlsPoliciesResponse>(
-      "GET",
-      "/v1beta1/{parent}/serverTlsPolicies",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/serverTlsPolicies", { parent }, params, options);
   }
 
   /** Creates a new server TLS policy in a given project and location. */
@@ -1102,14 +940,7 @@ export class NetworkSecurityClient {
     params: { serverTlsPolicyId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/serverTlsPolicies",
-      { parent },
-      { serverTlsPolicyId: params.serverTlsPolicyId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/serverTlsPolicies", { parent }, params, options, body);
   }
 
   /** Lists TLS inspection policies in a given project and location. */
@@ -1118,14 +949,7 @@ export class NetworkSecurityClient {
     params: PageParams = {},
     options: RequestOptions = {}
   ): Promise<ListTlsInspectionPoliciesResponse> {
-    return this.call<ListTlsInspectionPoliciesResponse>(
-      "GET",
-      "/v1beta1/{parent}/tlsInspectionPolicies",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/tlsInspectionPolicies", { parent }, params, options);
   }
 
   /** Creates a new TLS inspection policy in a given project and location. */
@@ -1135,26 +959,12 @@ export class NetworkSecurityClient {
     params: { tlsInspectionPolicyId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/tlsInspectionPolicies",
-      { parent },
-      { tlsInspectionPolicyId: params.tlsInspectionPolicyId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/tlsInspectionPolicies", { parent }, params, options, body);
   }
 
   /** Lists URL lists in a given project and location. */
   listUrlLists(parent: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListUrlListsResponse> {
-    return this.call<ListUrlListsResponse>(
-      "GET",
-      "/v1beta1/{parent}/urlLists",
-      { parent },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{parent}/urlLists", { parent }, params, options);
   }
 
   /** Creates a new URL list in a given project and location. */
@@ -1164,14 +974,7 @@ export class NetworkSecurityClient {
     params: { urlListId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.call<Operation>(
-      "POST",
-      "/v1beta1/{parent}/urlLists",
-      { parent },
-      { urlListId: params.urlListId },
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{parent}/urlLists", { parent }, params, options, body);
   }
 
   /** Gets the access control policy for a resource. */
@@ -1180,19 +983,12 @@ export class NetworkSecurityClient {
     params: { requestedPolicyVersion?: number } = {},
     options: RequestOptions = {}
   ): Promise<IamPolicy> {
-    return this.call<IamPolicy>(
-      "GET",
-      "/v1beta1/{resource}:getIamPolicy",
-      { resource },
-      { "options.requestedPolicyVersion": params.requestedPolicyVersion },
-      undefined,
-      options
-    );
+    return this.call("GET", "/v1beta1/{resource}:getIamPolicy", { resource }, { "options.requestedPolicyVersion": params.requestedPolicyVersion }, options);
   }
 
   /** Sets the access control policy on the specified resource. */
   setIamPolicy(resource: string, body: SetIamPolicyRequest, options: RequestOptions = {}): Promise<IamPolicy> {
-    return this.call<IamPolicy>("POST", "/v1beta1/{resource}:setIamPolicy", { resource }, {}, body, options);
+    return this.call("POST", "/v1beta1/{resource}:setIamPolicy", { resource }, {}, options, body);
   }
 
   /** Returns permissions that a caller has on the specified resource. */
@@ -1201,14 +997,7 @@ export class NetworkSecurityClient {
     body: TestIamPermissionsRequest,
     options: RequestOptions = {}
   ): Promise<TestIamPermissionsResponse> {
-    return this.call<TestIamPermissionsResponse>(
-      "POST",
-      "/v1beta1/{resource}:testIamPermissions",
-      { resource },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", "/v1beta1/{resource}:testIamPermissions", { resource }, {}, options, body);
   }
 }
 
