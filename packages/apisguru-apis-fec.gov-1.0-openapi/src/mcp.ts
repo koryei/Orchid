@@ -6,6 +6,7 @@ import {
   type ClientOptions,
   type QueryValue,
 } from "./client";
+import { assertSafeKey, assertSafePathParam, inspectInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,21 +43,37 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-fec.gov-1.0-openapi";
 const SERVER_VERSION = "1.0.0";
 
+/** Hard caps that keep schemas linear-time and payloads bounded. */
+export const MAX_STRING_LENGTH = 512;
+export const MAX_ARRAY_ITEMS = 100;
+
 type QueryBag = Record<string, QueryValue>;
 type PathBag = Record<string, string | number>;
 type Caller = (client: OrchidClient, query: QueryBag, params: PathBag) => Promise<unknown>;
 
-const id = z.string().min(1);
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
+
+/** Bounded string: rejects empty, oversized and control-character payloads. */
+const boundedString = z
+  .string()
+  .min(1)
+  .max(MAX_STRING_LENGTH)
+  .refine((value) => !CONTROL_CHAR.test(value), { message: "Control characters are not allowed" });
+
+/** Bounded array so repeated query parameters cannot exhaust memory. */
+const boundedArray = <T extends z.ZodTypeAny>(inner: T): z.ZodArray<T> => z.array(inner).max(MAX_ARRAY_ITEMS);
+
+const id = boundedString;
 const int32 = z.number().int();
-const multi = <T extends z.ZodTypeAny>(inner: T): z.ZodTypeAny => z.union([inner, z.array(inner)]);
-const dateString = z.string().min(1);
+const multi = <T extends z.ZodTypeAny>(inner: T): z.ZodTypeAny => z.union([inner, boundedArray(inner)]);
+const dateString = boundedString;
 
 /** Query parameters accepted across the OpenFEC surface. */
 const COMMON_QUERY: z.ZodRawShape = {
-  api_key: z.string().min(1).optional(),
+  api_key: boundedString.optional(),
   page: int32.min(1).optional(),
   per_page: int32.min(1).max(100).optional(),
-  sort: multi(z.string()).optional(),
+  sort: multi(boundedString).optional(),
   sort_nulls_last: z.boolean().optional(),
   sort_null_only: z.boolean().optional(),
   sort_hide_null: z.boolean().optional(),
@@ -65,41 +82,41 @@ const COMMON_QUERY: z.ZodRawShape = {
   election_year: multi(int32).optional(),
   candidate_id: multi(id).optional(),
   committee_id: multi(id).optional(),
-  office: z.string().optional(),
-  party: multi(z.string()).optional(),
-  state: multi(z.string()).optional(),
-  district: multi(z.string()).optional(),
+  office: boundedString.optional(),
+  party: multi(boundedString).optional(),
+  state: multi(boundedString).optional(),
+  district: multi(boundedString).optional(),
   min_date: dateString.optional(),
   max_date: dateString.optional(),
-  min_amount: z.string().optional(),
-  max_amount: z.string().optional(),
-  q: multi(z.string()).optional(),
-  year: multi(z.string()).optional(),
+  min_amount: boundedString.optional(),
+  max_amount: boundedString.optional(),
+  q: multi(boundedString).optional(),
+  year: multi(boundedString).optional(),
   report_year: multi(int32).optional(),
-  report_type: multi(z.string()).optional(),
-  form_type: multi(z.string()).optional(),
-  filing_form: multi(z.string()).optional(),
+  report_type: multi(boundedString).optional(),
+  form_type: multi(boundedString).optional(),
+  filing_form: multi(boundedString).optional(),
   is_amended: z.boolean().optional(),
   most_recent: z.boolean().optional(),
-  contributor_name: multi(z.string()).optional(),
-  contributor_state: multi(z.string()).optional(),
-  contributor_employer: multi(z.string()).optional(),
-  contributor_occupation: multi(z.string()).optional(),
-  contributor_city: multi(z.string()).optional(),
-  contributor_zip: multi(z.string()).optional(),
+  contributor_name: multi(boundedString).optional(),
+  contributor_state: multi(boundedString).optional(),
+  contributor_employer: multi(boundedString).optional(),
+  contributor_occupation: multi(boundedString).optional(),
+  contributor_city: multi(boundedString).optional(),
+  contributor_zip: multi(boundedString).optional(),
   two_year_transaction_period: multi(int32).optional(),
-  document_type: multi(z.string()).optional(),
-  amendment_indicator: multi(z.string()).optional(),
-  beginning_image_number: multi(z.string()).optional(),
-  image_number: multi(z.string()).optional(),
-  line_number: z.string().optional(),
+  document_type: multi(boundedString).optional(),
+  amendment_indicator: multi(boundedString).optional(),
+  beginning_image_number: multi(boundedString).optional(),
+  image_number: multi(boundedString).optional(),
+  line_number: boundedString.optional(),
   last_index: int32.optional(),
   last_contribution_receipt_date: dateString.optional(),
-  candidate_office: multi(z.string()).optional(),
-  candidate_office_state: multi(z.string()).optional(),
-  candidate_office_district: multi(z.string()).optional(),
-  support_oppose_indicator: multi(z.string()).optional(),
-  aggregate_by: z.string().optional(),
+  candidate_office: multi(boundedString).optional(),
+  candidate_office_state: multi(boundedString).optional(),
+  candidate_office_district: multi(boundedString).optional(),
+  support_oppose_indicator: multi(boundedString).optional(),
+  aggregate_by: boundedString.optional(),
   size: multi(int32).optional(),
 };
 
@@ -109,7 +126,7 @@ const PATH_PARAMS: Record<string, z.ZodTypeAny> = {
   committee_id: id,
   sub_id: id,
   cycle: int32.positive(),
-  entity_type: z.string().min(1),
+  entity_type: boundedString,
 };
 
 function pathParamNames(path: string): string[] {
@@ -131,7 +148,9 @@ function seg(params: PathBag, name: string): string {
   if (value === undefined) {
     throw new Error(`Missing path parameter: ${name}`);
   }
-  return String(value);
+  const raw = String(value);
+  assertSafePathParam(name, raw);
+  return raw;
 }
 
 function num(params: PathBag, name: string): number {
@@ -259,11 +278,12 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, secrets: readonly (string | undefined)[] = []): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message, secrets);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -275,6 +295,10 @@ async function execute(
   schema: z.ZodTypeAny,
   input: unknown
 ): Promise<McpToolResult> {
+  const hostile = inspectInput(input);
+  if (hostile !== null) {
+    return { content: [{ type: "text", text: hostile }], isError: true };
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(parsed.error);
@@ -283,19 +307,28 @@ async function execute(
   const pathNames = new Set(pathParamNames(path));
   const query: QueryBag = {};
   const params: PathBag = {};
+  const secrets: (string | undefined)[] = [];
   for (const [key, value] of Object.entries(data)) {
+    try {
+      assertSafeKey(key);
+    } catch (error) {
+      return errorResult(error);
+    }
     if (pathNames.has(key)) {
       if (typeof value === "string" || typeof value === "number") {
         params[key] = value;
       }
     } else if (isQueryValue(value)) {
+      if (key === "api_key" && typeof value === "string") {
+        secrets.push(value);
+      }
       query[key] = value;
     }
   }
   try {
     return textResult(await caller(client, query, params));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, secrets);
   }
 }
 

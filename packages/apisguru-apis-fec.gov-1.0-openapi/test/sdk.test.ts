@@ -134,11 +134,11 @@ describe("OrchidClient", () => {
     await expect(client.getLegalSearch({}, { signal: controller.signal })).rejects.toThrow("aborted");
   });
 
-  test("rejects unsupported protocols and CRLF header injection", () => {
+  test("rejects unsupported protocols and CRLF header injection", async () => {
     const client = new OrchidClient({ baseUrl: "ftp://example.test" });
     expect(() => client.buildUrl("/filings/")).toThrow("Unsupported protocol");
     const injected = new OrchidClient({ headers: { "X-Test": "a\r\nb" } });
-    expect(() => injected.getFilings()).toThrow("Invalid CRLF sequence in header value");
+    await expect(injected.getFilings()).rejects.toThrow("Invalid CRLF sequence in header value");
   });
 });
 

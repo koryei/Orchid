@@ -3,7 +3,21 @@
  * (`apisguru-apis-fec.gov-1.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hardened against SSRF origin override, path traversal in path parameters,
+ * prototype pollution via query bags, CRLF/header injection, and auth token
+ * leakage in error messages. Concurrent token refreshes are single-flighted.
  */
+import {
+  assertNoControlChars,
+  assertSafeHeaderName,
+  assertSafeKey,
+  assertSafePathParam,
+  createTokenProvider,
+  redactSecrets,
+  sanitizeHeaderValue,
+  type TokenProvider,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -172,6 +186,10 @@ export interface ClientOptions {
   apiKey?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Static OAuth access token sent as `Authorization: Bearer <token>`. */
+  accessToken?: string;
+  /** Async access-token refresher; concurrent callers share one refresh. */
+  refreshAccessToken?: () => Promise<string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -203,13 +221,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.open.fec.gov/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -230,6 +241,16 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function bodyMessage(body: unknown): string {
+  if (body !== null && typeof body === "object" && "message" in body) {
+    const message = (body as { message?: unknown }).message;
+    if (typeof message === "string" && message.length > 0) {
+      return message.slice(0, 200);
+    }
+  }
+  return "";
+}
+
 /**
  * Typed client for the OpenFEC API.
  *
@@ -245,6 +266,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: TokenProvider | null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -254,24 +276,50 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const staticToken = options.accessToken;
+    const refresh = options.refreshAccessToken;
+    if (refresh !== undefined) {
+      this.tokenProvider = createTokenProvider(refresh);
+    } else if (staticToken !== undefined) {
+      this.tokenProvider = createTokenProvider(() => Promise.resolve(staticToken));
+    } else {
+      this.tokenProvider = null;
+    }
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects credential-bearing base URLs, non-HTTP(S) schemes, prototype
+   * polluting parameter names, control characters and path traversal.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>, pathParams?: Record<string, string | number>): URL {
+    assertNoControlChars(path, "endpoint path");
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new Error("Base URL must not embed credentials");
+    }
     let relative = path.startsWith("/") ? path : `/${path}`;
     for (const [key, value] of Object.entries(pathParams ?? {})) {
-      relative = relative.split(`{${key}}`).join(encodeURIComponent(String(value)));
+      assertSafeKey(key);
+      const raw = String(value);
+      assertSafePathParam(key, raw);
+      relative = relative.split(`{${key}}`).join(encodeURIComponent(raw));
     }
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    const basePath = baseUrl.pathname.endsWith("/") ? baseUrl.pathname : `${baseUrl.pathname}/`;
+    if (!url.pathname.startsWith(basePath)) {
+      throw new Error("Path traversal outside API root blocked");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (Array.isArray(value)) {
         for (const item of value) {
           url.searchParams.append(key, String(item));
@@ -285,7 +333,11 @@ export class OrchidClient {
 
   private withKey(query: Record<string, QueryValue>, apiKey?: string): Record<string, QueryValue> {
     const key = apiKey ?? this.apiKey;
-    return key === undefined ? query : { ...query, api_key: key };
+    if (key === undefined) {
+      return query;
+    }
+    assertNoControlChars(key, "API key");
+    return { ...query, api_key: key };
   }
 
   /** `GET /audit-case/` */
@@ -998,6 +1050,20 @@ export class OrchidClient {
     return this.request<Page>("GET", "/totals/{entity_type}/", this.withKey(query), { entity_type: entityType }, options);
   }
 
+  private async requestHeaders(): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      assertSafeHeaderName(key);
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    if (this.tokenProvider !== null) {
+      const token = await this.tokenProvider.getToken();
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    }
+    headers.set("Accept", "application/json");
+    return headers;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -1014,12 +1080,7 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-
+        const headers = await this.requestHeaders();
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
@@ -1027,11 +1088,19 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401) {
+          this.tokenProvider?.invalidate();
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const detail = bodyMessage(parsed);
+        const message = redactSecrets(
+          `HTTP ${response.status} for ${method} ${path}${detail ? `: ${detail}` : ""}`,
+          [this.apiKey, url.searchParams.get("api_key") ?? undefined]
+        );
+        throw new ApiError(message, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1041,6 +1110,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message, [this.apiKey]));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -1049,7 +1121,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, [this.apiKey]));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
