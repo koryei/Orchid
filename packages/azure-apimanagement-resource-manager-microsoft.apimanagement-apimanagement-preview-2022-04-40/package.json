@@ -1,0 +1,18 @@
+{
+  "name": "@orchid/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2022-04-40",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for Azure API Management global schemas (2022-04-01-preview).",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
