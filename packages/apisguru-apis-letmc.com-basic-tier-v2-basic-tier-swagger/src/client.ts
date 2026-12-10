@@ -12,158 +12,112 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v2/tier2/{shortName}/area/areas", operationId: "listAreas" },
-  { method: "GET", path: "/v2/tier2/{shortName}/area/areas/{areaID}", operationId: "getArea" },
-  { method: "GET", path: "/v2/tier2/{shortName}/branch/branches", operationId: "listBranches" },
-  { method: "GET", path: "/v2/tier2/{shortName}/branch/branches/{branchID}", operationId: "getBranch" },
-  { method: "GET", path: "/v2/tier2/{shortName}/company", operationId: "CompanyController_GetCompany" },
-  { method: "GET", path: "/v2/tier2/{shortName}/county/counties", operationId: "listCounties" },
-  { method: "GET", path: "/v2/tier2/{shortName}/county/counties/{countyID}", operationId: "getCounty" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/county/counties/{countyID}/branches",
-    operationId: "CountyController_GetCountiesBranches",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/diary/allocations", operationId: "listDiaryAllocations" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/diary/allocations/{diaryAllocationID}",
-    operationId: "getDiaryAllocation",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/diary/appointments", operationId: "listDiaryAppointments" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/diary/appointments/{diaryAppointmentID}",
-    operationId: "getDiaryAppointment",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/diary/appointmenttypes", operationId: "listDiaryAppointmentTypes" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/diary/appointmenttypes/{diaryAppointmentTypeID}",
-    operationId: "getDiaryAppointmentType",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/lettings/advertised",
-    operationId: "LettingsController_GetAdvertised",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/lettings/advertisedbetweendates",
-    operationId: "LettingsController_GetAdvertisedBetweenDates",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/lettings/tenancies", operationId: "listTenancies" },
-  { method: "GET", path: "/v2/tier2/{shortName}/lettings/tenancies/{tenancyID}", operationId: "getTenancy" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/lettings/tenancies/{tenancyID}/brochure",
-    operationId: "LettingsController_GetTenancyBrochure",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/photo/photos", operationId: "listPhotos" },
-  { method: "GET", path: "/v2/tier2/{shortName}/photo/photos/{photoID}", operationId: "getPhoto" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/photos/photo/{photoID}/download",
-    operationId: "PhotoController_GetPhotoDownload",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/property/properties", operationId: "listProperties" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/properties/{propertyID}",
-    operationId: "getProperty",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/properties/{propertyID}/facilities",
-    operationId: "PropertyController_GetPropertiesFacilities",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/properties/{propertyID}/photos",
-    operationId: "PropertyController_GetPropertiesPhotos",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/properties/{propertyID}/rooms",
-    operationId: "PropertyController_GetPropertiesRooms",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/properties/{propertyID}/tenancies",
-    operationId: "PropertyController_GetPropertiesTenancies",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eer",
-    operationId: "PropertyController_GetPropertyEERDownload",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eir",
-    operationId: "PropertyController_GetPropertyEIRDownload",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/advertisedsales",
-    operationId: "SalesController_GetAdvertisedSales",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/reports/eer/{salesInstructionID}",
-    operationId: "SalesController_GetEER",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/reports/eir/{salesInstructionID}",
-    operationId: "SalesController_GetEIR",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/sales/salesfeaturetypes", operationId: "listSalesFeatureTypes" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesfeaturetypes/{salesFeatureTypeID}",
-    operationId: "getSalesFeatureType",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/sales/salesinstructions", operationId: "listSalesInstructions" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}",
-    operationId: "getSalesInstruction",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/features",
-    operationId: "SalesController_GetSalesInstructionsFeatures",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/floorplans",
-    operationId: "SalesController_GetSalesInstructionsFloorPlans",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/photos",
-    operationId: "SalesController_GetSalesInstructionsPhotos",
-  },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/rooms",
-    operationId: "SalesController_GetSalesInstructionsRooms",
-  },
-  { method: "GET", path: "/v2/tier2/{shortName}/staff/staff", operationId: "listStaff" },
-  { method: "GET", path: "/v2/tier2/{shortName}/staff/staff/{applicationStaffID}", operationId: "getStaffMember" },
-  {
-    method: "GET",
-    path: "/v2/tier2/{shortName}/viewing/bookings",
-    operationId: "ViewingController_GetBookings",
-  },
-  {
-    method: "POST",
-    path: "/v2/tier2/{shortName}/viewing/bookings",
-    operationId: "ViewingController_MakeBooking",
-  },
+/** Shared path prefix of every operation in the OpenAPI document. */
+const V = "/v2/tier2/{shortName}";
+
+/** Compact route table: every OpenAPI path template exactly once. */
+const R = {
+  areas: `${V}/area/areas`,
+  area: `${V}/area/areas/{areaID}`,
+  branches: `${V}/branch/branches`,
+  branch: `${V}/branch/branches/{branchID}`,
+  company: `${V}/company`,
+  counties: `${V}/county/counties`,
+  county: `${V}/county/counties/{countyID}`,
+  countyBranches: `${V}/county/counties/{countyID}/branches`,
+  allocations: `${V}/diary/allocations`,
+  allocation: `${V}/diary/allocations/{diaryAllocationID}`,
+  appointments: `${V}/diary/appointments`,
+  appointment: `${V}/diary/appointments/{diaryAppointmentID}`,
+  appointmentTypes: `${V}/diary/appointmenttypes`,
+  appointmentType: `${V}/diary/appointmenttypes/{diaryAppointmentTypeID}`,
+  advertised: `${V}/lettings/advertised`,
+  advertisedDates: `${V}/lettings/advertisedbetweendates`,
+  tenancies: `${V}/lettings/tenancies`,
+  tenancy: `${V}/lettings/tenancies/{tenancyID}`,
+  tenancyBrochure: `${V}/lettings/tenancies/{tenancyID}/brochure`,
+  photos: `${V}/photo/photos`,
+  photo: `${V}/photo/photos/{photoID}`,
+  photoDownload: `${V}/photos/photo/{photoID}/download`,
+  properties: `${V}/property/properties`,
+  property: `${V}/property/properties/{propertyID}`,
+  propertyFacilities: `${V}/property/properties/{propertyID}/facilities`,
+  propertyPhotos: `${V}/property/properties/{propertyID}/photos`,
+  propertyRooms: `${V}/property/properties/{propertyID}/rooms`,
+  propertyTenancies: `${V}/property/properties/{propertyID}/tenancies`,
+  propertyEer: `${V}/property/structures/{propertyStructureID}/reports/eer`,
+  propertyEir: `${V}/property/structures/{propertyStructureID}/reports/eir`,
+  advertisedSales: `${V}/sales/advertisedsales`,
+  salesEer: `${V}/sales/reports/eer/{salesInstructionID}`,
+  salesEir: `${V}/sales/reports/eir/{salesInstructionID}`,
+  salesFeatureTypes: `${V}/sales/salesfeaturetypes`,
+  salesFeatureType: `${V}/sales/salesfeaturetypes/{salesFeatureTypeID}`,
+  salesInstructions: `${V}/sales/salesinstructions`,
+  salesInstruction: `${V}/sales/salesinstructions/{salesInstructionID}`,
+  salesFeatures: `${V}/sales/salesinstructions/{salesInstructionID}/features`,
+  salesFloorPlans: `${V}/sales/salesinstructions/{salesInstructionID}/floorplans`,
+  salesPhotos: `${V}/sales/salesinstructions/{salesInstructionID}/photos`,
+  salesRooms: `${V}/sales/salesinstructions/{salesInstructionID}/rooms`,
+  staff: `${V}/staff/staff`,
+  staffMember: `${V}/staff/staff/{applicationStaffID}`,
+  bookings: `${V}/viewing/bookings`,
+};
+
+/** `[HTTP method, route key, operation id]` for 100% of the OpenAPI operations. */
+const ROUTES: readonly (readonly [string, keyof typeof R, string])[] = [
+  ["GET", "areas", "listAreas"],
+  ["GET", "area", "getArea"],
+  ["GET", "branches", "listBranches"],
+  ["GET", "branch", "getBranch"],
+  ["GET", "company", "getCompany"],
+  ["GET", "counties", "listCounties"],
+  ["GET", "county", "getCounty"],
+  ["GET", "countyBranches", "getCountyBranches"],
+  ["GET", "allocations", "listDiaryAllocations"],
+  ["GET", "allocation", "getDiaryAllocation"],
+  ["GET", "appointments", "listDiaryAppointments"],
+  ["GET", "appointment", "getDiaryAppointment"],
+  ["GET", "appointmentTypes", "listDiaryAppointmentTypes"],
+  ["GET", "appointmentType", "getDiaryAppointmentType"],
+  ["GET", "advertised", "getAdvertisedTenancies"],
+  ["GET", "advertisedDates", "getAdvertisedTenanciesBetweenDates"],
+  ["GET", "tenancies", "listTenancies"],
+  ["GET", "tenancy", "getTenancy"],
+  ["GET", "tenancyBrochure", "getTenancyBrochure"],
+  ["GET", "photos", "listPhotos"],
+  ["GET", "photo", "getPhoto"],
+  ["GET", "photoDownload", "getPhotoDownload"],
+  ["GET", "properties", "listProperties"],
+  ["GET", "property", "getProperty"],
+  ["GET", "propertyFacilities", "getPropertyFacilities"],
+  ["GET", "propertyPhotos", "getPropertyPhotos"],
+  ["GET", "propertyRooms", "getPropertyRooms"],
+  ["GET", "propertyTenancies", "getPropertyTenancies"],
+  ["GET", "propertyEer", "getPropertyEerReport"],
+  ["GET", "propertyEir", "getPropertyEirReport"],
+  ["GET", "advertisedSales", "getAdvertisedSales"],
+  ["GET", "salesEer", "getSalesEerReport"],
+  ["GET", "salesEir", "getSalesEirReport"],
+  ["GET", "salesFeatureTypes", "listSalesFeatureTypes"],
+  ["GET", "salesFeatureType", "getSalesFeatureType"],
+  ["GET", "salesInstructions", "listSalesInstructions"],
+  ["GET", "salesInstruction", "getSalesInstruction"],
+  ["GET", "salesFeatures", "getSalesInstructionFeatures"],
+  ["GET", "salesFloorPlans", "getSalesInstructionFloorPlans"],
+  ["GET", "salesPhotos", "getSalesInstructionPhotos"],
+  ["GET", "salesRooms", "getSalesInstructionRooms"],
+  ["GET", "staff", "listStaff"],
+  ["GET", "staffMember", "getStaffMember"],
+  ["GET", "bookings", "getViewingBookings"],
+  ["POST", "bookings", "makeViewingBooking"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, route, operationId]) => ({
+  method,
+  path: R[route],
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -213,6 +167,19 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Parameters shared by every collection endpoint. */
+export interface CollectionParams extends Paging {
+  readonly shortName: string;
+}
+
+/** Parameters for single-entity lookups. */
+export interface EntityParams {
+  readonly shortName: string;
+}
+
+/** Options accepted by every generated SDK method. */
+export interface CallOptions extends RequestOptions {}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -227,23 +194,39 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://live-api.letmc.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match: string, key: string): string => {
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter "${key}" for ${template}`);
-    }
-    return encodeURIComponent(value);
-  });
+/** 429 plus the transient 502/503/504 gateway family. */
+function retryable(status: number): boolean {
+  return status === 429 || (status > 501 && status < 505);
 }
 
-function sanitizeHeaderValue(value: string): string {
+/** Reject header values that could smuggle a second header (CRLF injection). */
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Expand `{name}` placeholders and split the remaining parameters into the query. */
+function fill(template: string, params: object): [string, Record<string, unknown>] {
+  const entries = Object.entries(params);
+  const used = new Set<string>();
+  const path = template.replace(/\{(\w+)\}/g, (_placeholder, name: string) => {
+    const value = entries.find(([key]) => key === name)?.[1];
+    if (value === undefined || value === "") {
+      throw new Error(`Missing path parameter "${name}" for ${template}`);
+    }
+    used.add(name);
+    return encodeURIComponent(String(value));
+  });
+  const query: Record<string, unknown> = {};
+  for (const [key, value] of entries) {
+    if (!used.has(key)) {
+      query[key] = value;
+    }
+  }
+  return [path, query];
 }
 
 function sleep(ms: number): Promise<void> {
@@ -253,9 +236,6 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
   try {
     return JSON.parse(text);
   } catch {
@@ -282,31 +262,66 @@ function appendQuery(url: URL, key: string, value: unknown): void {
   }
 }
 
-/** Parameters shared by every collection endpoint. */
-export interface CollectionParams extends Paging {
-  readonly shortName: string;
+/** Search filters shared by the advertised lettings endpoints. */
+export interface AdvertisedFilters extends EntityParams, Paging {
+  readonly branchID: string;
+  readonly areaID?: string;
+  readonly rentMinimum?: number;
+  readonly rentMaximum?: number;
+  readonly maximumTenants?: number;
+  readonly wantSharedProperties?: boolean;
+  readonly wantStudentProperties?: boolean;
 }
 
-/** Parameters for single-entity lookups. */
-export interface EntityParams {
-  readonly shortName: string;
+/** Parameters for the advertised lettings search between two dates. */
+export interface AdvertisedBetweenDatesParams extends AdvertisedFilters {
+  readonly rangeStartDate: string;
+  readonly rangeEndDate: string;
 }
 
-/** Options accepted by every generated SDK method. */
-export interface CallOptions extends RequestOptions {}
+/** Parameters for the advertised sales search. */
+export interface AdvertisedSalesParams extends EntityParams, Paging {
+  readonly branchID: string;
+  readonly onlyDevelopement: boolean;
+  readonly onlyInvestements: boolean;
+  readonly minimumPrice?: number;
+  readonly maximumPrice?: number;
+  readonly minimumBeds?: number;
+  readonly minimumBathrooms?: number;
+  readonly minimumEnsuites?: number;
+  readonly minimumToilets?: number;
+  readonly minimumReception?: number;
+}
+
+/** Parameters for booking a viewing appointment. */
+export interface MakeViewingBookingParams extends EntityParams {
+  readonly forename: string;
+  readonly surname: string;
+  readonly mobilePhone: string;
+  readonly emailAddress: string;
+  readonly propertyIDsToView: readonly string[];
+  readonly wantRoomInSharedProperty?: boolean;
+  readonly alertMinRent?: number;
+  readonly alertMaxRent?: number;
+  readonly alertNumberOfBeds?: number;
+  readonly alertAreaID?: string;
+  readonly alertTenantType?: string;
+  readonly subscribeToEmailAlerts?: boolean;
+  readonly subscribeToSMSAlerts?: boolean;
+}
 
 /**
  * Typed client for the LetMC Api V2, Basic (Tier 2).
  *
  * @example
  * const client = new OrchidClient({ apiKey: process.env.LETMC_API_KEY });
- * const company = await client.getCompany({ shortName: "acme" });
+ * const areas = await client.listAreas({ shortName: "acme", offset: 0, count: 25 });
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
-  private readonly authorization: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly apiKey?: string;
+  private readonly authorization?: string;
+  private readonly extra: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -315,11 +330,11 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiKey = options.apiKey;
-    const hasBasic = options.username !== undefined && options.password !== undefined;
-    this.authorization = hasBasic
-      ? `Basic ${btoa(`${options.username ?? ""}:${options.password ?? ""}`)}`
-      : undefined;
-    this.headers = options.headers ?? {};
+    this.authorization =
+      options.username !== undefined && options.password !== undefined
+        ? `Basic ${btoa(`${options.username}:${options.password}`)}`
+        : undefined;
+    this.extra = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -328,9 +343,8 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Record<string, unknown> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -343,615 +357,321 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /v2/tier2/{shortName}/area/areas` — a collection of all the areas for a company. */
-  async listAreas(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/area/areas", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/area/areas` */
+  listAreas(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.areas, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/area/areas/{areaID}` — a specific area by Object ID. */
-  async getArea(params: EntityParams & { areaID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/area/areas/{areaID}", {
-      shortName: params.shortName,
-      areaID: params.areaID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/area/areas/{areaID}` */
+  getArea(params: EntityParams & { areaID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.area, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/branch/branches` — all branches defined for a company. */
-  async listBranches(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/branch/branches", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/branch/branches` */
+  listBranches(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.branches, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/branch/branches/{branchID}` — a specific branch by Object ID. */
-  async getBranch(params: EntityParams & { branchID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/branch/branches/{branchID}", {
-      shortName: params.shortName,
-      branchID: params.branchID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/branch/branches/{branchID}` */
+  getBranch(params: EntityParams & { branchID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.branch, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/company` — information about a specific company. */
-  async getCompany(params: EntityParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/company", { shortName: params.shortName }), {}, options);
+  /** `GET /v2/tier2/{shortName}/company` */
+  getCompany(params: EntityParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.company, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/county/counties` — all counties available for a company. */
-  async listCounties(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/county/counties", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/county/counties` */
+  listCounties(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.counties, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/county/counties/{countyID}` — a specific county by Object ID. */
-  async getCounty(params: EntityParams & { countyID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/county/counties/{countyID}", {
-      shortName: params.shortName,
-      countyID: params.countyID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/county/counties/{countyID}` */
+  getCounty(params: EntityParams & { countyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.county, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/county/counties/{countyID}/branches` — branches managing a county. */
-  async getCountyBranches(
-    params: EntityParams & { countyID: string } & Paging,
-    options: CallOptions = {}
-  ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/county/counties/{countyID}/branches", {
-        shortName: params.shortName,
-        countyID: params.countyID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/county/counties/{countyID}/branches` */
+  getCountyBranches(params: EntityParams & Paging & { countyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.countyBranches, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/allocations` — all diary allocations. */
-  async listDiaryAllocations(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/diary/allocations", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/diary/allocations` */
+  listDiaryAllocations(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.allocations, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/allocations/{diaryAllocationID}` — a diary allocation by Object ID. */
-  async getDiaryAllocation(
+  /** `GET /v2/tier2/{shortName}/diary/allocations/{diaryAllocationID}` */
+  getDiaryAllocation(
     params: EntityParams & { diaryAllocationID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/diary/allocations/{diaryAllocationID}", {
-      shortName: params.shortName,
-      diaryAllocationID: params.diaryAllocationID,
-    }), {}, options);
+    return this.op("GET", R.allocation, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/appointments` — all diary appointments. */
-  async listDiaryAppointments(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/diary/appointments", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/diary/appointments` */
+  listDiaryAppointments(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.appointments, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/appointments/{diaryAppointmentID}` — a diary appointment by Object ID. */
-  async getDiaryAppointment(
+  /** `GET /v2/tier2/{shortName}/diary/appointments/{diaryAppointmentID}` */
+  getDiaryAppointment(
     params: EntityParams & { diaryAppointmentID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/diary/appointments/{diaryAppointmentID}", {
-      shortName: params.shortName,
-      diaryAppointmentID: params.diaryAppointmentID,
-    }), {}, options);
+    return this.op("GET", R.appointment, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/appointmenttypes` — all diary appointment types. */
-  async listDiaryAppointmentTypes(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/diary/appointmenttypes", { shortName: params.shortName }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/diary/appointmenttypes` */
+  listDiaryAppointmentTypes(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.appointmentTypes, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/diary/appointmenttypes/{diaryAppointmentTypeID}` — an appointment type by Object ID. */
-  async getDiaryAppointmentType(
+  /** `GET /v2/tier2/{shortName}/diary/appointmenttypes/{diaryAppointmentTypeID}` */
+  getDiaryAppointmentType(
     params: EntityParams & { diaryAppointmentTypeID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/diary/appointmenttypes/{diaryAppointmentTypeID}", {
-      shortName: params.shortName,
-      diaryAppointmentTypeID: params.diaryAppointmentTypeID,
-    }), {}, options);
+    return this.op("GET", R.appointmentType, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/lettings/advertised` — search lettings properties by criteria. */
-  async getAdvertisedTenancies(
-    params: EntityParams & Paging & {
-      branchID: string;
-      areaID?: string;
-      rentMinimum?: number;
-      rentMaximum?: number;
-      maximumTenants?: number;
-      wantSharedProperties?: boolean;
-      wantStudentProperties?: boolean;
-    },
+  /** `GET /v2/tier2/{shortName}/lettings/advertised` */
+  getAdvertisedTenancies(params: AdvertisedFilters, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.advertised, params, undefined, options);
+  }
+
+  /** `GET /v2/tier2/{shortName}/lettings/advertisedbetweendates` */
+  getAdvertisedTenanciesBetweenDates(
+    params: AdvertisedBetweenDatesParams,
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/lettings/advertised", { shortName: params.shortName }),
-      {
-        branchID: params.branchID,
-        offset: params.offset,
-        count: params.count,
-        areaID: params.areaID,
-        rentMinimum: params.rentMinimum,
-        rentMaximum: params.rentMaximum,
-        maximumTenants: params.maximumTenants,
-        wantSharedProperties: params.wantSharedProperties,
-        wantStudentProperties: params.wantStudentProperties,
-      },
-      options
-    );
+    return this.op("GET", R.advertisedDates, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/lettings/advertisedbetweendates` — search lettings by criteria and dates. */
-  async getAdvertisedTenanciesBetweenDates(
-    params: EntityParams & Paging & {
-      branchID: string;
-      rangeStartDate: string;
-      rangeEndDate: string;
-      areaID?: string;
-      rentMinimum?: number;
-      rentMaximum?: number;
-      maximumTenants?: number;
-      wantSharedProperties?: boolean;
-      wantStudentProperties?: boolean;
-    },
-    options: CallOptions = {}
-  ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/lettings/advertisedbetweendates", { shortName: params.shortName }),
-      {
-        branchID: params.branchID,
-        offset: params.offset,
-        count: params.count,
-        rangeStartDate: params.rangeStartDate,
-        rangeEndDate: params.rangeEndDate,
-        areaID: params.areaID,
-        rentMinimum: params.rentMinimum,
-        rentMaximum: params.rentMaximum,
-        maximumTenants: params.maximumTenants,
-        wantSharedProperties: params.wantSharedProperties,
-        wantStudentProperties: params.wantStudentProperties,
-      },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/lettings/tenancies` */
+  listTenancies(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.tenancies, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/lettings/tenancies` — all the company's tenancies. */
-  async listTenancies(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/lettings/tenancies", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/lettings/tenancies/{tenancyID}` */
+  getTenancy(params: EntityParams & { tenancyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.tenancy, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/lettings/tenancies/{tenancyID}` — a tenancy by Object ID. */
-  async getTenancy(params: EntityParams & { tenancyID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/lettings/tenancies/{tenancyID}", {
-      shortName: params.shortName,
-      tenancyID: params.tenancyID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/lettings/tenancies/{tenancyID}/brochure` */
+  getTenancyBrochure(params: EntityParams & { tenancyID: string }, options: CallOptions = {}): Promise<DownloadResult> {
+    return this.raw(R.tenancyBrochure, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/lettings/tenancies/{tenancyID}/brochure` — brochure download. */
-  async getTenancyBrochure(
-    params: EntityParams & { tenancyID: string },
-    options: CallOptions = {}
-  ): Promise<DownloadResult> {
-    return this.requestRaw("GET", fillPath("/v2/tier2/{shortName}/lettings/tenancies/{tenancyID}/brochure", {
-      shortName: params.shortName,
-      tenancyID: params.tenancyID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/photo/photos` */
+  listPhotos(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.photos, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/photo/photos` — all photos in the company. */
-  async listPhotos(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/photo/photos", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/photo/photos/{photoID}` */
+  getPhoto(params: EntityParams & { photoID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.photo, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/photo/photos/{photoID}` — a photo by Object ID. */
-  async getPhoto(params: EntityParams & { photoID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/photo/photos/{photoID}", {
-      shortName: params.shortName,
-      photoID: params.photoID,
-    }), {}, options);
-  }
-
-  /** `GET /v2/tier2/{shortName}/photos/photo/{photoID}/download` — photo binary download. */
-  async getPhotoDownload(
+  /** `GET /v2/tier2/{shortName}/photos/photo/{photoID}/download` */
+  getPhotoDownload(
     params: EntityParams & { photoID: string; width?: number; height?: number },
     options: CallOptions = {}
   ): Promise<DownloadResult> {
-    return this.requestRaw("GET", fillPath("/v2/tier2/{shortName}/photos/photo/{photoID}/download", {
-      shortName: params.shortName,
-      photoID: params.photoID,
-    }), { width: params.width, height: params.height }, options);
+    return this.raw(R.photoDownload, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/properties` — all properties within a company. */
-  async listProperties(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/property/properties", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/property/properties` */
+  listProperties(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.properties, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}` — a property by Object ID. */
-  async getProperty(params: EntityParams & { propertyID: string }, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/property/properties/{propertyID}", {
-      shortName: params.shortName,
-      propertyID: params.propertyID,
-    }), {}, options);
+  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}` */
+  getProperty(params: EntityParams & { propertyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.property, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/facilities` — facilities of a structure. */
-  async getPropertyFacilities(
-    params: EntityParams & { propertyID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/facilities` */
+  getPropertyFacilities(
+    params: EntityParams & Paging & { propertyID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/properties/{propertyID}/facilities", {
-        shortName: params.shortName,
-        propertyID: params.propertyID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.propertyFacilities, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/photos` — photos of a structure. */
-  async getPropertyPhotos(
-    params: EntityParams & { propertyID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/photos` */
+  getPropertyPhotos(params: EntityParams & Paging & { propertyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.propertyPhotos, params, undefined, options);
+  }
+
+  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/rooms` */
+  getPropertyRooms(params: EntityParams & Paging & { propertyID: string }, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.propertyRooms, params, undefined, options);
+  }
+
+  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/tenancies` */
+  getPropertyTenancies(
+    params: EntityParams & Paging & { propertyID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/properties/{propertyID}/photos", {
-        shortName: params.shortName,
-        propertyID: params.propertyID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.propertyTenancies, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/rooms` — rooms of a structure. */
-  async getPropertyRooms(
-    params: EntityParams & { propertyID: string } & Paging,
-    options: CallOptions = {}
-  ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/properties/{propertyID}/rooms", {
-        shortName: params.shortName,
-        propertyID: params.propertyID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
-  }
-
-  /** `GET /v2/tier2/{shortName}/property/properties/{propertyID}/tenancies` — tenancies of a structure. */
-  async getPropertyTenancies(
-    params: EntityParams & { propertyID: string } & Paging,
-    options: CallOptions = {}
-  ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/properties/{propertyID}/tenancies", {
-        shortName: params.shortName,
-        propertyID: params.propertyID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
-  }
-
-  /** `GET /v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eer` — EER graph download. */
-  async getPropertyEerReport(
+  /** `GET /v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eer` */
+  getPropertyEerReport(
     params: EntityParams & { propertyStructureID: string },
     options: CallOptions = {}
   ): Promise<DownloadResult> {
-    return this.requestRaw(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eer", {
-        shortName: params.shortName,
-        propertyStructureID: params.propertyStructureID,
-      }),
-      {},
-      options
-    );
+    return this.raw(R.propertyEer, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eir` — EIR graph download. */
-  async getPropertyEirReport(
+  /** `GET /v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eir` */
+  getPropertyEirReport(
     params: EntityParams & { propertyStructureID: string },
     options: CallOptions = {}
   ): Promise<DownloadResult> {
-    return this.requestRaw(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/property/structures/{propertyStructureID}/reports/eir", {
-        shortName: params.shortName,
-        propertyStructureID: params.propertyStructureID,
-      }),
-      {},
-      options
-    );
+    return this.raw(R.propertyEir, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/advertisedsales` — search advertised sales properties. */
-  async getAdvertisedSales(
-    params: EntityParams & Paging & {
-      branchID: string;
-      onlyDevelopement: boolean;
-      onlyInvestements: boolean;
-      minimumPrice?: number;
-      maximumPrice?: number;
-      minimumBeds?: number;
-      minimumBathrooms?: number;
-      minimumEnsuites?: number;
-      minimumToilets?: number;
-      minimumReception?: number;
-    },
-    options: CallOptions = {}
-  ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/advertisedsales", { shortName: params.shortName }),
-      {
-        branchID: params.branchID,
-        offset: params.offset,
-        count: params.count,
-        onlyDevelopement: params.onlyDevelopement,
-        onlyInvestements: params.onlyInvestements,
-        minimumPrice: params.minimumPrice,
-        maximumPrice: params.maximumPrice,
-        minimumBeds: params.minimumBeds,
-        minimumBathrooms: params.minimumBathrooms,
-        minimumEnsuites: params.minimumEnsuites,
-        minimumToilets: params.minimumToilets,
-        minimumReception: params.minimumReception,
-      },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/sales/advertisedsales` */
+  getAdvertisedSales(params: AdvertisedSalesParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.advertisedSales, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/reports/eer/{salesInstructionID}` — sales EER graph download. */
-  async getSalesEerReport(
+  /** `GET /v2/tier2/{shortName}/sales/reports/eer/{salesInstructionID}` */
+  getSalesEerReport(
     params: EntityParams & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<DownloadResult> {
-    return this.requestRaw("GET", fillPath("/v2/tier2/{shortName}/sales/reports/eer/{salesInstructionID}", {
-      shortName: params.shortName,
-      salesInstructionID: params.salesInstructionID,
-    }), {}, options);
+    return this.raw(R.salesEer, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/reports/eir/{salesInstructionID}` — sales EIR graph download. */
-  async getSalesEirReport(
+  /** `GET /v2/tier2/{shortName}/sales/reports/eir/{salesInstructionID}` */
+  getSalesEirReport(
     params: EntityParams & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<DownloadResult> {
-    return this.requestRaw("GET", fillPath("/v2/tier2/{shortName}/sales/reports/eir/{salesInstructionID}", {
-      shortName: params.shortName,
-      salesInstructionID: params.salesInstructionID,
-    }), {}, options);
+    return this.raw(R.salesEir, params, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesfeaturetypes` — all sales feature types. */
-  async listSalesFeatureTypes(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesfeaturetypes", { shortName: params.shortName }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/sales/salesfeaturetypes` */
+  listSalesFeatureTypes(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.salesFeatureTypes, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesfeaturetypes/{salesFeatureTypeID}` — a feature type by Object ID. */
-  async getSalesFeatureType(
+  /** `GET /v2/tier2/{shortName}/sales/salesfeaturetypes/{salesFeatureTypeID}` */
+  getSalesFeatureType(
     params: EntityParams & { salesFeatureTypeID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/sales/salesfeaturetypes/{salesFeatureTypeID}", {
-      shortName: params.shortName,
-      salesFeatureTypeID: params.salesFeatureTypeID,
-    }), {}, options);
+    return this.op("GET", R.salesFeatureType, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions` — all sales instructions. */
-  async listSalesInstructions(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesinstructions", { shortName: params.shortName }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions` */
+  listSalesInstructions(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.salesInstructions, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}` — a sales instruction by Object ID. */
-  async getSalesInstruction(
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}` */
+  getSalesInstruction(
     params: EntityParams & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}", {
-      shortName: params.shortName,
-      salesInstructionID: params.salesInstructionID,
-    }), {}, options);
+    return this.op("GET", R.salesInstruction, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/features` — instruction features. */
-  async getSalesInstructionFeatures(
-    params: EntityParams & { salesInstructionID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/features` */
+  getSalesInstructionFeatures(
+    params: EntityParams & Paging & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/features", {
-        shortName: params.shortName,
-        salesInstructionID: params.salesInstructionID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.salesFeatures, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/floorplans` — instruction floor plans. */
-  async getSalesInstructionFloorPlans(
-    params: EntityParams & { salesInstructionID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/floorplans` */
+  getSalesInstructionFloorPlans(
+    params: EntityParams & Paging & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/floorplans", {
-        shortName: params.shortName,
-        salesInstructionID: params.salesInstructionID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.salesFloorPlans, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/photos` — instruction photos. */
-  async getSalesInstructionPhotos(
-    params: EntityParams & { salesInstructionID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/photos` */
+  getSalesInstructionPhotos(
+    params: EntityParams & Paging & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/photos", {
-        shortName: params.shortName,
-        salesInstructionID: params.salesInstructionID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.salesPhotos, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/rooms` — instruction rooms. */
-  async getSalesInstructionRooms(
-    params: EntityParams & { salesInstructionID: string } & Paging,
+  /** `GET /v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/rooms` */
+  getSalesInstructionRooms(
+    params: EntityParams & Paging & { salesInstructionID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      fillPath("/v2/tier2/{shortName}/sales/salesinstructions/{salesInstructionID}/rooms", {
-        shortName: params.shortName,
-        salesInstructionID: params.salesInstructionID,
-      }),
-      { offset: params.offset, count: params.count },
-      options
-    );
+    return this.op("GET", R.salesRooms, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/staff/staff` — all staff members of a company. */
-  async listStaff(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/staff/staff", { shortName: params.shortName }), {
-      offset: params.offset,
-      count: params.count,
-    }, options);
+  /** `GET /v2/tier2/{shortName}/staff/staff` */
+  listStaff(params: CollectionParams, options: CallOptions = {}): Promise<unknown> {
+    return this.op("GET", R.staff, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/staff/staff/{applicationStaffID}` — a staff member by Object ID. */
-  async getStaffMember(
+  /** `GET /v2/tier2/{shortName}/staff/staff/{applicationStaffID}` */
+  getStaffMember(
     params: EntityParams & { applicationStaffID: string },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/staff/staff/{applicationStaffID}", {
-      shortName: params.shortName,
-      applicationStaffID: params.applicationStaffID,
-    }), {}, options);
+    return this.op("GET", R.staffMember, params, undefined, options);
   }
 
-  /** `GET /v2/tier2/{shortName}/viewing/bookings` — available viewing slots for properties. */
-  async getViewingBookings(
+  /** `GET /v2/tier2/{shortName}/viewing/bookings` */
+  getViewingBookings(
     params: EntityParams & { preferredDate: string; propertyIDsToView: readonly string[] },
     options: CallOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", fillPath("/v2/tier2/{shortName}/viewing/bookings", { shortName: params.shortName }), {
-      preferredDate: params.preferredDate,
-      propertyIDsToView: params.propertyIDsToView,
-    }, options);
+    return this.op("GET", R.bookings, params, undefined, options);
   }
 
-  /** `POST /v2/tier2/{shortName}/viewing/bookings` — book a viewing appointment. */
-  async makeViewingBooking(
-    params: EntityParams & {
-      forename: string;
-      surname: string;
-      mobilePhone: string;
-      emailAddress: string;
-      propertyIDsToView: readonly string[];
-      wantRoomInSharedProperty?: boolean;
-      alertMinRent?: number;
-      alertMaxRent?: number;
-      alertNumberOfBeds?: number;
-      alertAreaID?: string;
-      alertTenantType?: string;
-      subscribeToEmailAlerts?: boolean;
-      subscribeToSMSAlerts?: boolean;
-    },
+  /** `POST /v2/tier2/{shortName}/viewing/bookings` */
+  makeViewingBooking(
+    params: MakeViewingBookingParams,
     body: Record<string, unknown>,
     options: CallOptions = {}
   ): Promise<boolean> {
-    return this.request<boolean>(
-      "POST",
-      fillPath("/v2/tier2/{shortName}/viewing/bookings", { shortName: params.shortName }),
-      {
-        forename: params.forename,
-        surname: params.surname,
-        mobilePhone: params.mobilePhone,
-        emailAddress: params.emailAddress,
-        propertyIDsToView: params.propertyIDsToView,
-        wantRoomInSharedProperty: params.wantRoomInSharedProperty,
-        alertMinRent: params.alertMinRent,
-        alertMaxRent: params.alertMaxRent,
-        alertNumberOfBeds: params.alertNumberOfBeds,
-        alertAreaID: params.alertAreaID,
-        alertTenantType: params.alertTenantType,
-        subscribeToEmailAlerts: params.subscribeToEmailAlerts,
-        subscribeToSMSAlerts: params.subscribeToSMSAlerts,
-      },
-      options,
-      body
-    );
+    return this.op<boolean>("POST", R.bookings, params, body, options);
   }
 
-  private async request<T>(
+  /** Expand a route template synchronously, then execute the operation. */
+  private op<T>(
+    method: string,
+    template: string,
+    params: object,
+    body: unknown,
+    options: CallOptions
+  ): Promise<T> {
+    const [path, query] = fill(template, params);
+    return this.json<T>(method, path, query, body, options);
+  }
+
+  /** Expand a download route template synchronously, then stream the payload. */
+  private raw(template: string, params: object, options: CallOptions): Promise<DownloadResult> {
+    const [path, query] = fill(template, params);
+    return this.download(path, query, options);
+  }
+
+  private async json<T>(
     method: string,
     path: string,
     query: Record<string, unknown>,
-    options: CallOptions,
-    body?: unknown
+    body: unknown,
+    options: CallOptions
   ): Promise<T> {
-    const response = await this.send(method, path, query, options, body);
+    const response = await this.exec(method, path, query, body, options);
     const text = await response.text();
     if (text.length === 0) {
-      return undefined as T;
+      return undefined as unknown as T;
     }
     try {
       return JSON.parse(text) as T;
@@ -960,41 +680,38 @@ export class OrchidClient {
     }
   }
 
-  private async requestRaw(
-    method: string,
+  private async download(
     path: string,
     query: Record<string, unknown>,
     options: CallOptions
   ): Promise<DownloadResult> {
-    const response = await this.send(method, path, query, options);
+    const response = await this.exec("GET", path, query, undefined, options);
     return {
       contentType: response.headers.get("Content-Type") ?? "application/octet-stream",
       bytes: await response.arrayBuffer(),
     };
   }
 
-  private async send(
+  private async exec(
     method: string,
     path: string,
     query: Record<string, unknown>,
-    options: CallOptions,
-    body?: unknown
+    body: unknown,
+    options: CallOptions
   ): Promise<Response> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers.set(key, headerValue(value));
         }
         if (this.apiKey !== undefined) {
-          headers.set("ApiKey", sanitizeHeaderValue(this.apiKey));
+          headers.set("ApiKey", headerValue(this.apiKey));
         }
         if (this.authorization !== undefined) {
           headers.set("Authorization", this.authorization);
@@ -1005,15 +722,13 @@ export class OrchidClient {
           headers.set("Content-Type", "application/json");
           payload = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
           signal: controller.signal,
           body: payload,
         });
-
-        if (response.status >= 400 && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (retryable(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1023,33 +738,20 @@ export class OrchidClient {
         }
         return response;
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
   }
 }
 
