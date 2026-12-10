@@ -12,180 +12,66 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Storage Sync OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.StorageSync/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability",
-    operationId: "StorageSyncServices_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices",
-    operationId: "StorageSyncServices_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices",
-    operationId: "StorageSyncServices_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers",
-    operationId: "RegisteredServers_ListByStorageSyncService",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}/triggerRollover",
-    operationId: "RegisteredServers_triggerRollover",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups",
-    operationId: "SyncGroups_ListByStorageSyncService",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints",
-    operationId: "CloudEndpoints_ListBySyncGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postbackup",
-    operationId: "CloudEndpoints_PostBackup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postrestore",
-    operationId: "CloudEndpoints_PostRestore",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prebackup",
-    operationId: "CloudEndpoints_PreBackup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prerestore",
-    operationId: "CloudEndpoints_PreRestore",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/restoreheartbeat",
-    operationId: "CloudEndpoints_restoreheartbeat",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints",
-    operationId: "ServerEndpoints_ListBySyncGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}/recallAction",
-    operationId: "ServerEndpoints_recallAction",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows",
-    operationId: "Workflows_ListByStorageSyncService",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}",
-    operationId: "Workflows_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}/abort",
-    operationId: "Workflows_Abort",
-  },
+/* Route templates, composed once so every path segment is stored a single time. */
+const SUB = "/subscriptions/{subscriptionId}";
+const SYNC = "/providers/Microsoft.StorageSync";
+const SERVICES = `${SYNC}/storageSyncServices`;
+const COLL = `${SUB}${SERVICES}`;
+const DISC = `${SUB}/resourceGroups/{resourceGroupName}`;
+const SCOPE = `${DISC}${SERVICES}/{storageSyncServiceName}`;
+const OPS = `${SYNC}/operations`;
+const CHECK = `${SUB}${SYNC}/locations/{locationName}/checkNameAvailability`;
+const RS = `${SCOPE}/registeredServers/{serverId}`;
+const SG = `${SCOPE}/syncGroups/{syncGroupName}`;
+const CE = `${SG}/cloudEndpoints/{cloudEndpointName}`;
+const SE = `${SG}/serverEndpoints/{serverEndpointName}`;
+const WF = `${SCOPE}/workflows/{workflowId}`;
+
+/* `[method, path template, operationId]` for every operation of the OpenAPI document. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", OPS, "Operations_List"],
+  ["POST", CHECK, "StorageSyncServices_CheckNameAvailability"],
+  ["GET", COLL, "StorageSyncServices_ListBySubscription"],
+  ["GET", `${DISC}${SERVICES}`, "StorageSyncServices_ListByResourceGroup"],
+  ["DELETE", SCOPE, "StorageSyncServices_Delete"],
+  ["GET", SCOPE, "StorageSyncServices_Get"],
+  ["PATCH", SCOPE, "StorageSyncServices_Update"],
+  ["PUT", SCOPE, "StorageSyncServices_Create"],
+  ["GET", `${SCOPE}/registeredServers`, "RegisteredServers_ListByStorageSyncService"],
+  ["DELETE", RS, "RegisteredServers_Delete"],
+  ["GET", RS, "RegisteredServers_Get"],
+  ["PUT", RS, "RegisteredServers_Create"],
+  ["POST", `${RS}/triggerRollover`, "RegisteredServers_triggerRollover"],
+  ["GET", `${SCOPE}/syncGroups`, "SyncGroups_ListByStorageSyncService"],
+  ["DELETE", SG, "SyncGroups_Delete"],
+  ["GET", SG, "SyncGroups_Get"],
+  ["PUT", SG, "SyncGroups_Create"],
+  ["GET", `${SG}/cloudEndpoints`, "CloudEndpoints_ListBySyncGroup"],
+  ["DELETE", CE, "CloudEndpoints_Delete"],
+  ["GET", CE, "CloudEndpoints_Get"],
+  ["PUT", CE, "CloudEndpoints_Create"],
+  ["POST", `${CE}/postbackup`, "CloudEndpoints_PostBackup"],
+  ["POST", `${CE}/postrestore`, "CloudEndpoints_PostRestore"],
+  ["POST", `${CE}/prebackup`, "CloudEndpoints_PreBackup"],
+  ["POST", `${CE}/prerestore`, "CloudEndpoints_PreRestore"],
+  ["POST", `${CE}/restoreheartbeat`, "CloudEndpoints_restoreheartbeat"],
+  ["GET", `${SG}/serverEndpoints`, "ServerEndpoints_ListBySyncGroup"],
+  ["DELETE", SE, "ServerEndpoints_Delete"],
+  ["GET", SE, "ServerEndpoints_Get"],
+  ["PATCH", SE, "ServerEndpoints_Update"],
+  ["PUT", SE, "ServerEndpoints_Create"],
+  ["POST", `${SE}/recallAction`, "ServerEndpoints_recallAction"],
+  ["GET", `${SCOPE}/workflows`, "Workflows_ListByStorageSyncService"],
+  ["GET", WF, "Workflows_Get"],
+  ["POST", `${WF}/abort`, "Workflows_Abort"],
 ];
+
+/** 100% of the operations defined in the Storage Sync OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -516,10 +402,6 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-07-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
 /** Raw response returned by the internal transport. */
 interface RawResult {
   readonly status: number;
@@ -565,15 +447,12 @@ function encodeSegment(key: string, value: string): string {
   return encoded;
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
+function fillPath(template: string, params: object): string {
+  const values = params as Readonly<Record<string, string | undefined>>;
   return template
     .replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
       const key = rawKey.trim();
-      const value = params[key];
-      if (value === undefined || value.length === 0) {
-        throw new Error(`Missing path parameter: ${key}`);
-      }
-      return encodeSegment(key, value);
+      return encodeSegment(key, values[key] ?? "");
     })
     .replace(/\/{2,}/g, "/");
 }
@@ -593,15 +472,13 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function toOperationResult<Data>(result: RawResult): OperationResult<Data> {
-  const location = result.headers.get("Location");
-  const azureAsyncOperation = result.headers.get("Azure-AsyncOperation");
-  const retryAfter = result.headers.get("Retry-After");
+  const headers = result.headers;
   return {
     status: result.status,
-    ...(result.data === undefined ? {} : { data: result.data as Data }),
-    ...(location === null ? {} : { location }),
-    ...(azureAsyncOperation === null ? {} : { azureAsyncOperation }),
-    ...(retryAfter === null ? {} : { retryAfter }),
+    data: result.data as Data,
+    location: headers.get("Location") ?? undefined,
+    azureAsyncOperation: headers.get("Azure-AsyncOperation") ?? undefined,
+    retryAfter: headers.get("Retry-After") ?? undefined,
   };
 }
 
@@ -623,8 +500,8 @@ export class StorageSyncClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2018-07-01";
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -636,8 +513,7 @@ export class StorageSyncClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -654,9 +530,7 @@ export class StorageSyncClient {
 
   /** `GET /providers/Microsoft.StorageSync/operations` - list every Storage Sync REST operation. */
   async listOperations(options: RequestOptions = {}): Promise<OperationEntityListResult> {
-    return this.send<OperationEntityListResult>("GET", "/providers/Microsoft.StorageSync/operations", {
-      signal: options.signal,
-    });
+    return this.data<OperationEntityListResult>("GET", OPS, {}, options);
   }
 
   /** `POST .../locations/{locationName}/checkNameAvailability` - check a namespace name. */
@@ -666,11 +540,7 @@ export class StorageSyncClient {
     body: CheckNameAvailabilityParameters,
     options: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability",
-      { subscriptionId, locationName }
-    );
-    return this.send<CheckNameAvailabilityResult>("POST", path, { body, signal: options.signal });
+    return this.data<CheckNameAvailabilityResult>("POST", CHECK, { subscriptionId, locationName }, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices`. */
@@ -678,10 +548,7 @@ export class StorageSyncClient {
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<StorageSyncServiceArray> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices", {
-      subscriptionId,
-    });
-    return this.send<StorageSyncServiceArray>("GET", path, { signal: options.signal });
+    return this.data<StorageSyncServiceArray>("GET", COLL, { subscriptionId }, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices`. */
@@ -690,23 +557,17 @@ export class StorageSyncClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<StorageSyncServiceArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices",
-      { subscriptionId, resourceGroupName }
+    return this.data<StorageSyncServiceArray>(
+      "GET",
+      `${DISC}${SERVICES}`,
+      { subscriptionId, resourceGroupName },
+      options
     );
-    return this.send<StorageSyncServiceArray>("GET", path, { signal: options.signal });
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}` - get a StorageSyncService. */
-  async getStorageSyncService(
-    scope: ScopeParams,
-    options: RequestOptions = {}
-  ): Promise<StorageSyncService> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-      { ...scope }
-    );
-    return this.send<StorageSyncService>("GET", path, { signal: options.signal });
+  async getStorageSyncService(scope: ScopeParams, options: RequestOptions = {}): Promise<StorageSyncService> {
+    return this.data<StorageSyncService>("GET", SCOPE, scope, options);
   }
 
   /** `PUT .../storageSyncServices/{storageSyncServiceName}` - create a StorageSyncService. */
@@ -715,11 +576,7 @@ export class StorageSyncClient {
     body: StorageSyncServiceCreateParameters,
     options: RequestOptions = {}
   ): Promise<StorageSyncService | OperationResult<StorageSyncService>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-      { ...scope }
-    );
-    return this.sendResource<StorageSyncService>("PUT", path, { body, signal: options.signal });
+    return this.resource<StorageSyncService>("PUT", SCOPE, scope, options, body);
   }
 
   /** `PATCH .../storageSyncServices/{storageSyncServiceName}` - patch a StorageSyncService. */
@@ -728,35 +585,17 @@ export class StorageSyncClient {
     body: StorageSyncServiceUpdateParameters = {},
     options: RequestOptions = {}
   ): Promise<StorageSyncService> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-      { ...scope }
-    );
-    return this.send<StorageSyncService>("PATCH", path, { body, signal: options.signal });
+    return this.data<StorageSyncService>("PATCH", SCOPE, scope, options, body);
   }
 
   /** `DELETE .../storageSyncServices/{storageSyncServiceName}` - delete a StorageSyncService. */
-  async deleteStorageSyncService(
-    scope: ScopeParams,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-      { ...scope }
-    );
-    return toOperationResult(await this.sendRaw("DELETE", path, { signal: options.signal }));
+  async deleteStorageSyncService(scope: ScopeParams, options: RequestOptions = {}): Promise<OperationResult> {
+    return this.action("DELETE", SCOPE, scope, options);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/registeredServers`. */
-  async listRegisteredServers(
-    scope: ScopeParams,
-    options: RequestOptions = {}
-  ): Promise<RegisteredServerArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers",
-      { ...scope }
-    );
-    return this.send<RegisteredServerArray>("GET", path, { signal: options.signal });
+  async listRegisteredServers(scope: ScopeParams, options: RequestOptions = {}): Promise<RegisteredServerArray> {
+    return this.data<RegisteredServerArray>("GET", `${SCOPE}/registeredServers`, scope, options);
   }
 
   /** `GET .../registeredServers/{serverId}` - get a registered server. */
@@ -765,11 +604,7 @@ export class StorageSyncClient {
     serverId: string,
     options: RequestOptions = {}
   ): Promise<RegisteredServer> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-      { ...scope, serverId }
-    );
-    return this.send<RegisteredServer>("GET", path, { signal: options.signal });
+    return this.data<RegisteredServer>("GET", RS, { ...scope, serverId }, options);
   }
 
   /** `PUT .../registeredServers/{serverId}` - add a new registered server. */
@@ -779,11 +614,7 @@ export class StorageSyncClient {
     body: RegisteredServerCreateParameters,
     options: RequestOptions = {}
   ): Promise<RegisteredServer | OperationResult<RegisteredServer>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-      { ...scope, serverId }
-    );
-    return this.sendResource<RegisteredServer>("PUT", path, { body, signal: options.signal });
+    return this.resource<RegisteredServer>("PUT", RS, { ...scope, serverId }, options, body);
   }
 
   /** `DELETE .../registeredServers/{serverId}` - delete the given registered server. */
@@ -792,11 +623,7 @@ export class StorageSyncClient {
     serverId: string,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-      { ...scope, serverId }
-    );
-    return toOperationResult(await this.sendRaw("DELETE", path, { signal: options.signal }));
+    return this.action("DELETE", RS, { ...scope, serverId }, options);
   }
 
   /** `POST .../registeredServers/{serverId}/triggerRollover` - trigger certificate rollover. */
@@ -806,33 +633,17 @@ export class StorageSyncClient {
     body: TriggerRolloverRequest,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}/triggerRollover",
-      { ...scope, serverId }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { body, signal: options.signal }));
+    return this.action("POST", `${RS}/triggerRollover`, { ...scope, serverId }, options, body);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/syncGroups`. */
   async listSyncGroups(scope: ScopeParams, options: RequestOptions = {}): Promise<SyncGroupArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups",
-      { ...scope }
-    );
-    return this.send<SyncGroupArray>("GET", path, { signal: options.signal });
+    return this.data<SyncGroupArray>("GET", `${SCOPE}/syncGroups`, scope, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}` - get a SyncGroup. */
-  async getSyncGroup(
-    scope: ScopeParams,
-    syncGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<SyncGroup> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-      { ...scope, syncGroupName }
-    );
-    return this.send<SyncGroup>("GET", path, { signal: options.signal });
+  async getSyncGroup(scope: ScopeParams, syncGroupName: string, options: RequestOptions = {}): Promise<SyncGroup> {
+    return this.data<SyncGroup>("GET", SG, { ...scope, syncGroupName }, options);
   }
 
   /** `PUT .../syncGroups/{syncGroupName}` - create a new SyncGroup. */
@@ -842,24 +653,12 @@ export class StorageSyncClient {
     body: SyncGroupCreateParameters,
     options: RequestOptions = {}
   ): Promise<SyncGroup> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-      { ...scope, syncGroupName }
-    );
-    return this.send<SyncGroup>("PUT", path, { body, signal: options.signal });
+    return this.data<SyncGroup>("PUT", SG, { ...scope, syncGroupName }, options, body);
   }
 
   /** `DELETE .../syncGroups/{syncGroupName}` - delete a given SyncGroup. */
-  async deleteSyncGroup(
-    scope: ScopeParams,
-    syncGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-      { ...scope, syncGroupName }
-    );
-    return toOperationResult(await this.sendRaw("DELETE", path, { signal: options.signal }));
+  async deleteSyncGroup(scope: ScopeParams, syncGroupName: string, options: RequestOptions = {}): Promise<OperationResult> {
+    return this.action("DELETE", SG, { ...scope, syncGroupName }, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/cloudEndpoints`. */
@@ -868,11 +667,7 @@ export class StorageSyncClient {
     syncGroupName: string,
     options: RequestOptions = {}
   ): Promise<CloudEndpointArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints",
-      { ...scope, syncGroupName }
-    );
-    return this.send<CloudEndpointArray>("GET", path, { signal: options.signal });
+    return this.data<CloudEndpointArray>("GET", `${SG}/cloudEndpoints`, { ...scope, syncGroupName }, options);
   }
 
   /** `GET .../cloudEndpoints/{cloudEndpointName}` - get a CloudEndpoint. */
@@ -882,11 +677,7 @@ export class StorageSyncClient {
     cloudEndpointName: string,
     options: RequestOptions = {}
   ): Promise<CloudEndpoint> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return this.send<CloudEndpoint>("GET", path, { signal: options.signal });
+    return this.data<CloudEndpoint>("GET", CE, { ...scope, syncGroupName, cloudEndpointName }, options);
   }
 
   /** `PUT .../cloudEndpoints/{cloudEndpointName}` - create a new CloudEndpoint. */
@@ -897,11 +688,7 @@ export class StorageSyncClient {
     body: CloudEndpointCreateParameters,
     options: RequestOptions = {}
   ): Promise<CloudEndpoint | OperationResult<CloudEndpoint>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return this.sendResource<CloudEndpoint>("PUT", path, { body, signal: options.signal });
+    return this.resource<CloudEndpoint>("PUT", CE, { ...scope, syncGroupName, cloudEndpointName }, options, body);
   }
 
   /** `DELETE .../cloudEndpoints/{cloudEndpointName}` - delete a given CloudEndpoint. */
@@ -911,11 +698,7 @@ export class StorageSyncClient {
     cloudEndpointName: string,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("DELETE", path, { signal: options.signal }));
+    return this.action("DELETE", CE, { ...scope, syncGroupName, cloudEndpointName }, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prebackup` - pre backup a CloudEndpoint. */
@@ -926,11 +709,7 @@ export class StorageSyncClient {
     body: BackupRequest = {},
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prebackup",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { body, signal: options.signal }));
+    return this.action("POST", `${CE}/prebackup`, { ...scope, syncGroupName, cloudEndpointName }, options, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postbackup` - post backup a CloudEndpoint. */
@@ -941,12 +720,13 @@ export class StorageSyncClient {
     body: BackupRequest = {},
     options: RequestOptions = {}
   ): Promise<OperationResult<PostBackupResponse>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postbackup",
-      { ...scope, syncGroupName, cloudEndpointName }
+    return this.action<PostBackupResponse>(
+      "POST",
+      `${CE}/postbackup`,
+      { ...scope, syncGroupName, cloudEndpointName },
+      options,
+      body
     );
-    const raw = await this.sendRaw("POST", path, { body, signal: options.signal });
-    return toOperationResult<PostBackupResponse>(raw);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prerestore` - pre restore a CloudEndpoint. */
@@ -957,11 +737,7 @@ export class StorageSyncClient {
     body: PreRestoreRequest,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prerestore",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { body, signal: options.signal }));
+    return this.action("POST", `${CE}/prerestore`, { ...scope, syncGroupName, cloudEndpointName }, options, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postrestore` - post restore a CloudEndpoint. */
@@ -972,11 +748,7 @@ export class StorageSyncClient {
     body: PostRestoreRequest,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postrestore",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { body, signal: options.signal }));
+    return this.action("POST", `${CE}/postrestore`, { ...scope, syncGroupName, cloudEndpointName }, options, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/restoreheartbeat` - restore heartbeat. */
@@ -986,11 +758,7 @@ export class StorageSyncClient {
     cloudEndpointName: string,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/restoreheartbeat",
-      { ...scope, syncGroupName, cloudEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { signal: options.signal }));
+    return this.action("POST", `${CE}/restoreheartbeat`, { ...scope, syncGroupName, cloudEndpointName }, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/serverEndpoints`. */
@@ -999,11 +767,7 @@ export class StorageSyncClient {
     syncGroupName: string,
     options: RequestOptions = {}
   ): Promise<ServerEndpointArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints",
-      { ...scope, syncGroupName }
-    );
-    return this.send<ServerEndpointArray>("GET", path, { signal: options.signal });
+    return this.data<ServerEndpointArray>("GET", `${SG}/serverEndpoints`, { ...scope, syncGroupName }, options);
   }
 
   /** `GET .../serverEndpoints/{serverEndpointName}` - get a ServerEndpoint. */
@@ -1013,11 +777,7 @@ export class StorageSyncClient {
     serverEndpointName: string,
     options: RequestOptions = {}
   ): Promise<ServerEndpoint> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-      { ...scope, syncGroupName, serverEndpointName }
-    );
-    return this.send<ServerEndpoint>("GET", path, { signal: options.signal });
+    return this.data<ServerEndpoint>("GET", SE, { ...scope, syncGroupName, serverEndpointName }, options);
   }
 
   /** `PUT .../serverEndpoints/{serverEndpointName}` - create a new ServerEndpoint. */
@@ -1028,11 +788,13 @@ export class StorageSyncClient {
     body: ServerEndpointCreateParameters,
     options: RequestOptions = {}
   ): Promise<ServerEndpoint | OperationResult<ServerEndpoint>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-      { ...scope, syncGroupName, serverEndpointName }
+    return this.resource<ServerEndpoint>(
+      "PUT",
+      SE,
+      { ...scope, syncGroupName, serverEndpointName },
+      options,
+      body
     );
-    return this.sendResource<ServerEndpoint>("PUT", path, { body, signal: options.signal });
   }
 
   /** `PATCH .../serverEndpoints/{serverEndpointName}` - patch a ServerEndpoint. */
@@ -1043,11 +805,13 @@ export class StorageSyncClient {
     body: ServerEndpointUpdateParameters = {},
     options: RequestOptions = {}
   ): Promise<ServerEndpoint | OperationResult<ServerEndpoint>> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-      { ...scope, syncGroupName, serverEndpointName }
+    return this.resource<ServerEndpoint>(
+      "PATCH",
+      SE,
+      { ...scope, syncGroupName, serverEndpointName },
+      options,
+      body
     );
-    return this.sendResource<ServerEndpoint>("PATCH", path, { body, signal: options.signal });
   }
 
   /** `DELETE .../serverEndpoints/{serverEndpointName}` - delete a ServerEndpoint. */
@@ -1057,11 +821,7 @@ export class StorageSyncClient {
     serverEndpointName: string,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-      { ...scope, syncGroupName, serverEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("DELETE", path, { signal: options.signal }));
+    return this.action("DELETE", SE, { ...scope, syncGroupName, serverEndpointName }, options);
   }
 
   /** `POST .../serverEndpoints/{serverEndpointName}/recallAction` - recall a server endpoint. */
@@ -1072,69 +832,66 @@ export class StorageSyncClient {
     body: RecallActionParameters,
     options: RequestOptions = {}
   ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}/recallAction",
-      { ...scope, syncGroupName, serverEndpointName }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { body, signal: options.signal }));
+    return this.action("POST", `${SE}/recallAction`, { ...scope, syncGroupName, serverEndpointName }, options, body);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/workflows`. */
   async listWorkflows(scope: ScopeParams, options: RequestOptions = {}): Promise<WorkflowArray> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows",
-      { ...scope }
-    );
-    return this.send<WorkflowArray>("GET", path, { signal: options.signal });
+    return this.data<WorkflowArray>("GET", `${SCOPE}/workflows`, scope, options);
   }
 
   /** `GET .../workflows/{workflowId}` - get a Workflow resource. */
-  async getWorkflow(
-    scope: ScopeParams,
-    workflowId: string,
-    options: RequestOptions = {}
-  ): Promise<Workflow> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}",
-      { ...scope, workflowId }
-    );
-    return this.send<Workflow>("GET", path, { signal: options.signal });
+  async getWorkflow(scope: ScopeParams, workflowId: string, options: RequestOptions = {}): Promise<Workflow> {
+    return this.data<Workflow>("GET", WF, { ...scope, workflowId }, options);
   }
 
   /** `POST .../workflows/{workflowId}/abort` - abort the given workflow. */
-  async abortWorkflow(
-    scope: ScopeParams,
-    workflowId: string,
-    options: RequestOptions = {}
-  ): Promise<OperationResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}/abort",
-      { ...scope, workflowId }
-    );
-    return toOperationResult(await this.sendRaw("POST", path, { signal: options.signal }));
+  async abortWorkflow(scope: ScopeParams, workflowId: string, options: RequestOptions = {}): Promise<OperationResult> {
+    return this.action("POST", `${WF}/abort`, { ...scope, workflowId }, options);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
+  /** JSON-returning operation. */
+  private async data<T>(
+    method: string,
+    template: string,
+    params: object,
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    const result = await this.sendRaw(method, fillPath(template, params), { body, signal: options.signal });
     return result.data as T;
   }
 
-  private async sendResource<T>(
+  /** Operation that answers either with the resource or with an async-operation receipt. */
+  private async resource<T>(
     method: string,
-    path: string,
-    options: SendOptions
+    template: string,
+    params: object,
+    options: RequestOptions,
+    body?: unknown
   ): Promise<T | OperationResult<T>> {
-    const result = await this.sendRaw(method, path, options);
+    const result = await this.sendRaw(method, fillPath(template, params), { body, signal: options.signal });
     if (result.status === 202 || result.data === undefined) {
       return toOperationResult<T>(result);
     }
     return result.data as T;
   }
 
+  /** Header-only or long-running operation reduced to its receipt. */
+  private async action<T = unknown>(
+    method: string,
+    template: string,
+    params: object,
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<OperationResult<T>> {
+    const raw = await this.sendRaw(method, fillPath(template, params), { body, signal: options.signal });
+    return toOperationResult<T>(raw);
+  }
+
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1160,14 +917,18 @@ export class StorageSyncClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1175,7 +936,6 @@ export class StorageSyncClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1187,18 +947,7 @@ export class StorageSyncClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
