@@ -1,0 +1,4 @@
+{
+  "values": ["", "a/../b", "a\r\nb", "..", "."],
+  "reason": "path segments rejected by encodePathSegment in src/client.ts"
+}
