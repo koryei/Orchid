@@ -1,0 +1,15 @@
+{
+  "name": "@factory/apisguru-apis-shutterstock.com-1.1.32-openapi",
+  "version": "1.1.32",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
