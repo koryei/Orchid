@@ -57,71 +57,67 @@ export const API_PATHS = {
 
 const P = API_PATHS;
 
+/**
+ * Compact manifest of every operation: `METHOD pathKey operationId`, comma
+ * separated, so the 50 entries share their boilerplate.
+ */
+const MANIFEST =
+  "GET listInvitations ConsumerInvitations_ListInvitations," +
+  "POST rejectInvitation ConsumerInvitations_RejectInvitation," +
+  "GET getInvitation ConsumerInvitations_Get," +
+  "GET operations Operations_List," +
+  "GET accountsBySubscription Accounts_ListBySubscription," +
+  "GET accountsByResourceGroup Accounts_ListByResourceGroup," +
+  "DELETE account Accounts_Delete," +
+  "GET account Accounts_Get," +
+  "PATCH account Accounts_Update," +
+  "PUT account Accounts_Create," +
+  "GET shareSubscriptions ShareSubscriptions_ListByAccount," +
+  "DELETE shareSubscription ShareSubscriptions_Delete," +
+  "GET shareSubscription ShareSubscriptions_Get," +
+  "PUT shareSubscription ShareSubscriptions_Create," +
+  "GET consumerSourceDataSets ConsumerSourceDataSets_ListByShareSubscription," +
+  "POST synchronize ShareSubscriptions_Synchronize," +
+  "POST cancelSynchronization ShareSubscriptions_CancelSynchronization," +
+  "GET dataSetMappings DataSetMappings_ListByShareSubscription," +
+  "DELETE dataSetMapping DataSetMappings_Delete," +
+  "GET dataSetMapping DataSetMappings_Get," +
+  "PUT dataSetMapping DataSetMappings_Create," +
+  "POST sourceShareSynchronizationSettings ShareSubscriptions_ListSourceShareSynchronizationSettings," +
+  "POST shareSubscriptionSynchronizationDetails ShareSubscriptions_ListSynchronizationDetails," +
+  "POST shareSubscriptionSynchronizations ShareSubscriptions_ListSynchronizations," +
+  "GET triggers Triggers_ListByShareSubscription," +
+  "DELETE trigger Triggers_Delete," +
+  "GET trigger Triggers_Get," +
+  "PUT trigger Triggers_Create," +
+  "GET shares Shares_ListByAccount," +
+  "DELETE share Shares_Delete," +
+  "GET share Shares_Get," +
+  "PUT share Shares_Create," +
+  "GET dataSets DataSets_ListByShare," +
+  "DELETE dataSet DataSets_Delete," +
+  "GET dataSet DataSets_Get," +
+  "PUT dataSet DataSets_Create," +
+  "GET invitations Invitations_ListByShare," +
+  "DELETE invitation Invitations_Delete," +
+  "GET invitation Invitations_Get," +
+  "PUT invitation Invitations_Create," +
+  "POST shareSynchronizationDetails Shares_ListSynchronizationDetails," +
+  "POST shareSynchronizations Shares_ListSynchronizations," +
+  "GET providerShareSubscriptions ProviderShareSubscriptions_ListByShare," +
+  "GET providerShareSubscription ProviderShareSubscriptions_GetByShare," +
+  "POST reinstate ProviderShareSubscriptions_Reinstate," +
+  "POST revoke ProviderShareSubscriptions_Revoke," +
+  "GET synchronizationSettings SynchronizationSettings_ListByShare," +
+  "DELETE synchronizationSetting SynchronizationSettings_Delete," +
+  "GET synchronizationSetting SynchronizationSettings_Get," +
+  "PUT synchronizationSetting SynchronizationSettings_Create";
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: P.listInvitations, operationId: "ConsumerInvitations_ListInvitations" },
-  { method: "POST", path: P.rejectInvitation, operationId: "ConsumerInvitations_RejectInvitation" },
-  { method: "GET", path: P.getInvitation, operationId: "ConsumerInvitations_Get" },
-  { method: "GET", path: P.operations, operationId: "Operations_List" },
-  { method: "GET", path: P.accountsBySubscription, operationId: "Accounts_ListBySubscription" },
-  { method: "GET", path: P.accountsByResourceGroup, operationId: "Accounts_ListByResourceGroup" },
-  { method: "DELETE", path: P.account, operationId: "Accounts_Delete" },
-  { method: "GET", path: P.account, operationId: "Accounts_Get" },
-  { method: "PATCH", path: P.account, operationId: "Accounts_Update" },
-  { method: "PUT", path: P.account, operationId: "Accounts_Create" },
-  { method: "GET", path: P.shareSubscriptions, operationId: "ShareSubscriptions_ListByAccount" },
-  { method: "DELETE", path: P.shareSubscription, operationId: "ShareSubscriptions_Delete" },
-  { method: "GET", path: P.shareSubscription, operationId: "ShareSubscriptions_Get" },
-  { method: "PUT", path: P.shareSubscription, operationId: "ShareSubscriptions_Create" },
-  { method: "GET", path: P.consumerSourceDataSets, operationId: "ConsumerSourceDataSets_ListByShareSubscription" },
-  { method: "POST", path: P.synchronize, operationId: "ShareSubscriptions_Synchronize" },
-  { method: "POST", path: P.cancelSynchronization, operationId: "ShareSubscriptions_CancelSynchronization" },
-  { method: "GET", path: P.dataSetMappings, operationId: "DataSetMappings_ListByShareSubscription" },
-  { method: "DELETE", path: P.dataSetMapping, operationId: "DataSetMappings_Delete" },
-  { method: "GET", path: P.dataSetMapping, operationId: "DataSetMappings_Get" },
-  { method: "PUT", path: P.dataSetMapping, operationId: "DataSetMappings_Create" },
-  {
-    method: "POST",
-    path: P.sourceShareSynchronizationSettings,
-    operationId: "ShareSubscriptions_ListSourceShareSynchronizationSettings",
-  },
-  {
-    method: "POST",
-    path: P.shareSubscriptionSynchronizationDetails,
-    operationId: "ShareSubscriptions_ListSynchronizationDetails",
-  },
-  {
-    method: "POST",
-    path: P.shareSubscriptionSynchronizations,
-    operationId: "ShareSubscriptions_ListSynchronizations",
-  },
-  { method: "GET", path: P.triggers, operationId: "Triggers_ListByShareSubscription" },
-  { method: "DELETE", path: P.trigger, operationId: "Triggers_Delete" },
-  { method: "GET", path: P.trigger, operationId: "Triggers_Get" },
-  { method: "PUT", path: P.trigger, operationId: "Triggers_Create" },
-  { method: "GET", path: P.shares, operationId: "Shares_ListByAccount" },
-  { method: "DELETE", path: P.share, operationId: "Shares_Delete" },
-  { method: "GET", path: P.share, operationId: "Shares_Get" },
-  { method: "PUT", path: P.share, operationId: "Shares_Create" },
-  { method: "GET", path: P.dataSets, operationId: "DataSets_ListByShare" },
-  { method: "DELETE", path: P.dataSet, operationId: "DataSets_Delete" },
-  { method: "GET", path: P.dataSet, operationId: "DataSets_Get" },
-  { method: "PUT", path: P.dataSet, operationId: "DataSets_Create" },
-  { method: "GET", path: P.invitations, operationId: "Invitations_ListByShare" },
-  { method: "DELETE", path: P.invitation, operationId: "Invitations_Delete" },
-  { method: "GET", path: P.invitation, operationId: "Invitations_Get" },
-  { method: "PUT", path: P.invitation, operationId: "Invitations_Create" },
-  { method: "POST", path: P.shareSynchronizationDetails, operationId: "Shares_ListSynchronizationDetails" },
-  { method: "POST", path: P.shareSynchronizations, operationId: "Shares_ListSynchronizations" },
-  { method: "GET", path: P.providerShareSubscriptions, operationId: "ProviderShareSubscriptions_ListByShare" },
-  { method: "GET", path: P.providerShareSubscription, operationId: "ProviderShareSubscriptions_GetByShare" },
-  { method: "POST", path: P.reinstate, operationId: "ProviderShareSubscriptions_Reinstate" },
-  { method: "POST", path: P.revoke, operationId: "ProviderShareSubscriptions_Revoke" },
-  { method: "GET", path: P.synchronizationSettings, operationId: "SynchronizationSettings_ListByShare" },
-  { method: "DELETE", path: P.synchronizationSetting, operationId: "SynchronizationSettings_Delete" },
-  { method: "GET", path: P.synchronizationSetting, operationId: "SynchronizationSettings_Get" },
-  { method: "PUT", path: P.synchronizationSetting, operationId: "SynchronizationSettings_Create" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = MANIFEST.split(",").map((entry) => {
+  const [method = "", key = "", operationId = ""] = entry.split(" ");
+  return { method, path: P[key as keyof typeof P], operationId };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -160,13 +156,7 @@ export type DataSetKind =
   | "SqlDWTable";
 
 /** State of a long running operation. */
-export type OperationStatus =
-  | "Accepted"
-  | "InProgress"
-  | "TransientFailure"
-  | "Succeeded"
-  | "Failed"
-  | "Canceled";
+export type OperationStatus = "Accepted" | "InProgress" | "TransientFailure" | "Succeeded" | "Failed" | "Canceled";
 
 /** Error body returned by the DataShare resource provider. */
 export interface DataShareErrorInfo {
@@ -582,20 +572,20 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-11-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const MAX_SEGMENT_LENGTH = 512;
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2018-11-01-preview";
+const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE = ["__proto__", "constructor", "prototype"];
+const MAX_SEGMENT = 512;
 const MAX_RETRIES = 10;
-const MAX_TIMEOUT_MS = 600_000;
+const MAX_TIMEOUT = 600_000;
 
 /** Control characters (CR, LF, NUL, ...) are never valid in headers or paths. */
-const CONTROL_CHARS = /\p{Cc}/u;
+const CONTROL = /\p{Cc}/u;
 
 /** Reject unsafe object keys so `__proto__` payloads cannot pollute prototypes. */
 export function assertSafeKey(key: string): string {
-  if (UNSAFE_OBJECT_KEYS.has(key)) {
+  if (UNSAFE.includes(key)) {
     throw new Error(`Unsafe object key rejected: ${key}`);
   }
   return key;
@@ -609,11 +599,9 @@ export function redactSecrets(text: string, secrets: readonly string[] = []): st
       out = out.split(secret).join("[REDACTED]");
     }
   }
-  out = out.replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]");
-  return out.replace(
-    /((?:access_token|refresh_token|id_token|client_secret|password|sig|api[-_]?key)=)[^&\s"',;]+/gi,
-    "$1[REDACTED]"
-  );
+  return out
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [REDACTED]")
+    .replace(/((?:access_token|refresh_token|id_token|client_secret|password|sig|api[-_]?key)=)[^&\s"',;]+/gi, "$1[REDACTED]");
 }
 
 /** Serialize a JSON body while rejecting prototype-polluting keys. */
@@ -630,10 +618,14 @@ export function safeJsonBody(value: unknown): string {
 
 /** Reject CRLF and other control characters in header values. */
 export function sanitizeHeaderValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+function unsafeText(value: string): boolean {
+  return value.includes("..") || value.includes("/") || value.includes("\\") || value.includes("\0");
 }
 
 /** True when a value hides traversal segments behind percent-encoding. */
@@ -650,7 +642,7 @@ function hidesTraversal(value: string): boolean {
       return false;
     }
     decoded = next;
-    if (decoded.includes("..") || decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0")) {
+    if (unsafeText(decoded)) {
       return true;
     }
   }
@@ -662,26 +654,13 @@ export function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  if (value.length > MAX_SEGMENT_LENGTH) {
+  if (value.length > MAX_SEGMENT) {
     throw new Error(`Path parameter too long: ${label}`);
   }
-  if (
-    value.includes("..") ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    value.includes("\0") ||
-    CONTROL_CHARS.test(value) ||
-    hidesTraversal(value)
-  ) {
+  if (unsafeText(value) || CONTROL.test(value) || hidesTraversal(value)) {
     throw new Error(`Unsafe path parameter: ${label}`);
   }
   return encodeURIComponent(value);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -705,6 +684,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/** One call bag: path parameters plus optional paging, version and body. */
+interface Call {
+  readonly apiVersion?: string;
+  readonly skipToken?: string;
+  readonly body?: unknown;
+}
+
 /**
  * Typed client for the Azure DataShare management API.
  *
@@ -726,12 +712,12 @@ export class OrchidClient {
   private tokenPromise: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.accessTokenProvider = options.accessTokenProvider;
     this.headers = options.headers ?? {};
-    this.timeoutMs = clamp(options.timeoutMs ?? 15_000, 1, MAX_TIMEOUT_MS);
+    this.timeoutMs = clamp(options.timeoutMs ?? 15_000, 1, MAX_TIMEOUT);
     this.maxRetries = clamp(options.maxRetries ?? 2, 0, MAX_RETRIES);
     this.baseDelayMs = clamp(options.baseDelayMs ?? 50, 0, 60_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
@@ -771,30 +757,28 @@ export class OrchidClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const baseUrl = new URL(base);
-    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+    const origin = baseUrl.origin;
+    if (!origin.startsWith("http:") && !origin.startsWith("https:")) {
       throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
     }
     if (baseUrl.username !== "" || baseUrl.password !== "") {
       throw new Error("Credentials in the base URL are not allowed");
     }
-    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
-      throw new Error("Invalid endpoint path");
-    }
-    if (CONTROL_CHARS.test(path)) {
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || CONTROL.test(path)) {
       throw new Error("Invalid endpoint path");
     }
     const url = new URL(`${base}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== baseUrl.origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
-        if (CONTROL_CHARS.test(text)) {
+        if (CONTROL.test(text)) {
           throw new Error(`Unsafe query parameter: ${key}`);
         }
         url.searchParams.set(key, text);
@@ -803,629 +787,377 @@ export class OrchidClient {
     return url;
   }
 
-  // --- Consumer invitations -------------------------------------------------
+  // --- OpenAPI operations (100% parity) ------------------------------------
+
+  /**
+   * Dispatch one OpenAPI operation: `bag` carries the path parameters, the
+   * optional `skipToken` / `apiVersion` query values and an optional `body`.
+   */
+  private call<T>(method: string, template: string, bag: Call & object, options: RequestOptions): Promise<T> {
+    return this.request<T>(method, template, bag as Record<string, unknown>, options);
+  }
 
   /** `GET /providers/Microsoft.DataShare/ListInvitations` */
   listConsumerInvitations(
-    query: { skipToken?: string; apiVersion?: string } = {},
-    options: RequestOptions = {}
+    p: { skipToken?: string; apiVersion?: string } = {},
+    o: RequestOptions = {}
   ): Promise<ConsumerInvitationList> {
-    return this.request("GET", P.listInvitations, {
-      query: { "api-version": query.apiVersion ?? this.apiVersion, $skipToken: query.skipToken },
-      options,
-    });
+    return this.call("GET", P.listInvitations, p, o);
   }
 
   /** `POST /providers/Microsoft.DataShare/locations/{location}/RejectInvitation` */
   rejectConsumerInvitation(
-    params: { location: string; body: ConsumerInvitation; apiVersion?: string },
-    options: RequestOptions = {}
+    p: { location: string; body: ConsumerInvitation; apiVersion?: string },
+    o: RequestOptions = {}
   ): Promise<ConsumerInvitation> {
-    return this.request("POST", P.rejectInvitation, {
-      pathParams: { location: params.location },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("POST", P.rejectInvitation, p, o);
   }
 
   /** `GET /providers/Microsoft.DataShare/locations/{location}/consumerInvitations/{invitationId}` */
   getConsumerInvitation(
-    params: { location: string; invitationId: string; apiVersion?: string },
-    options: RequestOptions = {}
+    p: { location: string; invitationId: string; apiVersion?: string },
+    o: RequestOptions = {}
   ): Promise<ConsumerInvitation> {
-    return this.request("GET", P.getInvitation, {
-      pathParams: { location: params.location, invitationId: params.invitationId },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("GET", P.getInvitation, p, o);
   }
-
-  // --- Operations -----------------------------------------------------------
 
   /** `GET /providers/Microsoft.DataShare/operations` */
-  operationsList(params: { apiVersion?: string } = {}, options: RequestOptions = {}): Promise<OperationList> {
-    return this.request("GET", P.operations, {
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  operationsList(p: { apiVersion?: string } = {}, o: RequestOptions = {}): Promise<OperationList> {
+    return this.call("GET", P.operations, p, o);
   }
-
-  // --- Accounts -------------------------------------------------------------
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataShare/accounts` */
   accountsListBySubscription(
-    params: { subscriptionId: string; skipToken?: string; apiVersion?: string },
-    options: RequestOptions = {}
+    p: { subscriptionId: string; skipToken?: string; apiVersion?: string },
+    o: RequestOptions = {}
   ): Promise<AccountList> {
-    return this.request("GET", P.accountsBySubscription, {
-      pathParams: { subscriptionId: params.subscriptionId },
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.accountsBySubscription, p, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.DataShare/accounts` */
   accountsListByResourceGroup(
-    params: { subscriptionId: string; resourceGroupName: string; skipToken?: string; apiVersion?: string },
-    options: RequestOptions = {}
+    p: { subscriptionId: string; resourceGroupName: string; skipToken?: string; apiVersion?: string },
+    o: RequestOptions = {}
   ): Promise<AccountList> {
-    return this.request("GET", P.accountsByResourceGroup, {
-      pathParams: { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.accountsByResourceGroup, p, o);
   }
 
   /** `DELETE .../accounts/{accountName}` */
-  accountsDelete(params: AccountScope, options: RequestOptions = {}): Promise<OperationResponse | undefined> {
-    return this.request("DELETE", P.account, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  accountsDelete(p: AccountScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
+    return this.call("DELETE", P.account, p, o);
   }
 
   /** `GET .../accounts/{accountName}` */
-  accountsGet(params: AccountScope, options: RequestOptions = {}): Promise<Account> {
-    return this.request("GET", P.account, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  accountsGet(p: AccountScope, o: RequestOptions = {}): Promise<Account> {
+    return this.call("GET", P.account, p, o);
   }
 
   /** `PATCH .../accounts/{accountName}` */
-  accountsUpdate(
-    params: AccountScope & { body: AccountUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Account> {
-    return this.request("PATCH", P.account, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+  accountsUpdate(p: AccountScope & { body: AccountUpdateParameters }, o: RequestOptions = {}): Promise<Account> {
+    return this.call("PATCH", P.account, p, o);
   }
 
   /** `PUT .../accounts/{accountName}` */
-  accountsCreate(params: AccountScope & { body: Account }, options: RequestOptions = {}): Promise<Account> {
-    return this.request("PUT", P.account, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+  accountsCreate(p: AccountScope & { body: Account }, o: RequestOptions = {}): Promise<Account> {
+    return this.call("PUT", P.account, p, o);
   }
-
-  // --- Share subscriptions --------------------------------------------------
 
   /** `GET .../shareSubscriptions` */
   shareSubscriptionsListByAccount(
-    params: AccountScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: AccountScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<ShareSubscriptionList> {
-    return this.request("GET", P.shareSubscriptions, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.shareSubscriptions, p, o);
   }
 
   /** `DELETE .../shareSubscriptions/{shareSubscriptionName}` */
-  shareSubscriptionsDelete(
-    params: ShareSubscriptionScope,
-    options: RequestOptions = {}
-  ): Promise<OperationResponse | undefined> {
-    return this.request("DELETE", P.shareSubscription, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  shareSubscriptionsDelete(p: ShareSubscriptionScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
+    return this.call("DELETE", P.shareSubscription, p, o);
   }
 
   /** `GET .../shareSubscriptions/{shareSubscriptionName}` */
-  shareSubscriptionsGet(params: ShareSubscriptionScope, options: RequestOptions = {}): Promise<ShareSubscription> {
-    return this.request("GET", P.shareSubscription, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  shareSubscriptionsGet(p: ShareSubscriptionScope, o: RequestOptions = {}): Promise<ShareSubscription> {
+    return this.call("GET", P.shareSubscription, p, o);
   }
 
   /** `PUT .../shareSubscriptions/{shareSubscriptionName}` */
   shareSubscriptionsCreate(
-    params: ShareSubscriptionScope & { body: ShareSubscription },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { body: ShareSubscription },
+    o: RequestOptions = {}
   ): Promise<ShareSubscription> {
-    return this.request("PUT", P.shareSubscription, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("PUT", P.shareSubscription, p, o);
   }
 
   /** `GET .../shareSubscriptions/{shareSubscriptionName}/ConsumerSourceDataSets` */
   consumerSourceDataSetsList(
-    params: ShareSubscriptionScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<ConsumerSourceDataSetList> {
-    return this.request("GET", P.consumerSourceDataSets, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.consumerSourceDataSets, p, o);
   }
 
   /** `POST .../shareSubscriptions/{shareSubscriptionName}/Synchronize` */
   shareSubscriptionsSynchronize(
-    params: ShareSubscriptionScope & { body: Synchronize },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { body: Synchronize },
+    o: RequestOptions = {}
   ): Promise<ShareSubscriptionSynchronization> {
-    return this.request("POST", P.synchronize, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("POST", P.synchronize, p, o);
   }
 
   /** `POST .../shareSubscriptions/{shareSubscriptionName}/cancelSynchronization` */
   shareSubscriptionsCancelSynchronization(
-    params: ShareSubscriptionScope & { body: ShareSubscriptionSynchronization },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { body: ShareSubscriptionSynchronization },
+    o: RequestOptions = {}
   ): Promise<ShareSubscriptionSynchronization> {
-    return this.request("POST", P.cancelSynchronization, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("POST", P.cancelSynchronization, p, o);
   }
 
   /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSourceShareSynchronizationSettings` */
   shareSubscriptionsListSourceShareSynchronizationSettings(
-    params: ShareSubscriptionScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<SourceShareSynchronizationSettingList> {
-    return this.request("POST", P.sourceShareSynchronizationSettings, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("POST", P.sourceShareSynchronizationSettings, p, o);
   }
 
   /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizationDetails` */
   shareSubscriptionsListSynchronizationDetails(
-    params: ShareSubscriptionScope & { skipToken?: string; body?: ShareSubscriptionSynchronization },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { skipToken?: string; body?: ShareSubscriptionSynchronization },
+    o: RequestOptions = {}
   ): Promise<SynchronizationDetailsList> {
-    return this.request("POST", P.shareSubscriptionSynchronizationDetails, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      body: params.body,
-      options,
-    });
+    return this.call("POST", P.shareSubscriptionSynchronizationDetails, p, o);
   }
 
   /** `POST .../shareSubscriptions/{shareSubscriptionName}/listSynchronizations` */
   shareSubscriptionsListSynchronizations(
-    params: ShareSubscriptionScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<ShareSubscriptionSynchronizationList> {
-    return this.request("POST", P.shareSubscriptionSynchronizations, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("POST", P.shareSubscriptionSynchronizations, p, o);
   }
-
-  // --- Data set mappings ----------------------------------------------------
 
   /** `GET .../shareSubscriptions/{shareSubscriptionName}/dataSetMappings` */
   dataSetMappingsList(
-    params: ShareSubscriptionScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<DataSetMappingList> {
-    return this.request("GET", P.dataSetMappings, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.dataSetMappings, p, o);
   }
 
   /** `DELETE .../dataSetMappings/{dataSetMappingName}` */
   dataSetMappingsDelete(
-    params: ShareSubscriptionScope & { dataSetMappingName: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { dataSetMappingName: string },
+    o: RequestOptions = {}
   ): Promise<void> {
-    return this.request("DELETE", P.dataSetMapping, {
-      pathParams: { ...this.shareSubscriptionPath(params), dataSetMappingName: params.dataSetMappingName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("DELETE", P.dataSetMapping, p, o);
   }
 
   /** `GET .../dataSetMappings/{dataSetMappingName}` */
   dataSetMappingsGet(
-    params: ShareSubscriptionScope & { dataSetMappingName: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { dataSetMappingName: string },
+    o: RequestOptions = {}
   ): Promise<DataSetMapping> {
-    return this.request("GET", P.dataSetMapping, {
-      pathParams: { ...this.shareSubscriptionPath(params), dataSetMappingName: params.dataSetMappingName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("GET", P.dataSetMapping, p, o);
   }
 
   /** `PUT .../dataSetMappings/{dataSetMappingName}` */
   dataSetMappingsCreate(
-    params: ShareSubscriptionScope & { dataSetMappingName: string; body: DataSetMapping },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { dataSetMappingName: string; body: DataSetMapping },
+    o: RequestOptions = {}
   ): Promise<DataSetMapping> {
-    return this.request("PUT", P.dataSetMapping, {
-      pathParams: { ...this.shareSubscriptionPath(params), dataSetMappingName: params.dataSetMappingName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("PUT", P.dataSetMapping, p, o);
   }
 
-  // --- Triggers -------------------------------------------------------------
-
   /** `GET .../shareSubscriptions/{shareSubscriptionName}/triggers` */
-  triggersList(params: ShareSubscriptionScope & { skipToken?: string }, options: RequestOptions = {}): Promise<TriggerList> {
-    return this.request("GET", P.triggers, {
-      pathParams: this.shareSubscriptionPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+  triggersList(p: ShareSubscriptionScope & { skipToken?: string }, o: RequestOptions = {}): Promise<TriggerList> {
+    return this.call("GET", P.triggers, p, o);
   }
 
   /** `DELETE .../triggers/{triggerName}` */
   triggersDelete(
-    params: ShareSubscriptionScope & { triggerName: string },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { triggerName: string },
+    o: RequestOptions = {}
   ): Promise<OperationResponse | undefined> {
-    return this.request("DELETE", P.trigger, {
-      pathParams: { ...this.shareSubscriptionPath(params), triggerName: params.triggerName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("DELETE", P.trigger, p, o);
   }
 
   /** `GET .../triggers/{triggerName}` */
-  triggersGet(params: ShareSubscriptionScope & { triggerName: string }, options: RequestOptions = {}): Promise<Trigger> {
-    return this.request("GET", P.trigger, {
-      pathParams: { ...this.shareSubscriptionPath(params), triggerName: params.triggerName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  triggersGet(p: ShareSubscriptionScope & { triggerName: string }, o: RequestOptions = {}): Promise<Trigger> {
+    return this.call("GET", P.trigger, p, o);
   }
 
   /** `PUT .../triggers/{triggerName}` */
   triggersCreate(
-    params: ShareSubscriptionScope & { triggerName: string; body: Trigger },
-    options: RequestOptions = {}
+    p: ShareSubscriptionScope & { triggerName: string; body: Trigger },
+    o: RequestOptions = {}
   ): Promise<Trigger> {
-    return this.request("PUT", P.trigger, {
-      pathParams: { ...this.shareSubscriptionPath(params), triggerName: params.triggerName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("PUT", P.trigger, p, o);
   }
 
-  // --- Shares ---------------------------------------------------------------
-
   /** `GET .../accounts/{accountName}/shares` */
-  sharesListByAccount(params: AccountScope & { skipToken?: string }, options: RequestOptions = {}): Promise<ShareList> {
-    return this.request("GET", P.shares, {
-      pathParams: this.accountPath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+  sharesListByAccount(p: AccountScope & { skipToken?: string }, o: RequestOptions = {}): Promise<ShareList> {
+    return this.call("GET", P.shares, p, o);
   }
 
   /** `DELETE .../shares/{shareName}` */
-  sharesDelete(params: ShareScope, options: RequestOptions = {}): Promise<OperationResponse | undefined> {
-    return this.request("DELETE", P.share, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  sharesDelete(p: ShareScope, o: RequestOptions = {}): Promise<OperationResponse | undefined> {
+    return this.call("DELETE", P.share, p, o);
   }
 
   /** `GET .../shares/{shareName}` */
-  sharesGet(params: ShareScope, options: RequestOptions = {}): Promise<Share> {
-    return this.request("GET", P.share, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  sharesGet(p: ShareScope, o: RequestOptions = {}): Promise<Share> {
+    return this.call("GET", P.share, p, o);
   }
 
   /** `PUT .../shares/{shareName}` */
-  sharesCreate(params: ShareScope & { body: Share }, options: RequestOptions = {}): Promise<Share> {
-    return this.request("PUT", P.share, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+  sharesCreate(p: ShareScope & { body: Share }, o: RequestOptions = {}): Promise<Share> {
+    return this.call("PUT", P.share, p, o);
   }
 
   /** `POST .../shares/{shareName}/listSynchronizationDetails` */
   sharesListSynchronizationDetails(
-    params: ShareScope & { skipToken?: string; body: ShareSynchronization },
-    options: RequestOptions = {}
+    p: ShareScope & { skipToken?: string; body: ShareSynchronization },
+    o: RequestOptions = {}
   ): Promise<SynchronizationDetailsList> {
-    return this.request("POST", P.shareSynchronizationDetails, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      body: params.body,
-      options,
-    });
+    return this.call("POST", P.shareSynchronizationDetails, p, o);
   }
 
   /** `POST .../shares/{shareName}/listSynchronizations` */
   sharesListSynchronizations(
-    params: ShareScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<ShareSynchronizationList> {
-    return this.request("POST", P.shareSynchronizations, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("POST", P.shareSynchronizations, p, o);
   }
 
   /** `GET .../shares/{shareName}/providerShareSubscriptions` */
   providerShareSubscriptionsList(
-    params: ShareScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<ProviderShareSubscriptionList> {
-    return this.request("GET", P.providerShareSubscriptions, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.providerShareSubscriptions, p, o);
   }
 
   /** `GET .../providerShareSubscriptions/{providerShareSubscriptionId}` */
   providerShareSubscriptionsGet(
-    params: ShareScope & { providerShareSubscriptionId: string },
-    options: RequestOptions = {}
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o: RequestOptions = {}
   ): Promise<ProviderShareSubscription> {
-    return this.request("GET", P.providerShareSubscription, {
-      pathParams: { ...this.sharePath(params), providerShareSubscriptionId: params.providerShareSubscriptionId },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("GET", P.providerShareSubscription, p, o);
   }
 
   /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/reinstate` */
   providerShareSubscriptionsReinstate(
-    params: ShareScope & { providerShareSubscriptionId: string },
-    options: RequestOptions = {}
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o: RequestOptions = {}
   ): Promise<ProviderShareSubscription> {
-    return this.request("POST", P.reinstate, {
-      pathParams: { ...this.sharePath(params), providerShareSubscriptionId: params.providerShareSubscriptionId },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("POST", P.reinstate, p, o);
   }
 
   /** `POST .../providerShareSubscriptions/{providerShareSubscriptionId}/revoke` */
   providerShareSubscriptionsRevoke(
-    params: ShareScope & { providerShareSubscriptionId: string },
-    options: RequestOptions = {}
+    p: ShareScope & { providerShareSubscriptionId: string },
+    o: RequestOptions = {}
   ): Promise<ProviderShareSubscription> {
-    return this.request("POST", P.revoke, {
-      pathParams: { ...this.sharePath(params), providerShareSubscriptionId: params.providerShareSubscriptionId },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("POST", P.revoke, p, o);
   }
-
-  // --- Synchronization settings --------------------------------------------
 
   /** `GET .../shares/{shareName}/synchronizationSettings` */
   synchronizationSettingsList(
-    params: ShareScope & { skipToken?: string },
-    options: RequestOptions = {}
+    p: ShareScope & { skipToken?: string },
+    o: RequestOptions = {}
   ): Promise<SynchronizationSettingList> {
-    return this.request("GET", P.synchronizationSettings, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+    return this.call("GET", P.synchronizationSettings, p, o);
   }
 
   /** `DELETE .../synchronizationSettings/{synchronizationSettingName}` */
   synchronizationSettingsDelete(
-    params: ShareScope & { synchronizationSettingName: string },
-    options: RequestOptions = {}
+    p: ShareScope & { synchronizationSettingName: string },
+    o: RequestOptions = {}
   ): Promise<OperationResponse | undefined> {
-    return this.request("DELETE", P.synchronizationSetting, {
-      pathParams: {
-        ...this.sharePath(params),
-        synchronizationSettingName: params.synchronizationSettingName,
-      },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("DELETE", P.synchronizationSetting, p, o);
   }
 
   /** `GET .../synchronizationSettings/{synchronizationSettingName}` */
   synchronizationSettingsGet(
-    params: ShareScope & { synchronizationSettingName: string },
-    options: RequestOptions = {}
+    p: ShareScope & { synchronizationSettingName: string },
+    o: RequestOptions = {}
   ): Promise<SynchronizationSetting> {
-    return this.request("GET", P.synchronizationSetting, {
-      pathParams: {
-        ...this.sharePath(params),
-        synchronizationSettingName: params.synchronizationSettingName,
-      },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+    return this.call("GET", P.synchronizationSetting, p, o);
   }
 
   /** `PUT .../synchronizationSettings/{synchronizationSettingName}` */
   synchronizationSettingsCreate(
-    params: ShareScope & { synchronizationSettingName: string; body: SynchronizationSetting },
-    options: RequestOptions = {}
+    p: ShareScope & { synchronizationSettingName: string; body: SynchronizationSetting },
+    o: RequestOptions = {}
   ): Promise<SynchronizationSetting> {
-    return this.request("PUT", P.synchronizationSetting, {
-      pathParams: {
-        ...this.sharePath(params),
-        synchronizationSettingName: params.synchronizationSettingName,
-      },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("PUT", P.synchronizationSetting, p, o);
   }
 
-  // --- Data sets ------------------------------------------------------------
-
   /** `GET .../shares/{shareName}/dataSets` */
-  dataSetsList(params: ShareScope & { skipToken?: string }, options: RequestOptions = {}): Promise<DataSetList> {
-    return this.request("GET", P.dataSets, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+  dataSetsList(p: ShareScope & { skipToken?: string }, o: RequestOptions = {}): Promise<DataSetList> {
+    return this.call("GET", P.dataSets, p, o);
   }
 
   /** `DELETE .../dataSets/{dataSetName}` */
-  dataSetsDelete(params: ShareScope & { dataSetName: string }, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", P.dataSet, {
-      pathParams: { ...this.sharePath(params), dataSetName: params.dataSetName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  dataSetsDelete(p: ShareScope & { dataSetName: string }, o: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", P.dataSet, p, o);
   }
 
   /** `GET .../dataSets/{dataSetName}` */
-  dataSetsGet(params: ShareScope & { dataSetName: string }, options: RequestOptions = {}): Promise<DataSet> {
-    return this.request("GET", P.dataSet, {
-      pathParams: { ...this.sharePath(params), dataSetName: params.dataSetName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  dataSetsGet(p: ShareScope & { dataSetName: string }, o: RequestOptions = {}): Promise<DataSet> {
+    return this.call("GET", P.dataSet, p, o);
   }
 
   /** `PUT .../dataSets/{dataSetName}` */
-  dataSetsCreate(params: ShareScope & { dataSetName: string; body: DataSet }, options: RequestOptions = {}): Promise<DataSet> {
-    return this.request("PUT", P.dataSet, {
-      pathParams: { ...this.sharePath(params), dataSetName: params.dataSetName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+  dataSetsCreate(p: ShareScope & { dataSetName: string; body: DataSet }, o: RequestOptions = {}): Promise<DataSet> {
+    return this.call("PUT", P.dataSet, p, o);
   }
 
-  // --- Invitations ----------------------------------------------------------
-
   /** `GET .../shares/{shareName}/invitations` */
-  invitationsList(params: ShareScope & { skipToken?: string }, options: RequestOptions = {}): Promise<InvitationList> {
-    return this.request("GET", P.invitations, {
-      pathParams: this.sharePath(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion, $skipToken: params.skipToken },
-      options,
-    });
+  invitationsList(p: ShareScope & { skipToken?: string }, o: RequestOptions = {}): Promise<InvitationList> {
+    return this.call("GET", P.invitations, p, o);
   }
 
   /** `DELETE .../invitations/{invitationName}` */
-  invitationsDelete(params: ShareScope & { invitationName: string }, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", P.invitation, {
-      pathParams: { ...this.sharePath(params), invitationName: params.invitationName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  invitationsDelete(p: ShareScope & { invitationName: string }, o: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", P.invitation, p, o);
   }
 
   /** `GET .../invitations/{invitationName}` */
-  invitationsGet(params: ShareScope & { invitationName: string }, options: RequestOptions = {}): Promise<Invitation> {
-    return this.request("GET", P.invitation, {
-      pathParams: { ...this.sharePath(params), invitationName: params.invitationName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      options,
-    });
+  invitationsGet(p: ShareScope & { invitationName: string }, o: RequestOptions = {}): Promise<Invitation> {
+    return this.call("GET", P.invitation, p, o);
   }
 
   /** `PUT .../invitations/{invitationName}` */
   invitationsCreate(
-    params: ShareScope & { invitationName: string; body: Invitation },
-    options: RequestOptions = {}
+    p: ShareScope & { invitationName: string; body: Invitation },
+    o: RequestOptions = {}
   ): Promise<Invitation> {
-    return this.request("PUT", P.invitation, {
-      pathParams: { ...this.sharePath(params), invitationName: params.invitationName },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      options,
-    });
+    return this.call("PUT", P.invitation, p, o);
   }
 
-  // --- Shared plumbing ------------------------------------------------------
-
-  private accountPath(params: AccountScope): Record<string, string> {
-    return {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      accountName: params.accountName,
-    };
-  }
-
-  private shareSubscriptionPath(params: ShareSubscriptionScope): Record<string, string> {
-    return { ...this.accountPath(params), shareSubscriptionName: params.shareSubscriptionName };
-  }
-
-  private sharePath(params: ShareScope): Record<string, string> {
-    return { ...this.accountPath(params), shareName: params.shareName };
-  }
+  // --- Transport ------------------------------------------------------------
 
   private async request<T>(
     method: string,
-    pathTemplate: string,
-    call: {
-      pathParams?: Record<string, string>;
-      query?: Record<string, QueryValue>;
-      body?: unknown;
-      options: RequestOptions;
-    }
+    template: string,
+    bag: Record<string, unknown>,
+    options: RequestOptions
   ): Promise<T> {
-    const path = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = call.pathParams?.[key];
-      if (value === undefined) {
+    const path = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = bag[key];
+      if (typeof value !== "string") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return encodeSegment(value, key);
     });
-    const url = this.buildUrl(path, call.query);
+    const version = bag.apiVersion;
+    const url = this.buildUrl(path, {
+      "api-version": typeof version === "string" ? version : this.apiVersion,
+      $skipToken: bag.skipToken as string | undefined,
+    });
+    const body = bag.body;
     const token = await this.resolveToken();
     const secrets: string[] = token === undefined ? [] : [token];
     let lastError: unknown = null;
@@ -1434,7 +1166,7 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      call.options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1445,24 +1177,26 @@ export class OrchidClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (call.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = safeJsonBody(call.body);
+          init.body = safeJsonBody(body);
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        const delay =
+          Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs;
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await this.sleep(delay * (attempt + 1));
           continue;
         }
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${pathTemplate}`, secrets),
+          redactSecrets(`HTTP ${response.status} for ${method} ${template}`, secrets),
           response.status,
           parsed
         );
@@ -1472,29 +1206,26 @@ export class OrchidClient {
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await this.sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? redactSecrets(error.message, secrets) : "Request failed";
-        throw new Error(message);
+        throw new Error(error instanceof Error ? redactSecrets(error.message, secrets) : "Request failed");
       } finally {
         clearTimeout(timer);
-        call.options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
     if (lastError instanceof Error) {
       throw new Error(redactSecrets(lastError.message, secrets));
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(`Request failed: ${method} ${template}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
   }
 }
 
