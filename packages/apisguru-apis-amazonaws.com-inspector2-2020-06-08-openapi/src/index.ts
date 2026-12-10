@@ -11,6 +11,19 @@ export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplat
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
 
+export {
+  MAX_INPUT_BYTES,
+  MAX_INPUT_DEPTH,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeInput,
+  decodeForInspection,
+  isPollutionKey,
+  measureDepth,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
+
 export type {
   Account,
   AccountId,

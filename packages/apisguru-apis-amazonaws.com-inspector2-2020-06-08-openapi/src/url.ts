@@ -4,6 +4,7 @@
  * Every request URL is derived from a configured base origin so a malicious
  * path or path parameter can never redirect a request to a foreign host.
  */
+import { decodeForInspection, isPollutionKey } from "./security";
 
 /** Query value types accepted by {@link appendQuery}. */
 export type QueryValue =
@@ -46,15 +47,30 @@ export function splitTemplate(template: string): TemplateParts {
 }
 
 /**
- * Percent-encodes one path parameter, rejecting traversal and control-character
- * payloads. Slashes are encoded rather than rejected so ARNs stay usable.
+ * Percent-encodes one path parameter, rejecting traversal and
+ * control-character payloads. Slashes are encoded rather than rejected so
+ * ARNs stay usable.
+ *
+ * The value is inspected after up to three rounds of percent-decoding so
+ * double-encoded payloads such as `%252e%252e%252f` cannot slip through.
+ *
+ * @throws Error when the value is empty, malformed, or unsafe.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
+  if (/[\r\n\t\\]/.test(raw) || /[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error(`Unsafe path parameter: ${raw}`);
+  }
+  // Encoded separators would be re-decoded by an upstream proxy into a
+  // traversal; no legitimate ARN, tag key or account ID contains them.
+  if (/%2e|%2f|%5c|%00/i.test(raw)) {
+    throw new Error(`Unsafe encoded path parameter: ${raw}`);
+  }
+  const decoded = decodeForInspection(raw);
+  if (decoded.includes("\\") || decoded.includes("..") || /[\u0000-\u001f\u007f]/.test(decoded)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -90,6 +106,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (/[\u0000-\u001f\u007f]/.test(relative)) {
+    throw new Error("Refusing to send a request containing control characters");
+  }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -100,11 +119,16 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 /**
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
- * values are appended once per element.
+ * values are appended once per element. Prototype-polluting keys are ignored
+ * and every value is encoded by `URLSearchParams`, so CRLF cannot reach the
+ * request line.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    if (isPollutionKey(key)) {
+      continue;
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }

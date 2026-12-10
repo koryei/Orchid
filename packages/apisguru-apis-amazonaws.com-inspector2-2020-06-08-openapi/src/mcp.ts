@@ -3,9 +3,11 @@
  *
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
- * client.
+ * client. All schemas are bounded (length, count, depth) so hostile input
+ * cannot exhaust memory, stack or CPU before validation runs.
  */
 import { z } from "zod";
+import { assertSafeInput, isPollutionKey } from "./security";
 import {
   Inspector2Client,
   type AggregationRequest,
@@ -17,6 +19,10 @@ import {
   type TagMap,
 } from "./client";
 
+const MAX_LIST = 100;
+const MAX_TEXT = 1024;
+const MAX_TOKEN = 4096;
+
 const accountIdSchema = z
   .string()
   .regex(/^\d{12}$/)
@@ -24,7 +30,7 @@ const accountIdSchema = z
 
 const accountIdListSchema = z
   .array(accountIdSchema)
-  .max(100)
+  .max(MAX_LIST)
   .describe("List of 12-digit Amazon Web Services account IDs.");
 
 const findingArnSchema = z
@@ -58,12 +64,14 @@ const filterArnSchema = z
 
 const nextTokenSchema = z
   .string()
+  .max(MAX_TOKEN)
   .describe("Opaque pagination token from a previous truncated response.");
 
 const maxResultsSchema = z
   .number()
   .int()
   .min(1)
+  .max(1000)
   .describe("Maximum number of results to return in the response.");
 
 const clientTokenSchema = z
@@ -72,7 +80,24 @@ const clientTokenSchema = z
   .max(64)
   .describe("Idempotency token; retries with the same token return the original result.");
 
-const tagsSchema = z.record(z.string(), z.string()).describe("Map of tag key to tag value.");
+const boundedTextSchema = z.string().min(1).max(MAX_TEXT);
+
+/**
+ * Tag keys are validated as strings before Zod assembles the record, so
+ * `__proto__` / `constructor` shadowing is rejected instead of silently
+ * rewriting the result object's prototype.
+ */
+const tagKeySchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((key) => !isPollutionKey(key), {
+    message: "Tag keys must not shadow object prototypes.",
+  });
+
+const tagsSchema = z
+  .record(tagKeySchema, z.string().max(256))
+  .describe("Map of tag key to tag value.");
 
 const encryptionResourceTypeSchema = z
   .enum(["AWS_EC2_INSTANCE", "AWS_ECR_CONTAINER_IMAGE", "AWS_ECR_REPOSITORY", "AWS_LAMBDA_FUNCTION"])
@@ -84,20 +109,24 @@ const scanTypeSchema = z
 
 const destinationSchema = z
   .object({
-    bucketName: z.string().describe("Amazon S3 bucket the report is written to."),
-    keyPrefix: z.string().optional().describe("Prefix the report objects are written under."),
-    kmsKeyArn: z.string().describe("ARN of the KMS key used to encrypt the report."),
+    bucketName: z.string().min(1).max(256).describe("Amazon S3 bucket the report is written to."),
+    keyPrefix: z
+      .string()
+      .max(256)
+      .optional()
+      .describe("Prefix the report objects are written under."),
+    kmsKeyArn: z.string().min(1).max(2048).describe("ARN of the KMS key used to encrypt the report."),
   })
   .describe("Amazon S3 bucket and KMS key used to export a report.");
 
 const stringFilterSchema = z.object({
   comparison: z.enum(["EQUALS", "PREFIX", "NOT_EQUALS"]).describe("Comparison operator."),
-  value: z.string().describe("Value to compare against."),
+  value: boundedTextSchema.describe("Value to compare against."),
 });
 
 const dateFilterSchema = z.object({
-  startInclusive: z.string().optional().describe("Start of the time range, ISO-8601."),
-  endInclusive: z.string().optional().describe("End of the time range, ISO-8601."),
+  startInclusive: z.string().max(64).optional().describe("Start of the time range, ISO-8601."),
+  endInclusive: z.string().max(64).optional().describe("End of the time range, ISO-8601."),
 });
 
 const numberFilterSchema = z.object({
@@ -106,14 +135,14 @@ const numberFilterSchema = z.object({
 });
 
 const portRangeFilterSchema = z.object({
-  beginInclusive: z.number().int().optional().describe("First port of the range."),
-  endInclusive: z.number().int().optional().describe("Last port of the range."),
+  beginInclusive: z.number().int().min(0).max(65535).optional().describe("First port of the range."),
+  endInclusive: z.number().int().min(0).max(65535).optional().describe("Last port of the range."),
 });
 
 const mapFilterSchema = z.object({
   comparison: z.enum(["EQUALS"]).describe("Comparison operator; only EQUALS is supported."),
-  key: z.string().optional().describe("Tag key."),
-  value: z.string().optional().describe("Tag value."),
+  key: z.string().max(128).optional().describe("Tag key."),
+  value: z.string().max(256).optional().describe("Tag value."),
 });
 
 const packageFilterSchema = z.object({
@@ -127,107 +156,107 @@ const packageFilterSchema = z.object({
 });
 
 const filterCriteriaSchema: z.ZodType<FilterCriteria> = z.object({
-  awsAccountId: z.array(stringFilterSchema).optional(),
-  componentId: z.array(stringFilterSchema).optional(),
-  componentType: z.array(stringFilterSchema).optional(),
-  ec2InstanceImageId: z.array(stringFilterSchema).optional(),
-  ecrImageHash: z.array(stringFilterSchema).optional(),
-  ecrImagePushedAt: z.array(dateFilterSchema).optional(),
-  ecrImageRegistry: z.array(stringFilterSchema).optional(),
-  ecrImageRepositoryName: z.array(stringFilterSchema).optional(),
-  ecrImageTags: z.array(stringFilterSchema).optional(),
-  epssScore: z.array(numberFilterSchema).optional(),
-  exploitAvailable: z.array(stringFilterSchema).optional(),
-  findingArn: z.array(stringFilterSchema).optional(),
-  findingStatus: z.array(stringFilterSchema).optional(),
-  findingType: z.array(stringFilterSchema).optional(),
-  firstObservedAt: z.array(dateFilterSchema).optional(),
-  fixAvailable: z.array(stringFilterSchema).optional(),
-  inspectorScore: z.array(numberFilterSchema).optional(),
-  lambdaFunctionName: z.array(stringFilterSchema).optional(),
-  lambdaFunctionRuntime: z.array(stringFilterSchema).optional(),
-  lastObservedAt: z.array(dateFilterSchema).optional(),
-  networkProtocol: z.array(stringFilterSchema).optional(),
-  portRange: z.array(portRangeFilterSchema).optional(),
-  relatedVulnerabilities: z.array(stringFilterSchema).optional(),
-  resourceId: z.array(stringFilterSchema).optional(),
-  resourceTags: z.array(mapFilterSchema).optional(),
-  resourceType: z.array(stringFilterSchema).optional(),
-  severity: z.array(stringFilterSchema).optional(),
-  title: z.array(stringFilterSchema).optional(),
-  updatedAt: z.array(dateFilterSchema).optional(),
-  vendorSeverity: z.array(stringFilterSchema).optional(),
-  vulnerabilityId: z.array(stringFilterSchema).optional(),
-  vulnerabilitySource: z.array(stringFilterSchema).optional(),
-  vulnerablePackages: z.array(packageFilterSchema).optional(),
+  awsAccountId: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  componentId: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  componentType: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  ec2InstanceImageId: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  ecrImageHash: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  ecrImagePushedAt: z.array(dateFilterSchema).max(MAX_LIST).optional(),
+  ecrImageRegistry: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  ecrImageRepositoryName: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  ecrImageTags: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  epssScore: z.array(numberFilterSchema).max(MAX_LIST).optional(),
+  exploitAvailable: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  findingArn: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  findingStatus: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  findingType: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  firstObservedAt: z.array(dateFilterSchema).max(MAX_LIST).optional(),
+  fixAvailable: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  inspectorScore: z.array(numberFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionName: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionRuntime: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  lastObservedAt: z.array(dateFilterSchema).max(MAX_LIST).optional(),
+  networkProtocol: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  portRange: z.array(portRangeFilterSchema).max(MAX_LIST).optional(),
+  relatedVulnerabilities: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  resourceId: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  resourceTags: z.array(mapFilterSchema).max(MAX_LIST).optional(),
+  resourceType: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  severity: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  title: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  updatedAt: z.array(dateFilterSchema).max(MAX_LIST).optional(),
+  vendorSeverity: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  vulnerabilityId: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  vulnerabilitySource: z.array(stringFilterSchema).max(MAX_LIST).optional(),
+  vulnerablePackages: z.array(packageFilterSchema).max(MAX_LIST).optional(),
 });
 
 const coverageStringFilterSchema = z.object({
   comparison: z.enum(["EQUALS", "NOT_EQUALS"]).describe("Comparison operator."),
-  value: z.string().min(1).max(1024).describe("Value to compare against."),
+  value: z.string().min(1).max(MAX_TEXT).describe("Value to compare against."),
 });
 
 const coverageMapFilterSchema = z.object({
   comparison: z.enum(["EQUALS"]).describe("Comparison operator; only EQUALS is supported."),
-  key: z.string().min(1).describe("Tag key."),
-  value: z.string().min(1).optional().describe("Tag value."),
+  key: z.string().min(1).max(128).describe("Tag key."),
+  value: z.string().min(1).max(256).optional().describe("Tag value."),
 });
 
 const coverageDateFilterSchema = z.object({
-  startInclusive: z.string().optional().describe("Start of the time range, ISO-8601."),
-  endInclusive: z.string().optional().describe("End of the time range, ISO-8601."),
+  startInclusive: z.string().max(64).optional().describe("Start of the time range, ISO-8601."),
+  endInclusive: z.string().max(64).optional().describe("End of the time range, ISO-8601."),
 });
 
 const coverageFilterCriteriaSchema: z.ZodType<CoverageFilterCriteria> = z.object({
-  accountId: z.array(coverageStringFilterSchema).optional(),
-  ec2InstanceTags: z.array(coverageMapFilterSchema).optional(),
-  ecrImageTags: z.array(coverageStringFilterSchema).optional(),
-  ecrRepositoryName: z.array(coverageStringFilterSchema).optional(),
-  lambdaFunctionName: z.array(coverageStringFilterSchema).optional(),
-  lambdaFunctionRuntime: z.array(coverageStringFilterSchema).optional(),
-  lambdaFunctionTags: z.array(coverageMapFilterSchema).optional(),
-  lastScannedAt: z.array(coverageDateFilterSchema).optional(),
-  resourceId: z.array(coverageStringFilterSchema).optional(),
-  resourceType: z.array(coverageStringFilterSchema).optional(),
-  scanStatusCode: z.array(coverageStringFilterSchema).optional(),
-  scanStatusReason: z.array(coverageStringFilterSchema).optional(),
-  scanType: z.array(coverageStringFilterSchema).optional(),
+  accountId: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  ec2InstanceTags: z.array(coverageMapFilterSchema).max(MAX_LIST).optional(),
+  ecrImageTags: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  ecrRepositoryName: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionName: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionRuntime: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionTags: z.array(coverageMapFilterSchema).max(MAX_LIST).optional(),
+  lastScannedAt: z.array(coverageDateFilterSchema).max(MAX_LIST).optional(),
+  resourceId: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  resourceType: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  scanStatusCode: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  scanStatusReason: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
+  scanType: z.array(coverageStringFilterSchema).max(MAX_LIST).optional(),
 });
 
 const resourceStringFilterSchema = z.object({
   comparison: z.enum(["EQUALS", "PREFIX", "NOT_EQUALS"]).describe("Comparison operator."),
-  value: z.string().describe("Value to compare against."),
+  value: boundedTextSchema.describe("Value to compare against."),
 });
 
 const resourceMapFilterSchema = z.object({
   comparison: z.enum(["EQUALS"]).describe("Comparison operator; only EQUALS is supported."),
-  key: z.string().optional().describe("Tag key."),
-  value: z.string().optional().describe("Tag value."),
+  key: z.string().max(128).optional().describe("Tag key."),
+  value: z.string().max(256).optional().describe("Tag value."),
 });
 
 const resourceFilterCriteriaSchema: z.ZodType<ResourceFilterCriteria> = z.object({
-  accountId: z.array(resourceStringFilterSchema).optional(),
-  ec2InstanceTags: z.array(resourceMapFilterSchema).optional(),
-  ecrImageTags: z.array(resourceStringFilterSchema).optional(),
-  ecrRepositoryName: z.array(resourceStringFilterSchema).optional(),
-  lambdaFunctionName: z.array(resourceStringFilterSchema).optional(),
-  lambdaFunctionTags: z.array(resourceMapFilterSchema).optional(),
-  resourceId: z.array(resourceStringFilterSchema).optional(),
-  resourceType: z.array(resourceStringFilterSchema).optional(),
+  accountId: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
+  ec2InstanceTags: z.array(resourceMapFilterSchema).max(MAX_LIST).optional(),
+  ecrImageTags: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
+  ecrRepositoryName: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionName: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
+  lambdaFunctionTags: z.array(resourceMapFilterSchema).max(MAX_LIST).optional(),
+  resourceId: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
+  resourceType: z.array(resourceStringFilterSchema).max(MAX_LIST).optional(),
 });
 
 const aggregationRequestSchema: z.ZodType<AggregationRequest> = z.object({
-  accountAggregation: z.record(z.string(), z.unknown()).optional(),
-  amiAggregation: z.record(z.string(), z.unknown()).optional(),
-  awsEcrContainerAggregation: z.record(z.string(), z.unknown()).optional(),
-  ec2InstanceAggregation: z.record(z.string(), z.unknown()).optional(),
-  findingTypeAggregation: z.record(z.string(), z.unknown()).optional(),
-  imageLayerAggregation: z.record(z.string(), z.unknown()).optional(),
-  lambdaFunctionAggregation: z.record(z.string(), z.unknown()).optional(),
-  lambdaLayerAggregation: z.record(z.string(), z.unknown()).optional(),
-  packageAggregation: z.record(z.string(), z.unknown()).optional(),
-  repositoryAggregation: z.record(z.string(), z.unknown()).optional(),
-  titleAggregation: z.record(z.string(), z.unknown()).optional(),
+  accountAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  amiAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  awsEcrContainerAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  ec2InstanceAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  findingTypeAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  imageLayerAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  lambdaFunctionAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  lambdaLayerAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  packageAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  repositoryAggregation: z.record(z.string().max(64), z.unknown()).optional(),
+  titleAggregation: z.record(z.string().max(64), z.unknown()).optional(),
 });
 
 const autoEnableSchema: z.ZodType<AutoEnable> = z.object({
@@ -278,6 +307,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: Inspector2Client): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       return spec.handler(parsed, client ?? getSharedClient());
     },
@@ -327,7 +357,7 @@ export const MCP_TOOLS: McpTool[] = [
       accountIds: z
         .array(z.string().regex(/^[0-9]{12}$/))
         .min(1)
-        .max(100)
+        .max(MAX_LIST)
         .describe("Account IDs to get free trial status for."),
     }),
     handler: (input, client) => client.batchGetFreeTrialInfo(input),
@@ -355,7 +385,7 @@ export const MCP_TOOLS: McpTool[] = [
               .describe("TRUE activates deep inspection for the account, FALSE deactivates it."),
           })
         )
-        .max(100)
+        .max(MAX_LIST)
         .describe("Member accounts whose deep inspection status changes."),
     }),
     handler: (input, client) => client.batchUpdateMemberEc2DeepInspectionStatus(input),
@@ -613,7 +643,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/filters/list",
     inputSchema: z.object({
       action: z.enum(["NONE", "SUPPRESS"]).optional().describe("Action the filter applies to."),
-      arns: z.array(filterArnSchema).optional().describe("ARNs of the filters to list."),
+      arns: z.array(filterArnSchema).max(MAX_LIST).optional().describe("ARNs of the filters to list."),
       maxResults: maxResultsSchema.optional(),
       nextToken: nextTokenSchema.optional(),
     }),
@@ -665,7 +695,7 @@ export const MCP_TOOLS: McpTool[] = [
       nextToken: nextTokenSchema.optional(),
       sortCriteria: z
         .object({
-          field: z.string().optional().describe("Finding field to sort by."),
+          field: z.string().max(128).optional().describe("Finding field to sort by."),
           sortOrder: z.enum(["ASC", "DESC"]).optional().describe("Sort direction."),
         })
         .optional(),
@@ -739,7 +769,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       filterCriteria: z.object({
         vulnerabilityIds: z
-          .array(z.string())
+          .array(z.string().max(128))
           .min(1)
           .max(1)
           .optional()
@@ -756,7 +786,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/tags/{resourceArn}#tagKeys",
     inputSchema: z.object({
       resourceArn: resourceArnSchema,
-      tagKeys: z.array(z.string()).min(1).max(50).describe("Tag keys to remove."),
+      tagKeys: z.array(z.string().max(128)).min(1).max(50).describe("Tag keys to remove."),
     }),
     handler: (input, client) => client.untagResource(input),
   }),
@@ -785,7 +815,11 @@ export const MCP_TOOLS: McpTool[] = [
         .boolean()
         .optional()
         .describe("TRUE activates deep inspection, FALSE deactivates it."),
-      packagePaths: z.array(z.string()).max(5).optional().describe("Custom paths to inspect."),
+      packagePaths: z
+        .array(z.string().max(1024))
+        .max(5)
+        .optional()
+        .describe("Custom paths to inspect."),
     }),
     handler: (input, client) => client.updateEc2DeepInspectionConfiguration(input),
   }),
@@ -795,7 +829,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "PUT",
     path: "/encryptionkey/update",
     inputSchema: z.object({
-      kmsKeyId: z.string().describe("KMS key ARN or ID used for encryption."),
+      kmsKeyId: z.string().min(1).max(2048).describe("KMS key ARN or ID used for encryption."),
       resourceType: encryptionResourceTypeSchema,
       scanType: scanTypeSchema,
     }),
@@ -823,7 +857,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/ec2deepinspectionconfiguration/org/update",
     inputSchema: z.object({
       orgPackagePaths: z
-        .array(z.string())
+        .array(z.string().max(1024))
         .max(5)
         .describe("Custom paths configured for the organization."),
     }),

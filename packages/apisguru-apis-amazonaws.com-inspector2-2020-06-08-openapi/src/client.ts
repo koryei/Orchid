@@ -7,6 +7,13 @@
  * optional JSON body described by
  * `specs/valid/apisguru-apis-amazonaws.com-inspector2-2020-06-08-openapi.json`.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeInput,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -44,7 +51,7 @@ export class Inspector2ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "Inspector2ApiError";
     this.status = status;
     this.body = body;
@@ -586,9 +593,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the AWS Inspector2 API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * Transport concerns (origin locking, header validation, payload
+ * sanitisation, timeouts, abort signals, retry with backoff) live in one place
+ * so each endpoint method stays a thin, typed wrapper.
  */
 export class Inspector2Client {
   private readonly baseUrl: string;
@@ -600,11 +607,14 @@ export class Inspector2Client {
 
   constructor(config: Inspector2ClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://inspector2.${region}.amazonaws.com`).replace(
-      /\/+$/,
-      ""
+    this.baseUrl = assertSafeBaseUrl(
+      config.baseUrl ?? `https://inspector2.${region}.amazonaws.com`
     );
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.defaultHeaders = { Accept: "application/json" };
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(name, value);
+      this.defaultHeaders[name] = value;
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -631,7 +641,11 @@ export class Inspector2Client {
       }
     }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const safeBody = options.body === undefined ? undefined : sanitizeJson(options.body);
+    if (safeBody !== undefined) {
+      assertSafeInput(safeBody);
+    }
+    const payload = safeBody === undefined ? undefined : JSON.stringify(safeBody);
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -646,6 +660,7 @@ export class Inspector2Client {
           headers.set("Content-Type", "application/json");
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -676,7 +691,8 @@ export class Inspector2Client {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(`${operationId} request failed: ${detail}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -1094,7 +1110,7 @@ export class Inspector2Client {
     return this.request("POST", "ListFindings", "/findings/list", {
       query: { maxResults, nextToken },
       body,
-      ...options
+      ...options,
     });
   }
 
