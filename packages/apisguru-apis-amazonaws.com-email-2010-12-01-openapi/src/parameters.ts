@@ -1,0 +1,78 @@
+/**
+ * Parameter metadata for the Amazon SES API (2010-12-01).
+ *
+ * `PARAMETER_TYPES` records the JSON type the specification declares for each
+ * query parameter and `PARAMETER_ENUMS` the closed value sets, so the MCP
+ * server can build strict Zod schemas straight from the specification.
+ */
+export type ParameterType = "string" | "integer" | "boolean" | "array" | "object";
+
+export const PARAMETER_TYPES: Readonly<Record<string, ParameterType>> = {
+  "After": "string",
+  "BehaviorOnMXFailure": "string",
+  "BounceSender": "string",
+  "BounceSenderArn": "string",
+  "BouncedRecipientInfoList": "array",
+  "ConfigurationSet": "object",
+  "ConfigurationSetAttributeNames": "array",
+  "ConfigurationSetName": "string",
+  "DefaultTags": "array",
+  "DefaultTemplateData": "string",
+  "DeliveryOptions": "object",
+  "Destination": "object",
+  "Destinations": "array",
+  "DkimEnabled": "boolean",
+  "Domain": "string",
+  "EmailAddress": "string",
+  "Enabled": "boolean",
+  "EventDestination": "object",
+  "EventDestinationName": "string",
+  "Explanation": "string",
+  "FailureRedirectionURL": "string",
+  "Filter": "object",
+  "FilterName": "string",
+  "ForwardingEnabled": "boolean",
+  "FromArn": "string",
+  "FromEmailAddress": "string",
+  "Identities": "array",
+  "Identity": "string",
+  "IdentityType": "string",
+  "MailFromDomain": "string",
+  "MaxItems": "integer",
+  "MaxResults": "integer",
+  "Message": "object",
+  "MessageDsn": "object",
+  "NextToken": "string",
+  "NotificationType": "string",
+  "OriginalMessageId": "string",
+  "OriginalRuleSetName": "string",
+  "Policy": "string",
+  "PolicyName": "string",
+  "PolicyNames": "array",
+  "RawMessage": "object",
+  "ReplyToAddresses": "array",
+  "ReturnPath": "string",
+  "ReturnPathArn": "string",
+  "Rule": "object",
+  "RuleName": "string",
+  "RuleNames": "array",
+  "RuleSetName": "string",
+  "SnsTopic": "string",
+  "Source": "string",
+  "SourceArn": "string",
+  "SuccessRedirectionURL": "string",
+  "Tags": "array",
+  "Template": "object",
+  "TemplateArn": "string",
+  "TemplateContent": "string",
+  "TemplateData": "string",
+  "TemplateName": "string",
+  "TemplateSubject": "string",
+  "TrackingOptions": "object",
+};
+
+export const PARAMETER_ENUMS: Readonly<Record<string, readonly string[]>> = {
+  "BehaviorOnMXFailure": ["UseDefaultValue", "RejectMessage"],
+  "IdentityType": ["EmailAddress", "Domain"],
+  "NotificationType": ["Bounce", "Complaint", "Delivery"],
+};

@@ -1,0 +1,14 @@
+Amazon SES API (2010-12-01) package summary
+
+Source spec: specs/valid/apisguru-apis-amazonaws.com-email-2010-12-01-openapi.json
+Path items: 71 unique actions, each documented with both a GET and a POST variant.
+Operations: 142 total (71 GET + 71 POST), all covered by SDK_ENDPOINTS and MCP_TOOLS.
+
+Request shape: query protocol. Every operation is sent to the service origin as
+  /?Action=<Action>&Version=2010-12-01&<parameters>#Action=<Action>
+so the documented action fragment is preserved while parameters stay in the
+query string that precedes it.
+
+Generated metadata modules:
+  src/operations.ts - per-action methods, query parameters and required flags.
+  src/parameters.ts - declared JSON type and closed value sets per parameter.
