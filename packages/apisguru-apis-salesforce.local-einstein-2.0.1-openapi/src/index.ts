@@ -1,0 +1,65 @@
+/**
+ * Public entry point for the Salesforce Einstein Vision & Language SDK and MCP server.
+ */
+export {
+  ApiError,
+  EinsteinClient,
+  SDK_ENDPOINTS,
+  buildUrl,
+  createClient,
+} from "./client.js";
+
+export type {
+  ApiUsage,
+  ApiUsageList,
+  BoundingBox,
+  ClientConfig,
+  CreateDatasetForm,
+  Dataset,
+  DatasetList,
+  DeletionResponse,
+  DetectionResult,
+  EndpointSpec,
+  Example,
+  ExampleList,
+  FetchLike,
+  FilePart,
+  FormValue,
+  GenerateAccessTokenResponse,
+  HttpMethod,
+  ImageClassificationRequest,
+  ImageClassificationResponse,
+  IntentPredictRequest,
+  IntentPredictResponse,
+  Label,
+  LabelResult,
+  LabelSummary,
+  LanguageDatasetForm,
+  LanguageRetrainForm,
+  LanguageTrainForm,
+  LearningCurve,
+  LearningCurveList,
+  Metrics,
+  Model,
+  ModelList,
+  OAuthTokenRequest,
+  ObjectDetectionRequest,
+  ObjectDetectionResponse,
+  OCRPredictResponse,
+  OCRResult,
+  PlanData,
+  PredictionErrorResponse,
+  QueryParams,
+  QueryValue,
+  RequestOptions,
+  SentimentPredictRequest,
+  SentimentPredictResponse,
+  TrainResponse,
+  VisionDatasetForm,
+  VisionRetrainForm,
+  VisionTrainForm,
+} from "./client.js";
+
+export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";
+
+export type { McpTool, McpToolContext } from "./mcp.js";
