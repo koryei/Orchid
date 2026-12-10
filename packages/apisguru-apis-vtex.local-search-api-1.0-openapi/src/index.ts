@@ -1,0 +1,31 @@
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  VtexSearchClient,
+  createClient,
+  type AutocompleteItem,
+  type AutocompleteResponse,
+  type ClientOptions,
+  type EndpointSpec,
+  type FacetEntry,
+  type FacetSearchResponse,
+  type FetchLike,
+  type JsonPrimitive,
+  type JsonValue,
+  type PathValue,
+  type Product,
+  type QueryValue,
+  type RequestOptions,
+  type SkuOffer,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
