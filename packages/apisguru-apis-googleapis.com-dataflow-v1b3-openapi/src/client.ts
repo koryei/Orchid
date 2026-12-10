@@ -12,167 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Every operation defined in the OpenAPI document (100% parity). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1b3/projects/{projectId}/WorkerMessages", operationId: "dataflow.projects.workerMessages" },
-  { method: "GET", path: "/v1b3/projects/{projectId}/jobs", operationId: "dataflow.projects.jobs.list" },
-  { method: "POST", path: "/v1b3/projects/{projectId}/jobs", operationId: "dataflow.projects.jobs.create" },
-  { method: "GET", path: "/v1b3/projects/{projectId}/jobs/{jobId}", operationId: "dataflow.projects.jobs.get" },
-  { method: "PUT", path: "/v1b3/projects/{projectId}/jobs/{jobId}", operationId: "dataflow.projects.jobs.update" },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/debug/getConfig",
-    operationId: "dataflow.projects.jobs.debug.getConfig",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/debug/sendCapture",
-    operationId: "dataflow.projects.jobs.debug.sendCapture",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/messages",
-    operationId: "dataflow.projects.jobs.messages.list",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/metrics",
-    operationId: "dataflow.projects.jobs.getMetrics",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/workItems:lease",
-    operationId: "dataflow.projects.jobs.workItems.lease",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}/workItems:reportStatus",
-    operationId: "dataflow.projects.jobs.workItems.reportStatus",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/jobs/{jobId}:snapshot",
-    operationId: "dataflow.projects.jobs.snapshot",
-  },
-  { method: "GET", path: "/v1b3/projects/{projectId}/jobs:aggregated", operationId: "dataflow.projects.jobs.aggregated" },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/WorkerMessages",
-    operationId: "dataflow.projects.locations.workerMessages",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/flexTemplates:launch",
-    operationId: "dataflow.projects.locations.flexTemplates.launch",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs",
-    operationId: "dataflow.projects.locations.jobs.list",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs",
-    operationId: "dataflow.projects.locations.jobs.create",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}",
-    operationId: "dataflow.projects.locations.jobs.get",
-  },
-  {
-    method: "PUT",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}",
-    operationId: "dataflow.projects.locations.jobs.update",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/getConfig",
-    operationId: "dataflow.projects.locations.jobs.debug.getConfig",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/sendCapture",
-    operationId: "dataflow.projects.locations.jobs.debug.sendCapture",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/executionDetails",
-    operationId: "dataflow.projects.locations.jobs.getExecutionDetails",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/messages",
-    operationId: "dataflow.projects.locations.jobs.messages.list",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/metrics",
-    operationId: "dataflow.projects.locations.jobs.getMetrics",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/snapshots",
-    operationId: "dataflow.projects.locations.jobs.snapshots.list",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/stages/{stageId}/executionDetails",
-    operationId: "dataflow.projects.locations.jobs.stages.getExecutionDetails",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:lease",
-    operationId: "dataflow.projects.locations.jobs.workItems.lease",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:reportStatus",
-    operationId: "dataflow.projects.locations.jobs.workItems.reportStatus",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}:snapshot",
-    operationId: "dataflow.projects.locations.jobs.snapshot",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/snapshots",
-    operationId: "dataflow.projects.locations.snapshots.list",
-  },
-  {
-    method: "DELETE",
-    path: "/v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}",
-    operationId: "dataflow.projects.locations.snapshots.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}",
-    operationId: "dataflow.projects.locations.snapshots.get",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/templates",
-    operationId: "dataflow.projects.locations.templates.create",
-  },
-  {
-    method: "GET",
-    path: "/v1b3/projects/{projectId}/locations/{location}/templates:get",
-    operationId: "dataflow.projects.locations.templates.get",
-  },
-  {
-    method: "POST",
-    path: "/v1b3/projects/{projectId}/locations/{location}/templates:launch",
-    operationId: "dataflow.projects.locations.templates.launch",
-  },
-  { method: "DELETE", path: "/v1b3/projects/{projectId}/snapshots", operationId: "dataflow.projects.deleteSnapshots" },
-  { method: "GET", path: "/v1b3/projects/{projectId}/snapshots", operationId: "dataflow.projects.snapshots.list" },
-  { method: "GET", path: "/v1b3/projects/{projectId}/snapshots/{snapshotId}", operationId: "dataflow.projects.snapshots.get" },
-  { method: "POST", path: "/v1b3/projects/{projectId}/templates", operationId: "dataflow.projects.templates.create" },
-  { method: "GET", path: "/v1b3/projects/{projectId}/templates:get", operationId: "dataflow.projects.templates.get" },
-  { method: "POST", path: "/v1b3/projects/{projectId}/templates:launch", operationId: "dataflow.projects.templates.launch" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -221,10 +60,103 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://dataflow.googleapis.com/";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://dataflow.googleapis.com/";
+const P = "/v1b3/projects/{projectId}";
+const L = `${P}/locations/{location}`;
+const J = `${P}/jobs`;
+const LJ = `${L}/jobs`;
+const JOB = `${J}/{jobId}`;
+const LJOB = `${LJ}/{jobId}`;
+const SNAP = `${P}/snapshots`;
+const LSNAP = `${L}/snapshots`;
+const TPL = `${P}/templates`;
+const LTPL = `${L}/templates`;
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+/** Query parameters whose wire name differs from the SDK parameter name. */
+const ALIASES: Record<string, string> = {
+  dynamicTemplateGcsPath: "dynamicTemplate.gcsPath",
+  dynamicTemplateStagingLocation: "dynamicTemplate.stagingLocation",
+};
+
+/** Every operation defined in the OpenAPI document (100% parity). */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  { method: "POST", path: `${P}/WorkerMessages`, operationId: "dataflow.projects.workerMessages" },
+  { method: "GET", path: J, operationId: "dataflow.projects.jobs.list" },
+  { method: "POST", path: J, operationId: "dataflow.projects.jobs.create" },
+  { method: "GET", path: JOB, operationId: "dataflow.projects.jobs.get" },
+  { method: "PUT", path: JOB, operationId: "dataflow.projects.jobs.update" },
+  { method: "POST", path: `${JOB}/debug/getConfig`, operationId: "dataflow.projects.jobs.debug.getConfig" },
+  { method: "POST", path: `${JOB}/debug/sendCapture`, operationId: "dataflow.projects.jobs.debug.sendCapture" },
+  { method: "GET", path: `${JOB}/messages`, operationId: "dataflow.projects.jobs.messages.list" },
+  { method: "GET", path: `${JOB}/metrics`, operationId: "dataflow.projects.jobs.getMetrics" },
+  { method: "POST", path: `${JOB}/workItems:lease`, operationId: "dataflow.projects.jobs.workItems.lease" },
+  {
+    method: "POST",
+    path: `${JOB}/workItems:reportStatus`,
+    operationId: "dataflow.projects.jobs.workItems.reportStatus",
+  },
+  { method: "POST", path: `${JOB}:snapshot`, operationId: "dataflow.projects.jobs.snapshot" },
+  { method: "GET", path: `${P}/jobs:aggregated`, operationId: "dataflow.projects.jobs.aggregated" },
+  { method: "POST", path: `${L}/WorkerMessages`, operationId: "dataflow.projects.locations.workerMessages" },
+  {
+    method: "POST",
+    path: `${L}/flexTemplates:launch`,
+    operationId: "dataflow.projects.locations.flexTemplates.launch",
+  },
+  { method: "GET", path: LJ, operationId: "dataflow.projects.locations.jobs.list" },
+  { method: "POST", path: LJ, operationId: "dataflow.projects.locations.jobs.create" },
+  { method: "GET", path: LJOB, operationId: "dataflow.projects.locations.jobs.get" },
+  { method: "PUT", path: LJOB, operationId: "dataflow.projects.locations.jobs.update" },
+  {
+    method: "POST",
+    path: `${LJOB}/debug/getConfig`,
+    operationId: "dataflow.projects.locations.jobs.debug.getConfig",
+  },
+  {
+    method: "POST",
+    path: `${LJOB}/debug/sendCapture`,
+    operationId: "dataflow.projects.locations.jobs.debug.sendCapture",
+  },
+  {
+    method: "GET",
+    path: `${LJOB}/executionDetails`,
+    operationId: "dataflow.projects.locations.jobs.getExecutionDetails",
+  },
+  { method: "GET", path: `${LJOB}/messages`, operationId: "dataflow.projects.locations.jobs.messages.list" },
+  { method: "GET", path: `${LJOB}/metrics`, operationId: "dataflow.projects.locations.jobs.getMetrics" },
+  { method: "GET", path: `${LJOB}/snapshots`, operationId: "dataflow.projects.locations.jobs.snapshots.list" },
+  {
+    method: "GET",
+    path: `${LJOB}/stages/{stageId}/executionDetails`,
+    operationId: "dataflow.projects.locations.jobs.stages.getExecutionDetails",
+  },
+  {
+    method: "POST",
+    path: `${LJOB}/workItems:lease`,
+    operationId: "dataflow.projects.locations.jobs.workItems.lease",
+  },
+  {
+    method: "POST",
+    path: `${LJOB}/workItems:reportStatus`,
+    operationId: "dataflow.projects.locations.jobs.workItems.reportStatus",
+  },
+  { method: "POST", path: `${LJOB}:snapshot`, operationId: "dataflow.projects.locations.jobs.snapshot" },
+  { method: "GET", path: LSNAP, operationId: "dataflow.projects.locations.snapshots.list" },
+  { method: "DELETE", path: `${LSNAP}/{snapshotId}`, operationId: "dataflow.projects.locations.snapshots.delete" },
+  { method: "GET", path: `${LSNAP}/{snapshotId}`, operationId: "dataflow.projects.locations.snapshots.get" },
+  { method: "POST", path: LTPL, operationId: "dataflow.projects.locations.templates.create" },
+  { method: "GET", path: `${LTPL}:get`, operationId: "dataflow.projects.locations.templates.get" },
+  { method: "POST", path: `${LTPL}:launch`, operationId: "dataflow.projects.locations.templates.launch" },
+  { method: "DELETE", path: SNAP, operationId: "dataflow.projects.deleteSnapshots" },
+  { method: "GET", path: SNAP, operationId: "dataflow.projects.snapshots.list" },
+  { method: "GET", path: `${SNAP}/{snapshotId}`, operationId: "dataflow.projects.snapshots.get" },
+  { method: "POST", path: TPL, operationId: "dataflow.projects.templates.create" },
+  { method: "GET", path: `${TPL}:get`, operationId: "dataflow.projects.templates.get" },
+  { method: "POST", path: `${TPL}:launch`, operationId: "dataflow.projects.templates.launch" },
+];
+
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -251,16 +183,6 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const value = params[name];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${name}`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
 /**
  * Typed client for the Google Cloud Dataflow API.
  *
@@ -279,7 +201,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.accessToken = options.accessToken;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
@@ -292,13 +214,11 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -310,24 +230,13 @@ export class OrchidClient {
   }
 
   /** `POST /v1b3/projects/{projectId}/WorkerMessages` */
-  async workerMessages(
-    params: { projectId: string },
-    body?: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/WorkerMessages",
-      { projectId: params.projectId },
-      {},
-      body,
-      options
-    );
+  workerMessages(p: { projectId: string }, body?: JsonObject, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("POST", `${P}/WorkerMessages`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/jobs` */
-  async listJobs(
-    params: {
+  listJobs(
+    p: {
       projectId: string;
       filter?: string;
       location?: string;
@@ -336,107 +245,54 @@ export class OrchidClient {
       pageToken?: string;
       view?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/jobs",
-      { projectId: params.projectId },
-      {
-        filter: params.filter,
-        location: params.location,
-        name: params.name,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        view: params.view,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", J, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs` */
-  async createJob(
-    params: { projectId: string; location?: string; replaceJobId?: string; view?: string },
+  createJob(
+    p: { projectId: string; location?: string; replaceJobId?: string; view?: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs",
-      { projectId: params.projectId },
-      { location: params.location, replaceJobId: params.replaceJobId, view: params.view },
-      body,
-      options
-    );
+    return this.call("POST", J, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/jobs/{jobId}` */
-  async getJob(
-    params: { projectId: string; jobId: string; location?: string; view?: string },
-    options: RequestOptions = {}
+  getJob(
+    p: { projectId: string; jobId: string; location?: string; view?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/jobs/{jobId}",
-      { projectId: params.projectId, jobId: params.jobId },
-      { location: params.location, view: params.view },
-      undefined,
-      options
-    );
+    return this.call("GET", JOB, p, undefined, o);
   }
 
   /** `PUT /v1b3/projects/{projectId}/jobs/{jobId}` */
-  async updateJob(
-    params: { projectId: string; jobId: string; location?: string; updateMask?: string },
+  updateJob(
+    p: { projectId: string; jobId: string; location?: string; updateMask?: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/v1b3/projects/{projectId}/jobs/{jobId}",
-      { projectId: params.projectId, jobId: params.jobId },
-      { location: params.location, updateMask: params.updateMask },
-      body,
-      options
-    );
+    return this.call("PUT", JOB, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs/{jobId}/debug/getConfig` */
-  async getDebugConfig(
-    params: { projectId: string; jobId: string },
-    body?: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/debug/getConfig",
-      { projectId: params.projectId, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+  getDebugConfig(p: { projectId: string; jobId: string }, body?: JsonObject, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("POST", `${JOB}/debug/getConfig`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs/{jobId}/debug/sendCapture` */
-  async sendDebugCapture(
-    params: { projectId: string; jobId: string },
+  sendDebugCapture(
+    p: { projectId: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/debug/sendCapture",
-      { projectId: params.projectId, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${JOB}/debug/sendCapture`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/jobs/{jobId}/messages` */
-  async listJobMessages(
-    params: {
+  listJobMessages(
+    p: {
       projectId: string;
       jobId: string;
       endTime?: string;
@@ -446,91 +302,41 @@ export class OrchidClient {
       pageToken?: string;
       startTime?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/messages",
-      { projectId: params.projectId, jobId: params.jobId },
-      {
-        endTime: params.endTime,
-        location: params.location,
-        minimumImportance: params.minimumImportance,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        startTime: params.startTime,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", `${JOB}/messages`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/jobs/{jobId}/metrics` */
-  async getJobMetrics(
-    params: { projectId: string; jobId: string; location?: string; startTime?: string },
-    options: RequestOptions = {}
+  getJobMetrics(
+    p: { projectId: string; jobId: string; location?: string; startTime?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/metrics",
-      { projectId: params.projectId, jobId: params.jobId },
-      { location: params.location, startTime: params.startTime },
-      undefined,
-      options
-    );
+    return this.call("GET", `${JOB}/metrics`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs/{jobId}/workItems:lease` */
-  async leaseWorkItems(
-    params: { projectId: string; jobId: string },
-    body?: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/workItems:lease",
-      { projectId: params.projectId, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+  leaseWorkItems(p: { projectId: string; jobId: string }, body?: JsonObject, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("POST", `${JOB}/workItems:lease`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs/{jobId}/workItems:reportStatus` */
-  async reportWorkItemStatus(
-    params: { projectId: string; jobId: string },
+  reportWorkItemStatus(
+    p: { projectId: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs/{jobId}/workItems:reportStatus",
-      { projectId: params.projectId, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${JOB}/workItems:reportStatus`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/jobs/{jobId}:snapshot` */
-  async snapshotJob(
-    params: { projectId: string; jobId: string },
-    body?: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/jobs/{jobId}:snapshot",
-      { projectId: params.projectId, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+  snapshotJob(p: { projectId: string; jobId: string }, body?: JsonObject, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("POST", `${JOB}:snapshot`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/jobs:aggregated` */
-  async aggregatedJobs(
-    params: {
+  aggregatedJobs(
+    p: {
       projectId: string;
       filter?: string;
       location?: string;
@@ -539,60 +345,32 @@ export class OrchidClient {
       pageToken?: string;
       view?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/jobs:aggregated",
-      { projectId: params.projectId },
-      {
-        filter: params.filter,
-        location: params.location,
-        name: params.name,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        view: params.view,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", `${P}/jobs:aggregated`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/WorkerMessages` */
-  async locationWorkerMessages(
-    params: { projectId: string; location: string },
+  locationWorkerMessages(
+    p: { projectId: string; location: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/WorkerMessages",
-      { projectId: params.projectId, location: params.location },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${L}/WorkerMessages`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/flexTemplates:launch` */
-  async launchFlexTemplate(
-    params: { projectId: string; location: string },
+  launchFlexTemplate(
+    p: { projectId: string; location: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/flexTemplates:launch",
-      { projectId: params.projectId, location: params.location },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${L}/flexTemplates:launch`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs` */
-  async listLocationJobs(
-    params: {
+  listLocationJobs(
+    p: {
       projectId: string;
       location: string;
       filter?: string;
@@ -601,121 +379,66 @@ export class OrchidClient {
       pageToken?: string;
       view?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs",
-      { projectId: params.projectId, location: params.location },
-      {
-        filter: params.filter,
-        name: params.name,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        view: params.view,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", LJ, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs` */
-  async createLocationJob(
-    params: { projectId: string; location: string; replaceJobId?: string; view?: string },
+  createLocationJob(
+    p: { projectId: string; location: string; replaceJobId?: string; view?: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs",
-      { projectId: params.projectId, location: params.location },
-      { replaceJobId: params.replaceJobId, view: params.view },
-      body,
-      options
-    );
+    return this.call("POST", LJ, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}` */
-  async getLocationJob(
-    params: { projectId: string; location: string; jobId: string; view?: string },
-    options: RequestOptions = {}
+  getLocationJob(
+    p: { projectId: string; location: string; jobId: string; view?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      { view: params.view },
-      undefined,
-      options
-    );
+    return this.call("GET", LJOB, p, undefined, o);
   }
 
   /** `PUT /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}` */
-  async updateLocationJob(
-    params: { projectId: string; location: string; jobId: string; updateMask?: string },
+  updateLocationJob(
+    p: { projectId: string; location: string; jobId: string; updateMask?: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      { updateMask: params.updateMask },
-      body,
-      options
-    );
+    return this.call("PUT", LJOB, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/getConfig` */
-  async getLocationDebugConfig(
-    params: { projectId: string; location: string; jobId: string },
+  getLocationDebugConfig(
+    p: { projectId: string; location: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/getConfig",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${LJOB}/debug/getConfig`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/sendCapture` */
-  async sendLocationDebugCapture(
-    params: { projectId: string; location: string; jobId: string },
+  sendLocationDebugCapture(
+    p: { projectId: string; location: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/sendCapture",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${LJOB}/debug/sendCapture`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/executionDetails` */
-  async getExecutionDetails(
-    params: { projectId: string; location: string; jobId: string; pageSize?: number; pageToken?: string },
-    options: RequestOptions = {}
+  getExecutionDetails(
+    p: { projectId: string; location: string; jobId: string; pageSize?: number; pageToken?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/executionDetails",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      { pageSize: params.pageSize, pageToken: params.pageToken },
-      undefined,
-      options
-    );
+    return this.call("GET", `${LJOB}/executionDetails`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/messages` */
-  async listLocationJobMessages(
-    params: {
+  listLocationJobMessages(
+    p: {
       projectId: string;
       location: string;
       jobId: string;
@@ -725,57 +448,30 @@ export class OrchidClient {
       pageToken?: string;
       startTime?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/messages",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {
-        endTime: params.endTime,
-        minimumImportance: params.minimumImportance,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        startTime: params.startTime,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", `${LJOB}/messages`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/metrics` */
-  async getLocationJobMetrics(
-    params: { projectId: string; location: string; jobId: string; startTime?: string },
-    options: RequestOptions = {}
+  getLocationJobMetrics(
+    p: { projectId: string; location: string; jobId: string; startTime?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/metrics",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      { startTime: params.startTime },
-      undefined,
-      options
-    );
+    return this.call("GET", `${LJOB}/metrics`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/snapshots` */
-  async listJobSnapshots(
-    params: { projectId: string; location: string; jobId: string },
-    options: RequestOptions = {}
+  listJobSnapshots(
+    p: { projectId: string; location: string; jobId: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/snapshots",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      undefined,
-      options
-    );
+    return this.call("GET", `${LJOB}/snapshots`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/stages/{stageId}/executionDetails` */
-  async getStageExecutionDetails(
-    params: {
+  getStageExecutionDetails(
+    p: {
       projectId: string;
       location: string;
       jobId: string;
@@ -785,155 +481,82 @@ export class OrchidClient {
       pageToken?: string;
       startTime?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/stages/{stageId}/executionDetails",
-      {
-        projectId: params.projectId,
-        location: params.location,
-        jobId: params.jobId,
-        stageId: params.stageId,
-      },
-      {
-        endTime: params.endTime,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        startTime: params.startTime,
-      },
-      undefined,
-      options
-    );
+    return this.call("GET", `${LJOB}/stages/{stageId}/executionDetails`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:lease` */
-  async leaseLocationWorkItems(
-    params: { projectId: string; location: string; jobId: string },
+  leaseLocationWorkItems(
+    p: { projectId: string; location: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:lease",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${LJOB}/workItems:lease`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:reportStatus` */
-  async reportLocationWorkItemStatus(
-    params: { projectId: string; location: string; jobId: string },
+  reportLocationWorkItemStatus(
+    p: { projectId: string; location: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:reportStatus",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${LJOB}/workItems:reportStatus`, p, body, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}:snapshot` */
-  async snapshotLocationJob(
-    params: { projectId: string; location: string; jobId: string },
+  snapshotLocationJob(
+    p: { projectId: string; location: string; jobId: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}:snapshot",
-      { projectId: params.projectId, location: params.location, jobId: params.jobId },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", `${LJOB}:snapshot`, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/snapshots` */
-  async listLocationSnapshots(
-    params: { projectId: string; location: string; jobId?: string },
-    options: RequestOptions = {}
+  listLocationSnapshots(
+    p: { projectId: string; location: string; jobId?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/snapshots",
-      { projectId: params.projectId, location: params.location },
-      { jobId: params.jobId },
-      undefined,
-      options
-    );
+    return this.call("GET", LSNAP, p, undefined, o);
   }
 
   /** `DELETE /v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}` */
-  async deleteLocationSnapshot(
-    params: { projectId: string; location: string; snapshotId: string },
-    options: RequestOptions = {}
+  deleteLocationSnapshot(
+    p: { projectId: string; location: string; snapshotId: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}",
-      { projectId: params.projectId, location: params.location, snapshotId: params.snapshotId },
-      {},
-      undefined,
-      options
-    );
+    return this.call("DELETE", `${LSNAP}/{snapshotId}`, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}` */
-  async getLocationSnapshot(
-    params: { projectId: string; location: string; snapshotId: string },
-    options: RequestOptions = {}
+  getLocationSnapshot(
+    p: { projectId: string; location: string; snapshotId: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}",
-      { projectId: params.projectId, location: params.location, snapshotId: params.snapshotId },
-      {},
-      undefined,
-      options
-    );
+    return this.call("GET", `${LSNAP}/{snapshotId}`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/templates` */
-  async createLocationTemplateJob(
-    params: { projectId: string; location: string },
+  createLocationTemplateJob(
+    p: { projectId: string; location: string },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/templates",
-      { projectId: params.projectId, location: params.location },
-      {},
-      body,
-      options
-    );
+    return this.call("POST", LTPL, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/locations/{location}/templates:get` */
-  async getLocationTemplate(
-    params: { projectId: string; location: string; gcsPath?: string; view?: string },
-    options: RequestOptions = {}
+  getLocationTemplate(
+    p: { projectId: string; location: string; gcsPath?: string; view?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/locations/{location}/templates:get",
-      { projectId: params.projectId, location: params.location },
-      { gcsPath: params.gcsPath, view: params.view },
-      undefined,
-      options
-    );
+    return this.call("GET", `${LTPL}:get`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/locations/{location}/templates:launch` */
-  async launchLocationTemplate(
-    params: {
+  launchLocationTemplate(
+    p: {
       projectId: string;
       location: string;
       dynamicTemplateGcsPath?: string;
@@ -942,102 +565,51 @@ export class OrchidClient {
       validateOnly?: boolean;
     },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/locations/{location}/templates:launch",
-      { projectId: params.projectId, location: params.location },
-      {
-        "dynamicTemplate.gcsPath": params.dynamicTemplateGcsPath,
-        "dynamicTemplate.stagingLocation": params.dynamicTemplateStagingLocation,
-        gcsPath: params.gcsPath,
-        validateOnly: params.validateOnly,
-      },
-      body,
-      options
-    );
+    return this.call("POST", `${LTPL}:launch`, p, body, o);
   }
 
   /** `DELETE /v1b3/projects/{projectId}/snapshots` */
-  async deleteSnapshots(
-    params: { projectId: string; location?: string; snapshotId?: string },
-    options: RequestOptions = {}
+  deleteSnapshots(
+    p: { projectId: string; location?: string; snapshotId?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/v1b3/projects/{projectId}/snapshots",
-      { projectId: params.projectId },
-      { location: params.location, snapshotId: params.snapshotId },
-      undefined,
-      options
-    );
+    return this.call("DELETE", SNAP, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/snapshots` */
-  async listSnapshots(
-    params: { projectId: string; jobId?: string; location?: string },
-    options: RequestOptions = {}
+  listSnapshots(
+    p: { projectId: string; jobId?: string; location?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/snapshots",
-      { projectId: params.projectId },
-      { jobId: params.jobId, location: params.location },
-      undefined,
-      options
-    );
+    return this.call("GET", SNAP, p, undefined, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/snapshots/{snapshotId}` */
-  async getSnapshot(
-    params: { projectId: string; snapshotId: string; location?: string },
-    options: RequestOptions = {}
+  getSnapshot(
+    p: { projectId: string; snapshotId: string; location?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/snapshots/{snapshotId}",
-      { projectId: params.projectId, snapshotId: params.snapshotId },
-      { location: params.location },
-      undefined,
-      options
-    );
+    return this.call("GET", `${SNAP}/{snapshotId}`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/templates` */
-  async createTemplateJob(
-    params: { projectId: string },
-    body?: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/templates",
-      { projectId: params.projectId },
-      {},
-      body,
-      options
-    );
+  createTemplateJob(p: { projectId: string }, body?: JsonObject, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("POST", TPL, p, body, o);
   }
 
   /** `GET /v1b3/projects/{projectId}/templates:get` */
-  async getTemplate(
-    params: { projectId: string; gcsPath?: string; location?: string; view?: string },
-    options: RequestOptions = {}
+  getTemplate(
+    p: { projectId: string; gcsPath?: string; location?: string; view?: string },
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1b3/projects/{projectId}/templates:get",
-      { projectId: params.projectId },
-      { gcsPath: params.gcsPath, location: params.location, view: params.view },
-      undefined,
-      options
-    );
+    return this.call("GET", `${TPL}:get`, p, undefined, o);
   }
 
   /** `POST /v1b3/projects/{projectId}/templates:launch` */
-  async launchTemplate(
-    params: {
+  launchTemplate(
+    p: {
       projectId: string;
       dynamicTemplateGcsPath?: string;
       dynamicTemplateStagingLocation?: string;
@@ -1046,93 +618,88 @@ export class OrchidClient {
       validateOnly?: boolean;
     },
     body?: JsonObject,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1b3/projects/{projectId}/templates:launch",
-      { projectId: params.projectId },
-      {
-        "dynamicTemplate.gcsPath": params.dynamicTemplateGcsPath,
-        "dynamicTemplate.stagingLocation": params.dynamicTemplateStagingLocation,
-        gcsPath: params.gcsPath,
-        location: params.location,
-        validateOnly: params.validateOnly,
-      },
-      body,
-      options
-    );
+    return this.call("POST", `${TPL}:launch`, p, body, o);
   }
 
-  private async request<T>(
+  /**
+   * Fill the path template from `p`, forward every remaining parameter as a
+   * query string value, and execute the request with retries.
+   */
+  private call(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, string>,
+    template: string,
+    p: Record<string, QueryValue>,
+    body: JsonObject | undefined,
+    o: RequestOptions
+  ): Promise<JsonObject> {
+    const path = template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+      const value = p[name];
+      if (value === undefined) {
+        throw new Error(`Missing path parameter: ${name}`);
+      }
+      return encodeURIComponent(String(value));
+    });
+    const query: Record<string, QueryValue> = {};
+    for (const [key, value] of Object.entries(p)) {
+      if (!template.includes(`{${key}}`)) {
+        query[ALIASES[key] ?? key] = value;
+      }
+    }
+    return this.request(method, path, query, body, o);
+  }
+
+  private async request(
+    method: string,
+    path: string,
     query: Record<string, QueryValue>,
     body: JsonObject | undefined,
-    options: RequestOptions
-  ): Promise<T> {
-    const path = fillPath(pathTemplate, pathParams);
+    o: RequestOptions
+  ): Promise<JsonObject> {
     const url = this.buildUrl(path, { ...query, key: this.apiKey });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitize(this.accessToken)}`);
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
+        const payload = body === undefined ? undefined : JSON.stringify(body);
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        if (!RETRYABLE.has(response.status) || attempt >= this.maxRetries) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        await sleep(this.retryDelay(response, attempt));
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
