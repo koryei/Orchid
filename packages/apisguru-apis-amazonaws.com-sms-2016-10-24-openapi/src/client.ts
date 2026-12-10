@@ -1,9 +1,7 @@
 /**
  * Zero-dependency TypeScript SDK for the AWS Server Migration Service API
- * (2016-10-24).
- *
- * Uses only Web Standards: fetch, URL, Headers and AbortController. Every
- * operation maps 1:1 to the OpenAPI document at
+ * (2016-10-24), built on Web Standards only: fetch, URL, Headers and
+ * AbortController. Every operation maps 1:1 to
  * `specs/valid/apisguru-apis-amazonaws.com-sms-2016-10-24-openapi.json`.
  *
  * The service speaks the AWS JSON-RPC protocol: all operations are `POST`
@@ -60,7 +58,35 @@ export const DEFAULT_BASE_URL = `https://sms.${DEFAULT_REGION}.amazonaws.com`;
 /** JSON-RPC target prefix shared by every action of this API version. */
 export const TARGET_PREFIX = "AWSServerMigrationService_V2016_10_24";
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** Every operation of the API, in OpenAPI document order. */
+const OPS =
+  "CreateApp CreateReplicationJob DeleteApp DeleteAppLaunchConfiguration DeleteAppReplicationConfiguration DeleteAppValidationConfiguration DeleteReplicationJob DeleteServerCatalog DisassociateConnector GenerateChangeSet GenerateTemplate GetApp GetAppLaunchConfiguration GetAppReplicationConfiguration GetAppValidationConfiguration GetAppValidationOutput GetConnectors GetReplicationJobs GetReplicationRuns GetServers ImportAppCatalog ImportServerCatalog LaunchApp ListApps NotifyAppValidationOutput PutAppLaunchConfiguration PutAppReplicationConfiguration PutAppValidationConfiguration StartAppReplication StartOnDemandAppReplication StartOnDemandReplicationRun StopAppReplication TerminateApp UpdateApp UpdateReplicationJob".split(
+    " "
+  );
+
+/** Operations whose `maxResults` / `nextToken` inputs are query parameters. */
+const PAGINATED = ["GetConnectors", "GetReplicationJobs", "GetReplicationRuns", "GetServers"];
+
+const RETRYABLE = [429, 500, 502, 503, 504];
+
+const opPath = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPS.map((operationId) => ({
+  method: "POST",
+  path: opPath(operationId),
+  operationId,
+}));
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const backoff = (attempt: number, retryAfter: string | null): number => {
+  const seconds = Number(retryAfter);
+  return seconds > 0 ? Math.min(seconds * 1000, 2000) : 50 * (attempt + 1);
+};
 
 /** Timestamp serialized as an ISO-8601 date-time string. */
 export type Timestamp = string;
@@ -83,6 +109,9 @@ export interface VmServerAddress {
   vmId?: string;
 }
 
+/** The VM management product. */
+export type VmManagerType = "VSPHERE" | "SCVMM" | "HYPERV-MANAGER";
+
 /** Represents a VM server. */
 export interface VmServer {
   vmServerAddress?: VmServerAddress;
@@ -91,9 +120,6 @@ export interface VmServer {
   vmManagerType?: VmManagerType;
   vmPath?: string;
 }
-
-/** The VM management product. */
-export type VmManagerType = "VSPHERE" | "SCVMM" | "HYPERV-MANAGER";
 
 /** The type of server. */
 export type ServerType = "VIRTUAL_MACHINE";
@@ -260,6 +286,9 @@ export interface ReplicationRun {
   kmsKeyId?: string;
 }
 
+/** License type used for the AMI created by a replication run. */
+export type LicenseType = "AWS" | "BYOL";
+
 /** Represents a replication job. */
 export interface ReplicationJob {
   replicationJobId?: string;
@@ -281,9 +310,6 @@ export interface ReplicationJob {
   kmsKeyId?: string;
   replicationRunList?: ReplicationRun[];
 }
-
-/** License type used for the AMI created by a replication run. */
-export type LicenseType = "AWS" | "BYOL";
 
 /** Status of the server catalog. */
 export type ServerCatalogStatus = "NOT_IMPORTED" | "IMPORTING" | "AVAILABLE" | "DELETED" | "EXPIRED";
@@ -703,125 +729,134 @@ export interface UpdateReplicationJobRequest {
 }
 export type UpdateReplicationJobResponse = EmptyResponse;
 
-const targetPath = (operationId: string): string => `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
-
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = [
-  { method: "POST", path: targetPath("CreateApp"), operationId: "CreateApp" },
-  { method: "POST", path: targetPath("CreateReplicationJob"), operationId: "CreateReplicationJob" },
-  { method: "POST", path: targetPath("DeleteApp"), operationId: "DeleteApp" },
-  {
-    method: "POST",
-    path: targetPath("DeleteAppLaunchConfiguration"),
-    operationId: "DeleteAppLaunchConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("DeleteAppReplicationConfiguration"),
-    operationId: "DeleteAppReplicationConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("DeleteAppValidationConfiguration"),
-    operationId: "DeleteAppValidationConfiguration",
-  },
-  { method: "POST", path: targetPath("DeleteReplicationJob"), operationId: "DeleteReplicationJob" },
-  { method: "POST", path: targetPath("DeleteServerCatalog"), operationId: "DeleteServerCatalog" },
-  { method: "POST", path: targetPath("DisassociateConnector"), operationId: "DisassociateConnector" },
-  { method: "POST", path: targetPath("GenerateChangeSet"), operationId: "GenerateChangeSet" },
-  { method: "POST", path: targetPath("GenerateTemplate"), operationId: "GenerateTemplate" },
-  { method: "POST", path: targetPath("GetApp"), operationId: "GetApp" },
-  {
-    method: "POST",
-    path: targetPath("GetAppLaunchConfiguration"),
-    operationId: "GetAppLaunchConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("GetAppReplicationConfiguration"),
-    operationId: "GetAppReplicationConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("GetAppValidationConfiguration"),
-    operationId: "GetAppValidationConfiguration",
-  },
-  { method: "POST", path: targetPath("GetAppValidationOutput"), operationId: "GetAppValidationOutput" },
-  { method: "POST", path: targetPath("GetConnectors"), operationId: "GetConnectors" },
-  { method: "POST", path: targetPath("GetReplicationJobs"), operationId: "GetReplicationJobs" },
-  { method: "POST", path: targetPath("GetReplicationRuns"), operationId: "GetReplicationRuns" },
-  { method: "POST", path: targetPath("GetServers"), operationId: "GetServers" },
-  { method: "POST", path: targetPath("ImportAppCatalog"), operationId: "ImportAppCatalog" },
-  { method: "POST", path: targetPath("ImportServerCatalog"), operationId: "ImportServerCatalog" },
-  { method: "POST", path: targetPath("LaunchApp"), operationId: "LaunchApp" },
-  { method: "POST", path: targetPath("ListApps"), operationId: "ListApps" },
-  {
-    method: "POST",
-    path: targetPath("NotifyAppValidationOutput"),
-    operationId: "NotifyAppValidationOutput",
-  },
-  {
-    method: "POST",
-    path: targetPath("PutAppLaunchConfiguration"),
-    operationId: "PutAppLaunchConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("PutAppReplicationConfiguration"),
-    operationId: "PutAppReplicationConfiguration",
-  },
-  {
-    method: "POST",
-    path: targetPath("PutAppValidationConfiguration"),
-    operationId: "PutAppValidationConfiguration",
-  },
-  { method: "POST", path: targetPath("StartAppReplication"), operationId: "StartAppReplication" },
-  {
-    method: "POST",
-    path: targetPath("StartOnDemandAppReplication"),
-    operationId: "StartOnDemandAppReplication",
-  },
-  {
-    method: "POST",
-    path: targetPath("StartOnDemandReplicationRun"),
-    operationId: "StartOnDemandReplicationRun",
-  },
-  { method: "POST", path: targetPath("StopAppReplication"), operationId: "StopAppReplication" },
-  { method: "POST", path: targetPath("TerminateApp"), operationId: "TerminateApp" },
-  { method: "POST", path: targetPath("UpdateApp"), operationId: "UpdateApp" },
-  { method: "POST", path: targetPath("UpdateReplicationJob"), operationId: "UpdateReplicationJob" },
-];
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+/**
+ * Typed surface of {@link SmsClient}: one method per OpenAPI operation.
+ *
+ * The methods are installed on the prototype from the compact route table, so
+ * the declarations below stay purely type-level and cost no bundle bytes.
+ */
+export interface SmsClient {
+  createApp(input?: CreateAppRequest, options?: RequestOptions): Promise<CreateAppResponse>;
+  createReplicationJob(
+    input: CreateReplicationJobRequest,
+    options?: RequestOptions
+  ): Promise<CreateReplicationJobResponse>;
+  deleteApp(input?: DeleteAppRequest, options?: RequestOptions): Promise<DeleteAppResponse>;
+  deleteAppLaunchConfiguration(
+    input?: DeleteAppLaunchConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<DeleteAppLaunchConfigurationResponse>;
+  deleteAppReplicationConfiguration(
+    input?: DeleteAppReplicationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<DeleteAppReplicationConfigurationResponse>;
+  deleteAppValidationConfiguration(
+    input: DeleteAppValidationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<DeleteAppValidationConfigurationResponse>;
+  deleteReplicationJob(
+    input: DeleteReplicationJobRequest,
+    options?: RequestOptions
+  ): Promise<DeleteReplicationJobResponse>;
+  deleteServerCatalog(
+    input?: DeleteServerCatalogRequest,
+    options?: RequestOptions
+  ): Promise<DeleteServerCatalogResponse>;
+  disassociateConnector(
+    input: DisassociateConnectorRequest,
+    options?: RequestOptions
+  ): Promise<DisassociateConnectorResponse>;
+  generateChangeSet(
+    input?: GenerateChangeSetRequest,
+    options?: RequestOptions
+  ): Promise<GenerateChangeSetResponse>;
+  generateTemplate(
+    input?: GenerateTemplateRequest,
+    options?: RequestOptions
+  ): Promise<GenerateTemplateResponse>;
+  getApp(input?: GetAppRequest, options?: RequestOptions): Promise<GetAppResponse>;
+  getAppLaunchConfiguration(
+    input?: GetAppLaunchConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<GetAppLaunchConfigurationResponse>;
+  getAppReplicationConfiguration(
+    input?: GetAppReplicationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<GetAppReplicationConfigurationResponse>;
+  getAppValidationConfiguration(
+    input: GetAppValidationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<GetAppValidationConfigurationResponse>;
+  getAppValidationOutput(
+    input: GetAppValidationOutputRequest,
+    options?: RequestOptions
+  ): Promise<GetAppValidationOutputResponse>;
+  getConnectors(input?: GetConnectorsRequest, options?: RequestOptions): Promise<GetConnectorsResponse>;
+  getReplicationJobs(
+    input?: GetReplicationJobsRequest,
+    options?: RequestOptions
+  ): Promise<GetReplicationJobsResponse>;
+  getReplicationRuns(
+    input: GetReplicationRunsRequest,
+    options?: RequestOptions
+  ): Promise<GetReplicationRunsResponse>;
+  getServers(input?: GetServersRequest, options?: RequestOptions): Promise<GetServersResponse>;
+  importAppCatalog(
+    input?: ImportAppCatalogRequest,
+    options?: RequestOptions
+  ): Promise<ImportAppCatalogResponse>;
+  importServerCatalog(
+    input?: ImportServerCatalogRequest,
+    options?: RequestOptions
+  ): Promise<ImportServerCatalogResponse>;
+  launchApp(input?: LaunchAppRequest, options?: RequestOptions): Promise<LaunchAppResponse>;
+  listApps(input?: ListAppsRequest, options?: RequestOptions): Promise<ListAppsResponse>;
+  notifyAppValidationOutput(
+    input: NotifyAppValidationOutputRequest,
+    options?: RequestOptions
+  ): Promise<NotifyAppValidationOutputResponse>;
+  putAppLaunchConfiguration(
+    input?: PutAppLaunchConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<PutAppLaunchConfigurationResponse>;
+  putAppReplicationConfiguration(
+    input?: PutAppReplicationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<PutAppReplicationConfigurationResponse>;
+  putAppValidationConfiguration(
+    input: PutAppValidationConfigurationRequest,
+    options?: RequestOptions
+  ): Promise<PutAppValidationConfigurationResponse>;
+  startAppReplication(
+    input?: StartAppReplicationRequest,
+    options?: RequestOptions
+  ): Promise<StartAppReplicationResponse>;
+  startOnDemandAppReplication(
+    input: StartOnDemandAppReplicationRequest,
+    options?: RequestOptions
+  ): Promise<StartOnDemandAppReplicationResponse>;
+  startOnDemandReplicationRun(
+    input: StartOnDemandReplicationRunRequest,
+    options?: RequestOptions
+  ): Promise<StartOnDemandReplicationRunResponse>;
+  stopAppReplication(
+    input?: StopAppReplicationRequest,
+    options?: RequestOptions
+  ): Promise<StopAppReplicationResponse>;
+  terminateApp(input?: TerminateAppRequest, options?: RequestOptions): Promise<TerminateAppResponse>;
+  updateApp(input?: UpdateAppRequest, options?: RequestOptions): Promise<UpdateAppResponse>;
+  updateReplicationJob(
+    input: UpdateReplicationJobRequest,
+    options?: RequestOptions
+  ): Promise<UpdateReplicationJobResponse>;
 }
 
 /**
  * Client for the AWS Server Migration Service API.
  *
  * Transport concerns (timeouts, abort signals, retry with exponential backoff)
- * live in one place so each endpoint method stays a thin typed wrapper.
+ * live in {@link SmsClient.request} so every endpoint method stays a thin
+ * generated wrapper.
  */
 export class SmsClient {
   private readonly baseUrl: string;
@@ -848,16 +883,16 @@ export class SmsClient {
 
   private async request<T>(
     operationId: string,
-    path: string,
-    body: unknown,
-    options?: RequestOptions
+    body?: unknown,
+    options?: RequestOptions,
+    query?: Record<string, QueryValue>
   ): Promise<T> {
+    const path = query ? buildPath(opPath(operationId), {}, query) : opPath(operationId);
     const url = resolveSameOrigin(this.baseUrl, path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -878,439 +913,50 @@ export class SmsClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text);
-        if (response.ok) {
-          return parsed as T;
+        let data: unknown = text;
+        try {
+          data = text.length === 0 ? undefined : (JSON.parse(text) as unknown);
+        } catch {
+          data = text;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (response.ok) {
+          return data as T;
+        }
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoff(attempt, response.headers.get("Retry-After")));
           continue;
         }
-        throw new SmsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
+        throw new SmsApiError(`HTTP ${response.status} for ${operationId}`, response.status, data);
       } catch (error) {
-        lastError = error;
         if (error instanceof SmsApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoff(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 
-  private paginate(input: { maxResults?: number; nextToken?: string }): Record<string, QueryValue> {
-    return { maxResults: input.maxResults, nextToken: input.nextToken };
-  }
-
-  /** Creates an application. An application consists of one or more server groups. */
-  createApp(input: CreateAppRequest = {}, options?: RequestOptions): Promise<CreateAppResponse> {
-    return this.request<CreateAppResponse>("CreateApp", targetPath("CreateApp"), input, options);
-  }
-
-  /** Creates a replication job that periodically replicates a server to AWS. */
-  createReplicationJob(
-    input: CreateReplicationJobRequest,
-    options?: RequestOptions
-  ): Promise<CreateReplicationJobResponse> {
-    return this.request<CreateReplicationJobResponse>(
-      "CreateReplicationJob",
-      targetPath("CreateReplicationJob"),
-      input,
-      options
-    );
-  }
-
-  /** Deletes the specified application, optionally its stack and replication jobs. */
-  deleteApp(input: DeleteAppRequest = {}, options?: RequestOptions): Promise<DeleteAppResponse> {
-    return this.request<DeleteAppResponse>("DeleteApp", targetPath("DeleteApp"), input, options);
-  }
-
-  /** Deletes the launch configuration for the specified application. */
-  deleteAppLaunchConfiguration(
-    input: DeleteAppLaunchConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<DeleteAppLaunchConfigurationResponse> {
-    return this.request<DeleteAppLaunchConfigurationResponse>(
-      "DeleteAppLaunchConfiguration",
-      targetPath("DeleteAppLaunchConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Deletes the replication configuration for the specified application. */
-  deleteAppReplicationConfiguration(
-    input: DeleteAppReplicationConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<DeleteAppReplicationConfigurationResponse> {
-    return this.request<DeleteAppReplicationConfigurationResponse>(
-      "DeleteAppReplicationConfiguration",
-      targetPath("DeleteAppReplicationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Deletes the validation configuration for the specified application. */
-  deleteAppValidationConfiguration(
-    input: DeleteAppValidationConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<DeleteAppValidationConfigurationResponse> {
-    return this.request<DeleteAppValidationConfigurationResponse>(
-      "DeleteAppValidationConfiguration",
-      targetPath("DeleteAppValidationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Deletes the specified replication job. */
-  deleteReplicationJob(
-    input: DeleteReplicationJobRequest,
-    options?: RequestOptions
-  ): Promise<DeleteReplicationJobResponse> {
-    return this.request<DeleteReplicationJobResponse>(
-      "DeleteReplicationJob",
-      targetPath("DeleteReplicationJob"),
-      input,
-      options
-    );
-  }
-
-  /** Deletes all servers from the server catalog. */
-  deleteServerCatalog(
-    input: DeleteServerCatalogRequest = {},
-    options?: RequestOptions
-  ): Promise<DeleteServerCatalogResponse> {
-    return this.request<DeleteServerCatalogResponse>(
-      "DeleteServerCatalog",
-      targetPath("DeleteServerCatalog"),
-      input,
-      options
-    );
-  }
-
-  /** Disassociates the specified connector from Server Migration Service. */
-  disassociateConnector(
-    input: DisassociateConnectorRequest,
-    options?: RequestOptions
-  ): Promise<DisassociateConnectorResponse> {
-    return this.request<DisassociateConnectorResponse>(
-      "DisassociateConnector",
-      targetPath("DisassociateConnector"),
-      input,
-      options
-    );
-  }
-
-  /** Generates a target change set for the currently launched stack. */
-  generateChangeSet(
-    input: GenerateChangeSetRequest = {},
-    options?: RequestOptions
-  ): Promise<GenerateChangeSetResponse> {
-    return this.request<GenerateChangeSetResponse>(
-      "GenerateChangeSet",
-      targetPath("GenerateChangeSet"),
-      input,
-      options
-    );
-  }
-
-  /** Generates a CloudFormation template from the current launch configuration. */
-  generateTemplate(
-    input: GenerateTemplateRequest = {},
-    options?: RequestOptions
-  ): Promise<GenerateTemplateResponse> {
-    return this.request<GenerateTemplateResponse>(
-      "GenerateTemplate",
-      targetPath("GenerateTemplate"),
-      input,
-      options
-    );
-  }
-
-  /** Retrieves information about the specified application. */
-  getApp(input: GetAppRequest = {}, options?: RequestOptions): Promise<GetAppResponse> {
-    return this.request<GetAppResponse>("GetApp", targetPath("GetApp"), input, options);
-  }
-
-  /** Retrieves the application launch configuration for the specified application. */
-  getAppLaunchConfiguration(
-    input: GetAppLaunchConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<GetAppLaunchConfigurationResponse> {
-    return this.request<GetAppLaunchConfigurationResponse>(
-      "GetAppLaunchConfiguration",
-      targetPath("GetAppLaunchConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Retrieves the application replication configuration for the specified application. */
-  getAppReplicationConfiguration(
-    input: GetAppReplicationConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<GetAppReplicationConfigurationResponse> {
-    return this.request<GetAppReplicationConfigurationResponse>(
-      "GetAppReplicationConfiguration",
-      targetPath("GetAppReplicationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Retrieves the configuration for validating an application. */
-  getAppValidationConfiguration(
-    input: GetAppValidationConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<GetAppValidationConfigurationResponse> {
-    return this.request<GetAppValidationConfigurationResponse>(
-      "GetAppValidationConfiguration",
-      targetPath("GetAppValidationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Retrieves output from validating an application. */
-  getAppValidationOutput(
-    input: GetAppValidationOutputRequest,
-    options?: RequestOptions
-  ): Promise<GetAppValidationOutputResponse> {
-    return this.request<GetAppValidationOutputResponse>(
-      "GetAppValidationOutput",
-      targetPath("GetAppValidationOutput"),
-      input,
-      options
-    );
-  }
-
-  /** Describes the connectors registered with Server Migration Service. */
-  getConnectors(
-    input: GetConnectorsRequest = {},
-    options?: RequestOptions
-  ): Promise<GetConnectorsResponse> {
-    return this.request<GetConnectorsResponse>(
-      "GetConnectors",
-      buildPath(targetPath("GetConnectors"), {}, this.paginate(input)),
-      input,
-      options
-    );
-  }
-
-  /** Describes the specified replication job or all of your replication jobs. */
-  getReplicationJobs(
-    input: GetReplicationJobsRequest = {},
-    options?: RequestOptions
-  ): Promise<GetReplicationJobsResponse> {
-    return this.request<GetReplicationJobsResponse>(
-      "GetReplicationJobs",
-      buildPath(targetPath("GetReplicationJobs"), {}, this.paginate(input)),
-      input,
-      options
-    );
-  }
-
-  /** Describes the replication runs for the specified replication job. */
-  getReplicationRuns(
-    input: GetReplicationRunsRequest,
-    options?: RequestOptions
-  ): Promise<GetReplicationRunsResponse> {
-    return this.request<GetReplicationRunsResponse>(
-      "GetReplicationRuns",
-      buildPath(targetPath("GetReplicationRuns"), {}, this.paginate(input)),
-      input,
-      options
-    );
-  }
-
-  /** Describes the servers in your server catalog. */
-  getServers(input: GetServersRequest = {}, options?: RequestOptions): Promise<GetServersResponse> {
-    return this.request<GetServersResponse>(
-      "GetServers",
-      buildPath(targetPath("GetServers"), {}, this.paginate(input)),
-      input,
-      options
-    );
-  }
-
-  /** Allows application import from Migration Hub. */
-  importAppCatalog(
-    input: ImportAppCatalogRequest = {},
-    options?: RequestOptions
-  ): Promise<ImportAppCatalogResponse> {
-    return this.request<ImportAppCatalogResponse>(
-      "ImportAppCatalog",
-      targetPath("ImportAppCatalog"),
-      input,
-      options
-    );
-  }
-
-  /** Gathers a complete list of on-premises servers into the server catalog. */
-  importServerCatalog(
-    input: ImportServerCatalogRequest = {},
-    options?: RequestOptions
-  ): Promise<ImportServerCatalogResponse> {
-    return this.request<ImportServerCatalogResponse>(
-      "ImportServerCatalog",
-      targetPath("ImportServerCatalog"),
-      input,
-      options
-    );
-  }
-
-  /** Launches the specified application as a stack in CloudFormation. */
-  launchApp(input: LaunchAppRequest = {}, options?: RequestOptions): Promise<LaunchAppResponse> {
-    return this.request<LaunchAppResponse>("LaunchApp", targetPath("LaunchApp"), input, options);
-  }
-
-  /** Retrieves summaries for all applications. */
-  listApps(input: ListAppsRequest = {}, options?: RequestOptions): Promise<ListAppsResponse> {
-    return this.request<ListAppsResponse>("ListApps", targetPath("ListApps"), input, options);
-  }
-
-  /** Provides information about whether application validation was successful. */
-  notifyAppValidationOutput(
-    input: NotifyAppValidationOutputRequest,
-    options?: RequestOptions
-  ): Promise<NotifyAppValidationOutputResponse> {
-    return this.request<NotifyAppValidationOutputResponse>(
-      "NotifyAppValidationOutput",
-      targetPath("NotifyAppValidationOutput"),
-      input,
-      options
-    );
-  }
-
-  /** Creates or updates the launch configuration for the specified application. */
-  putAppLaunchConfiguration(
-    input: PutAppLaunchConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<PutAppLaunchConfigurationResponse> {
-    return this.request<PutAppLaunchConfigurationResponse>(
-      "PutAppLaunchConfiguration",
-      targetPath("PutAppLaunchConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Creates or updates the replication configuration for the specified application. */
-  putAppReplicationConfiguration(
-    input: PutAppReplicationConfigurationRequest = {},
-    options?: RequestOptions
-  ): Promise<PutAppReplicationConfigurationResponse> {
-    return this.request<PutAppReplicationConfigurationResponse>(
-      "PutAppReplicationConfiguration",
-      targetPath("PutAppReplicationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Creates or updates a validation configuration for the specified application. */
-  putAppValidationConfiguration(
-    input: PutAppValidationConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<PutAppValidationConfigurationResponse> {
-    return this.request<PutAppValidationConfigurationResponse>(
-      "PutAppValidationConfiguration",
-      targetPath("PutAppValidationConfiguration"),
-      input,
-      options
-    );
-  }
-
-  /** Starts replicating the specified application by creating replication jobs. */
-  startAppReplication(
-    input: StartAppReplicationRequest = {},
-    options?: RequestOptions
-  ): Promise<StartAppReplicationResponse> {
-    return this.request<StartAppReplicationResponse>(
-      "StartAppReplication",
-      targetPath("StartAppReplication"),
-      input,
-      options
-    );
-  }
-
-  /** Starts an on-demand replication run for the specified application. */
-  startOnDemandAppReplication(
-    input: StartOnDemandAppReplicationRequest,
-    options?: RequestOptions
-  ): Promise<StartOnDemandAppReplicationResponse> {
-    return this.request<StartOnDemandAppReplicationResponse>(
-      "StartOnDemandAppReplication",
-      targetPath("StartOnDemandAppReplication"),
-      input,
-      options
-    );
-  }
-
-  /** Starts an on-demand replication run for the specified replication job. */
-  startOnDemandReplicationRun(
-    input: StartOnDemandReplicationRunRequest,
-    options?: RequestOptions
-  ): Promise<StartOnDemandReplicationRunResponse> {
-    return this.request<StartOnDemandReplicationRunResponse>(
-      "StartOnDemandReplicationRun",
-      targetPath("StartOnDemandReplicationRun"),
-      input,
-      options
-    );
-  }
-
-  /** Stops replicating the specified application by deleting its replication jobs. */
-  stopAppReplication(
-    input: StopAppReplicationRequest = {},
-    options?: RequestOptions
-  ): Promise<StopAppReplicationResponse> {
-    return this.request<StopAppReplicationResponse>(
-      "StopAppReplication",
-      targetPath("StopAppReplication"),
-      input,
-      options
-    );
-  }
-
-  /** Terminates the stack for the specified application. */
-  terminateApp(
-    input: TerminateAppRequest = {},
-    options?: RequestOptions
-  ): Promise<TerminateAppResponse> {
-    return this.request<TerminateAppResponse>(
-      "TerminateApp",
-      targetPath("TerminateApp"),
-      input,
-      options
-    );
-  }
-
-  /** Updates the specified application. */
-  updateApp(input: UpdateAppRequest = {}, options?: RequestOptions): Promise<UpdateAppResponse> {
-    return this.request<UpdateAppResponse>("UpdateApp", targetPath("UpdateApp"), input, options);
-  }
-
-  /** Updates the specified settings for the specified replication job. */
-  updateReplicationJob(
-    input: UpdateReplicationJobRequest,
-    options?: RequestOptions
-  ): Promise<UpdateReplicationJobResponse> {
-    return this.request<UpdateReplicationJobResponse>(
-      "UpdateReplicationJob",
-      targetPath("UpdateReplicationJob"),
-      input,
-      options
-    );
+  static {
+    for (const operationId of OPS) {
+      const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+      (SmsClient.prototype as unknown as Record<string, unknown>)[name] = function (
+        this: SmsClient,
+        input: unknown = {},
+        options?: RequestOptions
+      ): Promise<unknown> {
+        const page = input as { maxResults?: number; nextToken?: string };
+        const query = PAGINATED.includes(operationId)
+          ? { maxResults: page.maxResults, nextToken: page.nextToken }
+          : undefined;
+        return this.request(operationId, input, options, query);
+      };
+    }
   }
 }
 
