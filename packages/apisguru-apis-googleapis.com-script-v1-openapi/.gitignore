@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.scratch
+src/patch-fillpath.txt
+tmp-ignore-note.txt
