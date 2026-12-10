@@ -1,0 +1,30 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ApiResult,
+  type ClientOptions,
+  type DiagnosticCreateParams,
+  type DiagnosticDeleteParams,
+  type DiagnosticIdParams,
+  type DiagnosticListParams,
+  type DiagnosticUpdateParams,
+  type EndpointSpec,
+  type FetchLike,
+  type JsonValue,
+  type QueryValue,
+  type RequestOptions,
+  type Scope,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
