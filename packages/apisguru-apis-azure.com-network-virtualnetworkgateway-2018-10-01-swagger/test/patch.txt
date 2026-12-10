@@ -1,0 +1,7 @@
+Endpoint template notes for the SDK test suite.
+
+Connections collection:
+/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/connections
+
+Virtual network gateway:
+/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}
