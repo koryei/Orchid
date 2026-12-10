@@ -3,6 +3,11 @@ export {
   DataLakeAnalyticsClient,
   SDK_ENDPOINTS,
   createClient,
+  encodeSegment,
+  guardInput,
+  redactError,
+  redactSecrets,
+  sanitizeJson,
   type AddDataLakeStoreParameters,
   type AddDataLakeStoreProperties,
   type AddStorageAccountParameters,
@@ -66,3 +71,13 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_INPUT_CHARS,
+  MAX_INPUT_DEPTH,
+  MAX_JSON_DEPTH,
+  UNSAFE_KEYS,
+  assertSafeKey,
+  sanitizeHeaders,
+  sanitizeHeaderValue,
+} from "./security";

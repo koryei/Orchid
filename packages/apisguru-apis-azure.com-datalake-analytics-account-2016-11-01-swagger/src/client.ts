@@ -3,7 +3,13 @@
  * management API (`apisguru-apis-azure.com-datalake-analytics-account-2016-11-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All request surfaces are hardened against SSRF origin overrides, path
+ * traversal, prototype pollution, CRLF header injection and secret leakage.
  */
+
+import { encodeSegment, redactError, sanitizeHeaders, sanitizeHeaderValue, sanitizeJson } from "./security";
+
+export { encodeSegment, guardInput, redactError, redactSecrets, sanitizeJson } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -423,6 +429,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-11-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(["https:", "http:"]);
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -438,28 +445,10 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -489,7 +478,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return sanitizeJson(JSON.parse(text));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -516,10 +505,17 @@ export class DataLakeAnalyticsClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    const base = new URL(options.baseUrl ?? DEFAULT_BASE_URL);
+    if (!ALLOWED_PROTOCOLS.has(base.protocol)) {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Base URL must not embed credentials");
+    }
+    this.baseUrl = base.toString().replace(/\/$/, "");
+    this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION);
+    this.token = options.token === undefined ? undefined : sanitizeHeaderValue(options.token);
+    this.headers = sanitizeHeaders(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -528,13 +524,16 @@ export class DataLakeAnalyticsClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = new URL(this.baseUrl).origin;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const url = new URL(`${this.baseUrl}${relative}`);
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -1041,7 +1040,7 @@ export class DataLakeAnalyticsClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1088,7 +1087,7 @@ export class DataLakeAnalyticsClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1096,7 +1095,7 @@ export class DataLakeAnalyticsClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
