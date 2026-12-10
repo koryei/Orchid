@@ -60,6 +60,10 @@ export type {
   WaveID,
 } from "./client";
 
+export { TokenManager, bearerHeader, bearerSigner, createTokenManager } from "./auth-exports";
+
+export type { TokenAuth, TokenProvider } from "./auth-exports";
+
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool } from "./mcp";
