@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type AddressResponse,
   type CallOptions,
   type ClientOptions,
@@ -69,6 +70,56 @@ const ENVIRONMENT = `${RESOURCE_GROUP_ENVIRONMENTS}/{name}`;
 const MULTI_ROLE_POOL = `${ENVIRONMENT}/multiRolePools/default`;
 const WORKER_POOL = `${ENVIRONMENT}/workerPools/{workerPoolName}`;
 
+/** Hard resource limits that stop oversized / deeply nested tool payloads. */
+const MAX_INPUT_DEPTH = 12;
+const MAX_INPUT_NODES = 2_000;
+const MAX_INPUT_STRING = 4_096;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Walk an untrusted MCP input and reject prototype-pollution keys, cycles,
+ * oversized strings, and deeply nested structures before Zod sees them.
+ */
+export function guardToolInput(input: unknown): unknown {
+  const seen = new Set<unknown>();
+  let nodes = 0;
+  const walk = (value: unknown, depth: number): unknown => {
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input exceeds the maximum allowed node count");
+    }
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input nesting depth exceeded");
+    }
+    if (typeof value === "string") {
+      if (value.length > MAX_INPUT_STRING) {
+        throw new Error("Input string exceeds the maximum allowed length");
+      }
+      return value;
+    }
+    if (value === null || typeof value !== "object") {
+      return value;
+    }
+    if (seen.has(value)) {
+      throw new Error("Cyclic input rejected");
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      return value.map((entry) => walk(entry, depth + 1));
+    }
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error("Prototype pollution attempt rejected");
+      }
+      out[key] = walk(source[key], depth + 1);
+    }
+    return out;
+  };
+  return walk(input, 0);
+}
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -80,6 +131,8 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[a-z0-9]+)?$/)
   .optional()
   .describe("Client API version override (defaults to 2016-09-01)");
 
@@ -115,6 +168,7 @@ const diagnosticsNameSchema = z
   .string()
   .min(1)
   .max(256)
+  .regex(/^[0-9a-zA-Z._-]+$/)
   .describe("Name of the diagnostics item");
 
 const detailsSchema = z
@@ -125,12 +179,13 @@ const detailsSchema = z
 const filterSchema = z
   .string()
   .min(1)
+  .max(1_024)
   .optional()
   .describe("OData filter expression, e.g. $filter=(name.value eq 'Metric1')");
 
-const startTimeSchema = z.string().min(1).optional().describe("Beginning time of the metrics query");
-const endTimeSchema = z.string().min(1).optional().describe("End time of the metrics query");
-const timeGrainSchema = z.string().min(1).optional().describe("Time granularity of the metrics query");
+const startTimeSchema = z.string().min(1).max(64).optional().describe("Beginning time of the metrics query");
+const endTimeSchema = z.string().min(1).max(64).optional().describe("End time of the metrics query");
+const timeGrainSchema = z.string().min(1).max(64).optional().describe("Time granularity of the metrics query");
 
 const forceDeleteSchema = z
   .boolean()
@@ -140,6 +195,7 @@ const forceDeleteSchema = z
 const propertiesToIncludeSchema = z
   .string()
   .min(1)
+  .max(1_024)
   .optional()
   .describe("Comma separated list of app properties to include");
 
@@ -199,6 +255,18 @@ const workerPoolScopeSchema = z
   })
   .strict();
 
+const workerPoolMetricsSchema = z
+  .object({
+    subscriptionId: subscriptionIdSchema,
+    resourceGroupName: resourceGroupNameSchema,
+    name: environmentNameSchema,
+    workerPoolName: workerPoolNameSchema,
+    details: detailsSchema,
+    filter: filterSchema,
+    apiVersion: apiVersionSchema,
+  })
+  .strict();
+
 const workerPoolInstanceSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
@@ -236,25 +304,25 @@ const diagnosticsItemSchema = z
 const workerPoolPropertiesSchema = z
   .object({
     computeMode: z.enum(["Shared", "Dedicated", "Dynamic"]).optional().describe("Shared or dedicated app hosting"),
-    workerCount: z.number().int().min(0).optional().describe("Number of instances in the worker pool"),
-    workerSize: z.string().min(1).optional().describe("VM size of the worker pool instances"),
-    workerSizeId: z.number().int().min(0).optional().describe("Worker size ID for referencing this worker pool"),
+    workerCount: z.number().int().min(0).max(1_000).optional().describe("Number of instances in the worker pool"),
+    workerSize: z.string().min(1).max(64).optional().describe("VM size of the worker pool instances"),
+    workerSizeId: z.number().int().min(0).max(1_000).optional().describe("Worker size ID for referencing this worker pool"),
   })
   .strict();
 
 const skuSchema = z
   .object({
-    name: z.string().min(1).optional(),
-    tier: z.string().min(1).optional(),
-    size: z.string().min(1).optional(),
-    family: z.string().min(1).optional(),
-    capacity: z.number().int().min(0).optional(),
+    name: z.string().min(1).max(128).optional(),
+    tier: z.string().min(1).max(128).optional(),
+    size: z.string().min(1).max(128).optional(),
+    family: z.string().min(1).max(128).optional(),
+    capacity: z.number().int().min(0).max(1_000).optional(),
   })
   .strict();
 
 const workerPoolResourceSchema = z
   .object({
-    kind: z.string().optional().describe("Kind of resource"),
+    kind: z.string().max(256).optional().describe("Kind of resource"),
     sku: skuSchema.optional(),
     properties: workerPoolPropertiesSchema.optional(),
   })
@@ -262,41 +330,42 @@ const workerPoolResourceSchema = z
 
 const virtualNetworkSchema = z
   .object({
-    id: z.string().min(1).optional().describe("Resource id of the Virtual Network"),
-    subnet: z.string().min(1).optional().describe("Subnet within the Virtual Network"),
+    id: z.string().min(1).max(1_024).optional().describe("Resource id of the Virtual Network"),
+    subnet: z.string().min(1).max(1_024).optional().describe("Subnet within the Virtual Network"),
   })
   .strict();
 
 const environmentPropertiesSchema = z
   .object({
-    name: z.string().min(1).optional(),
-    location: z.string().min(1).optional(),
-    dnsSuffix: z.string().min(1).optional(),
+    name: z.string().min(1).max(64).optional(),
+    location: z.string().min(1).max(128).optional(),
+    dnsSuffix: z.string().min(1).max(256).optional(),
     virtualNetwork: virtualNetworkSchema.optional(),
-    workerPools: z.array(workerPoolPropertiesSchema).optional(),
-    frontEndScaleFactor: z.number().int().min(0).optional(),
-    multiSize: z.string().min(1).optional(),
-    multiRoleCount: z.number().int().min(0).optional(),
-    ipsslAddressCount: z.number().int().min(0).optional(),
+    workerPools: z.array(workerPoolPropertiesSchema).max(64).optional(),
+    frontEndScaleFactor: z.number().int().min(0).max(1_000).optional(),
+    multiSize: z.string().min(1).max(64).optional(),
+    multiRoleCount: z.number().int().min(0).max(1_000).optional(),
+    ipsslAddressCount: z.number().int().min(0).max(1_000).optional(),
     internalLoadBalancingMode: z.enum(["None", "Web", "Publishing"]).optional(),
-    userWhitelistedIpRanges: z.array(z.string()).optional(),
-    apiManagementAccountId: z.string().min(1).optional(),
+    userWhitelistedIpRanges: z.array(z.string().max(128)).max(256).optional(),
+    apiManagementAccountId: z.string().min(1).max(1_024).optional(),
     suspended: z.boolean().optional(),
     dynamicCacheEnabled: z.boolean().optional(),
     clusterSettings: z
-      .array(z.object({ name: z.string().optional(), value: z.string().optional() }).strict())
+      .array(z.object({ name: z.string().max(256).optional(), value: z.string().max(1_024).optional() }).strict())
+      .max(256)
       .optional(),
-    vnetName: z.string().min(1).optional(),
-    vnetResourceGroupName: z.string().min(1).optional(),
-    vnetSubnetName: z.string().min(1).optional(),
+    vnetName: z.string().min(1).max(256).optional(),
+    vnetResourceGroupName: z.string().min(1).max(90).optional(),
+    vnetSubnetName: z.string().min(1).max(256).optional(),
   })
   .strict();
 
 const environmentResourceSchema = z
   .object({
-    location: z.string().min(1).describe("Resource location"),
-    tags: z.record(z.string()).optional(),
-    kind: z.string().optional(),
+    location: z.string().min(1).max(128).describe("Resource location"),
+    tags: z.record(z.string().max(1_024)).optional(),
+    kind: z.string().max(256).optional(),
     properties: environmentPropertiesSchema.optional(),
   })
   .strict();
@@ -418,7 +487,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -433,7 +503,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    parsed = schema.parse(guardToolInput(input));
   } catch (error) {
     return errorResult(error);
   }
@@ -444,619 +514,440 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
+interface ToolConfig<Schema extends z.ZodTypeAny, Out> {
+  readonly name: string;
+  readonly description: string;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly schema: Schema;
+  readonly execute: (parsed: z.infer<Schema>) => Promise<Out>;
+}
+
+function defineTool<Schema extends z.ZodTypeAny, Out>(config: ToolConfig<Schema, Out>): McpTool<Schema> {
+  return {
+    name: config.name,
+    description: config.description,
+    method: config.method,
+    path: config.path,
+    operationId: config.operationId,
+    inputSchema: config.schema,
+    handler: (input) => run(config.schema, input, config.execute),
+  };
+}
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   return [
-    {
+    defineTool({
       name: "ase_list",
       description: "Get all App Service Environments for a subscription.",
       method: "GET",
       path: SUBSCRIPTION_ENVIRONMENTS,
       operationId: "AppServiceEnvironments_List",
-      inputSchema: subscriptionScopeSchema,
-      handler: (input) =>
-        run(
-          subscriptionScopeSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentCollection> => client.listEnvironments(callOptions(parsed))
-        ),
-    },
-    {
+      schema: subscriptionScopeSchema,
+      execute: async (parsed): Promise<HostingEnvironmentCollection> => client.listEnvironments(callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_by_resource_group",
       description: "Get all App Service Environments in a resource group.",
       method: "GET",
       path: RESOURCE_GROUP_ENVIRONMENTS,
       operationId: "AppServiceEnvironments_ListByResourceGroup",
-      inputSchema: resourceGroupScopeSchema,
-      handler: (input) =>
-        run(
-          resourceGroupScopeSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentCollection> =>
-            client.listEnvironmentsByResourceGroup(parsed.resourceGroupName, callOptions(parsed))
-        ),
-    },
-    {
+      schema: resourceGroupScopeSchema,
+      execute: async (parsed): Promise<HostingEnvironmentCollection> =>
+        client.listEnvironmentsByResourceGroup(parsed.resourceGroupName, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_delete",
       description: "Delete an App Service Environment.",
       method: "DELETE",
       path: ENVIRONMENT,
       operationId: "AppServiceEnvironments_Delete",
-      inputSchema: deleteEnvironmentSchema,
-      handler: (input) =>
-        run(deleteEnvironmentSchema, input, async (parsed): Promise<null> => {
-          await client.deleteEnvironment(environmentParams(parsed), {
-            ...callOptions(parsed),
-            forceDelete: parsed.forceDelete,
-          });
-          return null;
-        }),
-    },
-    {
+      schema: deleteEnvironmentSchema,
+      execute: async (parsed): Promise<null> => {
+        await client.deleteEnvironment(environmentParams(parsed), {
+          ...callOptions(parsed),
+          forceDelete: parsed.forceDelete,
+        });
+        return null;
+      },
+    }),
+    defineTool({
       name: "ase_get",
       description: "Get the properties of an App Service Environment.",
       method: "GET",
       path: ENVIRONMENT,
       operationId: "AppServiceEnvironments_Get",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentResource> =>
-            client.getEnvironment(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<HostingEnvironmentResource> =>
+        client.getEnvironment(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_update",
       description: "Create or update an App Service Environment with a PATCH.",
       method: "PATCH",
       path: ENVIRONMENT,
       operationId: "AppServiceEnvironments_Update",
-      inputSchema: updateEnvironmentSchema,
-      handler: (input) =>
-        run(
-          updateEnvironmentSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentResource> =>
-            client.updateEnvironment(environmentParams(parsed), parsed.environment, callOptions(parsed))
-        ),
-    },
-    {
+      schema: updateEnvironmentSchema,
+      execute: async (parsed): Promise<HostingEnvironmentResource> =>
+        client.updateEnvironment(environmentParams(parsed), parsed.environment, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_create_or_update",
       description: "Create or update an App Service Environment.",
       method: "PUT",
       path: ENVIRONMENT,
       operationId: "AppServiceEnvironments_CreateOrUpdate",
-      inputSchema: createEnvironmentSchema,
-      handler: (input) =>
-        run(
-          createEnvironmentSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentResource> =>
-            client.createOrUpdateEnvironment(environmentParams(parsed), parsed.environment, callOptions(parsed))
-        ),
-    },
-    {
+      schema: createEnvironmentSchema,
+      execute: async (parsed): Promise<HostingEnvironmentResource> =>
+        client.createOrUpdateEnvironment(environmentParams(parsed), parsed.environment, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_capacities",
       description: "Get the used, available, and total worker capacity of an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/capacities/compute`,
       operationId: "AppServiceEnvironments_ListCapacities",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<StampCapacityCollection> => client.listCapacities(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<StampCapacityCollection> =>
+        client.listCapacities(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_vips",
       description: "Get IP addresses assigned to an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/capacities/virtualip`,
       operationId: "AppServiceEnvironments_ListVips",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<AddressResponse> => client.listVips(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<AddressResponse> => client.listVips(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_diagnostics",
       description: "Get diagnostic information for an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/diagnostics`,
       operationId: "AppServiceEnvironments_ListDiagnostics",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<readonly HostingEnvironmentDiagnostics[]> =>
-            client.listDiagnostics(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<readonly HostingEnvironmentDiagnostics[]> =>
+        client.listDiagnostics(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_get_diagnostics_item",
       description: "Get a diagnostics item for an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/diagnostics/{diagnosticsName}`,
       operationId: "AppServiceEnvironments_GetDiagnosticsItem",
-      inputSchema: diagnosticsItemSchema,
-      handler: (input) =>
-        run(
-          diagnosticsItemSchema,
-          input,
-          async (parsed): Promise<HostingEnvironmentDiagnostics> =>
-            client.getDiagnosticsItem(diagnosticsParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: diagnosticsItemSchema,
+      execute: async (parsed): Promise<HostingEnvironmentDiagnostics> =>
+        client.getDiagnosticsItem(diagnosticsParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_metric_definitions",
       description: "Get global metric definitions of an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListMetricDefinitions",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<MetricDefinition> =>
-            client.listMetricDefinitions(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<MetricDefinition> =>
+        client.listMetricDefinitions(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_metrics",
       description: "Get global metrics of an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/metrics`,
       operationId: "AppServiceEnvironments_ListMetrics",
-      inputSchema: environmentMetricsSchema,
-      handler: (input) =>
-        run(
-          environmentMetricsSchema,
-          input,
-          async (parsed): Promise<MetricCollection> =>
-            client.listMetrics(environmentParams(parsed), metricsOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentMetricsSchema,
+      execute: async (parsed): Promise<MetricCollection> =>
+        client.listMetrics(environmentParams(parsed), metricsOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_multi_role_pools",
       description: "Get all multi-role pools.",
       method: "GET",
       path: `${ENVIRONMENT}/multiRolePools`,
       operationId: "AppServiceEnvironments_ListMultiRolePools",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<WorkerPoolCollection> =>
-            client.listMultiRolePools(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<WorkerPoolCollection> =>
+        client.listMultiRolePools(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_get_multi_role_pool",
       description: "Get properties of a multi-role pool.",
       method: "GET",
       path: MULTI_ROLE_POOL,
       operationId: "AppServiceEnvironments_GetMultiRolePool",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.getMultiRolePool(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.getMultiRolePool(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_update_multi_role_pool",
       description: "Create or update a multi-role pool with a PATCH.",
       method: "PATCH",
       path: MULTI_ROLE_POOL,
       operationId: "AppServiceEnvironments_UpdateMultiRolePool",
-      inputSchema: multiRolePoolSchema,
-      handler: (input) =>
-        run(
-          multiRolePoolSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.updateMultiRolePool(environmentParams(parsed), parsed.workerPool, callOptions(parsed))
-        ),
-    },
-    {
+      schema: multiRolePoolSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.updateMultiRolePool(environmentParams(parsed), parsed.workerPool, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_create_or_update_multi_role_pool",
       description: "Create or update a multi-role pool.",
       method: "PUT",
       path: MULTI_ROLE_POOL,
       operationId: "AppServiceEnvironments_CreateOrUpdateMultiRolePool",
-      inputSchema: multiRolePoolSchema,
-      handler: (input) =>
-        run(
-          multiRolePoolSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.createOrUpdateMultiRolePool(environmentParams(parsed), parsed.workerPool, callOptions(parsed))
-        ),
-    },
-    {
+      schema: multiRolePoolSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.createOrUpdateMultiRolePool(environmentParams(parsed), parsed.workerPool, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_multi_role_pool_instance_metric_definitions",
       description: "Get metric definitions for a specific instance of a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/instances/{instance}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListMultiRolePoolInstanceMetricDefinitions",
-      inputSchema: multiRoleInstanceSchema,
-      handler: (input) =>
-        run(
-          multiRoleInstanceSchema,
-          input,
-          async (parsed): Promise<ResourceMetricDefinitionCollection> =>
-            client.listMultiRolePoolInstanceMetricDefinitions(instanceParams({ ...parsed, workerPoolName: "default" }), callOptions(parsed))
+      schema: multiRoleInstanceSchema,
+      execute: async (parsed): Promise<ResourceMetricDefinitionCollection> =>
+        client.listMultiRolePoolInstanceMetricDefinitions(
+          instanceParams({ ...parsed, workerPoolName: "default" }),
+          callOptions(parsed)
         ),
-    },
-    {
+    }),
+    defineTool({
       name: "ase_list_multi_role_pool_instance_metrics",
       description: "Get metrics for a specific instance of a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/instances/{instance}/metrics`,
       operationId: "AppServiceEnvironments_ListMultiRolePoolInstanceMetrics",
-      inputSchema: multiRoleInstanceSchema,
-      handler: (input) =>
-        run(
-          multiRoleInstanceSchema,
-          input,
-          async (parsed): Promise<MetricCollection> =>
-            client.listMultiRolePoolInstanceMetrics(
-              instanceParams({ ...parsed, workerPoolName: "default" }),
-              metricsOptions(parsed)
-            )
+      schema: multiRoleInstanceSchema,
+      execute: async (parsed): Promise<MetricCollection> =>
+        client.listMultiRolePoolInstanceMetrics(
+          instanceParams({ ...parsed, workerPoolName: "default" }),
+          metricsOptions(parsed)
         ),
-    },
-    {
+    }),
+    defineTool({
       name: "ase_list_multi_role_metric_definitions",
       description: "Get metric definitions for a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListMultiRoleMetricDefinitions",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<ResourceMetricDefinitionCollection> =>
-            client.listMultiRoleMetricDefinitions(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<ResourceMetricDefinitionCollection> =>
+        client.listMultiRoleMetricDefinitions(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_multi_role_metrics",
       description: "Get metrics for a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/metrics`,
       operationId: "AppServiceEnvironments_ListMultiRoleMetrics",
-      inputSchema: multiRoleMetricsSchema,
-      handler: (input) =>
-        run(
-          multiRoleMetricsSchema,
-          input,
-          async (parsed): Promise<MetricCollection> =>
-            client.listMultiRoleMetrics(environmentParams(parsed), {
-              ...metricsOptions(parsed),
-              startTime: parsed.startTime,
-              endTime: parsed.endTime,
-              timeGrain: parsed.timeGrain,
-            })
-        ),
-    },
-    {
+      schema: multiRoleMetricsSchema,
+      execute: async (parsed): Promise<MetricCollection> =>
+        client.listMultiRoleMetrics(environmentParams(parsed), {
+          ...metricsOptions(parsed),
+          startTime: parsed.startTime,
+          endTime: parsed.endTime,
+          timeGrain: parsed.timeGrain,
+        }),
+    }),
+    defineTool({
       name: "ase_list_multi_role_pool_skus",
       description: "Get available SKUs for scaling a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/skus`,
       operationId: "AppServiceEnvironments_ListMultiRolePoolSkus",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<SkuInfoCollection> =>
-            client.listMultiRolePoolSkus(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<SkuInfoCollection> =>
+        client.listMultiRolePoolSkus(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_multi_role_usages",
       description: "Get usage metrics for a multi-role pool.",
       method: "GET",
       path: `${MULTI_ROLE_POOL}/usages`,
       operationId: "AppServiceEnvironments_ListMultiRoleUsages",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<UsageCollection> =>
-            client.listMultiRoleUsages(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<UsageCollection> =>
+        client.listMultiRoleUsages(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_operations",
       description: "List all currently running operations on the App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/operations`,
       operationId: "AppServiceEnvironments_ListOperations",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<readonly Operation[]> => client.listOperations(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<readonly Operation[]> =>
+        client.listOperations(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_reboot",
       description: "Reboot all machines in an App Service Environment.",
       method: "POST",
       path: `${ENVIRONMENT}/reboot`,
       operationId: "AppServiceEnvironments_Reboot",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(environmentScopeSchema, input, async (parsed): Promise<null> => {
-          await client.reboot(environmentParams(parsed), callOptions(parsed));
-          return null;
-        }),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<null> => {
+        await client.reboot(environmentParams(parsed), callOptions(parsed));
+        return null;
+      },
+    }),
+    defineTool({
       name: "ase_resume",
       description: "Resume an App Service Environment.",
       method: "POST",
       path: `${ENVIRONMENT}/resume`,
       operationId: "AppServiceEnvironments_Resume",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<ResourceCollection<ArmResource>> =>
-            client.resume(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<ResourceCollection<ArmResource>> =>
+        client.resume(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_app_service_plans",
       description: "Get all App Service plans in an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/serverfarms`,
       operationId: "AppServiceEnvironments_ListAppServicePlans",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<ResourceCollection<ArmResource>> =>
-            client.listAppServicePlans(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<ResourceCollection<ArmResource>> =>
+        client.listAppServicePlans(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_web_apps",
       description: "Get all apps in an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/sites`,
       operationId: "AppServiceEnvironments_ListWebApps",
-      inputSchema: webAppsSchema,
-      handler: (input) =>
-        run(
-          webAppsSchema,
-          input,
-          async (parsed): Promise<ResourceCollection<ArmResource>> =>
-            client.listWebApps(environmentParams(parsed), {
-              ...callOptions(parsed),
-              propertiesToInclude: parsed.propertiesToInclude,
-            })
-        ),
-    },
-    {
+      schema: webAppsSchema,
+      execute: async (parsed): Promise<ResourceCollection<ArmResource>> =>
+        client.listWebApps(environmentParams(parsed), {
+          ...callOptions(parsed),
+          propertiesToInclude: parsed.propertiesToInclude,
+        }),
+    }),
+    defineTool({
       name: "ase_suspend",
       description: "Suspend an App Service Environment.",
       method: "POST",
       path: `${ENVIRONMENT}/suspend`,
       operationId: "AppServiceEnvironments_Suspend",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<ResourceCollection<ArmResource>> =>
-            client.suspend(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<ResourceCollection<ArmResource>> =>
+        client.suspend(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_usages",
       description: "Get global usage metrics of an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/usages`,
       operationId: "AppServiceEnvironments_ListUsages",
-      inputSchema: environmentMetricsSchema,
-      handler: (input) =>
-        run(
-          environmentMetricsSchema,
-          input,
-          async (parsed): Promise<CsmUsageQuotaCollection> =>
-            client.listUsages(environmentParams(parsed), metricsOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentMetricsSchema,
+      execute: async (parsed): Promise<CsmUsageQuotaCollection> =>
+        client.listUsages(environmentParams(parsed), metricsOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_worker_pools",
       description: "Get all worker pools of an App Service Environment.",
       method: "GET",
       path: `${ENVIRONMENT}/workerPools`,
       operationId: "AppServiceEnvironments_ListWorkerPools",
-      inputSchema: environmentScopeSchema,
-      handler: (input) =>
-        run(
-          environmentScopeSchema,
-          input,
-          async (parsed): Promise<WorkerPoolCollection> =>
-            client.listWorkerPools(environmentParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: environmentScopeSchema,
+      execute: async (parsed): Promise<WorkerPoolCollection> =>
+        client.listWorkerPools(environmentParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_get_worker_pool",
       description: "Get properties of a worker pool.",
       method: "GET",
       path: WORKER_POOL,
       operationId: "AppServiceEnvironments_GetWorkerPool",
-      inputSchema: workerPoolScopeSchema,
-      handler: (input) =>
-        run(
-          workerPoolScopeSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.getWorkerPool(workerPoolParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolScopeSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.getWorkerPool(workerPoolParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_update_worker_pool",
       description: "Create or update a worker pool with a PATCH.",
       method: "PATCH",
       path: WORKER_POOL,
       operationId: "AppServiceEnvironments_UpdateWorkerPool",
-      inputSchema: workerPoolMutationSchema,
-      handler: (input) =>
-        run(
-          workerPoolMutationSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.updateWorkerPool(workerPoolParams(parsed), parsed.workerPool, callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolMutationSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.updateWorkerPool(workerPoolParams(parsed), parsed.workerPool, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_create_or_update_worker_pool",
       description: "Create or update a worker pool.",
       method: "PUT",
       path: WORKER_POOL,
       operationId: "AppServiceEnvironments_CreateOrUpdateWorkerPool",
-      inputSchema: workerPoolMutationSchema,
-      handler: (input) =>
-        run(
-          workerPoolMutationSchema,
-          input,
-          async (parsed): Promise<WorkerPoolResource> =>
-            client.createOrUpdateWorkerPool(workerPoolParams(parsed), parsed.workerPool, callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolMutationSchema,
+      execute: async (parsed): Promise<WorkerPoolResource> =>
+        client.createOrUpdateWorkerPool(workerPoolParams(parsed), parsed.workerPool, callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_worker_pool_instance_metric_definitions",
       description: "Get metric definitions for a specific instance of a worker pool.",
       method: "GET",
       path: `${WORKER_POOL}/instances/{instance}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListWorkerPoolInstanceMetricDefinitions",
-      inputSchema: workerPoolInstanceSchema,
-      handler: (input) =>
-        run(
-          workerPoolInstanceSchema,
-          input,
-          async (parsed): Promise<ResourceMetricDefinitionCollection> =>
-            client.listWorkerPoolInstanceMetricDefinitions(instanceParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolInstanceSchema,
+      execute: async (parsed): Promise<ResourceMetricDefinitionCollection> =>
+        client.listWorkerPoolInstanceMetricDefinitions(instanceParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_worker_pool_instance_metrics",
       description: "Get metrics for a specific instance of a worker pool.",
       method: "GET",
       path: `${WORKER_POOL}/instances/{instance}/metrics`,
       operationId: "AppServiceEnvironments_ListWorkerPoolInstanceMetrics",
-      inputSchema: workerPoolInstanceSchema,
-      handler: (input) =>
-        run(
-          workerPoolInstanceSchema,
-          input,
-          async (parsed): Promise<MetricCollection> =>
-            client.listWorkerPoolInstanceMetrics(instanceParams(parsed), metricsOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolInstanceSchema,
+      execute: async (parsed): Promise<MetricCollection> =>
+        client.listWorkerPoolInstanceMetrics(instanceParams(parsed), metricsOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_web_worker_metric_definitions",
       description: "Get metric definitions for a worker pool.",
       method: "GET",
       path: `${WORKER_POOL}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListWebWorkerMetricDefinitions",
-      inputSchema: workerPoolScopeSchema,
-      handler: (input) =>
-        run(
-          workerPoolScopeSchema,
-          input,
-          async (parsed): Promise<ResourceMetricDefinitionCollection> =>
-            client.listWebWorkerMetricDefinitions(workerPoolParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolScopeSchema,
+      execute: async (parsed): Promise<ResourceMetricDefinitionCollection> =>
+        client.listWebWorkerMetricDefinitions(workerPoolParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_web_worker_metrics",
       description: "Get metrics for a worker pool of an App Service Environment.",
       method: "GET",
       path: `${WORKER_POOL}/metrics`,
       operationId: "AppServiceEnvironments_ListWebWorkerMetrics",
-      inputSchema: z
-        .object({
-          subscriptionId: subscriptionIdSchema,
-          resourceGroupName: resourceGroupNameSchema,
-          name: environmentNameSchema,
-          workerPoolName: workerPoolNameSchema,
-          details: detailsSchema,
-          filter: filterSchema,
-          apiVersion: apiVersionSchema,
-        })
-        .strict(),
-      handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId: subscriptionIdSchema,
-              resourceGroupName: resourceGroupNameSchema,
-              name: environmentNameSchema,
-              workerPoolName: workerPoolNameSchema,
-              details: detailsSchema,
-              filter: filterSchema,
-              apiVersion: apiVersionSchema,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<MetricCollection> =>
-            client.listWebWorkerMetrics(workerPoolParams(parsed), metricsOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolMetricsSchema,
+      execute: async (parsed): Promise<MetricCollection> =>
+        client.listWebWorkerMetrics(workerPoolParams(parsed), metricsOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_worker_pool_skus",
       description: "Get available SKUs for scaling a worker pool.",
       method: "GET",
       path: `${WORKER_POOL}/skus`,
       operationId: "AppServiceEnvironments_ListWorkerPoolSkus",
-      inputSchema: workerPoolScopeSchema,
-      handler: (input) =>
-        run(
-          workerPoolScopeSchema,
-          input,
-          async (parsed): Promise<SkuInfoCollection> => client.listWorkerPoolSkus(workerPoolParams(parsed), callOptions(parsed))
-        ),
-    },
-    {
+      schema: workerPoolScopeSchema,
+      execute: async (parsed): Promise<SkuInfoCollection> =>
+        client.listWorkerPoolSkus(workerPoolParams(parsed), callOptions(parsed)),
+    }),
+    defineTool({
       name: "ase_list_web_worker_usages",
       description: "Get usage metrics for a worker pool of an App Service Environment.",
       method: "GET",
       path: `${WORKER_POOL}/usages`,
       operationId: "AppServiceEnvironments_ListWebWorkerUsages",
-      inputSchema: workerPoolScopeSchema,
-      handler: (input) =>
-        run(
-          workerPoolScopeSchema,
-          input,
-          async (parsed): Promise<UsageCollection> =>
-            client.listWebWorkerUsages(workerPoolParams(parsed), callOptions(parsed))
-        ),
-    },
+      schema: workerPoolScopeSchema,
+      execute: async (parsed): Promise<UsageCollection> =>
+        client.listWebWorkerUsages(workerPoolParams(parsed), callOptions(parsed)),
+    }),
   ];
 }
 
@@ -1072,7 +963,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool requested" }], isError: true };
       }
       return tool.handler(input);
     },

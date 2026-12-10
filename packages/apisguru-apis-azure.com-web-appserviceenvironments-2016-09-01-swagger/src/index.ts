@@ -71,3 +71,6 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+export { guardToolInput } from "./mcp";
+
+export { redactSecrets } from "./client";
