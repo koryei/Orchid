@@ -29,6 +29,7 @@ import {
   type EntityList,
   type EntityQuery,
   type EntityQueryList,
+  type JsonValue,
   type OfficeConsent,
   type OfficeConsentList,
   type OperationsList,
@@ -75,59 +76,70 @@ const W =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/" +
   "{operationalInsightsResourceProvider}/workspaces/{workspaceName}/providers/Microsoft.SecurityInsights";
 
+const MAX_INPUT_DEPTH = 24;
+const MAX_INPUT_NODES = 5_000;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const short = z.string().max(256);
+const text = z.string().max(4_096);
+const id = z.string().min(1).max(256);
+
 const scopeShape = {
-  subscriptionId: z.string().min(1).describe("Azure subscription id"),
-  resourceGroupName: z.string().min(1).describe("Resource group name"),
+  subscriptionId: z.string().min(1).max(128).describe("Azure subscription id"),
+  resourceGroupName: z.string().min(1).max(256).describe("Resource group name"),
   operationalInsightsResourceProvider: z
     .string()
     .min(1)
+    .max(256)
     .describe("Workspace resource provider namespace, e.g. Microsoft.OperationalInsights"),
-  workspaceName: z.string().min(1).describe("Log Analytics workspace name"),
+  workspaceName: z.string().min(1).max(256).describe("Log Analytics workspace name"),
 };
 
 const odataShape = {
-  filter: z.string().optional().describe("OData $filter expression"),
-  orderBy: z.string().optional().describe("OData $orderby expression"),
-  top: z.number().int().positive().optional().describe("OData $top page size"),
-  skipToken: z.string().optional().describe("OData $skipToken continuation token"),
+  filter: text.optional().describe("OData $filter expression"),
+  orderBy: text.optional().describe("OData $orderby expression"),
+  top: z.number().int().positive().max(1_000).optional().describe("OData $top page size"),
+  skipToken: text.optional().describe("OData $skipToken continuation token"),
 };
+
+const jsonScalar = z.union([z.string().max(4_096), z.number(), z.boolean(), z.null()]);
 
 const userInfo = z
   .object({
-    email: z.string().optional(),
-    name: z.string().optional(),
-    objectId: z.string().nullable().optional(),
+    email: short.optional(),
+    name: short.optional(),
+    objectId: short.nullable().optional(),
   })
   .strict();
 
 const alertRuleProperties = z
   .object({
-    alertRuleTemplateName: z.string().optional(),
-    description: z.string().optional(),
-    displayName: z.string().optional(),
+    alertRuleTemplateName: short.optional(),
+    description: text.optional(),
+    displayName: short.optional(),
     enabled: z.boolean().optional(),
-    lastModifiedUtc: z.string().optional(),
+    lastModifiedUtc: short.optional(),
     severity: z.enum(["High", "Medium", "Low", "Informational"]).optional(),
-    query: z.string().optional(),
-    queryFrequency: z.string().optional(),
-    queryPeriod: z.string().optional(),
-    suppressionDuration: z.string().optional(),
+    query: text.optional(),
+    queryFrequency: short.optional(),
+    queryPeriod: short.optional(),
+    suppressionDuration: short.optional(),
     suppressionEnabled: z.boolean().optional(),
-    tactics: z.array(z.string()).optional(),
+    tactics: z.array(short).max(32).optional(),
     triggerOperator: z.enum(["GreaterThan", "LessThan", "Equal", "NotEqual"]).optional(),
     triggerThreshold: z.number().int().optional(),
-    productFilter: z.string().optional(),
-    displayNamesFilter: z.array(z.string()).optional(),
-    severitiesFilter: z.array(z.enum(["High", "Medium", "Low", "Informational"])).optional(),
+    productFilter: short.optional(),
+    displayNamesFilter: z.array(short).max(100).optional(),
+    severitiesFilter: z.array(z.enum(["High", "Medium", "Low", "Informational"])).max(4).optional(),
   })
   .strict();
 
 const alertRule = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     kind: z.enum(["Scheduled", "MicrosoftSecurityIncidentCreation", "Fusion"]).optional(),
     properties: alertRuleProperties.optional(),
   })
@@ -135,37 +147,37 @@ const alertRule = z
 
 const actionRequest = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
-    properties: z.object({ triggerUri: z.string().optional() }).strict().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
+    properties: z.object({ triggerUri: text.optional() }).strict().optional(),
   })
   .strict();
 
 const bookmark = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     properties: z
       .object({
-        created: z.string().optional(),
-        displayName: z.string().min(1),
-        labels: z.array(z.string()).optional(),
-        notes: z.string().optional(),
-        query: z.string().min(1),
-        queryResult: z.string().optional(),
-        updated: z.string().optional(),
+        created: short.optional(),
+        displayName: z.string().min(1).max(256),
+        labels: z.array(short).max(50).optional(),
+        notes: text.optional(),
+        query: z.string().min(1).max(4_096),
+        queryResult: text.optional(),
+        updated: short.optional(),
         createdBy: userInfo.optional(),
         updatedBy: userInfo.optional(),
         incidentInfo: z
           .object({
-            incidentId: z.string(),
-            relationName: z.string(),
+            incidentId: short,
+            relationName: short,
             severity: z.enum(["Critical", "High", "Medium", "Low", "Informational"]),
-            title: z.string(),
+            title: short,
           })
           .strict()
           .optional(),
@@ -176,27 +188,27 @@ const bookmark = z
 
 const caseResource = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     properties: z
       .object({
         caseNumber: z.number().int().optional(),
         closeReason: z.enum(["Resolved", "Dismissed", "TruePositive", "FalsePositive", "Other"]).optional(),
-        closedReasonText: z.string().optional(),
-        createdTimeUtc: z.string().optional(),
-        description: z.string().optional(),
-        endTimeUtc: z.string().optional(),
-        labels: z.array(z.string()).optional(),
-        lastComment: z.string().optional(),
-        lastUpdatedTimeUtc: z.string().optional(),
+        closedReasonText: text.optional(),
+        createdTimeUtc: short.optional(),
+        description: text.optional(),
+        endTimeUtc: short.optional(),
+        labels: z.array(short).max(50).optional(),
+        lastComment: text.optional(),
+        lastUpdatedTimeUtc: short.optional(),
         owner: userInfo.optional(),
-        relatedAlertIds: z.array(z.string()).optional(),
+        relatedAlertIds: z.array(short).max(100).optional(),
         severity: z.enum(["Critical", "High", "Medium", "Low", "Informational"]),
-        startTimeUtc: z.string(),
+        startTimeUtc: z.string().min(1).max(64),
         status: z.enum(["Draft", "New", "InProgress", "Closed"]),
-        title: z.string().min(1),
+        title: z.string().min(1).max(256),
         totalComments: z.number().int().optional(),
       })
       .strict(),
@@ -205,14 +217,14 @@ const caseResource = z
 
 const caseComment = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     properties: z
       .object({
-        createdTimeUtc: z.string().optional(),
-        message: z.string().min(1),
+        createdTimeUtc: short.optional(),
+        message: z.string().min(1).max(4_096),
         userInfo: userInfo.optional(),
       })
       .strict(),
@@ -221,23 +233,26 @@ const caseComment = z
 
 const relationNode = z
   .object({
-    etag: z.string().optional(),
-    relationNodeId: z.string().optional(),
+    etag: short.optional(),
+    relationNodeId: short.optional(),
     relationNodeKind: z.enum(["Case", "Bookmark"]).optional(),
-    relationAdditionalProperties: z.record(z.string()).optional(),
+    relationAdditionalProperties: z
+      .record(short)
+      .refine((value) => Object.keys(value).length <= 50, { message: "Too many relation properties" })
+      .optional(),
   })
   .strict();
 
 const relationsModelInput = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     kind: z.enum(["CasesToBookmarks"]).optional(),
     properties: z
       .object({
-        relationName: z.string().optional(),
+        relationName: short.optional(),
         sourceRelationNode: relationNode.optional(),
         targetRelationNode: relationNode.optional(),
       })
@@ -248,10 +263,10 @@ const relationsModelInput = z
 
 const dataConnector = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     kind: z
       .enum([
         "AzureActiveDirectory",
@@ -266,10 +281,13 @@ const dataConnector = z
       .optional(),
     properties: z
       .object({
-        tenantId: z.string().optional(),
-        subscriptionId: z.string().optional(),
-        awsRoleArn: z.string().optional(),
-        dataTypes: z.record(z.unknown()).optional(),
+        tenantId: short.optional(),
+        subscriptionId: short.optional(),
+        awsRoleArn: text.optional(),
+        dataTypes: z
+          .record(jsonScalar)
+          .refine((value) => Object.keys(value).length <= 100, { message: "Too many data types" })
+          .optional(),
       })
       .strict()
       .optional(),
@@ -278,18 +296,18 @@ const dataConnector = z
 
 const entityExpandParameters = z
   .object({
-    endTime: z.string().optional(),
-    expansionId: z.string().optional(),
-    startTime: z.string().optional(),
+    endTime: short.optional(),
+    expansionId: short.optional(),
+    startTime: short.optional(),
   })
   .strict();
 
 const settings = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: short.optional(),
+    name: short.optional(),
+    type: short.optional(),
+    etag: short.optional(),
     kind: z.enum(["UebaSettings", "ToggleSettings"]).optional(),
     properties: z
       .object({
@@ -302,16 +320,108 @@ const settings = z
   })
   .strict();
 
+const operationsListSchema = z.object({}).strict();
+const aggregationSchema = z
+  .object({ ...scopeShape, aggregationsName: z.string().min(1).max(128).describe("Aggregation name, supports Cases") })
+  .strict();
+const alertRuleTemplateListSchema = z.object({ ...scopeShape }).strict();
+const alertRuleTemplateGetSchema = z
+  .object({ ...scopeShape, alertRuleTemplateId: id.describe("Alert rule template id") })
+  .strict();
+const alertRuleListSchema = z.object({ ...scopeShape }).strict();
+const alertRuleKeySchema = z.object({ ...scopeShape, ruleId: id.describe("Alert rule id") }).strict();
+const alertRulePutSchema = z.object({ ...scopeShape, ruleId: id, body: alertRule }).strict();
+const actionsListSchema = z.object({ ...scopeShape, ruleId: id }).strict();
+const actionKeySchema = z.object({ ...scopeShape, ruleId: id, actionId: id.describe("Action id") }).strict();
+const actionPutSchema = z.object({ ...scopeShape, ruleId: id, actionId: id, body: actionRequest }).strict();
+const bookmarkListSchema = z.object({ ...scopeShape }).strict();
+const bookmarkKeySchema = z.object({ ...scopeShape, bookmarkId: id.describe("Bookmark id") }).strict();
+const bookmarkPutSchema = z.object({ ...scopeShape, bookmarkId: id, body: bookmark }).strict();
+const bookmarkRelationsListSchema = z.object({ ...scopeShape, bookmarkId: id, ...odataShape }).strict();
+const bookmarkRelationKeySchema = z.object({ ...scopeShape, bookmarkId: id, relationName: id }).strict();
+const bookmarkRelationPutSchema = z
+  .object({ ...scopeShape, bookmarkId: id, relationName: id, body: relationsModelInput })
+  .strict();
+const caseListSchema = z.object({ ...scopeShape, ...odataShape }).strict();
+const caseKeySchema = z.object({ ...scopeShape, caseId: id.describe("Case id") }).strict();
+const casePutSchema = z.object({ ...scopeShape, caseId: id, body: caseResource }).strict();
+const caseCommentsListSchema = z.object({ ...scopeShape, caseId: id, ...odataShape }).strict();
+const caseCommentKeySchema = z.object({ ...scopeShape, caseId: id, caseCommentId: id }).strict();
+const caseCommentPutSchema = z.object({ ...scopeShape, caseId: id, caseCommentId: id, body: caseComment }).strict();
+const caseRelationsListSchema = z.object({ ...scopeShape, caseId: id, ...odataShape }).strict();
+const caseRelationKeySchema = z.object({ ...scopeShape, caseId: id, relationName: id }).strict();
+const caseRelationPutSchema = z
+  .object({ ...scopeShape, caseId: id, relationName: id, body: relationsModelInput })
+  .strict();
+const dataConnectorListSchema = z.object({ ...scopeShape }).strict();
+const dataConnectorKeySchema = z.object({ ...scopeShape, dataConnectorId: id.describe("Data connector id") }).strict();
+const dataConnectorPutSchema = z.object({ ...scopeShape, dataConnectorId: id, body: dataConnector }).strict();
+const entityListSchema = z.object({ ...scopeShape }).strict();
+const entityKeySchema = z.object({ ...scopeShape, entityId: id.describe("Entity id") }).strict();
+const entityExpandSchema = z.object({ ...scopeShape, entityId: id, body: entityExpandParameters }).strict();
+const entityQueryListSchema = z.object({ ...scopeShape }).strict();
+const entityQueryKeySchema = z.object({ ...scopeShape, entityQueryId: id }).strict();
+const officeConsentListSchema = z.object({ ...scopeShape }).strict();
+const officeConsentKeySchema = z.object({ ...scopeShape, consentId: id }).strict();
+const settingKeySchema = z
+  .object({ ...scopeShape, settingsName: id.describe("Setting name, supports Fusion, UEBA") })
+  .strict();
+const settingPutSchema = z.object({ ...scopeShape, settingsName: id, body: settings }).strict();
+
+/** Iteratively bound input size, nesting and prototype-polluting keys. */
+function guardInput(input: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return "Input payload too large";
+    }
+    if (item.depth > MAX_INPUT_DEPTH) {
+      return "Input nesting too deep";
+    }
+    const value = item.value;
+    if (Array.isArray(value)) {
+      for (const child of value) {
+        stack.push({ value: child, depth: item.depth + 1 });
+      }
+      continue;
+    }
+    if (value !== null && typeof value === "object") {
+      const record = value as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          return `Unsafe object key: ${key}`;
+        }
+        stack.push({ value: record[key], depth: item.depth + 1 });
+      }
+    }
+  }
+  return null;
+}
+
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "ok" }] };
   }
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  const rendered = typeof data === "string" ? data : JSON.stringify(data);
+  return { content: [{ type: "text", text: rendered }] };
+}
+
+function redact(message: string): string {
+  return message
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/([?&](?:token|access_token|refresh_token|sig|key|code)=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/\b(?:eyJ[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9]{8,})\b/g, "[REDACTED]");
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -324,14 +434,16 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const unsafe = guardInput(input);
+  if (unsafe !== null) {
+    return errorResult(new Error(unsafe));
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -346,746 +458,489 @@ function scopeOf(parsed: WorkspaceScope): WorkspaceScope {
   };
 }
 
-const operationsListSchema = z.object({}).strict();
-
-const aggregationSchema = z
-  .object({ ...scopeShape, aggregationsName: z.string().min(1).describe("The aggregation name, supports Cases") })
-  .strict();
-
-const alertRuleTemplateListSchema = z.object({ ...scopeShape }).strict();
-const alertRuleTemplateGetSchema = z
-  .object({ ...scopeShape, alertRuleTemplateId: z.string().min(1).describe("Alert rule template id") })
-  .strict();
-
-const alertRuleListSchema = z.object({ ...scopeShape }).strict();
-const alertRuleKeySchema = z.object({ ...scopeShape, ruleId: z.string().min(1).describe("Alert rule id") }).strict();
-const alertRulePutSchema = z
-  .object({ ...scopeShape, ruleId: z.string().min(1), body: alertRule })
-  .strict();
-
-const actionsListSchema = z.object({ ...scopeShape, ruleId: z.string().min(1) }).strict();
-const actionKeySchema = z
-  .object({ ...scopeShape, ruleId: z.string().min(1), actionId: z.string().min(1).describe("Action id") })
-  .strict();
-const actionPutSchema = z
-  .object({ ...scopeShape, ruleId: z.string().min(1), actionId: z.string().min(1), body: actionRequest })
-  .strict();
-
-const bookmarkListSchema = z.object({ ...scopeShape }).strict();
-const bookmarkKeySchema = z
-  .object({ ...scopeShape, bookmarkId: z.string().min(1).describe("Bookmark id") })
-  .strict();
-const bookmarkPutSchema = z.object({ ...scopeShape, bookmarkId: z.string().min(1), body: bookmark }).strict();
-const bookmarkRelationsListSchema = z
-  .object({ ...scopeShape, bookmarkId: z.string().min(1), ...odataShape })
-  .strict();
-const bookmarkRelationKeySchema = z
-  .object({ ...scopeShape, bookmarkId: z.string().min(1), relationName: z.string().min(1) })
-  .strict();
-const bookmarkRelationPutSchema = z
-  .object({ ...scopeShape, bookmarkId: z.string().min(1), relationName: z.string().min(1), body: relationsModelInput })
-  .strict();
-
-const caseListSchema = z.object({ ...scopeShape, ...odataShape }).strict();
-const caseKeySchema = z.object({ ...scopeShape, caseId: z.string().min(1).describe("Case id") }).strict();
-const casePutSchema = z.object({ ...scopeShape, caseId: z.string().min(1), body: caseResource }).strict();
-const caseCommentsListSchema = z.object({ ...scopeShape, caseId: z.string().min(1), ...odataShape }).strict();
-const caseCommentKeySchema = z
-  .object({ ...scopeShape, caseId: z.string().min(1), caseCommentId: z.string().min(1) })
-  .strict();
-const caseCommentPutSchema = z
-  .object({ ...scopeShape, caseId: z.string().min(1), caseCommentId: z.string().min(1), body: caseComment })
-  .strict();
-const caseRelationsListSchema = z.object({ ...scopeShape, caseId: z.string().min(1), ...odataShape }).strict();
-const caseRelationKeySchema = z
-  .object({ ...scopeShape, caseId: z.string().min(1), relationName: z.string().min(1) })
-  .strict();
-const caseRelationPutSchema = z
-  .object({ ...scopeShape, caseId: z.string().min(1), relationName: z.string().min(1), body: relationsModelInput })
-  .strict();
-
-const dataConnectorListSchema = z.object({ ...scopeShape }).strict();
-const dataConnectorKeySchema = z
-  .object({ ...scopeShape, dataConnectorId: z.string().min(1).describe("Data connector id") })
-  .strict();
-const dataConnectorPutSchema = z
-  .object({ ...scopeShape, dataConnectorId: z.string().min(1), body: dataConnector })
-  .strict();
-
-const entityListSchema = z.object({ ...scopeShape }).strict();
-const entityKeySchema = z.object({ ...scopeShape, entityId: z.string().min(1).describe("Entity id") }).strict();
-const entityExpandSchema = z
-  .object({ ...scopeShape, entityId: z.string().min(1), body: entityExpandParameters })
-  .strict();
-
-const entityQueryListSchema = z.object({ ...scopeShape }).strict();
-const entityQueryKeySchema = z.object({ ...scopeShape, entityQueryId: z.string().min(1) }).strict();
-
-const officeConsentListSchema = z.object({ ...scopeShape }).strict();
-const officeConsentKeySchema = z.object({ ...scopeShape, consentId: z.string().min(1) }).strict();
-
-const settingKeySchema = z
-  .object({ ...scopeShape, settingsName: z.string().min(1).describe("Setting name, supports Fusion, UEBA") })
-  .strict();
-const settingPutSchema = z.object({ ...scopeShape, settingsName: z.string().min(1), body: settings }).strict();
+function odataOf(parsed: { filter?: string; orderBy?: string; top?: number; skipToken?: string }): {
+  filter?: string;
+  orderBy?: string;
+  top?: number;
+  skipToken?: string;
+} {
+  return { filter: parsed.filter, orderBy: parsed.orderBy, top: parsed.top, skipToken: parsed.skipToken };
+}
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "operations_list",
-      description: "List all operations available from the Microsoft.SecurityInsights resource provider.",
-      method: "GET",
-      path: "/providers/Microsoft.SecurityInsights/operations",
-      operationId: "Operations_List",
-      inputSchema: operationsListSchema,
-      handler: (input) =>
-        run(operationsListSchema, input, async (): Promise<OperationsList> => client.listOperations()),
-    },
-    {
-      name: "cases_aggregations_get",
-      description: "Get the aggregative result (by severity and status) for cases in a workspace.",
-      method: "GET",
-      path: `${W}/aggregations/{aggregationsName}`,
-      operationId: "CasesAggregations_Get",
-      inputSchema: aggregationSchema,
-      handler: (input) =>
-        run(
-          aggregationSchema,
-          input,
-          async (parsed): Promise<Aggregations> =>
-            client.getAggregations(parsed.aggregationsName, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rule_templates_list",
-      description: "List every alert rule template available in the workspace.",
-      method: "GET",
-      path: `${W}/alertRuleTemplates`,
-      operationId: "AlertRuleTemplates_List",
-      inputSchema: alertRuleTemplateListSchema,
-      handler: (input) =>
-        run(
-          alertRuleTemplateListSchema,
-          input,
-          async (parsed): Promise<AlertRuleTemplatesList> => client.listAlertRuleTemplates(scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rule_templates_get",
-      description: "Get a single alert rule template by id.",
-      method: "GET",
-      path: `${W}/alertRuleTemplates/{alertRuleTemplateId}`,
-      operationId: "AlertRuleTemplates_Get",
-      inputSchema: alertRuleTemplateGetSchema,
-      handler: (input) =>
-        run(
-          alertRuleTemplateGetSchema,
-          input,
-          async (parsed): Promise<AlertRuleTemplate> =>
-            client.getAlertRuleTemplate(parsed.alertRuleTemplateId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rules_list",
-      description: "List all alert rules configured in the workspace.",
-      method: "GET",
-      path: `${W}/alertRules`,
-      operationId: "AlertRules_List",
-      inputSchema: alertRuleListSchema,
-      handler: (input) =>
-        run(alertRuleListSchema, input, async (parsed): Promise<AlertRulesList> => client.listAlertRules(scopeOf(parsed))),
-    },
-    {
-      name: "alert_rules_delete",
-      description: "Delete an alert rule.",
-      method: "DELETE",
-      path: `${W}/alertRules/{ruleId}`,
-      operationId: "AlertRules_Delete",
-      inputSchema: alertRuleKeySchema,
-      handler: (input) =>
-        run(alertRuleKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteAlertRule(parsed.ruleId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "alert_rules_get",
-      description: "Get a single alert rule.",
-      method: "GET",
-      path: `${W}/alertRules/{ruleId}`,
-      operationId: "AlertRules_Get",
-      inputSchema: alertRuleKeySchema,
-      handler: (input) =>
-        run(
-          alertRuleKeySchema,
-          input,
-          async (parsed): Promise<AlertRule> => client.getAlertRule(parsed.ruleId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rules_create_or_update",
-      description: "Create or update an alert rule.",
-      method: "PUT",
-      path: `${W}/alertRules/{ruleId}`,
-      operationId: "AlertRules_CreateOrUpdate",
-      inputSchema: alertRulePutSchema,
-      handler: (input) =>
-        run(
-          alertRulePutSchema,
-          input,
-          async (parsed): Promise<AlertRule> =>
-            client.createOrUpdateAlertRule(parsed.ruleId, parsed.body as AlertRule, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "actions_list_by_alert_rule",
-      description: "List all actions attached to an alert rule.",
-      method: "GET",
-      path: `${W}/alertRules/{ruleId}/actions`,
-      operationId: "Actions_ListByAlertRule",
-      inputSchema: actionsListSchema,
-      handler: (input) =>
-        run(
-          actionsListSchema,
-          input,
-          async (parsed): Promise<ActionsList> => client.listActions(parsed.ruleId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rules_delete_action",
-      description: "Delete an action of an alert rule.",
-      method: "DELETE",
-      path: `${W}/alertRules/{ruleId}/actions/{actionId}`,
-      operationId: "AlertRules_DeleteAction",
-      inputSchema: actionKeySchema,
-      handler: (input) =>
-        run(actionKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteAction(parsed.ruleId, parsed.actionId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "alert_rules_get_action",
-      description: "Get an action of an alert rule.",
-      method: "GET",
-      path: `${W}/alertRules/{ruleId}/actions/{actionId}`,
-      operationId: "AlertRules_GetAction",
-      inputSchema: actionKeySchema,
-      handler: (input) =>
-        run(
-          actionKeySchema,
-          input,
-          async (parsed): Promise<ActionResponse> => client.getAction(parsed.ruleId, parsed.actionId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "alert_rules_create_or_update_action",
-      description: "Create or update an action of an alert rule.",
-      method: "PUT",
-      path: `${W}/alertRules/{ruleId}/actions/{actionId}`,
-      operationId: "AlertRules_CreateOrUpdateAction",
-      inputSchema: actionPutSchema,
-      handler: (input) =>
-        run(
-          actionPutSchema,
-          input,
-          async (parsed): Promise<ActionResponse> =>
-            client.createOrUpdateAction(
-              parsed.ruleId,
-              parsed.actionId,
-              parsed.body as ActionRequest,
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "bookmarks_list",
-      description: "List all bookmarks in the workspace.",
-      method: "GET",
-      path: `${W}/bookmarks`,
-      operationId: "Bookmarks_List",
-      inputSchema: bookmarkListSchema,
-      handler: (input) =>
-        run(bookmarkListSchema, input, async (parsed): Promise<BookmarkList> => client.listBookmarks(scopeOf(parsed))),
-    },
-    {
-      name: "bookmarks_delete",
-      description: "Delete a bookmark.",
-      method: "DELETE",
-      path: `${W}/bookmarks/{bookmarkId}`,
-      operationId: "Bookmarks_Delete",
-      inputSchema: bookmarkKeySchema,
-      handler: (input) =>
-        run(bookmarkKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteBookmark(parsed.bookmarkId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "bookmarks_get",
-      description: "Get a bookmark.",
-      method: "GET",
-      path: `${W}/bookmarks/{bookmarkId}`,
-      operationId: "Bookmarks_Get",
-      inputSchema: bookmarkKeySchema,
-      handler: (input) =>
-        run(
-          bookmarkKeySchema,
-          input,
-          async (parsed): Promise<Bookmark> => client.getBookmark(parsed.bookmarkId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "bookmarks_create_or_update",
-      description: "Create or update a bookmark.",
-      method: "PUT",
-      path: `${W}/bookmarks/{bookmarkId}`,
-      operationId: "Bookmarks_CreateOrUpdate",
-      inputSchema: bookmarkPutSchema,
-      handler: (input) =>
-        run(
-          bookmarkPutSchema,
-          input,
-          async (parsed): Promise<Bookmark> =>
-            client.createOrUpdateBookmark(parsed.bookmarkId, parsed.body as Bookmark, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "bookmark_relations_list",
-      description: "List all relations of a bookmark with OData filtering and paging.",
-      method: "GET",
-      path: `${W}/bookmarks/{bookmarkId}/relations`,
-      operationId: "BookmarkRelations_List",
-      inputSchema: bookmarkRelationsListSchema,
-      handler: (input) =>
-        run(
-          bookmarkRelationsListSchema,
-          input,
-          async (parsed): Promise<BookmarkRelationList> =>
-            client.listBookmarkRelations(
-              parsed.bookmarkId,
-              { filter: parsed.filter, orderBy: parsed.orderBy, top: parsed.top, skipToken: parsed.skipToken },
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "bookmark_relations_delete",
-      description: "Delete a bookmark relation.",
-      method: "DELETE",
-      path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-      operationId: "BookmarkRelations_DeleteRelation",
-      inputSchema: bookmarkRelationKeySchema,
-      handler: (input) =>
-        run(bookmarkRelationKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteBookmarkRelation(parsed.bookmarkId, parsed.relationName, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "bookmark_relations_get",
-      description: "Get a bookmark relation.",
-      method: "GET",
-      path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-      operationId: "BookmarkRelations_GetRelation",
-      inputSchema: bookmarkRelationKeySchema,
-      handler: (input) =>
-        run(
-          bookmarkRelationKeySchema,
-          input,
-          async (parsed): Promise<BookmarkRelation> =>
-            client.getBookmarkRelation(parsed.bookmarkId, parsed.relationName, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "bookmark_relations_create_or_update",
-      description: "Create or update a bookmark relation.",
-      method: "PUT",
-      path: `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
-      operationId: "BookmarkRelations_CreateOrUpdateRelation",
-      inputSchema: bookmarkRelationPutSchema,
-      handler: (input) =>
-        run(
-          bookmarkRelationPutSchema,
-          input,
-          async (parsed): Promise<BookmarkRelation> =>
-            client.createOrUpdateBookmarkRelation(
-              parsed.bookmarkId,
-              parsed.relationName,
-              parsed.body as RelationsModelInput,
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "cases_list",
-      description: "List all cases in the workspace with OData filtering and paging.",
-      method: "GET",
-      path: `${W}/cases`,
-      operationId: "Cases_List",
-      inputSchema: caseListSchema,
-      handler: (input) =>
-        run(
-          caseListSchema,
-          input,
-          async (parsed): Promise<CaseList> =>
-            client.listCases(
-              { filter: parsed.filter, orderBy: parsed.orderBy, top: parsed.top, skipToken: parsed.skipToken },
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "cases_delete",
-      description: "Delete a case.",
-      method: "DELETE",
-      path: `${W}/cases/{caseId}`,
-      operationId: "Cases_Delete",
-      inputSchema: caseKeySchema,
-      handler: (input) =>
-        run(caseKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteCase(parsed.caseId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "cases_get",
-      description: "Get a case.",
-      method: "GET",
-      path: `${W}/cases/{caseId}`,
-      operationId: "Cases_Get",
-      inputSchema: caseKeySchema,
-      handler: (input) =>
-        run(caseKeySchema, input, async (parsed): Promise<Case> => client.getCase(parsed.caseId, scopeOf(parsed))),
-    },
-    {
-      name: "cases_create_or_update",
-      description: "Create or update a case.",
-      method: "PUT",
-      path: `${W}/cases/{caseId}`,
-      operationId: "Cases_CreateOrUpdate",
-      inputSchema: casePutSchema,
-      handler: (input) =>
-        run(
-          casePutSchema,
-          input,
-          async (parsed): Promise<Case> =>
-            client.createOrUpdateCase(parsed.caseId, parsed.body as Case, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "comments_list_by_case",
-      description: "List all comments of a case.",
-      method: "GET",
-      path: `${W}/cases/{caseId}/comments`,
-      operationId: "Comments_ListByCase",
-      inputSchema: caseCommentsListSchema,
-      handler: (input) =>
-        run(
-          caseCommentsListSchema,
-          input,
-          async (parsed): Promise<CaseCommentList> =>
-            client.listCaseComments(
-              parsed.caseId,
-              { filter: parsed.filter, orderBy: parsed.orderBy, top: parsed.top, skipToken: parsed.skipToken },
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "cases_get_comment",
-      description: "Get a comment of a case.",
-      method: "GET",
-      path: `${W}/cases/{caseId}/comments/{caseCommentId}`,
-      operationId: "Cases_GetComment",
-      inputSchema: caseCommentKeySchema,
-      handler: (input) =>
-        run(
-          caseCommentKeySchema,
-          input,
-          async (parsed): Promise<CaseComment> =>
-            client.getCaseComment(parsed.caseId, parsed.caseCommentId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "case_comments_create",
-      description: "Create a comment on a case.",
-      method: "PUT",
-      path: `${W}/cases/{caseId}/comments/{caseCommentId}`,
-      operationId: "CaseComments_CreateComment",
-      inputSchema: caseCommentPutSchema,
-      handler: (input) =>
-        run(
-          caseCommentPutSchema,
-          input,
-          async (parsed): Promise<CaseComment> =>
-            client.createCaseComment(
-              parsed.caseId,
-              parsed.caseCommentId,
-              parsed.body as CaseComment,
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "case_relations_list",
-      description: "List all relations of a case.",
-      method: "GET",
-      path: `${W}/cases/{caseId}/relations`,
-      operationId: "CaseRelations_List",
-      inputSchema: caseRelationsListSchema,
-      handler: (input) =>
-        run(
-          caseRelationsListSchema,
-          input,
-          async (parsed): Promise<CaseRelationList> =>
-            client.listCaseRelations(
-              parsed.caseId,
-              { filter: parsed.filter, orderBy: parsed.orderBy, top: parsed.top, skipToken: parsed.skipToken },
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "case_relations_delete",
-      description: "Delete a case relation.",
-      method: "DELETE",
-      path: `${W}/cases/{caseId}/relations/{relationName}`,
-      operationId: "CaseRelations_DeleteRelation",
-      inputSchema: caseRelationKeySchema,
-      handler: (input) =>
-        run(caseRelationKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteCaseRelation(parsed.caseId, parsed.relationName, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "case_relations_get",
-      description: "Get a case relation.",
-      method: "GET",
-      path: `${W}/cases/{caseId}/relations/{relationName}`,
-      operationId: "CaseRelations_GetRelation",
-      inputSchema: caseRelationKeySchema,
-      handler: (input) =>
-        run(
-          caseRelationKeySchema,
-          input,
-          async (parsed): Promise<CaseRelation> =>
-            client.getCaseRelation(parsed.caseId, parsed.relationName, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "case_relations_create_or_update",
-      description: "Create or update a case relation.",
-      method: "PUT",
-      path: `${W}/cases/{caseId}/relations/{relationName}`,
-      operationId: "CaseRelations_CreateOrUpdateRelation",
-      inputSchema: caseRelationPutSchema,
-      handler: (input) =>
-        run(
-          caseRelationPutSchema,
-          input,
-          async (parsed): Promise<CaseRelation> =>
-            client.createOrUpdateCaseRelation(
-              parsed.caseId,
-              parsed.relationName,
-              parsed.body as RelationsModelInput,
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "data_connectors_list",
-      description: "List all data connectors in the workspace.",
-      method: "GET",
-      path: `${W}/dataConnectors`,
-      operationId: "DataConnectors_List",
-      inputSchema: dataConnectorListSchema,
-      handler: (input) =>
-        run(
-          dataConnectorListSchema,
-          input,
-          async (parsed): Promise<DataConnectorList> => client.listDataConnectors(scopeOf(parsed))
-        ),
-    },
-    {
-      name: "data_connectors_delete",
-      description: "Delete a data connector.",
-      method: "DELETE",
-      path: `${W}/dataConnectors/{dataConnectorId}`,
-      operationId: "DataConnectors_Delete",
-      inputSchema: dataConnectorKeySchema,
-      handler: (input) =>
-        run(dataConnectorKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteDataConnector(parsed.dataConnectorId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "data_connectors_get",
-      description: "Get a data connector.",
-      method: "GET",
-      path: `${W}/dataConnectors/{dataConnectorId}`,
-      operationId: "DataConnectors_Get",
-      inputSchema: dataConnectorKeySchema,
-      handler: (input) =>
-        run(
-          dataConnectorKeySchema,
-          input,
-          async (parsed): Promise<DataConnector> =>
-            client.getDataConnector(parsed.dataConnectorId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "data_connectors_create_or_update",
-      description: "Create or update a data connector.",
-      method: "PUT",
-      path: `${W}/dataConnectors/{dataConnectorId}`,
-      operationId: "DataConnectors_CreateOrUpdate",
-      inputSchema: dataConnectorPutSchema,
-      handler: (input) =>
-        run(
-          dataConnectorPutSchema,
-          input,
-          async (parsed): Promise<DataConnector> =>
-            client.createOrUpdateDataConnector(
-              parsed.dataConnectorId,
-              parsed.body as DataConnector,
-              scopeOf(parsed)
-            )
-        ),
-    },
-    {
-      name: "entities_list",
-      description: "List all entities in the workspace.",
-      method: "GET",
-      path: `${W}/entities`,
-      operationId: "Entities_List",
-      inputSchema: entityListSchema,
-      handler: (input) =>
-        run(entityListSchema, input, async (parsed): Promise<EntityList> => client.listEntities(scopeOf(parsed))),
-    },
-    {
-      name: "entities_get",
-      description: "Get an entity by id.",
-      method: "GET",
-      path: `${W}/entities/{entityId}`,
-      operationId: "Entities_Get",
-      inputSchema: entityKeySchema,
-      handler: (input) =>
-        run(
-          entityKeySchema,
-          input,
-          async (parsed): Promise<Entity> => client.getEntity(parsed.entityId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "entities_expand",
-      description: "Expand an entity to discover related entities.",
-      method: "POST",
-      path: `${W}/entities/{entityId}/expand`,
-      operationId: "Entities_Expand",
-      inputSchema: entityExpandSchema,
-      handler: (input) =>
-        run(
-          entityExpandSchema,
-          input,
-          async (parsed): Promise<EntityExpandResponse> =>
-            client.expandEntity(parsed.entityId, parsed.body as EntityExpandParameters, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "entity_queries_list",
-      description: "List all entity queries in the workspace.",
-      method: "GET",
-      path: `${W}/entityQueries`,
-      operationId: "EntityQueries_List",
-      inputSchema: entityQueryListSchema,
-      handler: (input) =>
-        run(
-          entityQueryListSchema,
-          input,
-          async (parsed): Promise<EntityQueryList> => client.listEntityQueries(scopeOf(parsed))
-        ),
-    },
-    {
-      name: "entity_queries_get",
-      description: "Get an entity query by id.",
-      method: "GET",
-      path: `${W}/entityQueries/{entityQueryId}`,
-      operationId: "EntityQueries_Get",
-      inputSchema: entityQueryKeySchema,
-      handler: (input) =>
-        run(
-          entityQueryKeySchema,
-          input,
-          async (parsed): Promise<EntityQuery> => client.getEntityQuery(parsed.entityQueryId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "office_consents_list",
-      description: "List all Office 365 consents in the workspace.",
-      method: "GET",
-      path: `${W}/officeConsents`,
-      operationId: "OfficeConsents_List",
-      inputSchema: officeConsentListSchema,
-      handler: (input) =>
-        run(
-          officeConsentListSchema,
-          input,
-          async (parsed): Promise<OfficeConsentList> => client.listOfficeConsents(scopeOf(parsed))
-        ),
-    },
-    {
-      name: "office_consents_delete",
-      description: "Delete an Office 365 consent.",
-      method: "DELETE",
-      path: `${W}/officeConsents/{consentId}`,
-      operationId: "OfficeConsents_Delete",
-      inputSchema: officeConsentKeySchema,
-      handler: (input) =>
-        run(officeConsentKeySchema, input, async (parsed): Promise<void> => {
-          await client.deleteOfficeConsent(parsed.consentId, scopeOf(parsed));
-        }),
-    },
-    {
-      name: "office_consents_get",
-      description: "Get an Office 365 consent.",
-      method: "GET",
-      path: `${W}/officeConsents/{consentId}`,
-      operationId: "OfficeConsents_Get",
-      inputSchema: officeConsentKeySchema,
-      handler: (input) =>
-        run(
-          officeConsentKeySchema,
-          input,
-          async (parsed): Promise<OfficeConsent> => client.getOfficeConsent(parsed.consentId, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "product_settings_get",
-      description: "Get a product setting (Fusion or UEBA).",
-      method: "GET",
-      path: `${W}/settings/{settingsName}`,
-      operationId: "ProductSettings_Get",
-      inputSchema: settingKeySchema,
-      handler: (input) =>
-        run(
-          settingKeySchema,
-          input,
-          async (parsed): Promise<Settings> => client.getSetting(parsed.settingsName, scopeOf(parsed))
-        ),
-    },
-    {
-      name: "product_settings_update",
-      description: "Update a product setting (Fusion or UEBA).",
-      method: "PUT",
-      path: `${W}/settings/{settingsName}`,
-      operationId: "ProductSettings_Update",
-      inputSchema: settingPutSchema,
-      handler: (input) =>
-        run(
-          settingPutSchema,
-          input,
-          async (parsed): Promise<Settings> =>
-            client.updateSetting(parsed.settingsName, parsed.body as Settings, scopeOf(parsed))
-        ),
-    },
+  function make<Schema extends z.ZodTypeAny>(
+    name: string,
+    description: string,
+    method: string,
+    path: string,
+    operationId: string,
+    inputSchema: Schema,
+    execute: (parsed: z.infer<Schema>, sdk: OrchidClient) => Promise<unknown>
+  ): McpTool<Schema> {
+    return {
+      name,
+      description,
+      method,
+      path,
+      operationId,
+      inputSchema,
+      handler: (input) => run(inputSchema, input, (parsed) => execute(parsed, client)),
+    };
+  }
+
+  const tools: McpTool[] = [
+    make(
+      "operations_list",
+      "List all operations available from the Microsoft.SecurityInsights resource provider.",
+      "GET",
+      "/providers/Microsoft.SecurityInsights/operations",
+      "Operations_List",
+      operationsListSchema,
+      async (_parsed, sdk): Promise<OperationsList> => sdk.listOperations()
+    ),
+    make(
+      "cases_aggregations_get",
+      "Get the aggregative result (by severity and status) for cases in a workspace.",
+      "GET",
+      `${W}/aggregations/{aggregationsName}`,
+      "CasesAggregations_Get",
+      aggregationSchema,
+      async (parsed, sdk): Promise<Aggregations> => sdk.getAggregations(parsed.aggregationsName, scopeOf(parsed))
+    ),
+    make(
+      "alert_rule_templates_list",
+      "List every alert rule template available in the workspace.",
+      "GET",
+      `${W}/alertRuleTemplates`,
+      "AlertRuleTemplates_List",
+      alertRuleTemplateListSchema,
+      async (parsed, sdk): Promise<AlertRuleTemplatesList> => sdk.listAlertRuleTemplates(scopeOf(parsed))
+    ),
+    make(
+      "alert_rule_templates_get",
+      "Get a single alert rule template by id.",
+      "GET",
+      `${W}/alertRuleTemplates/{alertRuleTemplateId}`,
+      "AlertRuleTemplates_Get",
+      alertRuleTemplateGetSchema,
+      async (parsed, sdk): Promise<AlertRuleTemplate> =>
+        sdk.getAlertRuleTemplate(parsed.alertRuleTemplateId, scopeOf(parsed))
+    ),
+    make(
+      "alert_rules_list",
+      "List all alert rules configured in the workspace.",
+      "GET",
+      `${W}/alertRules`,
+      "AlertRules_List",
+      alertRuleListSchema,
+      async (parsed, sdk): Promise<AlertRulesList> => sdk.listAlertRules(scopeOf(parsed))
+    ),
+    make(
+      "alert_rules_delete",
+      "Delete an alert rule.",
+      "DELETE",
+      `${W}/alertRules/{ruleId}`,
+      "AlertRules_Delete",
+      alertRuleKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteAlertRule(parsed.ruleId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "alert_rules_get",
+      "Get a single alert rule.",
+      "GET",
+      `${W}/alertRules/{ruleId}`,
+      "AlertRules_Get",
+      alertRuleKeySchema,
+      async (parsed, sdk): Promise<AlertRule> => sdk.getAlertRule(parsed.ruleId, scopeOf(parsed))
+    ),
+    make(
+      "alert_rules_create_or_update",
+      "Create or update an alert rule.",
+      "PUT",
+      `${W}/alertRules/{ruleId}`,
+      "AlertRules_CreateOrUpdate",
+      alertRulePutSchema,
+      async (parsed, sdk): Promise<AlertRule> =>
+        sdk.createOrUpdateAlertRule(parsed.ruleId, parsed.body as AlertRule, scopeOf(parsed))
+    ),
+    make(
+      "actions_list_by_alert_rule",
+      "List all actions attached to an alert rule.",
+      "GET",
+      `${W}/alertRules/{ruleId}/actions`,
+      "Actions_ListByAlertRule",
+      actionsListSchema,
+      async (parsed, sdk): Promise<ActionsList> => sdk.listActions(parsed.ruleId, scopeOf(parsed))
+    ),
+    make(
+      "alert_rules_delete_action",
+      "Delete an action of an alert rule.",
+      "DELETE",
+      `${W}/alertRules/{ruleId}/actions/{actionId}`,
+      "AlertRules_DeleteAction",
+      actionKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteAction(parsed.ruleId, parsed.actionId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "alert_rules_get_action",
+      "Get an action of an alert rule.",
+      "GET",
+      `${W}/alertRules/{ruleId}/actions/{actionId}`,
+      "AlertRules_GetAction",
+      actionKeySchema,
+      async (parsed, sdk): Promise<ActionResponse> => sdk.getAction(parsed.ruleId, parsed.actionId, scopeOf(parsed))
+    ),
+    make(
+      "alert_rules_create_or_update_action",
+      "Create or update an action of an alert rule.",
+      "PUT",
+      `${W}/alertRules/{ruleId}/actions/{actionId}`,
+      "AlertRules_CreateOrUpdateAction",
+      actionPutSchema,
+      async (parsed, sdk): Promise<ActionResponse> =>
+        sdk.createOrUpdateAction(parsed.ruleId, parsed.actionId, parsed.body as ActionRequest, scopeOf(parsed))
+    ),
+    make(
+      "bookmarks_list",
+      "List all bookmarks in the workspace.",
+      "GET",
+      `${W}/bookmarks`,
+      "Bookmarks_List",
+      bookmarkListSchema,
+      async (parsed, sdk): Promise<BookmarkList> => sdk.listBookmarks(scopeOf(parsed))
+    ),
+    make(
+      "bookmarks_delete",
+      "Delete a bookmark.",
+      "DELETE",
+      `${W}/bookmarks/{bookmarkId}`,
+      "Bookmarks_Delete",
+      bookmarkKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteBookmark(parsed.bookmarkId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "bookmarks_get",
+      "Get a bookmark.",
+      "GET",
+      `${W}/bookmarks/{bookmarkId}`,
+      "Bookmarks_Get",
+      bookmarkKeySchema,
+      async (parsed, sdk): Promise<Bookmark> => sdk.getBookmark(parsed.bookmarkId, scopeOf(parsed))
+    ),
+    make(
+      "bookmarks_create_or_update",
+      "Create or update a bookmark.",
+      "PUT",
+      `${W}/bookmarks/{bookmarkId}`,
+      "Bookmarks_CreateOrUpdate",
+      bookmarkPutSchema,
+      async (parsed, sdk): Promise<Bookmark> =>
+        sdk.createOrUpdateBookmark(parsed.bookmarkId, parsed.body as Bookmark, scopeOf(parsed))
+    ),
+    make(
+      "bookmark_relations_list",
+      "List all relations of a bookmark with OData filtering and paging.",
+      "GET",
+      `${W}/bookmarks/{bookmarkId}/relations`,
+      "BookmarkRelations_List",
+      bookmarkRelationsListSchema,
+      async (parsed, sdk): Promise<BookmarkRelationList> =>
+        sdk.listBookmarkRelations(parsed.bookmarkId, odataOf(parsed), scopeOf(parsed))
+    ),
+    make(
+      "bookmark_relations_delete",
+      "Delete a bookmark relation.",
+      "DELETE",
+      `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
+      "BookmarkRelations_DeleteRelation",
+      bookmarkRelationKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteBookmarkRelation(parsed.bookmarkId, parsed.relationName, scopeOf(parsed));
+      }
+    ),
+    make(
+      "bookmark_relations_get",
+      "Get a bookmark relation.",
+      "GET",
+      `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
+      "BookmarkRelations_GetRelation",
+      bookmarkRelationKeySchema,
+      async (parsed, sdk): Promise<BookmarkRelation> =>
+        sdk.getBookmarkRelation(parsed.bookmarkId, parsed.relationName, scopeOf(parsed))
+    ),
+    make(
+      "bookmark_relations_create_or_update",
+      "Create or update a bookmark relation.",
+      "PUT",
+      `${W}/bookmarks/{bookmarkId}/relations/{relationName}`,
+      "BookmarkRelations_CreateOrUpdateRelation",
+      bookmarkRelationPutSchema,
+      async (parsed, sdk): Promise<BookmarkRelation> =>
+        sdk.createOrUpdateBookmarkRelation(
+          parsed.bookmarkId,
+          parsed.relationName,
+          parsed.body as RelationsModelInput,
+          scopeOf(parsed)
+        )
+    ),
+    make(
+      "cases_list",
+      "List all cases in the workspace with OData filtering and paging.",
+      "GET",
+      `${W}/cases`,
+      "Cases_List",
+      caseListSchema,
+      async (parsed, sdk): Promise<CaseList> => sdk.listCases(odataOf(parsed), scopeOf(parsed))
+    ),
+    make(
+      "cases_delete",
+      "Delete a case.",
+      "DELETE",
+      `${W}/cases/{caseId}`,
+      "Cases_Delete",
+      caseKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteCase(parsed.caseId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "cases_get",
+      "Get a case.",
+      "GET",
+      `${W}/cases/{caseId}`,
+      "Cases_Get",
+      caseKeySchema,
+      async (parsed, sdk): Promise<Case> => sdk.getCase(parsed.caseId, scopeOf(parsed))
+    ),
+    make(
+      "cases_create_or_update",
+      "Create or update a case.",
+      "PUT",
+      `${W}/cases/{caseId}`,
+      "Cases_CreateOrUpdate",
+      casePutSchema,
+      async (parsed, sdk): Promise<Case> =>
+        sdk.createOrUpdateCase(parsed.caseId, parsed.body as Case, scopeOf(parsed))
+    ),
+    make(
+      "comments_list_by_case",
+      "List all comments of a case.",
+      "GET",
+      `${W}/cases/{caseId}/comments`,
+      "Comments_ListByCase",
+      caseCommentsListSchema,
+      async (parsed, sdk): Promise<CaseCommentList> =>
+        sdk.listCaseComments(parsed.caseId, odataOf(parsed), scopeOf(parsed))
+    ),
+    make(
+      "cases_get_comment",
+      "Get a comment of a case.",
+      "GET",
+      `${W}/cases/{caseId}/comments/{caseCommentId}`,
+      "Cases_GetComment",
+      caseCommentKeySchema,
+      async (parsed, sdk): Promise<CaseComment> =>
+        sdk.getCaseComment(parsed.caseId, parsed.caseCommentId, scopeOf(parsed))
+    ),
+    make(
+      "case_comments_create",
+      "Create a comment on a case.",
+      "PUT",
+      `${W}/cases/{caseId}/comments/{caseCommentId}`,
+      "CaseComments_CreateComment",
+      caseCommentPutSchema,
+      async (parsed, sdk): Promise<CaseComment> =>
+        sdk.createCaseComment(parsed.caseId, parsed.caseCommentId, parsed.body as CaseComment, scopeOf(parsed))
+    ),
+    make(
+      "case_relations_list",
+      "List all relations of a case.",
+      "GET",
+      `${W}/cases/{caseId}/relations`,
+      "CaseRelations_List",
+      caseRelationsListSchema,
+      async (parsed, sdk): Promise<CaseRelationList> =>
+        sdk.listCaseRelations(parsed.caseId, odataOf(parsed), scopeOf(parsed))
+    ),
+    make(
+      "case_relations_delete",
+      "Delete a case relation.",
+      "DELETE",
+      `${W}/cases/{caseId}/relations/{relationName}`,
+      "CaseRelations_DeleteRelation",
+      caseRelationKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteCaseRelation(parsed.caseId, parsed.relationName, scopeOf(parsed));
+      }
+    ),
+    make(
+      "case_relations_get",
+      "Get a case relation.",
+      "GET",
+      `${W}/cases/{caseId}/relations/{relationName}`,
+      "CaseRelations_GetRelation",
+      caseRelationKeySchema,
+      async (parsed, sdk): Promise<CaseRelation> =>
+        sdk.getCaseRelation(parsed.caseId, parsed.relationName, scopeOf(parsed))
+    ),
+    make(
+      "case_relations_create_or_update",
+      "Create or update a case relation.",
+      "PUT",
+      `${W}/cases/{caseId}/relations/{relationName}`,
+      "CaseRelations_CreateOrUpdateRelation",
+      caseRelationPutSchema,
+      async (parsed, sdk): Promise<CaseRelation> =>
+        sdk.createOrUpdateCaseRelation(
+          parsed.caseId,
+          parsed.relationName,
+          parsed.body as RelationsModelInput,
+          scopeOf(parsed)
+        )
+    ),
+    make(
+      "data_connectors_list",
+      "List all data connectors in the workspace.",
+      "GET",
+      `${W}/dataConnectors`,
+      "DataConnectors_List",
+      dataConnectorListSchema,
+      async (parsed, sdk): Promise<DataConnectorList> => sdk.listDataConnectors(scopeOf(parsed))
+    ),
+    make(
+      "data_connectors_delete",
+      "Delete a data connector.",
+      "DELETE",
+      `${W}/dataConnectors/{dataConnectorId}`,
+      "DataConnectors_Delete",
+      dataConnectorKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteDataConnector(parsed.dataConnectorId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "data_connectors_get",
+      "Get a data connector.",
+      "GET",
+      `${W}/dataConnectors/{dataConnectorId}`,
+      "DataConnectors_Get",
+      dataConnectorKeySchema,
+      async (parsed, sdk): Promise<DataConnector> =>
+        sdk.getDataConnector(parsed.dataConnectorId, scopeOf(parsed))
+    ),
+    make(
+      "data_connectors_create_or_update",
+      "Create or update a data connector.",
+      "PUT",
+      `${W}/dataConnectors/{dataConnectorId}`,
+      "DataConnectors_CreateOrUpdate",
+      dataConnectorPutSchema,
+      async (parsed, sdk): Promise<DataConnector> =>
+        sdk.createOrUpdateDataConnector(parsed.dataConnectorId, parsed.body as DataConnector, scopeOf(parsed))
+    ),
+    make(
+      "entities_list",
+      "List all entities in the workspace.",
+      "GET",
+      `${W}/entities`,
+      "Entities_List",
+      entityListSchema,
+      async (parsed, sdk): Promise<EntityList> => sdk.listEntities(scopeOf(parsed))
+    ),
+    make(
+      "entities_get",
+      "Get an entity by id.",
+      "GET",
+      `${W}/entities/{entityId}`,
+      "Entities_Get",
+      entityKeySchema,
+      async (parsed, sdk): Promise<Entity> => sdk.getEntity(parsed.entityId, scopeOf(parsed))
+    ),
+    make(
+      "entities_expand",
+      "Expand an entity to discover related entities.",
+      "POST",
+      `${W}/entities/{entityId}/expand`,
+      "Entities_Expand",
+      entityExpandSchema,
+      async (parsed, sdk): Promise<EntityExpandResponse> =>
+        sdk.expandEntity(parsed.entityId, parsed.body as EntityExpandParameters, scopeOf(parsed))
+    ),
+    make(
+      "entity_queries_list",
+      "List all entity queries in the workspace.",
+      "GET",
+      `${W}/entityQueries`,
+      "EntityQueries_List",
+      entityQueryListSchema,
+      async (parsed, sdk): Promise<EntityQueryList> => sdk.listEntityQueries(scopeOf(parsed))
+    ),
+    make(
+      "entity_queries_get",
+      "Get an entity query by id.",
+      "GET",
+      `${W}/entityQueries/{entityQueryId}`,
+      "EntityQueries_Get",
+      entityQueryKeySchema,
+      async (parsed, sdk): Promise<EntityQuery> => sdk.getEntityQuery(parsed.entityQueryId, scopeOf(parsed))
+    ),
+    make(
+      "office_consents_list",
+      "List all Office 365 consents in the workspace.",
+      "GET",
+      `${W}/officeConsents`,
+      "OfficeConsents_List",
+      officeConsentListSchema,
+      async (parsed, sdk): Promise<OfficeConsentList> => sdk.listOfficeConsents(scopeOf(parsed))
+    ),
+    make(
+      "office_consents_delete",
+      "Delete an Office 365 consent.",
+      "DELETE",
+      `${W}/officeConsents/{consentId}`,
+      "OfficeConsents_Delete",
+      officeConsentKeySchema,
+      async (parsed, sdk): Promise<void> => {
+        await sdk.deleteOfficeConsent(parsed.consentId, scopeOf(parsed));
+      }
+    ),
+    make(
+      "office_consents_get",
+      "Get an Office 365 consent.",
+      "GET",
+      `${W}/officeConsents/{consentId}`,
+      "OfficeConsents_Get",
+      officeConsentKeySchema,
+      async (parsed, sdk): Promise<OfficeConsent> => sdk.getOfficeConsent(parsed.consentId, scopeOf(parsed))
+    ),
+    make(
+      "product_settings_get",
+      "Get a product setting (Fusion or UEBA).",
+      "GET",
+      `${W}/settings/{settingsName}`,
+      "ProductSettings_Get",
+      settingKeySchema,
+      async (parsed, sdk): Promise<Settings> => sdk.getSetting(parsed.settingsName, scopeOf(parsed))
+    ),
+    make(
+      "product_settings_update",
+      "Update a product setting (Fusion or UEBA).",
+      "PUT",
+      `${W}/settings/{settingsName}`,
+      "ProductSettings_Update",
+      settingPutSchema,
+      async (parsed, sdk): Promise<Settings> =>
+        sdk.updateSetting(parsed.settingsName, parsed.body as Settings, scopeOf(parsed))
+    ),
   ];
+  return tools;
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -1100,7 +955,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

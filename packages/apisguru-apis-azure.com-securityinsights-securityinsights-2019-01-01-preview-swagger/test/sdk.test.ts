@@ -176,9 +176,8 @@ describe("OrchidClient", () => {
   });
 
   test("rejects unsafe base urls, path traversal and missing scope", () => {
-    expect(() =>
-      new OrchidClient({ baseUrl: "ftp://example.test" }).buildUrl("/providers/Microsoft.SecurityInsights/operations")
-    ).toThrow("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "ftp://example.test" })).toThrow("Unsupported protocol");
+    expect(() => new OrchidClient({ baseUrl: "https://user:pass@example.test" })).toThrow("credentials");
     const client = new OrchidClient({ fetch: mockFetch(() => json({})).fetch, scope });
     expect(() => client.getBookmark("../etc/passwd")).toThrow("Unsafe path parameter");
     expect(() => new OrchidClient({ fetch: mockFetch(() => json({})).fetch }).listAlertRules()).toThrow(

@@ -3,7 +3,37 @@
  * (`apisguru-apis-azure.com-securityinsights-securityinsights-2019-01-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hardened against hostile input: SSRF origin overrides, path traversal,
+ * prototype pollution, CRLF/header injection, oversized payloads and
+ * credential leakage in error messages.
  */
+
+import {
+  controlChars,
+  forbiddenKeys,
+  normalizeBaseUrl,
+  queryKeyPattern,
+  redactSecrets,
+  retryableStatus,
+  safeQueryValue,
+  safeSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sleep,
+} from "./security";
+
+export {
+  normalizeBaseUrl,
+  redactSecrets,
+  redactText,
+  safeQueryValue,
+  safeSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -98,6 +128,9 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** JSON value used by free-form Azure payloads. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/** Supplies a short-lived bearer token; may be invoked concurrently. */
+export type TokenProvider = () => Promise<string>;
 
 /** Base shape of every Azure Resource Manager resource. */
 export interface ArmResource {
@@ -433,6 +466,8 @@ export interface ClientOptions {
   scope?: WorkspaceScope;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Static bearer token or a single-flight async token provider. */
+  token?: string | TokenProvider;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -463,43 +498,18 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function seg(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+function parseBody(body: string, ok: boolean): unknown {
+  if (body.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(body);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, body);
     }
-    return text;
+    return body;
   }
 }
 
@@ -519,7 +529,7 @@ function odataQuery(params: ODataOptions | undefined): Record<string, QueryValue
  * Typed client for the Azure Security Insights API.
  *
  * @example
- * const client = new OrchidClient({ scope });
+ * const client = new OrchidClient({ scope, token: async () => await acquireToken() });
  * const rules = await client.listAlertRules();
  */
 export class OrchidClient {
@@ -527,16 +537,26 @@ export class OrchidClient {
   readonly apiVersion: string;
   readonly scope: WorkspaceScope | undefined;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly tokenOption: string | TokenProvider | undefined;
+  private tokenPromise: Promise<string> | null = null;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/+$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.scope = options.scope;
-    this.headers = options.headers ?? {};
+    const extra: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      extra[sanitizeHeaderName(name)] = sanitizeHeaderValue(value);
+    }
+    this.headers = extra;
+    this.tokenOption = options.token;
+    if (typeof this.tokenOption === "string") {
+      sanitizeHeaderValue(this.tokenOption);
+    }
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -545,18 +565,27 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
+    if (controlChars.test(path) || path.includes("\\")) {
+      throw new Error("Unsafe request path");
+    }
+    const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(relative, `${base.origin}/`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL must not contain credentials");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (!queryKeyPattern.test(key) || forbiddenKeys.has(key)) {
+        throw new Error("Unsafe query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryValue(value));
       }
     }
     return url;
@@ -575,10 +604,39 @@ export class OrchidClient {
   private workspace(scope: WorkspaceScope | undefined): string {
     const s = this.resolveScope(scope);
     return (
-      `/subscriptions/${seg(s.subscriptionId)}/resourceGroups/${seg(s.resourceGroupName)}` +
-      `/providers/${seg(s.operationalInsightsResourceProvider)}/workspaces/${seg(s.workspaceName)}` +
+      `/subscriptions/${safeSegment(s.subscriptionId)}/resourceGroups/${safeSegment(s.resourceGroupName)}` +
+      `/providers/${safeSegment(s.operationalInsightsResourceProvider)}/workspaces/${safeSegment(s.workspaceName)}` +
       "/providers/Microsoft.SecurityInsights"
     );
+  }
+
+  /** Resolve the bearer token exactly once for concurrent callers (single-flight). */
+  private async currentToken(): Promise<string | undefined> {
+    const option = this.tokenOption;
+    if (option === undefined) {
+      return undefined;
+    }
+    if (typeof option === "string") {
+      return option;
+    }
+    if (this.tokenPromise === null) {
+      const pending = option().then((token) => {
+        sanitizeHeaderValue(token);
+        return token;
+      });
+      this.tokenPromise = pending;
+      pending.catch(() => {
+        if (this.tokenPromise === pending) {
+          this.tokenPromise = null;
+        }
+      });
+    }
+    return this.tokenPromise;
+  }
+
+  /** Drop the cached token so the next call refreshes it (used after a 401). */
+  invalidateToken(): void {
+    this.tokenPromise = null;
   }
 
   /** `GET /providers/Microsoft.SecurityInsights/operations` */
@@ -594,7 +652,7 @@ export class OrchidClient {
   ): Promise<Aggregations> {
     return this.req<Aggregations>(
       "GET",
-      `${this.workspace(scope)}/aggregations/${seg(aggregationsName)}`,
+      `${this.workspace(scope)}/aggregations/${safeSegment(aggregationsName)}`,
       {},
       undefined,
       options
@@ -620,7 +678,7 @@ export class OrchidClient {
   ): Promise<AlertRuleTemplate> {
     return this.req<AlertRuleTemplate>(
       "GET",
-      `${this.workspace(scope)}/alertRuleTemplates/${seg(alertRuleTemplateId)}`,
+      `${this.workspace(scope)}/alertRuleTemplates/${safeSegment(alertRuleTemplateId)}`,
       {},
       undefined,
       options
@@ -634,12 +692,24 @@ export class OrchidClient {
 
   /** `DELETE {workspace}/alertRules/{ruleId}` */
   async deleteAlertRule(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
-    await this.req<unknown>("DELETE", `${this.workspace(scope)}/alertRules/${seg(ruleId)}`, {}, undefined, options);
+    await this.req<unknown>(
+      "DELETE",
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`,
+      {},
+      undefined,
+      options
+    );
   }
 
   /** `GET {workspace}/alertRules/{ruleId}` */
   getAlertRule(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<AlertRule> {
-    return this.req<AlertRule>("GET", `${this.workspace(scope)}/alertRules/${seg(ruleId)}`, {}, undefined, options);
+    return this.req<AlertRule>(
+      "GET",
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`,
+      {},
+      undefined,
+      options
+    );
   }
 
   /** `PUT {workspace}/alertRules/{ruleId}` */
@@ -649,20 +719,14 @@ export class OrchidClient {
     scope?: WorkspaceScope,
     options: RequestOptions = {}
   ): Promise<AlertRule> {
-    return this.req<AlertRule>(
-      "PUT",
-      `${this.workspace(scope)}/alertRules/${seg(ruleId)}`,
-      {},
-      body,
-      options
-    );
+    return this.req<AlertRule>("PUT", `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}`, {}, body, options);
   }
 
   /** `GET {workspace}/alertRules/{ruleId}/actions` */
   listActions(ruleId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<ActionsList> {
     return this.req<ActionsList>(
       "GET",
-      `${this.workspace(scope)}/alertRules/${seg(ruleId)}/actions`,
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions`,
       {},
       undefined,
       options
@@ -678,7 +742,7 @@ export class OrchidClient {
   ): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/alertRules/${seg(ruleId)}/actions/${seg(actionId)}`,
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
       {},
       undefined,
       options
@@ -694,7 +758,7 @@ export class OrchidClient {
   ): Promise<ActionResponse> {
     return this.req<ActionResponse>(
       "GET",
-      `${this.workspace(scope)}/alertRules/${seg(ruleId)}/actions/${seg(actionId)}`,
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
       {},
       undefined,
       options
@@ -711,7 +775,7 @@ export class OrchidClient {
   ): Promise<ActionResponse> {
     return this.req<ActionResponse>(
       "PUT",
-      `${this.workspace(scope)}/alertRules/${seg(ruleId)}/actions/${seg(actionId)}`,
+      `${this.workspace(scope)}/alertRules/${safeSegment(ruleId)}/actions/${safeSegment(actionId)}`,
       {},
       body,
       options
@@ -727,7 +791,7 @@ export class OrchidClient {
   async deleteBookmark(bookmarkId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
       {},
       undefined,
       options
@@ -738,7 +802,7 @@ export class OrchidClient {
   getBookmark(bookmarkId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Bookmark> {
     return this.req<Bookmark>(
       "GET",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
       {},
       undefined,
       options
@@ -754,7 +818,7 @@ export class OrchidClient {
   ): Promise<Bookmark> {
     return this.req<Bookmark>(
       "PUT",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}`,
       {},
       body,
       options
@@ -770,7 +834,7 @@ export class OrchidClient {
   ): Promise<BookmarkRelationList> {
     return this.req<BookmarkRelationList>(
       "GET",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}/relations`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations`,
       odataQuery(params),
       undefined,
       options
@@ -786,7 +850,7 @@ export class OrchidClient {
   ): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
       {},
       undefined,
       options
@@ -802,7 +866,7 @@ export class OrchidClient {
   ): Promise<BookmarkRelation> {
     return this.req<BookmarkRelation>(
       "GET",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
       {},
       undefined,
       options
@@ -819,7 +883,7 @@ export class OrchidClient {
   ): Promise<BookmarkRelation> {
     return this.req<BookmarkRelation>(
       "PUT",
-      `${this.workspace(scope)}/bookmarks/${seg(bookmarkId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/bookmarks/${safeSegment(bookmarkId)}/relations/${safeSegment(relationName)}`,
       {},
       body,
       options
@@ -833,12 +897,12 @@ export class OrchidClient {
 
   /** `DELETE {workspace}/cases/{caseId}` */
   async deleteCase(caseId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<void> {
-    await this.req<unknown>("DELETE", `${this.workspace(scope)}/cases/${seg(caseId)}`, {}, undefined, options);
+    await this.req<unknown>("DELETE", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, undefined, options);
   }
 
   /** `GET {workspace}/cases/{caseId}` */
   getCase(caseId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Case> {
-    return this.req<Case>("GET", `${this.workspace(scope)}/cases/${seg(caseId)}`, {}, undefined, options);
+    return this.req<Case>("GET", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, undefined, options);
   }
 
   /** `PUT {workspace}/cases/{caseId}` */
@@ -848,7 +912,7 @@ export class OrchidClient {
     scope?: WorkspaceScope,
     options: RequestOptions = {}
   ): Promise<Case> {
-    return this.req<Case>("PUT", `${this.workspace(scope)}/cases/${seg(caseId)}`, {}, body, options);
+    return this.req<Case>("PUT", `${this.workspace(scope)}/cases/${safeSegment(caseId)}`, {}, body, options);
   }
 
   /** `GET {workspace}/cases/{caseId}/comments` */
@@ -860,7 +924,7 @@ export class OrchidClient {
   ): Promise<CaseCommentList> {
     return this.req<CaseCommentList>(
       "GET",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/comments`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments`,
       odataQuery(params),
       undefined,
       options
@@ -876,7 +940,7 @@ export class OrchidClient {
   ): Promise<CaseComment> {
     return this.req<CaseComment>(
       "GET",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/comments/${seg(caseCommentId)}`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments/${safeSegment(caseCommentId)}`,
       {},
       undefined,
       options
@@ -893,7 +957,7 @@ export class OrchidClient {
   ): Promise<CaseComment> {
     return this.req<CaseComment>(
       "PUT",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/comments/${seg(caseCommentId)}`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/comments/${safeSegment(caseCommentId)}`,
       {},
       body,
       options
@@ -909,7 +973,7 @@ export class OrchidClient {
   ): Promise<CaseRelationList> {
     return this.req<CaseRelationList>(
       "GET",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/relations`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations`,
       odataQuery(params),
       undefined,
       options
@@ -925,7 +989,7 @@ export class OrchidClient {
   ): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
       {},
       undefined,
       options
@@ -941,7 +1005,7 @@ export class OrchidClient {
   ): Promise<CaseRelation> {
     return this.req<CaseRelation>(
       "GET",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
       {},
       undefined,
       options
@@ -958,7 +1022,7 @@ export class OrchidClient {
   ): Promise<CaseRelation> {
     return this.req<CaseRelation>(
       "PUT",
-      `${this.workspace(scope)}/cases/${seg(caseId)}/relations/${seg(relationName)}`,
+      `${this.workspace(scope)}/cases/${safeSegment(caseId)}/relations/${safeSegment(relationName)}`,
       {},
       body,
       options
@@ -978,7 +1042,7 @@ export class OrchidClient {
   ): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/dataConnectors/${seg(dataConnectorId)}`,
+      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
       {},
       undefined,
       options
@@ -993,7 +1057,7 @@ export class OrchidClient {
   ): Promise<DataConnector> {
     return this.req<DataConnector>(
       "GET",
-      `${this.workspace(scope)}/dataConnectors/${seg(dataConnectorId)}`,
+      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
       {},
       undefined,
       options
@@ -1009,7 +1073,7 @@ export class OrchidClient {
   ): Promise<DataConnector> {
     return this.req<DataConnector>(
       "PUT",
-      `${this.workspace(scope)}/dataConnectors/${seg(dataConnectorId)}`,
+      `${this.workspace(scope)}/dataConnectors/${safeSegment(dataConnectorId)}`,
       {},
       body,
       options
@@ -1023,7 +1087,13 @@ export class OrchidClient {
 
   /** `GET {workspace}/entities/{entityId}` */
   getEntity(entityId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Entity> {
-    return this.req<Entity>("GET", `${this.workspace(scope)}/entities/${seg(entityId)}`, {}, undefined, options);
+    return this.req<Entity>(
+      "GET",
+      `${this.workspace(scope)}/entities/${safeSegment(entityId)}`,
+      {},
+      undefined,
+      options
+    );
   }
 
   /** `POST {workspace}/entities/{entityId}/expand` */
@@ -1035,7 +1105,7 @@ export class OrchidClient {
   ): Promise<EntityExpandResponse> {
     return this.req<EntityExpandResponse>(
       "POST",
-      `${this.workspace(scope)}/entities/${seg(entityId)}/expand`,
+      `${this.workspace(scope)}/entities/${safeSegment(entityId)}/expand`,
       {},
       body,
       options
@@ -1055,7 +1125,7 @@ export class OrchidClient {
   ): Promise<EntityQuery> {
     return this.req<EntityQuery>(
       "GET",
-      `${this.workspace(scope)}/entityQueries/${seg(entityQueryId)}`,
+      `${this.workspace(scope)}/entityQueries/${safeSegment(entityQueryId)}`,
       {},
       undefined,
       options
@@ -1075,7 +1145,7 @@ export class OrchidClient {
   ): Promise<void> {
     await this.req<unknown>(
       "DELETE",
-      `${this.workspace(scope)}/officeConsents/${seg(consentId)}`,
+      `${this.workspace(scope)}/officeConsents/${safeSegment(consentId)}`,
       {},
       undefined,
       options
@@ -1086,7 +1156,7 @@ export class OrchidClient {
   getOfficeConsent(consentId: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<OfficeConsent> {
     return this.req<OfficeConsent>(
       "GET",
-      `${this.workspace(scope)}/officeConsents/${seg(consentId)}`,
+      `${this.workspace(scope)}/officeConsents/${safeSegment(consentId)}`,
       {},
       undefined,
       options
@@ -1097,7 +1167,7 @@ export class OrchidClient {
   getSetting(settingsName: string, scope?: WorkspaceScope, options: RequestOptions = {}): Promise<Settings> {
     return this.req<Settings>(
       "GET",
-      `${this.workspace(scope)}/settings/${seg(settingsName)}`,
+      `${this.workspace(scope)}/settings/${safeSegment(settingsName)}`,
       {},
       undefined,
       options
@@ -1113,7 +1183,7 @@ export class OrchidClient {
   ): Promise<Settings> {
     return this.req<Settings>(
       "PUT",
-      `${this.workspace(scope)}/settings/${seg(settingsName)}`,
+      `${this.workspace(scope)}/settings/${safeSegment(settingsName)}`,
       {},
       body,
       options
@@ -1128,9 +1198,14 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
+    const payloadSource = body === undefined ? undefined : sanitizeJson(body);
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    while (attempt <= this.maxRetries) {
+      if (options.signal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1138,13 +1213,17 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
+        const token = await this.currentToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        }
         let payload: string | undefined;
-        if (body !== undefined) {
+        if (payloadSource !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = JSON.stringify(payloadSource);
         }
 
         const response = await this.fetchFn(url, {
@@ -1153,36 +1232,42 @@ export class OrchidClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const responseBody = await response.text();
+        const parsed = parseBody(responseBody, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (response.status === 401 && typeof this.tokenOption === "function" && !refreshed) {
+          refreshed = true;
+          this.invalidateToken();
+          continue;
+        }
+        if (retryableStatus.has(response.status) && attempt < this.maxRetries) {
+          attempt += 1;
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, redactSecrets(parsed));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (options.signal?.aborted) {
+          throw new Error(`Request aborted: ${method} ${path}`);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          attempt += 1;
+          await sleep(this.baseDelayMs * attempt);
           continue;
         }
-        throw error;
+        throw new Error(`Request failed: ${method} ${path}`);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
@@ -1191,7 +1276,7 @@ export class OrchidClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.baseDelayMs * attempt;
   }
 }
 
