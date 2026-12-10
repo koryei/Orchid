@@ -1,0 +1,7 @@
+/**
+ * Notes about this test folder.
+ *
+ * `sdk.test.ts` covers the SDK client and the semantic MCP server with mock
+ * HTTP transports: endpoint manifest parity, every OpenAPI operation,
+ * retry/backoff, abort handling, header-injection guards and Zod validation.
+ */
