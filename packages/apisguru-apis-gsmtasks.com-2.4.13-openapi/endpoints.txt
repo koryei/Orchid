@@ -1,0 +1,2 @@
+The GSMtasks endpoint inventory lives in code: see SDK_ENDPOINTS in src/client.ts
+and MCP_TOOLS in src/mcp.ts (261 operations, 100% of specs/valid/apisguru-apis-gsmtasks.com-2.4.13-openapi.json).
