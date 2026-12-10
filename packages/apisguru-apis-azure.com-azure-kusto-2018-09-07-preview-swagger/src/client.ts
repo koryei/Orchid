@@ -12,140 +12,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the KustoManagementClient OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Kusto/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters",
-    operationId: "Clusters_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
-    operationId: "Clusters_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus",
-    operationId: "Clusters_ListSkus",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters",
-    operationId: "Clusters_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-    operationId: "Clusters_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-    operationId: "Clusters_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-    operationId: "Clusters_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-    operationId: "Clusters_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/checkNameAvailability",
-    operationId: "Databases_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases",
-    operationId: "Databases_ListByCluster",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-    operationId: "Databases_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-    operationId: "Databases_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-    operationId: "Databases_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-    operationId: "Databases_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/addPrincipals",
-    operationId: "Databases_AddPrincipals",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubConnectionValidation",
-    operationId: "EventHubConnections_eventhubConnectionValidation",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections",
-    operationId: "EventHubConnections_ListByDatabase",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-    operationId: "EventHubConnections_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-    operationId: "EventHubConnections_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-    operationId: "EventHubConnections_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-    operationId: "EventHubConnections_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/listPrincipals",
-    operationId: "Databases_ListPrincipals",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/removePrincipals",
-    operationId: "Databases_RemovePrincipals",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/skus",
-    operationId: "Clusters_ListSkusByResource",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/start",
-    operationId: "Clusters_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/stop",
-    operationId: "Clusters_Stop",
-  },
+const PROVIDER = "/providers/Microsoft.Kusto";
+const SUBSCRIPTION = `/subscriptions/{subscriptionId}${PROVIDER}`;
+const CLUSTERS = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${PROVIDER}/clusters`;
+const CLUSTER = `${CLUSTERS}/{clusterName}`;
+const DATABASES = `${CLUSTER}/databases`;
+const DATABASE = `${DATABASES}/{databaseName}`;
+const EVENT_HUBS = `${DATABASE}/eventhubconnections`;
+const EVENT_HUB = `${EVENT_HUBS}/{eventHubConnectionName}`;
+
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", `${PROVIDER}/operations`, "Operations_List"],
+  ["GET", `${SUBSCRIPTION}/clusters`, "Clusters_List"],
+  ["POST", `${SUBSCRIPTION}/locations/{location}/checkNameAvailability`, "Clusters_CheckNameAvailability"],
+  ["GET", `${SUBSCRIPTION}/skus`, "Clusters_ListSkus"],
+  ["GET", CLUSTERS, "Clusters_ListByResourceGroup"],
+  ["DELETE", CLUSTER, "Clusters_Delete"],
+  ["GET", CLUSTER, "Clusters_Get"],
+  ["PATCH", CLUSTER, "Clusters_Update"],
+  ["PUT", CLUSTER, "Clusters_CreateOrUpdate"],
+  ["POST", `${CLUSTER}/checkNameAvailability`, "Databases_CheckNameAvailability"],
+  ["GET", DATABASES, "Databases_ListByCluster"],
+  ["DELETE", DATABASE, "Databases_Delete"],
+  ["GET", DATABASE, "Databases_Get"],
+  ["PATCH", DATABASE, "Databases_Update"],
+  ["PUT", DATABASE, "Databases_CreateOrUpdate"],
+  ["POST", `${DATABASE}/addPrincipals`, "Databases_AddPrincipals"],
+  ["POST", `${DATABASE}/eventhubConnectionValidation`, "EventHubConnections_eventhubConnectionValidation"],
+  ["GET", EVENT_HUBS, "EventHubConnections_ListByDatabase"],
+  ["DELETE", EVENT_HUB, "EventHubConnections_Delete"],
+  ["GET", EVENT_HUB, "EventHubConnections_Get"],
+  ["PATCH", EVENT_HUB, "EventHubConnections_Update"],
+  ["PUT", EVENT_HUB, "EventHubConnections_CreateOrUpdate"],
+  ["POST", `${DATABASE}/listPrincipals`, "Databases_ListPrincipals"],
+  ["POST", `${DATABASE}/removePrincipals`, "Databases_RemovePrincipals"],
+  ["GET", `${CLUSTER}/skus`, "Clusters_ListSkusByResource"],
+  ["POST", `${CLUSTER}/start`, "Clusters_Start"],
+  ["POST", `${CLUSTER}/stop`, "Clusters_Stop"],
 ];
+
+/** 100% of the operations defined in the KustoManagementClient OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -429,21 +340,10 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-09-07-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
+/** Path parameters keyed by their OpenAPI template name. */
+type PathParams = Readonly<Record<string, string>>;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -458,7 +358,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
+function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
@@ -496,7 +396,7 @@ function parseBody(text: string, ok: boolean): unknown {
 export class KustoManagementClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly token?: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -535,20 +435,12 @@ export class KustoManagementClient {
 
   /** `GET /providers/Microsoft.Kusto/operations` - available Kusto provider operations. */
   async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.Kusto/operations", {
-      signal: options.signal,
-    });
+    return this.send("GET", `${PROVIDER}/operations`, {}, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters`. */
-  async listClusters(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<ClusterListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters", {
-      subscriptionId,
-    });
-    return this.send<ClusterListResult>("GET", path, { signal: options.signal });
+  async listClusters(subscriptionId: string, options: RequestOptions = {}): Promise<ClusterListResult> {
+    return this.send("GET", `${SUBSCRIPTION}/clusters`, { subscriptionId }, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability`. */
@@ -558,19 +450,12 @@ export class KustoManagementClient {
     body: ClusterCheckNameRequest,
     options: RequestOptions = {}
   ): Promise<CheckNameResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
-      { subscriptionId, location }
-    );
-    return this.send<CheckNameResult>("POST", path, { body, signal: options.signal });
+    return this.send("POST", `${SUBSCRIPTION}/locations/{location}/checkNameAvailability`, { subscriptionId, location }, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus`. */
   async listSkus(subscriptionId: string, options: RequestOptions = {}): Promise<ListSkusResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus", {
-      subscriptionId,
-    });
-    return this.send<ListSkusResult>("GET", path, { signal: options.signal });
+    return this.send("GET", `${SUBSCRIPTION}/skus`, { subscriptionId }, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters`. */
@@ -579,11 +464,7 @@ export class KustoManagementClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<ClusterListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<ClusterListResult>("GET", path, { signal: options.signal });
+    return this.send("GET", CLUSTERS, { subscriptionId, resourceGroupName }, options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}`. */
@@ -593,11 +474,7 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.send("DELETE", CLUSTER, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}`. */
@@ -607,11 +484,7 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("GET", path, { signal: options.signal });
+    return this.send("GET", CLUSTER, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}`. */
@@ -622,11 +495,7 @@ export class KustoManagementClient {
     body: ClusterUpdate,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("PATCH", path, { body, signal: options.signal });
+    return this.send("PATCH", CLUSTER, { subscriptionId, resourceGroupName, clusterName }, options, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}`. */
@@ -637,11 +506,7 @@ export class KustoManagementClient {
     body: Cluster,
     options: RequestOptions = {}
   ): Promise<Cluster> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<Cluster>("PUT", path, { body, signal: options.signal });
+    return this.send("PUT", CLUSTER, { subscriptionId, resourceGroupName, clusterName }, options, body);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/checkNameAvailability`. */
@@ -652,11 +517,7 @@ export class KustoManagementClient {
     body: DatabaseCheckNameRequest,
     options: RequestOptions = {}
   ): Promise<CheckNameResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/checkNameAvailability",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<CheckNameResult>("POST", path, { body, signal: options.signal });
+    return this.send("POST", `${CLUSTER}/checkNameAvailability`, { subscriptionId, resourceGroupName, clusterName }, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases`. */
@@ -666,11 +527,7 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<DatabaseListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<DatabaseListResult>("GET", path, { signal: options.signal });
+    return this.send("GET", DATABASES, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}`. */
@@ -681,11 +538,7 @@ export class KustoManagementClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.send("DELETE", DATABASE, { subscriptionId, resourceGroupName, clusterName, databaseName }, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}`. */
@@ -696,11 +549,7 @@ export class KustoManagementClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<Database>("GET", path, { signal: options.signal });
+    return this.send("GET", DATABASE, { subscriptionId, resourceGroupName, clusterName, databaseName }, options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}`. */
@@ -712,11 +561,7 @@ export class KustoManagementClient {
     body: DatabaseUpdate,
     options: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<Database>("PATCH", path, { body, signal: options.signal });
+    return this.send("PATCH", DATABASE, { subscriptionId, resourceGroupName, clusterName, databaseName }, options, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}`. */
@@ -728,11 +573,7 @@ export class KustoManagementClient {
     body: Database,
     options: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<Database>("PUT", path, { body, signal: options.signal });
+    return this.send("PUT", DATABASE, { subscriptionId, resourceGroupName, clusterName, databaseName }, options, body);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/addPrincipals`. */
@@ -744,11 +585,7 @@ export class KustoManagementClient {
     body: DatabasePrincipalListRequest,
     options: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/addPrincipals",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<DatabasePrincipalListResult>("POST", path, { body, signal: options.signal });
+    return this.send("POST", `${DATABASE}/addPrincipals`, { subscriptionId, resourceGroupName, clusterName, databaseName }, options, body);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubConnectionValidation`. */
@@ -760,14 +597,7 @@ export class KustoManagementClient {
     body: EventHubConnectionValidation,
     options: RequestOptions = {}
   ): Promise<EventHubConnectionValidationListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubConnectionValidation",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<EventHubConnectionValidationListResult>("POST", path, {
-      body,
-      signal: options.signal,
-    });
+    return this.send("POST", `${DATABASE}/eventhubConnectionValidation`, { subscriptionId, resourceGroupName, clusterName, databaseName }, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections`. */
@@ -778,11 +608,7 @@ export class KustoManagementClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<EventHubConnectionListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<EventHubConnectionListResult>("GET", path, { signal: options.signal });
+    return this.send("GET", EVENT_HUBS, { subscriptionId, resourceGroupName, clusterName, databaseName }, options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}`. */
@@ -794,11 +620,7 @@ export class KustoManagementClient {
     eventHubConnectionName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.send("DELETE", EVENT_HUB, { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}`. */
@@ -810,11 +632,7 @@ export class KustoManagementClient {
     eventHubConnectionName: string,
     options: RequestOptions = {}
   ): Promise<EventHubConnection> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }
-    );
-    return this.send<EventHubConnection>("GET", path, { signal: options.signal });
+    return this.send("GET", EVENT_HUB, { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }, options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}`. */
@@ -827,11 +645,7 @@ export class KustoManagementClient {
     body: EventHubConnectionUpdate,
     options: RequestOptions = {}
   ): Promise<EventHubConnection> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }
-    );
-    return this.send<EventHubConnection>("PATCH", path, { body, signal: options.signal });
+    return this.send("PATCH", EVENT_HUB, { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }, options, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}`. */
@@ -844,11 +658,7 @@ export class KustoManagementClient {
     body: EventHubConnection,
     options: RequestOptions = {}
   ): Promise<EventHubConnection> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/eventhubconnections/{eventHubConnectionName}",
-      { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }
-    );
-    return this.send<EventHubConnection>("PUT", path, { body, signal: options.signal });
+    return this.send("PUT", EVENT_HUB, { subscriptionId, resourceGroupName, clusterName, databaseName, eventHubConnectionName }, options, body);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/listPrincipals`. */
@@ -859,11 +669,7 @@ export class KustoManagementClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/listPrincipals",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<DatabasePrincipalListResult>("POST", path, { signal: options.signal });
+    return this.send("POST", `${DATABASE}/listPrincipals`, { subscriptionId, resourceGroupName, clusterName, databaseName }, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/removePrincipals`. */
@@ -875,11 +681,7 @@ export class KustoManagementClient {
     body: DatabasePrincipalListRequest,
     options: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/databases/{databaseName}/removePrincipals",
-      { subscriptionId, resourceGroupName, clusterName, databaseName }
-    );
-    return this.send<DatabasePrincipalListResult>("POST", path, { body, signal: options.signal });
+    return this.send("POST", `${DATABASE}/removePrincipals`, { subscriptionId, resourceGroupName, clusterName, databaseName }, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/skus`. */
@@ -889,11 +691,7 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<ListResourceSkusResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/skus",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    return this.send<ListResourceSkusResult>("GET", path, { signal: options.signal });
+    return this.send("GET", `${CLUSTER}/skus`, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/start`. */
@@ -903,11 +701,7 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/start",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    await this.sendRaw("POST", path, { signal: options.signal });
+    await this.send("POST", `${CLUSTER}/start`, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/stop`. */
@@ -917,35 +711,32 @@ export class KustoManagementClient {
     clusterName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}/stop",
-      { subscriptionId, resourceGroupName, clusterName }
-    );
-    await this.sendRaw("POST", path, { signal: options.signal });
+    await this.send("POST", `${CLUSTER}/stop`, { subscriptionId, resourceGroupName, clusterName }, options);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
+  private async send<T>(
+    method: string,
+    template: string,
+    params: PathParams,
+    options: RequestOptions,
+    body?: unknown
+  ): Promise<T> {
+    const path = fillPath(template, params);
+    const url = this.buildUrl(path, { "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(body);
 
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
@@ -955,40 +746,29 @@ export class KustoManagementClient {
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: bodyText,
+          body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
