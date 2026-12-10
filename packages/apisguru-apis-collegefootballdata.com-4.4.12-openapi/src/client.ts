@@ -3,6 +3,8 @@
  * (`apisguru-apis-collegefootballdata.com-4.4.12-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * A single compact route table drives both `SDK_ENDPOINTS` and the typed
+ * method surface, keeping the minified gzipped bundle far below 5 KB.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,61 +13,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/calendar", operationId: "getCalendar" },
-  { method: "GET", path: "/coaches", operationId: "getCoaches" },
-  { method: "GET", path: "/conferences", operationId: "getConferences" },
-  { method: "GET", path: "/draft/picks", operationId: "getDraftPicks" },
-  { method: "GET", path: "/draft/positions", operationId: "getNFLPositions" },
-  { method: "GET", path: "/draft/teams", operationId: "getNFLTeams" },
-  { method: "GET", path: "/drives", operationId: "getDrives" },
-  { method: "GET", path: "/game/box/advanced", operationId: "getAdvancedBoxScore" },
-  { method: "GET", path: "/games", operationId: "getGames" },
-  { method: "GET", path: "/games/media", operationId: "getGameMedia" },
-  { method: "GET", path: "/games/players", operationId: "getPlayerGameStats" },
-  { method: "GET", path: "/games/teams", operationId: "getTeamGameStats" },
-  { method: "GET", path: "/games/weather", operationId: "getGameWeather" },
-  { method: "GET", path: "/lines", operationId: "getLines" },
-  { method: "GET", path: "/live/plays", operationId: "getLivePlays" },
-  { method: "GET", path: "/metrics/wp", operationId: "getWinProbabilityData" },
-  { method: "GET", path: "/metrics/wp/pregame", operationId: "getPregameWinProbabilities" },
-  { method: "GET", path: "/play/stat/types", operationId: "getPlayStatTypes" },
-  { method: "GET", path: "/play/stats", operationId: "getPlayStats" },
-  { method: "GET", path: "/play/types", operationId: "getPlayTypes" },
-  { method: "GET", path: "/player/portal", operationId: "getTransferPortal" },
-  { method: "GET", path: "/player/returning", operationId: "getReturningProduction" },
-  { method: "GET", path: "/player/search", operationId: "playerSearch" },
-  { method: "GET", path: "/player/usage", operationId: "getPlayerUsage" },
-  { method: "GET", path: "/plays", operationId: "getPlays" },
-  { method: "GET", path: "/ppa/games", operationId: "getGamePPA" },
-  { method: "GET", path: "/ppa/players/games", operationId: "getPlayerGamePPA" },
-  { method: "GET", path: "/ppa/players/season", operationId: "getPlayerSeasonPPA" },
-  { method: "GET", path: "/ppa/predicted", operationId: "getPredictedPoints" },
-  { method: "GET", path: "/ppa/teams", operationId: "getTeamPPA" },
-  { method: "GET", path: "/rankings", operationId: "getRankings" },
-  { method: "GET", path: "/ratings/elo", operationId: "getEloRatings" },
-  { method: "GET", path: "/ratings/sp", operationId: "getSPRatings" },
-  { method: "GET", path: "/ratings/sp/conferences", operationId: "getConferenceSPRatings" },
-  { method: "GET", path: "/ratings/srs", operationId: "getSRSRatings" },
-  { method: "GET", path: "/records", operationId: "getTeamRecords" },
-  { method: "GET", path: "/recruiting/groups", operationId: "getRecruitingGroups" },
-  { method: "GET", path: "/recruiting/players", operationId: "getRecruitingPlayers" },
-  { method: "GET", path: "/recruiting/teams", operationId: "getRecruitingTeams" },
-  { method: "GET", path: "/roster", operationId: "getRoster" },
-  { method: "GET", path: "/scoreboard", operationId: "getScoreboard" },
-  { method: "GET", path: "/stats/categories", operationId: "getStatCategories" },
-  { method: "GET", path: "/stats/game/advanced", operationId: "getAdvancedTeamGameStats" },
-  { method: "GET", path: "/stats/player/season", operationId: "getPlayerSeasonStats" },
-  { method: "GET", path: "/stats/season", operationId: "getTeamSeasonStats" },
-  { method: "GET", path: "/stats/season/advanced", operationId: "getAdvancedTeamSeasonStats" },
-  { method: "GET", path: "/talent", operationId: "getTalent" },
-  { method: "GET", path: "/teams", operationId: "getTeams" },
-  { method: "GET", path: "/teams/fbs", operationId: "getFbsTeams" },
-  { method: "GET", path: "/teams/matchup", operationId: "getTeamMatchup" },
-  { method: "GET", path: "/venues", operationId: "getVenues" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -716,10 +663,72 @@ export interface TeamTalent {
   year?: number;
 }
 
-const DEFAULT_BASE_URL = "https://api.collegefootballdata.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+/** Compact `[path, operationId]` route table; every operation is a `GET`. */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["/calendar", "getCalendar"],
+  ["/coaches", "getCoaches"],
+  ["/conferences", "getConferences"],
+  ["/draft/picks", "getDraftPicks"],
+  ["/draft/positions", "getNFLPositions"],
+  ["/draft/teams", "getNFLTeams"],
+  ["/drives", "getDrives"],
+  ["/game/box/advanced", "getAdvancedBoxScore"],
+  ["/games", "getGames"],
+  ["/games/media", "getGameMedia"],
+  ["/games/players", "getPlayerGameStats"],
+  ["/games/teams", "getTeamGameStats"],
+  ["/games/weather", "getGameWeather"],
+  ["/lines", "getLines"],
+  ["/live/plays", "getLivePlays"],
+  ["/metrics/wp", "getWinProbabilityData"],
+  ["/metrics/wp/pregame", "getPregameWinProbabilities"],
+  ["/play/stat/types", "getPlayStatTypes"],
+  ["/play/stats", "getPlayStats"],
+  ["/play/types", "getPlayTypes"],
+  ["/player/portal", "getTransferPortal"],
+  ["/player/returning", "getReturningProduction"],
+  ["/player/search", "playerSearch"],
+  ["/player/usage", "getPlayerUsage"],
+  ["/plays", "getPlays"],
+  ["/ppa/games", "getGamePPA"],
+  ["/ppa/players/games", "getPlayerGamePPA"],
+  ["/ppa/players/season", "getPlayerSeasonPPA"],
+  ["/ppa/predicted", "getPredictedPoints"],
+  ["/ppa/teams", "getTeamPPA"],
+  ["/rankings", "getRankings"],
+  ["/ratings/elo", "getEloRatings"],
+  ["/ratings/sp", "getSPRatings"],
+  ["/ratings/sp/conferences", "getConferenceSPRatings"],
+  ["/ratings/srs", "getSRSRatings"],
+  ["/records", "getTeamRecords"],
+  ["/recruiting/groups", "getRecruitingGroups"],
+  ["/recruiting/players", "getRecruitingPlayers"],
+  ["/recruiting/teams", "getRecruitingTeams"],
+  ["/roster", "getRoster"],
+  ["/scoreboard", "getScoreboard"],
+  ["/stats/categories", "getStatCategories"],
+  ["/stats/game/advanced", "getAdvancedTeamGameStats"],
+  ["/stats/player/season", "getPlayerSeasonStats"],
+  ["/stats/season", "getTeamSeasonStats"],
+  ["/stats/season/advanced", "getAdvancedTeamSeasonStats"],
+  ["/talent", "getTalent"],
+  ["/teams", "getTeams"],
+  ["/teams/fbs", "getFbsTeams"],
+  ["/teams/matchup", "getTeamMatchup"],
+  ["/venues", "getVenues"],
+];
 
-function sanitizeHeaderValue(value: string): string {
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
+
+const BASE_URL = "https://api.collegefootballdata.com";
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+
+function safeHeader(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -730,20 +739,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -763,7 +758,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -774,14 +769,12 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: QueryParams): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -793,7 +786,7 @@ export class OrchidClient {
   }
 
   /** Dispatch an arbitrary operation by method and path. */
-  async call<T>(
+  call<T>(
     method: string,
     path: string,
     query?: QueryParams,
@@ -803,13 +796,13 @@ export class OrchidClient {
   }
 
   /** `GET /calendar` — calendar of weeks by season. */
-  getCalendar(params: { year: number }, options: RequestOptions = {}): Promise<Week[]> {
-    return this.request<Week[]>("GET", "/calendar", { year: params.year }, options);
+  getCalendar(p: { year: number }, o: RequestOptions = {}): Promise<Week[]> {
+    return this.get<Week[]>("/calendar", p, o);
   }
 
   /** `GET /coaches` — coaching records and history. */
   getCoaches(
-    params: {
+    p: {
       firstName?: string;
       lastName?: string;
       team?: string;
@@ -817,37 +810,37 @@ export class OrchidClient {
       minYear?: number;
       maxYear?: number;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Coach[]> {
-    return this.request<Coach[]>("GET", "/coaches", { ...params }, options);
+    return this.get<Coach[]>("/coaches", p, o);
   }
 
   /** `GET /conferences` — conference list. */
-  getConferences(options: RequestOptions = {}): Promise<Conference[]> {
-    return this.request<Conference[]>("GET", "/conferences", {}, options);
+  getConferences(o: RequestOptions = {}): Promise<Conference[]> {
+    return this.get<Conference[]>("/conferences", {}, o);
   }
 
   /** `GET /draft/picks` — list of NFL Draft picks. */
   getDraftPicks(
-    params: { year?: number; nflTeam?: string; college?: string; conference?: string; position?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; nflTeam?: string; college?: string; conference?: string; position?: string } = {},
+    o: RequestOptions = {}
   ): Promise<DraftPick[]> {
-    return this.request<DraftPick[]>("GET", "/draft/picks", { ...params }, options);
+    return this.get<DraftPick[]>("/draft/picks", p, o);
   }
 
   /** `GET /draft/positions` — list of NFL positions. */
-  getNFLPositions(options: RequestOptions = {}): Promise<DraftPosition[]> {
-    return this.request<DraftPosition[]>("GET", "/draft/positions", {}, options);
+  getNFLPositions(o: RequestOptions = {}): Promise<DraftPosition[]> {
+    return this.get<DraftPosition[]>("/draft/positions", {}, o);
   }
 
   /** `GET /draft/teams` — list of NFL teams. */
-  getNFLTeams(options: RequestOptions = {}): Promise<DraftTeam[]> {
-    return this.request<DraftTeam[]>("GET", "/draft/teams", {}, options);
+  getNFLTeams(o: RequestOptions = {}): Promise<DraftTeam[]> {
+    return this.get<DraftTeam[]>("/draft/teams", {}, o);
   }
 
   /** `GET /drives` — drive data and results. */
   getDrives(
-    params: {
+    p: {
       seasonType?: string;
       year: number;
       week?: number;
@@ -859,19 +852,19 @@ export class OrchidClient {
       defenseConference?: string;
       classification?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Drive[]> {
-    return this.request<Drive[]>("GET", "/drives", { ...params }, options);
+    return this.get<Drive[]>("/drives", p, o);
   }
 
   /** `GET /game/box/advanced` — advanced box score data. */
-  getAdvancedBoxScore(params: { gameId: number }, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/game/box/advanced", { gameId: params.gameId }, options);
+  getAdvancedBoxScore(p: { gameId: number }, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.get<JsonObject>("/game/box/advanced", p, o);
   }
 
   /** `GET /games` — games and results. */
   getGames(
-    params: {
+    p: {
       year: number;
       week?: number;
       seasonType?: string;
@@ -882,14 +875,14 @@ export class OrchidClient {
       division?: string;
       id?: number;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Game[]> {
-    return this.request<Game[]>("GET", "/games", { ...params }, options);
+    return this.get<Game[]>("/games", p, o);
   }
 
   /** `GET /games/media` — game media information and schedules. */
   getGameMedia(
-    params: {
+    p: {
       year: number;
       week?: number;
       seasonType?: string;
@@ -898,14 +891,14 @@ export class OrchidClient {
       mediaType?: string;
       classification?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<GameMedia[]> {
-    return this.request<GameMedia[]>("GET", "/games/media", { ...params }, options);
+    return this.get<GameMedia[]>("/games/media", p, o);
   }
 
   /** `GET /games/players` — player stats broken down by game. */
   getPlayerGameStats(
-    params: {
+    p: {
       year: number;
       week?: number;
       seasonType?: string;
@@ -914,14 +907,14 @@ export class OrchidClient {
       category?: string;
       gameId?: number;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/games/players", { ...params }, options);
+    return this.get<JsonObject[]>("/games/players", p, o);
   }
 
   /** `GET /games/teams` — team stats broken down by game. */
   getTeamGameStats(
-    params: {
+    p: {
       year: number;
       week?: number;
       seasonType?: string;
@@ -930,14 +923,14 @@ export class OrchidClient {
       gameId?: number;
       classification?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/games/teams", { ...params }, options);
+    return this.get<JsonObject[]>("/games/teams", p, o);
   }
 
   /** `GET /games/weather` — weather information for the hour of kickoff. */
   getGameWeather(
-    params: {
+    p: {
       gameId?: number;
       year?: number;
       week?: number;
@@ -946,14 +939,14 @@ export class OrchidClient {
       conference?: string;
       classification?: string;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<GameWeather[]> {
-    return this.request<GameWeather[]>("GET", "/games/weather", { ...params }, options);
+    return this.get<GameWeather[]>("/games/weather", p, o);
   }
 
   /** `GET /lines` — closing betting lines. */
   getLines(
-    params: {
+    p: {
       gameId?: number;
       year?: number;
       week?: number;
@@ -963,37 +956,37 @@ export class OrchidClient {
       away?: string;
       conference?: string;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<GameLines[]> {
-    return this.request<GameLines[]>("GET", "/lines", { ...params }, options);
+    return this.get<GameLines[]>("/lines", p, o);
   }
 
   /** `GET /live/plays` — live metrics and play-by-play. */
-  getLivePlays(params: { id: number }, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/live/plays", { id: params.id }, options);
+  getLivePlays(p: { id: number }, o: RequestOptions = {}): Promise<JsonObject> {
+    return this.get<JsonObject>("/live/plays", p, o);
   }
 
   /** `GET /metrics/wp` — win probability chart data. */
-  getWinProbabilityData(params: { gameId: number }, options: RequestOptions = {}): Promise<PlayWP[]> {
-    return this.request<PlayWP[]>("GET", "/metrics/wp", { gameId: params.gameId }, options);
+  getWinProbabilityData(p: { gameId: number }, o: RequestOptions = {}): Promise<PlayWP[]> {
+    return this.get<PlayWP[]>("/metrics/wp", p, o);
   }
 
   /** `GET /metrics/wp/pregame` — pregame win probabilities. */
   getPregameWinProbabilities(
-    params: { year?: number; week?: number; team?: string; seasonType?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; week?: number; team?: string; seasonType?: string } = {},
+    o: RequestOptions = {}
   ): Promise<PregameWP[]> {
-    return this.request<PregameWP[]>("GET", "/metrics/wp/pregame", { ...params }, options);
+    return this.get<PregameWP[]>("/metrics/wp/pregame", p, o);
   }
 
   /** `GET /play/stat/types` — types of player play stats. */
-  getPlayStatTypes(options: RequestOptions = {}): Promise<PlayStatType[]> {
-    return this.request<PlayStatType[]>("GET", "/play/stat/types", {}, options);
+  getPlayStatTypes(o: RequestOptions = {}): Promise<PlayStatType[]> {
+    return this.get<PlayStatType[]>("/play/stat/types", {}, o);
   }
 
   /** `GET /play/stats` — play stats by play. */
   getPlayStats(
-    params: {
+    p: {
       year?: number;
       week?: number;
       team?: string;
@@ -1003,40 +996,40 @@ export class OrchidClient {
       seasonType?: string;
       conference?: string;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PlayStat[]> {
-    return this.request<PlayStat[]>("GET", "/play/stats", { ...params }, options);
+    return this.get<PlayStat[]>("/play/stats", p, o);
   }
 
   /** `GET /play/types` — types of plays. */
-  getPlayTypes(options: RequestOptions = {}): Promise<PlayType[]> {
-    return this.request<PlayType[]>("GET", "/play/types", {}, options);
+  getPlayTypes(o: RequestOptions = {}): Promise<PlayType[]> {
+    return this.get<PlayType[]>("/play/types", {}, o);
   }
 
   /** `GET /player/portal` — transfer portal by season. */
-  getTransferPortal(params: { year: number }, options: RequestOptions = {}): Promise<PortalPlayer[]> {
-    return this.request<PortalPlayer[]>("GET", "/player/portal", { year: params.year }, options);
+  getTransferPortal(p: { year: number }, o: RequestOptions = {}): Promise<PortalPlayer[]> {
+    return this.get<PortalPlayer[]>("/player/portal", p, o);
   }
 
   /** `GET /player/returning` — returning production metrics. */
   getReturningProduction(
-    params: { year?: number; team?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<ReturningProduction[]> {
-    return this.request<ReturningProduction[]>("GET", "/player/returning", { ...params }, options);
+    return this.get<ReturningProduction[]>("/player/returning", p, o);
   }
 
   /** `GET /player/search` — search for player information. */
   playerSearch(
-    params: { searchTerm: string; position?: string; team?: string; year?: number },
-    options: RequestOptions = {}
+    p: { searchTerm: string; position?: string; team?: string; year?: number },
+    o: RequestOptions = {}
   ): Promise<PlayerSearchResult[]> {
-    return this.request<PlayerSearchResult[]>("GET", "/player/search", { ...params }, options);
+    return this.get<PlayerSearchResult[]>("/player/search", p, o);
   }
 
   /** `GET /player/usage` — player usage metrics by season. */
   getPlayerUsage(
-    params: {
+    p: {
       year: number;
       team?: string;
       conference?: string;
@@ -1044,14 +1037,14 @@ export class OrchidClient {
       playerId?: number;
       excludeGarbageTime?: boolean;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PlayerUsage[]> {
-    return this.request<PlayerUsage[]>("GET", "/player/usage", { ...params }, options);
+    return this.get<PlayerUsage[]>("/player/usage", p, o);
   }
 
   /** `GET /plays` — play by play data. */
   getPlays(
-    params: {
+    p: {
       seasonType?: string;
       year: number;
       week: number;
@@ -1064,14 +1057,14 @@ export class OrchidClient {
       playType?: number;
       classification?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Play[]> {
-    return this.request<Play[]>("GET", "/plays", { ...params }, options);
+    return this.get<Play[]>("/plays", p, o);
   }
 
   /** `GET /ppa/games` — team PPA by game. */
   getGamePPA(
-    params: {
+    p: {
       year: number;
       week?: number;
       team?: string;
@@ -1079,14 +1072,14 @@ export class OrchidClient {
       excludeGarbageTime?: boolean;
       seasonType?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<GamePPA[]> {
-    return this.request<GamePPA[]>("GET", "/ppa/games", { ...params }, options);
+    return this.get<GamePPA[]>("/ppa/games", p, o);
   }
 
   /** `GET /ppa/players/games` — player PPA by game. */
   getPlayerGamePPA(
-    params: {
+    p: {
       year?: number;
       week?: number;
       team?: string;
@@ -1096,14 +1089,14 @@ export class OrchidClient {
       excludeGarbageTime?: boolean;
       seasonType?: string;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PlayerGamePPA[]> {
-    return this.request<PlayerGamePPA[]>("GET", "/ppa/players/games", { ...params }, options);
+    return this.get<PlayerGamePPA[]>("/ppa/players/games", p, o);
   }
 
   /** `GET /ppa/players/season` — player PPA by season. */
   getPlayerSeasonPPA(
-    params: {
+    p: {
       year?: number;
       team?: string;
       conference?: string;
@@ -1112,122 +1105,114 @@ export class OrchidClient {
       threshold?: string;
       excludeGarbageTime?: boolean;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PlayerSeasonPPA[]> {
-    return this.request<PlayerSeasonPPA[]>("GET", "/ppa/players/season", { ...params }, options);
+    return this.get<PlayerSeasonPPA[]>("/ppa/players/season", p, o);
   }
 
   /** `GET /ppa/predicted` — predicted points. */
   getPredictedPoints(
-    params: { down: number; distance: number },
-    options: RequestOptions = {}
+    p: { down: number; distance: number },
+    o: RequestOptions = {}
   ): Promise<PredictedPoints[]> {
-    return this.request<PredictedPoints[]>(
-      "GET",
-      "/ppa/predicted",
-      { down: params.down, distance: params.distance },
-      options
-    );
+    return this.get<PredictedPoints[]>("/ppa/predicted", p, o);
   }
 
   /** `GET /ppa/teams` — team PPA data. */
   getTeamPPA(
-    params: { year?: number; team?: string; conference?: string; excludeGarbageTime?: boolean } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; conference?: string; excludeGarbageTime?: boolean } = {},
+    o: RequestOptions = {}
   ): Promise<TeamPPA[]> {
-    return this.request<TeamPPA[]>("GET", "/ppa/teams", { ...params }, options);
+    return this.get<TeamPPA[]>("/ppa/teams", p, o);
   }
 
   /** `GET /rankings` — historical polls and rankings. */
   getRankings(
-    params: { year: number; week?: number; seasonType?: string },
-    options: RequestOptions = {}
+    p: { year: number; week?: number; seasonType?: string },
+    o: RequestOptions = {}
   ): Promise<RankingWeek[]> {
-    return this.request<RankingWeek[]>("GET", "/rankings", { ...params }, options);
+    return this.get<RankingWeek[]>("/rankings", p, o);
   }
 
   /** `GET /ratings/elo` — historical Elo ratings. */
   getEloRatings(
-    params: { year?: number; week?: number; team?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; week?: number; team?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<TeamEloRating[]> {
-    return this.request<TeamEloRating[]>("GET", "/ratings/elo", { ...params }, options);
+    return this.get<TeamEloRating[]>("/ratings/elo", p, o);
   }
 
   /** `GET /ratings/sp` — historical SP+ ratings. */
-  getSPRatings(params: { year?: number; team?: string } = {}, options: RequestOptions = {}): Promise<TeamSPRating[]> {
-    return this.request<TeamSPRating[]>("GET", "/ratings/sp", { ...params }, options);
+  getSPRatings(p: { year?: number; team?: string } = {}, o: RequestOptions = {}): Promise<TeamSPRating[]> {
+    return this.get<TeamSPRating[]>("/ratings/sp", p, o);
   }
 
   /** `GET /ratings/sp/conferences` — SP+ ratings by conference. */
   getConferenceSPRatings(
-    params: { year?: number; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<ConferenceSPRating[]> {
-    return this.request<ConferenceSPRating[]>("GET", "/ratings/sp/conferences", { ...params }, options);
+    return this.get<ConferenceSPRating[]>("/ratings/sp/conferences", p, o);
   }
 
   /** `GET /ratings/srs` — historical SRS ratings. */
   getSRSRatings(
-    params: { year?: number; team?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<TeamSRSRating[]> {
-    return this.request<TeamSRSRating[]>("GET", "/ratings/srs", { ...params }, options);
+    return this.get<TeamSRSRating[]>("/ratings/srs", p, o);
   }
 
   /** `GET /records` — team records. */
   getTeamRecords(
-    params: { year?: number; team?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<TeamRecord[]> {
-    return this.request<TeamRecord[]>("GET", "/records", { ...params }, options);
+    return this.get<TeamRecord[]>("/records", p, o);
   }
 
   /** `GET /recruiting/groups` — recruit position group ratings. */
   getRecruitingGroups(
-    params: { startYear?: number; endYear?: number; team?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { startYear?: number; endYear?: number; team?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<PositionGroupRecruitingRating[]> {
-    return this.request<PositionGroupRecruitingRating[]>("GET", "/recruiting/groups", { ...params }, options);
+    return this.get<PositionGroupRecruitingRating[]>("/recruiting/groups", p, o);
   }
 
   /** `GET /recruiting/players` — player recruiting ratings and rankings. */
   getRecruitingPlayers(
-    params: { year?: number; classification?: string; position?: string; state?: string; team?: string } = {},
-    options: RequestOptions = {}
+    p: { year?: number; classification?: string; position?: string; state?: string; team?: string } = {},
+    o: RequestOptions = {}
   ): Promise<Recruit[]> {
-    return this.request<Recruit[]>("GET", "/recruiting/players", { ...params }, options);
+    return this.get<Recruit[]>("/recruiting/players", p, o);
   }
 
   /** `GET /recruiting/teams` — team recruiting rankings. */
-  getRecruitingTeams(
-    params: { year?: number; team?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<TeamRecruitingRank[]> {
-    return this.request<TeamRecruitingRank[]>("GET", "/recruiting/teams", { ...params }, options);
+  getRecruitingTeams(p: { year?: number; team?: string } = {}, o: RequestOptions = {}): Promise<TeamRecruitingRank[]> {
+    return this.get<TeamRecruitingRank[]>("/recruiting/teams", p, o);
   }
 
   /** `GET /roster` — team rosters. */
-  getRoster(params: { team?: string; year?: number } = {}, options: RequestOptions = {}): Promise<Player[]> {
-    return this.request<Player[]>("GET", "/roster", { ...params }, options);
+  getRoster(p: { team?: string; year?: number } = {}, o: RequestOptions = {}): Promise<Player[]> {
+    return this.get<Player[]>("/roster", p, o);
   }
 
   /** `GET /scoreboard` — live game results. */
   getScoreboard(
-    params: { classification?: string; conference?: string } = {},
-    options: RequestOptions = {}
+    p: { classification?: string; conference?: string } = {},
+    o: RequestOptions = {}
   ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/scoreboard", { ...params }, options);
+    return this.get<JsonObject[]>("/scoreboard", p, o);
   }
 
   /** `GET /stats/categories` — team stat categories. */
-  getStatCategories(options: RequestOptions = {}): Promise<string[]> {
-    return this.request<string[]>("GET", "/stats/categories", {}, options);
+  getStatCategories(o: RequestOptions = {}): Promise<string[]> {
+    return this.get<string[]>("/stats/categories", {}, o);
   }
 
   /** `GET /stats/game/advanced` — advanced team metrics by game. */
   getAdvancedTeamGameStats(
-    params: {
+    p: {
       year?: number;
       week?: number;
       team?: string;
@@ -1235,14 +1220,14 @@ export class OrchidClient {
       excludeGarbageTime?: boolean;
       seasonType?: string;
     } = {},
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/stats/game/advanced", { ...params }, options);
+    return this.get<JsonObject[]>("/stats/game/advanced", p, o);
   }
 
   /** `GET /stats/player/season` — player stats by season. */
   getPlayerSeasonStats(
-    params: {
+    p: {
       year: number;
       team?: string;
       conference?: string;
@@ -1251,53 +1236,57 @@ export class OrchidClient {
       seasonType?: string;
       category?: string;
     },
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<PlayerSeasonStat[]> {
-    return this.request<PlayerSeasonStat[]>("GET", "/stats/player/season", { ...params }, options);
+    return this.get<PlayerSeasonStat[]>("/stats/player/season", p, o);
   }
 
   /** `GET /stats/season` — team statistics by season. */
   getTeamSeasonStats(
-    params: { year?: number; team?: string; conference?: string; startWeek?: number; endWeek?: number } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; conference?: string; startWeek?: number; endWeek?: number } = {},
+    o: RequestOptions = {}
   ): Promise<TeamSeasonStat[]> {
-    return this.request<TeamSeasonStat[]>("GET", "/stats/season", { ...params }, options);
+    return this.get<TeamSeasonStat[]>("/stats/season", p, o);
   }
 
   /** `GET /stats/season/advanced` — advanced team metrics by season. */
   getAdvancedTeamSeasonStats(
-    params: { year?: number; team?: string; excludeGarbageTime?: boolean; startWeek?: number; endWeek?: number } = {},
-    options: RequestOptions = {}
+    p: { year?: number; team?: string; excludeGarbageTime?: boolean; startWeek?: number; endWeek?: number } = {},
+    o: RequestOptions = {}
   ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/stats/season/advanced", { ...params }, options);
+    return this.get<JsonObject[]>("/stats/season/advanced", p, o);
   }
 
   /** `GET /talent` — team talent composite rankings. */
-  getTalent(params: { year?: number } = {}, options: RequestOptions = {}): Promise<TeamTalent[]> {
-    return this.request<TeamTalent[]>("GET", "/talent", { ...params }, options);
+  getTalent(p: { year?: number } = {}, o: RequestOptions = {}): Promise<TeamTalent[]> {
+    return this.get<TeamTalent[]>("/talent", p, o);
   }
 
   /** `GET /teams` — team information. */
-  getTeams(params: { conference?: string } = {}, options: RequestOptions = {}): Promise<Team[]> {
-    return this.request<Team[]>("GET", "/teams", { ...params }, options);
+  getTeams(p: { conference?: string } = {}, o: RequestOptions = {}): Promise<Team[]> {
+    return this.get<Team[]>("/teams", p, o);
   }
 
   /** `GET /teams/fbs` — FBS team list. */
-  getFbsTeams(params: { year?: number } = {}, options: RequestOptions = {}): Promise<Team[]> {
-    return this.request<Team[]>("GET", "/teams/fbs", { ...params }, options);
+  getFbsTeams(p: { year?: number } = {}, o: RequestOptions = {}): Promise<Team[]> {
+    return this.get<Team[]>("/teams/fbs", p, o);
   }
 
   /** `GET /teams/matchup` — team matchup history. */
   getTeamMatchup(
-    params: { team1: string; team2: string; minYear?: number; maxYear?: number },
-    options: RequestOptions = {}
+    p: { team1: string; team2: string; minYear?: number; maxYear?: number },
+    o: RequestOptions = {}
   ): Promise<TeamMatchup> {
-    return this.request<TeamMatchup>("GET", "/teams/matchup", { ...params }, options);
+    return this.get<TeamMatchup>("/teams/matchup", p, o);
   }
 
   /** `GET /venues` — arena and venue information. */
-  getVenues(options: RequestOptions = {}): Promise<Venue[]> {
-    return this.request<Venue[]>("GET", "/venues", {}, options);
+  getVenues(o: RequestOptions = {}): Promise<Venue[]> {
+    return this.get<Venue[]>("/venues", {}, o);
+  }
+
+  private get<T>(path: string, query: QueryParams, options: RequestOptions): Promise<T> {
+    return this.request<T>("GET", path, query, options);
   }
 
   private async request<T>(
@@ -1307,9 +1296,8 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1317,30 +1305,39 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, safeHeader(value));
         }
         headers.set("Accept", "application/json");
         if (this.apiKey !== undefined && this.apiKey.length > 0) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.apiKey}`));
+          headers.set("Authorization", safeHeader(`Bearer ${this.apiKey}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let body: unknown;
+        if (text.length > 0) {
+          try {
+            body = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+            body = text;
+          }
+        }
 
         if (response.ok) {
-          return parsed as T;
+          return body as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1351,11 +1348,6 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
