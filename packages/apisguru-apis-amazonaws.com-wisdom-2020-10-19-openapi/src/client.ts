@@ -324,14 +324,20 @@ export interface ClientOptions {
   readonly region?: string;
   /** Extra headers merged into every request (for example cached SigV4 headers). */
   readonly headers?: Readonly<Record<string, string>>;
-  /** Optional hook returning a fresh `Authorization` header per attempt. */
+  /**
+   * Optional hook returning a fresh `Authorization` header.
+   * Concurrent callers share a single in-flight refresh (single-flight auth),
+   * so a token rotation never stampedes the identity provider.
+   */
   readonly getAuthHeader?: () => string | undefined | Promise<string | undefined>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   readonly timeoutMs?: number;
-  /** Retries for 429/500/502/503/504 and network failures (default 2). */
+  /** Retries for 401/429/500/502/503/504 and network failures (default 2). */
   readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
+  /** Upper bound applied to a server-provided `Retry-After` delay (default 2000). */
+  readonly maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
@@ -356,6 +362,25 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
     this.code = code;
+  }
+}
+
+/** Error thrown when a request exceeds its per-attempt timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller aborts a request. */
+export class AbortError extends Error {
+  constructor() {
+    super("Request aborted by caller");
+    this.name = "AbortError";
   }
 }
 
@@ -428,6 +453,25 @@ function errorCode(body: unknown): string {
   return "";
 }
 
+/** Parse a `Retry-After` header expressed as seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number {
+  if (value === null) {
+    return 0;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return 0;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.max(0, Math.round(Number(trimmed) * 1000));
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - now);
+}
+
 /**
  * Typed client for Amazon Connect Wisdom.
  *
@@ -445,7 +489,9 @@ export class WisdomClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
+  private authInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
@@ -455,6 +501,7 @@ export class WisdomClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -525,10 +572,7 @@ export class WisdomClient {
   async listAssistants(
     input: Pagination = {},
     options: RequestOptions = {}
-  ): Promise<{
-    readonly assistantSummaries: readonly Assistant[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly assistantSummaries: readonly Assistant[]; readonly nextToken?: string }> {
     return this.send("GET", "/assistants", {
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
       headers: options.headers,
@@ -599,10 +643,7 @@ export class WisdomClient {
   async listContents(
     input: { readonly knowledgeBaseId: string } & Pagination,
     options: RequestOptions = {}
-  ): Promise<{
-    readonly contentSummaries: readonly ContentSummary[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly contentSummaries: readonly ContentSummary[]; readonly nextToken?: string }> {
     return this.send("GET", "/knowledgeBases/{knowledgeBaseId}/contents", {
       pathParams: { knowledgeBaseId: input.knowledgeBaseId },
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
@@ -636,10 +677,7 @@ export class WisdomClient {
   async listKnowledgeBases(
     input: Pagination = {},
     options: RequestOptions = {}
-  ): Promise<{
-    readonly knowledgeBaseSummaries: readonly KnowledgeBase[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly knowledgeBaseSummaries: readonly KnowledgeBase[]; readonly nextToken?: string }> {
     return this.send("GET", "/knowledgeBases", {
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
       headers: options.headers,
@@ -900,10 +938,7 @@ export class WisdomClient {
       readonly nextToken?: string;
     },
     options: RequestOptions = {}
-  ): Promise<{
-    readonly results: readonly ResultData[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly results: readonly ResultData[]; readonly nextToken?: string }> {
     return this.send("POST", "/assistants/{assistantId}/query", {
       pathParams: { assistantId: input.assistantId },
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
@@ -947,10 +982,7 @@ export class WisdomClient {
       readonly nextToken?: string;
     },
     options: RequestOptions = {}
-  ): Promise<{
-    readonly contentSummaries: readonly ContentSummary[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly contentSummaries: readonly ContentSummary[]; readonly nextToken?: string }> {
     return this.send("POST", "/knowledgeBases/{knowledgeBaseId}/search", {
       pathParams: { knowledgeBaseId: input.knowledgeBaseId },
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
@@ -969,10 +1001,7 @@ export class WisdomClient {
       readonly nextToken?: string;
     },
     options: RequestOptions = {}
-  ): Promise<{
-    readonly sessionSummaries: readonly SessionSummary[];
-    readonly nextToken?: string;
-  }> {
+  ): Promise<{ readonly sessionSummaries: readonly SessionSummary[]; readonly nextToken?: string }> {
     return this.send("POST", "/assistants/{assistantId}/searchSessions", {
       pathParams: { assistantId: input.assistantId },
       query: { maxResults: input.maxResults, nextToken: input.nextToken },
@@ -1013,14 +1042,50 @@ export class WisdomClient {
     });
   }
 
+  /**
+   * Resolve the `Authorization` header with single-flight semantics.
+   *
+   * Concurrent callers (including callers reacting to a `401`) share exactly one
+   * in-flight invocation of `getAuthHeader`, so an OAuth token rotation never
+   * stampedes the identity provider with parallel refreshes.
+   */
+  refreshAuthHeader(): Promise<string | undefined> {
+    if (!this.getAuthHeader) {
+      return Promise.resolve(undefined);
+    }
+    const existing = this.authInFlight;
+    if (existing) {
+      return existing;
+    }
+    const pending = (async () => this.getAuthHeader?.())();
+    this.authInFlight = pending;
+    const clear = (): void => {
+      if (this.authInFlight === pending) {
+        this.authInFlight = null;
+      }
+    };
+    pending.then(clear, clear);
+    return pending;
+  }
+
   private async send<T>(method: string, path: string, init: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
     const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    let authorization: string | undefined;
+    let authAttempted = false;
+    let authRefreshed = false;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (init.signal?.aborted) {
+        throw new AbortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1033,9 +1098,23 @@ export class WisdomClient {
           headers.set("Content-Type", "application/json");
         }
         if (this.getAuthHeader) {
-          const auth = await this.getAuthHeader();
-          if (auth) {
-            headers.set("Authorization", sanitizeHeaderValue(auth));
+          if (!authAttempted || authRefreshed) {
+            try {
+              authorization = await this.refreshAuthHeader();
+            } catch (error) {
+              const reason = error instanceof Error ? error.message : String(error);
+              throw new ApiError(
+                `Authorization refresh failed: ${reason}`,
+                401,
+                reason,
+                "AuthRefreshFailed"
+              );
+            }
+            authAttempted = true;
+            authRefreshed = false;
+          }
+          if (authorization) {
+            headers.set("Authorization", sanitizeHeaderValue(authorization));
           }
         }
 
@@ -1050,6 +1129,10 @@ export class WisdomClient {
 
         if (response.ok) {
           return parsed as T;
+        }
+        if (response.status === 401 && !authRefreshed && attempt < this.maxRetries) {
+          authRefreshed = true;
+          continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -1066,12 +1149,15 @@ export class WisdomClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (init.signal?.aborted && !timedOut) {
+          throw new AbortError();
+        }
+        lastError = timedOut ? new TimeoutError(this.timeoutMs) : error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         init.signal?.removeEventListener("abort", forwardAbort);
@@ -1085,9 +1171,9 @@ export class WisdomClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter > 0) {
+      return Math.min(retryAfter, this.maxRetryAfterMs);
     }
     return this.baseDelayMs * (attempt + 1);
   }

@@ -1,8 +1,12 @@
 export {
+  AbortError,
   ApiError,
   SDK_ENDPOINTS,
+  TimeoutError,
   WisdomClient,
   createClient,
+  parseRetryAfter,
+  type AppIntegrationsConfiguration,
   type AssociationType,
   type Assistant,
   type AssistantAssociation,
@@ -21,12 +25,15 @@ export {
   type PathParam,
   type QueryValue,
   type Recommendation,
+  type RenderingConfiguration,
   type RequestOptions,
   type ResourceStatus,
   type ResultData,
   type SearchExpression,
+  type ServerSideEncryptionConfiguration,
   type Session,
   type SessionSummary,
+  type SourceConfiguration,
   type Tags,
 } from "./client";
 

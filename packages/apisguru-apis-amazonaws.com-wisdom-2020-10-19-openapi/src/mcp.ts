@@ -170,6 +170,10 @@ const listAssistantsSchema = z
 
 const assistantIdSchema = z.object({ assistantId: idSchema }).strict();
 
+const assistantAssociationIdSchema = z
+  .object({ assistantId: idSchema, assistantAssociationId: idSchema })
+  .strict();
+
 const createAssistantAssociationSchema = z
   .object({
     assistantId: idSchema,
@@ -214,9 +218,7 @@ const listContentsSchema = z
 const createKnowledgeBaseSchema = z
   .object({
     name: nameSchema,
-    knowledgeBaseType: z
-      .enum(["EXTERNAL", "CUSTOM"])
-      .describe("The type of knowledge base"),
+    knowledgeBaseType: z.enum(["EXTERNAL", "CUSTOM"]).describe("The type of knowledge base"),
     description: descriptionSchema.optional(),
     clientToken: clientTokenSchema,
     tags: tagsSchema,
@@ -434,8 +436,7 @@ export function createMcpTools(client: WisdomClient): readonly McpTool[] {
     },
     {
       name: "create_knowledge_base",
-      description:
-        "Create a CUSTOM or EXTERNAL knowledge base (POST /knowledgeBases).",
+      description: "Create a CUSTOM or EXTERNAL knowledge base (POST /knowledgeBases).",
       method: "POST",
       path: "/knowledgeBases",
       operationId: "CreateKnowledgeBase",
@@ -489,14 +490,10 @@ export function createMcpTools(client: WisdomClient): readonly McpTool[] {
       method: "DELETE",
       path: "/assistants/{assistantId}/associations/{assistantAssociationId}",
       operationId: "DeleteAssistantAssociation",
-      inputSchema: z
-        .object({ assistantId: idSchema, assistantAssociationId: idSchema })
-        .strict(),
+      inputSchema: assistantAssociationIdSchema,
       handler: (input) =>
-        runVoid(
-          z.object({ assistantId: idSchema, assistantAssociationId: idSchema }).strict(),
-          input,
-          (parsed) => client.deleteAssistantAssociation(parsed)
+        runVoid(assistantAssociationIdSchema, input, (parsed) =>
+          client.deleteAssistantAssociation(parsed)
         ),
     },
     {
@@ -506,15 +503,9 @@ export function createMcpTools(client: WisdomClient): readonly McpTool[] {
       method: "GET",
       path: "/assistants/{assistantId}/associations/{assistantAssociationId}",
       operationId: "GetAssistantAssociation",
-      inputSchema: z
-        .object({ assistantId: idSchema, assistantAssociationId: idSchema })
-        .strict(),
+      inputSchema: assistantAssociationIdSchema,
       handler: (input) =>
-        run(
-          z.object({ assistantId: idSchema, assistantAssociationId: idSchema }).strict(),
-          input,
-          (parsed) => client.getAssistantAssociation(parsed)
-        ),
+        run(assistantAssociationIdSchema, input, (parsed) => client.getAssistantAssociation(parsed)),
     },
     {
       name: "delete_content",
@@ -589,8 +580,7 @@ export function createMcpTools(client: WisdomClient): readonly McpTool[] {
     },
     {
       name: "get_session",
-      description:
-        "Retrieve a session (GET /assistants/{assistantId}/sessions/{sessionId}).",
+      description: "Retrieve a session (GET /assistants/{assistantId}/sessions/{sessionId}).",
       method: "GET",
       path: "/assistants/{assistantId}/sessions/{sessionId}",
       operationId: "GetSession",
@@ -714,6 +704,7 @@ export function createMcpTools(client: WisdomClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: WisdomClient): McpServer {
   const tools = createMcpTools(client);
+  const byName: ReadonlyMap<string, McpTool> = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -725,7 +716,7 @@ export function createMcpServer(client: WisdomClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
