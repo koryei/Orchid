@@ -1,0 +1,456 @@
+import { z } from "zod";
+import {
+  ApiError,
+  OrchidClient,
+  type ClientOptions,
+  type CreateTweetData,
+  type CreateTwitterData,
+  type CustomCreateData,
+  type CustomGenerateData,
+  type CustomInsertData,
+  type StatSocialEnvelope,
+} from "./client";
+
+/** Text content block returned by an MCP tool handler. */
+export interface McpTextContent {
+  readonly type: "text";
+  readonly text: string;
+}
+
+/** Result envelope returned by an MCP tool handler. */
+export interface McpToolResult {
+  readonly content: readonly McpTextContent[];
+  readonly isError?: boolean;
+}
+
+/** A semantic MCP tool bound to one OpenAPI operation. */
+export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
+  readonly name: string;
+  readonly description: string;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly inputSchema: Schema;
+  readonly handler: (input: unknown) => Promise<McpToolResult>;
+}
+
+/** Semantic MCP server exposing every operation of the StatSocial Platform API. */
+export interface McpServer {
+  readonly name: string;
+  readonly version: string;
+  readonly tools: readonly McpTool[];
+  listTools(): readonly { name: string; description: string; inputSchema: z.ZodTypeAny }[];
+  callTool(name: string, input: unknown): Promise<McpToolResult>;
+}
+
+const SERVER_NAME = "apisguru-apis-statsocial.com-1.0.0-openapi";
+const SERVER_VERSION = "1.0.0";
+
+const filterSchema = z
+  .string()
+  .min(1)
+  .describe('JSON filtering options, e.g. {"gender":["male"],"ages":["18-24"],"countries":["usa"]}');
+
+const applicationStatusSchema = z
+  .object({
+    key: z.string().min(1).describe("User application key"),
+  })
+  .strict();
+
+const reportsSchema = z
+  .object({
+    report_hash: z.string().min(1).describe("Unique report hash"),
+    baseline: z.number().int().optional().describe("Baseline identifier, defaults to 'world'"),
+    report_date: z
+      .number()
+      .int()
+      .optional()
+      .describe("Unix timestamp of the report generation date; defaults to the latest report"),
+    sample: z.number().int().describe("Sample report indicator, e.g. 1"),
+  })
+  .strict();
+
+const customCreateSchema = z
+  .object({
+    upload_hash: z.string().min(1).describe("Upload hash used for inserting handles"),
+    filter: filterSchema.optional(),
+  })
+  .strict();
+
+const customGenerateSchema = z
+  .object({
+    report_name: z.string().min(1).describe("Name of the report"),
+  })
+  .strict();
+
+const customInsertSchema = z
+  .object({
+    upload_hash: z.string().min(1).describe("Upload hash used for inserting handles"),
+    ids: z
+      .union([z.array(z.string().min(1)).min(1), z.string().min(1)])
+      .describe(
+        "Twitter ids to insert, e.g. ['177490485'] or the pre-formatted string '[177490485]'"
+      ),
+  })
+  .strict();
+
+const reportHashSchema = z
+  .object({
+    report_hash: z.string().min(1).describe("Unique report hash"),
+  })
+  .strict();
+
+const tweetCreateSchema = z
+  .object({
+    report_name: z.string().min(1).describe("Name of the report"),
+    start_date: z.number().int().describe("Unix timestamp; start_date snaps to previous midnight"),
+    end_date: z.number().int().describe("Unix timestamp; end_date snaps to next midnight"),
+    terms: z
+      .string()
+      .min(1)
+      .describe("Single keyword or JSON encoded multi-term query (URL encode when multiple)"),
+    filter: filterSchema.optional(),
+  })
+  .strict();
+
+const twitterCreateSchema = z
+  .object({
+    twitter_id: z.number().int().optional().describe("Twitter id, required when handle is absent"),
+    twitter_handle: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Twitter handle, required when twitter_id is absent"),
+    filter: filterSchema.optional(),
+  })
+  .strict();
+
+function textResult(data: unknown): McpToolResult {
+  const text = typeof data === "string" ? data : JSON.stringify(data);
+  return { content: [{ type: "text", text }] };
+}
+
+function errorResult(error: unknown): McpToolResult {
+  const message = error instanceof Error ? error.message : "Unknown error";
+  const status = error instanceof ApiError ? error.status : 0;
+  return {
+    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    isError: true,
+  };
+}
+
+async function run<Schema extends z.ZodTypeAny, Out>(
+  schema: Schema,
+  input: unknown,
+  execute: (parsed: z.infer<Schema>) => Promise<Out>
+): Promise<McpToolResult> {
+  let parsed: z.infer<Schema>;
+  try {
+    parsed = schema.parse(input);
+  } catch (error) {
+    return errorResult(error);
+  }
+  try {
+    return textResult(await execute(parsed));
+  } catch (error) {
+    return errorResult(error);
+  }
+}
+
+/** Build the MCP tool catalogue bound to a specific SDK client. */
+export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+  return [
+    {
+      name: "get_applications_status",
+      description:
+        "Remaining window and remaining count details, plus reports generated by this account (GET /applications/status/).",
+      method: "GET",
+      path: "/applications/status/",
+      operationId: "get_applications_status",
+      inputSchema: applicationStatusSchema,
+      handler: (input) =>
+        run(applicationStatusSchema, input, async (parsed) =>
+          client.getApplicationsStatus({ key: parsed.key })
+        ),
+    },
+    {
+      name: "get_reports",
+      description: "Obtain report output ordered by Demographic then Affinity data (GET /reports/).",
+      method: "GET",
+      path: "/reports/",
+      operationId: "get_reports",
+      inputSchema: reportsSchema,
+      handler: (input) =>
+        run(reportsSchema, input, async (parsed) =>
+          client.getReports({
+            report_hash: parsed.report_hash,
+            baseline: parsed.baseline,
+            report_date: parsed.report_date,
+            sample: parsed.sample,
+          })
+        ),
+    },
+    {
+      name: "post_reports",
+      description:
+        "Obtain report output ordered by Demographic then Affinity data (POST /reports/).",
+      method: "POST",
+      path: "/reports/",
+      operationId: "post_reports",
+      inputSchema: reportsSchema,
+      handler: (input) =>
+        run(reportsSchema, input, async (parsed) =>
+          client.postReports({
+            report_hash: parsed.report_hash,
+            baseline: parsed.baseline,
+            report_date: parsed.report_date,
+            sample: parsed.sample,
+          })
+        ),
+    },
+    {
+      name: "get_reports_custom_create",
+      description:
+        "Step 3 of executing a custom report: create it from an upload hash (GET /reports/custom/create/).",
+      method: "GET",
+      path: "/reports/custom/create/",
+      operationId: "get_reports_custom_create",
+      inputSchema: customCreateSchema,
+      handler: (input) =>
+        run(
+          customCreateSchema,
+          input,
+          async (parsed): Promise<StatSocialEnvelope<CustomCreateData>> =>
+            client.getCustomCreate({ upload_hash: parsed.upload_hash, filter: parsed.filter })
+        ),
+    },
+    {
+      name: "post_reports_custom_create",
+      description:
+        "Step 3 of executing a custom report: create it from an upload hash (POST /reports/custom/create/).",
+      method: "POST",
+      path: "/reports/custom/create/",
+      operationId: "post_reports_custom_create",
+      inputSchema: customCreateSchema,
+      handler: (input) =>
+        run(customCreateSchema, input, async (parsed) =>
+          client.postCustomCreate({ upload_hash: parsed.upload_hash, filter: parsed.filter })
+        ),
+    },
+    {
+      name: "get_reports_custom_generate",
+      description:
+        "Step 1 of executing a custom report: generate an upload hash (GET /reports/custom/generate/).",
+      method: "GET",
+      path: "/reports/custom/generate/",
+      operationId: "get_reports_custom_generate",
+      inputSchema: customGenerateSchema,
+      handler: (input) =>
+        run(
+          customGenerateSchema,
+          input,
+          async (parsed): Promise<StatSocialEnvelope<CustomGenerateData>> =>
+            client.getCustomGenerate({ report_name: parsed.report_name })
+        ),
+    },
+    {
+      name: "post_reports_custom_generate",
+      description:
+        "Step 1 of executing a custom report: generate an upload hash (POST /reports/custom/generate/).",
+      method: "POST",
+      path: "/reports/custom/generate/",
+      operationId: "post_reports_custom_generate",
+      inputSchema: customGenerateSchema,
+      handler: (input) =>
+        run(customGenerateSchema, input, async (parsed) =>
+          client.postCustomGenerate({ report_name: parsed.report_name })
+        ),
+    },
+    {
+      name: "get_reports_custom_insert",
+      description:
+        "Step 2 of executing a custom report: insert twitter ids into the upload (GET /reports/custom/insert/).",
+      method: "GET",
+      path: "/reports/custom/insert/",
+      operationId: "get_reports_custom_insert",
+      inputSchema: customInsertSchema,
+      handler: (input) =>
+        run(
+          customInsertSchema,
+          input,
+          async (parsed): Promise<StatSocialEnvelope<CustomInsertData>> =>
+            client.getCustomInsert({ upload_hash: parsed.upload_hash, ids: parsed.ids })
+        ),
+    },
+    {
+      name: "post_reports_custom_insert",
+      description:
+        "Step 2 of executing a custom report: insert twitter ids into the upload (POST /reports/custom/insert/).",
+      method: "POST",
+      path: "/reports/custom/insert/",
+      operationId: "post_reports_custom_insert",
+      inputSchema: customInsertSchema,
+      handler: (input) =>
+        run(customInsertSchema, input, async (parsed) =>
+          client.postCustomInsert({ upload_hash: parsed.upload_hash, ids: parsed.ids })
+        ),
+    },
+    {
+      name: "get_reports_dates",
+      description: "Get report dates available for a specific report (GET /reports/dates/).",
+      method: "GET",
+      path: "/reports/dates/",
+      operationId: "get_reports_dates",
+      inputSchema: reportHashSchema,
+      handler: (input) =>
+        run(reportHashSchema, input, async (parsed) =>
+          client.getReportDates({ report_hash: parsed.report_hash })
+        ),
+    },
+    {
+      name: "post_reports_dates",
+      description: "Get report dates available for a specific report (POST /reports/dates/).",
+      method: "POST",
+      path: "/reports/dates/",
+      operationId: "post_reports_dates",
+      inputSchema: reportHashSchema,
+      handler: (input) =>
+        run(reportHashSchema, input, async (parsed) =>
+          client.postReportDates({ report_hash: parsed.report_hash })
+        ),
+    },
+    {
+      name: "get_reports_status",
+      description: "Get the list of generated reports for the account (GET /reports/status/).",
+      method: "GET",
+      path: "/reports/status/",
+      operationId: "get_reports_status",
+      inputSchema: reportHashSchema,
+      handler: (input) =>
+        run(reportHashSchema, input, async (parsed) =>
+          client.getReportStatus({ report_hash: parsed.report_hash })
+        ),
+    },
+    {
+      name: "post_reports_status",
+      description: "Get the list of generated reports for the account (POST /reports/status/).",
+      method: "POST",
+      path: "/reports/status/",
+      operationId: "post_reports_status",
+      inputSchema: reportHashSchema,
+      handler: (input) =>
+        run(reportHashSchema, input, async (parsed) =>
+          client.postReportStatus({ report_hash: parsed.report_hash })
+        ),
+    },
+    {
+      name: "get_reports_tweet_create",
+      description:
+        "Create a tweet report for an audience defined by keyword terms (GET /reports/tweet/create/).",
+      method: "GET",
+      path: "/reports/tweet/create/",
+      operationId: "get_reports_tweet_create",
+      inputSchema: tweetCreateSchema,
+      handler: (input) =>
+        run(
+          tweetCreateSchema,
+          input,
+          async (parsed): Promise<StatSocialEnvelope<CreateTweetData>> =>
+            client.getTweetCreate({
+              report_name: parsed.report_name,
+              start_date: parsed.start_date,
+              end_date: parsed.end_date,
+              terms: parsed.terms,
+              filter: parsed.filter,
+            })
+        ),
+    },
+    {
+      name: "post_reports_tweet_create",
+      description:
+        "Create a tweet report for an audience defined by keyword terms (POST /reports/tweet/create/).",
+      method: "POST",
+      path: "/reports/tweet/create/",
+      operationId: "post_reports_tweet_create",
+      inputSchema: tweetCreateSchema,
+      handler: (input) =>
+        run(tweetCreateSchema, input, async (parsed) =>
+          client.postTweetCreate({
+            report_name: parsed.report_name,
+            start_date: parsed.start_date,
+            end_date: parsed.end_date,
+            terms: parsed.terms,
+            filter: parsed.filter,
+          })
+        ),
+    },
+    {
+      name: "get_reports_twitter_create",
+      description:
+        "Create a twitter follower report from a handle or id (GET /reports/twitter/create/).",
+      method: "GET",
+      path: "/reports/twitter/create/",
+      operationId: "get_reports_twitter_create",
+      inputSchema: twitterCreateSchema,
+      handler: (input) =>
+        run(
+          twitterCreateSchema,
+          input,
+          async (parsed): Promise<StatSocialEnvelope<CreateTwitterData>> =>
+            client.getTwitterCreate({
+              twitter_id: parsed.twitter_id,
+              twitter_handle: parsed.twitter_handle,
+              filter: parsed.filter,
+            })
+        ),
+    },
+    {
+      name: "post_reports_twitter_create",
+      description:
+        "Create a twitter follower report from a handle or id (POST /reports/twitter/create/).",
+      method: "POST",
+      path: "/reports/twitter/create/",
+      operationId: "post_reports_twitter_create",
+      inputSchema: twitterCreateSchema,
+      handler: (input) =>
+        run(twitterCreateSchema, input, async (parsed) =>
+          client.postTwitterCreate({
+            twitter_id: parsed.twitter_id,
+            twitter_handle: parsed.twitter_handle,
+            filter: parsed.filter,
+          })
+        ),
+    },
+  ];
+}
+
+/** Build a semantic MCP server over an SDK client. */
+export function createMcpServer(client: OrchidClient): McpServer {
+  const tools = createMcpTools(client);
+  return {
+    name: SERVER_NAME,
+    version: SERVER_VERSION,
+    tools,
+    listTools: () =>
+      tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    callTool: async (name, input) => {
+      const tool = tools.find((entry) => entry.name === name);
+      if (!tool) {
+        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      }
+      return tool.handler(input);
+    },
+  };
+}
+
+/** Tool catalogue of the default server instance (100% of OpenAPI operations). */
+export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
+
+/** Default semantic MCP server instance. */
+export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
+
+export type { ClientOptions };
