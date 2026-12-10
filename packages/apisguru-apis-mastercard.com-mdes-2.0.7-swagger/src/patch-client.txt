@@ -1,0 +1,26 @@
+MDES Customer Service 2.0.7 - endpoint parity map
+==================================================
+
+Every operation in specs/valid/apisguru-apis-mastercard.com-mdes-2.0.7-swagger.json is
+implemented in src/client.ts (SDK_ENDPOINTS + typed method) and src/mcp.ts (MCP_TOOLS + handler).
+
+METHOD PATH                          SDK method                 MCP tool
+-------------------------------------------------------------------------------------------
+POST   /accountholdermessaging        accountHolderMessaging     account_holder_messaging
+POST   /search                       search                     search_tokens
+GET    /systemstatus                 systemStatus               system_status
+POST   /token/activate               tokenActivate              token_activate
+POST   /token/activationmethods      tokenActivationMethods     token_activation_methods
+POST   /token/comments               tokenComments              token_comments
+POST   /token/delete                 tokenDelete                token_delete
+POST   /token/resendactivationcode   tokenResendActivationCode  token_resend_activation_code
+POST   /token/resetmobilepin         tokenResetMobilePin        token_reset_mobile_pin
+POST   /token/statushistory         tokenStatusHistory         token_status_history
+POST   /token/suspend                tokenSuspend               token_suspend
+POST   /token/unsuspend              tokenUnsuspend             token_unsuspend
+POST   /token/update                 tokenUpdate                token_update
+POST   /transactions                 transactions               transactions
+POST   /updatetokenassurance         updateTokenAssurance       update_token_assurance
+
+15 operations, 15 SDK endpoints, 15 MCP tools, 100% parity.
+Base URL (first server of the document): https://api.mastercard.com/mdes/csapi/v2
