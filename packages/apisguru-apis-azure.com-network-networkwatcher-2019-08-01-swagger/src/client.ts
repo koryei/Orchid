@@ -1,0 +1,1119 @@
+/**
+ * Zero-dependency TypeScript SDK for the Azure Network Watcher API
+ * (`apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger`).
+ *
+ * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ */
+
+/** One OpenAPI operation exposed by this SDK. */
+export interface EndpointSpec {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
+
+const WATCHERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
+const WATCHER = `${WATCHERS}/{networkWatcherName}`;
+const CAPTURES = `${WATCHER}/packetCaptures`;
+const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  {
+    method: "GET",
+    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
+    operationId: "NetworkWatchers_ListAll",
+  },
+  { method: "GET", path: WATCHERS, operationId: "NetworkWatchers_List" },
+  { method: "DELETE", path: WATCHER, operationId: "NetworkWatchers_Delete" },
+  { method: "GET", path: WATCHER, operationId: "NetworkWatchers_Get" },
+  { method: "PATCH", path: WATCHER, operationId: "NetworkWatchers_UpdateTags" },
+  { method: "PUT", path: WATCHER, operationId: "NetworkWatchers_CreateOrUpdate" },
+  { method: "POST", path: `${WATCHER}/availableProvidersList`, operationId: "NetworkWatchers_ListAvailableProviders" },
+  {
+    method: "POST",
+    path: `${WATCHER}/azureReachabilityReport`,
+    operationId: "NetworkWatchers_GetAzureReachabilityReport",
+  },
+  { method: "POST", path: `${WATCHER}/configureFlowLog`, operationId: "NetworkWatchers_SetFlowLogConfiguration" },
+  { method: "POST", path: `${WATCHER}/connectivityCheck`, operationId: "NetworkWatchers_CheckConnectivity" },
+  { method: "POST", path: `${WATCHER}/ipFlowVerify`, operationId: "NetworkWatchers_VerifyIPFlow" },
+  {
+    method: "POST",
+    path: `${WATCHER}/networkConfigurationDiagnostic`,
+    operationId: "NetworkWatchers_GetNetworkConfigurationDiagnostic",
+  },
+  { method: "POST", path: `${WATCHER}/nextHop`, operationId: "NetworkWatchers_GetNextHop" },
+  { method: "GET", path: CAPTURES, operationId: "PacketCaptures_List" },
+  { method: "DELETE", path: CAPTURE, operationId: "PacketCaptures_Delete" },
+  { method: "GET", path: CAPTURE, operationId: "PacketCaptures_Get" },
+  { method: "PUT", path: CAPTURE, operationId: "PacketCaptures_Create" },
+  { method: "POST", path: `${CAPTURE}/queryStatus`, operationId: "PacketCaptures_GetStatus" },
+  { method: "POST", path: `${CAPTURE}/stop`, operationId: "PacketCaptures_Stop" },
+  { method: "POST", path: `${WATCHER}/queryFlowLogStatus`, operationId: "NetworkWatchers_GetFlowLogStatus" },
+  {
+    method: "POST",
+    path: `${WATCHER}/queryTroubleshootResult`,
+    operationId: "NetworkWatchers_GetTroubleshootingResult",
+  },
+  { method: "POST", path: `${WATCHER}/securityGroupView`, operationId: "NetworkWatchers_GetVMSecurityRules" },
+  { method: "POST", path: `${WATCHER}/topology`, operationId: "NetworkWatchers_GetTopology" },
+  { method: "POST", path: `${WATCHER}/troubleshoot`, operationId: "NetworkWatchers_GetTroubleshooting" },
+];
+
+/** Minimal fetch signature the SDK depends on (Web Standard subset). */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+/** Value accepted as a query-string parameter. */
+export type QueryValue = string | number | boolean | null | undefined;
+
+/** HTTP verbs used by the Azure Network Watcher API. */
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** The current provisioning state. */
+export type ProvisioningState = "Succeeded" | "Updating" | "Deleting" | "Failed";
+
+/** Direction of evaluated traffic. */
+export type Direction = "Inbound" | "Outbound";
+
+/** Access decision for a verified flow. */
+export type SecurityRuleAccess = "Allow" | "Deny";
+
+/** Next hop type reported by the service. */
+export type NextHopType =
+  | "Internet"
+  | "VirtualAppliance"
+  | "VirtualNetworkGateway"
+  | "VnetLocal"
+  | "HyperNetGateway"
+  | "None";
+
+/** Status of a packet capture session. */
+export type PcStatus = "NotStarted" | "Running" | "Stopped" | "Error" | "Unknown";
+
+/** Common ARM resource representation. */
+export interface Resource {
+  readonly id?: string;
+  readonly location?: string;
+  readonly name?: string;
+  readonly tags?: Record<string, string>;
+  readonly type?: string;
+}
+
+/** Tags object for patch operations. */
+export interface TagsObject {
+  readonly tags?: Record<string, string>;
+}
+
+/** The network watcher properties. */
+export interface NetworkWatcherPropertiesFormat {
+  readonly provisioningState?: ProvisioningState;
+}
+
+/** Network watcher in a resource group. */
+export interface NetworkWatcher extends Resource {
+  readonly etag?: string;
+  readonly properties?: NetworkWatcherPropertiesFormat;
+}
+
+/** Response for ListNetworkWatchers API service call. */
+export interface NetworkWatcherListResult {
+  readonly value?: readonly NetworkWatcher[];
+}
+
+/** Common error details representation. */
+export interface ErrorResponse {
+  readonly error?: {
+    readonly code?: string;
+    readonly message?: string;
+    readonly target?: string;
+  };
+}
+
+/** City or town details. */
+export interface AvailableProvidersListCity {
+  readonly cityName?: string;
+  readonly providers?: readonly string[];
+}
+
+/** State details. */
+export interface AvailableProvidersListState {
+  readonly stateName?: string;
+  readonly providers?: readonly string[];
+  readonly cities?: readonly AvailableProvidersListCity[];
+}
+
+/** Country details. */
+export interface AvailableProvidersListCountry {
+  readonly countryName?: string;
+  readonly providers?: readonly string[];
+  readonly states?: readonly AvailableProvidersListState[];
+}
+
+/** List of available countries with details. */
+export interface AvailableProvidersList {
+  readonly countries: readonly AvailableProvidersListCountry[];
+}
+
+/** Constraints that determine the list of available Internet service providers. */
+export interface AvailableProvidersListParameters {
+  readonly azureLocations?: readonly string[];
+  readonly country?: string;
+  readonly state?: string;
+  readonly city?: string;
+}
+
+/** Parameters that define a geographic location. */
+export interface AzureReachabilityReportLocation {
+  readonly country: string;
+  readonly state?: string;
+  readonly city?: string;
+}
+
+/** Geographic and time constraints for Azure reachability report. */
+export interface AzureReachabilityReportParameters {
+  readonly providerLocation: AzureReachabilityReportLocation;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly azureLocations?: readonly string[];
+  readonly providers?: readonly string[];
+}
+
+/** Details on latency for a time series. */
+export interface AzureReachabilityReportLatencyInfo {
+  readonly score?: number;
+  readonly timeStamp?: string;
+}
+
+/** Azure reachability report details for a given provider location. */
+export interface AzureReachabilityReportItem {
+  readonly provider?: string;
+  readonly azureLocation?: string;
+  readonly latencies?: readonly AzureReachabilityReportLatencyInfo[];
+}
+
+/** Azure reachability report details. */
+export interface AzureReachabilityReport {
+  readonly aggregationLevel: string;
+  readonly providerLocation: AzureReachabilityReportLocation;
+  readonly reachabilityReport: readonly AzureReachabilityReportItem[];
+}
+
+/** Parameters that define the retention policy for flow log. */
+export interface RetentionPolicyParameters {
+  readonly days?: number;
+  readonly enabled?: boolean;
+}
+
+/** Parameters that define the flow log format. */
+export interface FlowLogFormatParameters {
+  readonly type?: "JSON";
+  readonly version?: number;
+}
+
+/** Parameters that define the configuration of flow log. */
+export interface FlowLogProperties {
+  readonly storageId: string;
+  readonly enabled: boolean;
+  readonly retentionPolicy?: RetentionPolicyParameters;
+  readonly format?: FlowLogFormatParameters;
+}
+
+/** Parameters that define the configuration of traffic analytics. */
+export interface TrafficAnalyticsConfigurationProperties {
+  readonly enabled: boolean;
+  readonly workspaceId?: string;
+  readonly workspaceRegion?: string;
+  readonly workspaceResourceId?: string;
+  readonly trafficAnalyticsInterval?: number;
+}
+
+/** Parameters that define the configuration of traffic analytics. */
+export interface TrafficAnalyticsProperties {
+  readonly networkWatcherFlowAnalyticsConfiguration: TrafficAnalyticsConfigurationProperties;
+}
+
+/** Information on the configuration of flow log and traffic analytics. */
+export interface FlowLogInformation {
+  readonly targetResourceId: string;
+  readonly properties: FlowLogProperties;
+  readonly flowAnalyticsConfiguration?: TrafficAnalyticsProperties;
+}
+
+/** Parameters that define a resource to query flow log status. */
+export interface FlowLogStatusParameters {
+  readonly targetResourceId: string;
+}
+
+/** Describes the HTTP header of a connectivity check. */
+export interface HTTPHeader {
+  readonly name?: string;
+  readonly value?: string;
+}
+
+/** HTTP configuration of the connectivity check. */
+export interface HTTPConfiguration {
+  readonly method?: "Get";
+  readonly headers?: readonly HTTPHeader[];
+  readonly validStatusCodes?: readonly number[];
+}
+
+/** Configuration of the protocol. */
+export interface ProtocolConfiguration {
+  readonly HTTPConfiguration?: HTTPConfiguration;
+}
+
+/** Parameters that define the source of the connection. */
+export interface ConnectivitySource {
+  readonly resourceId: string;
+  readonly port?: number;
+}
+
+/** Parameters that define destination of connection. */
+export interface ConnectivityDestination {
+  readonly address?: string;
+  readonly port?: number;
+  readonly resourceId?: string;
+}
+
+/** Parameters that determine how the connectivity check will be performed. */
+export interface ConnectivityParameters {
+  readonly source: ConnectivitySource;
+  readonly destination: ConnectivityDestination;
+  readonly protocol?: "Tcp" | "Http" | "Https" | "Icmp";
+  readonly protocolConfiguration?: ProtocolConfiguration;
+}
+
+/** Information about an issue encountered while checking connectivity. */
+export interface ConnectivityIssue {
+  readonly origin?: "Local" | "Inbound" | "Outbound";
+  readonly severity?: "Error" | "Warning";
+  readonly type?: string;
+  readonly context?: readonly Record<string, string>[];
+}
+
+/** Information about a hop between the source and the destination. */
+export interface ConnectivityHop {
+  readonly type?: string;
+  readonly id?: string;
+  readonly address?: string;
+  readonly resourceId?: string;
+  readonly nextHopIds?: readonly string[];
+  readonly issues?: readonly ConnectivityIssue[];
+}
+
+/** Information on the connectivity status. */
+export interface ConnectivityInformation {
+  readonly hops?: readonly ConnectivityHop[];
+  readonly connectionStatus?: "Unknown" | "Connected" | "Disconnected" | "Degraded";
+  readonly avgLatencyInMs?: number;
+  readonly minLatencyInMs?: number;
+  readonly maxLatencyInMs?: number;
+  readonly probesSent?: number;
+  readonly probesFailed?: number;
+}
+
+/** Parameters that define the IP flow to be verified. */
+export interface VerificationIPFlowParameters {
+  readonly targetResourceId: string;
+  readonly direction: Direction;
+  readonly protocol: "TCP" | "UDP";
+  readonly localPort: string;
+  readonly remotePort: string;
+  readonly localIPAddress: string;
+  readonly remoteIPAddress: string;
+  readonly targetNicResourceId?: string;
+}
+
+/** Results of IP flow verification on the target resource. */
+export interface VerificationIPFlowResult {
+  readonly access?: SecurityRuleAccess;
+  readonly ruleName?: string;
+}
+
+/** Parameters to compare with network configuration. */
+export interface NetworkConfigurationDiagnosticProfile {
+  readonly direction: Direction;
+  readonly protocol: string;
+  readonly source: string;
+  readonly destination: string;
+  readonly destinationPort: string;
+}
+
+/** Parameters to get network configuration diagnostic. */
+export interface NetworkConfigurationDiagnosticParameters {
+  readonly targetResourceId: string;
+  readonly profiles: readonly NetworkConfigurationDiagnosticProfile[];
+  readonly verbosityLevel?: "Normal" | "Minimum" | "Full";
+}
+
+/** Network security rules evaluation result. */
+export interface NetworkSecurityRulesEvaluationResult {
+  readonly name?: string;
+  readonly protocolMatched?: boolean;
+  readonly sourceMatched?: boolean;
+  readonly sourcePortMatched?: boolean;
+  readonly destinationMatched?: boolean;
+  readonly destinationPortMatched?: boolean;
+}
+
+/** Matched rule. */
+export interface MatchedRule {
+  readonly ruleName?: string;
+  readonly action?: string;
+}
+
+/** Results of network security group evaluation. */
+export interface EvaluatedNetworkSecurityGroup {
+  readonly networkSecurityGroupId?: string;
+  readonly appliedTo?: string;
+  readonly matchedRule?: MatchedRule;
+  readonly rulesEvaluationResult?: readonly NetworkSecurityRulesEvaluationResult[];
+}
+
+/** Network configuration diagnostic result for a security group. */
+export interface NetworkSecurityGroupResult {
+  readonly securityRuleAccessResult?: SecurityRuleAccess;
+  readonly evaluatedNetworkSecurityGroups?: readonly EvaluatedNetworkSecurityGroup[];
+}
+
+/** Network configuration diagnostic result corresponded to provided traffic query. */
+export interface NetworkConfigurationDiagnosticResult {
+  readonly profile?: NetworkConfigurationDiagnosticProfile;
+  readonly networkSecurityGroupResult?: NetworkSecurityGroupResult;
+}
+
+/** Results of network configuration diagnostic on the target resource. */
+export interface NetworkConfigurationDiagnosticResponse {
+  readonly results?: readonly NetworkConfigurationDiagnosticResult[];
+}
+
+/** Parameters that define the source and destination endpoint. */
+export interface NextHopParameters {
+  readonly targetResourceId: string;
+  readonly sourceIPAddress: string;
+  readonly destinationIPAddress: string;
+  readonly targetNicResourceId?: string;
+}
+
+/** The information about next hop from the specified VM. */
+export interface NextHopResult {
+  readonly nextHopType?: NextHopType;
+  readonly nextHopIpAddress?: string;
+  readonly routeTableId?: string;
+}
+
+/** Filter applied to a packet capture request. */
+export interface PacketCaptureFilter {
+  readonly protocol?: "TCP" | "UDP" | "Any";
+  readonly localIPAddress?: string;
+  readonly localPort?: string;
+  readonly remoteIPAddress?: string;
+  readonly remotePort?: string;
+}
+
+/** Describes the storage location for a packet capture session. */
+export interface PacketCaptureStorageLocation {
+  readonly storageId?: string;
+  readonly storagePath?: string;
+  readonly filePath?: string;
+}
+
+/** Parameters that define the create packet capture operation. */
+export interface PacketCaptureParameters {
+  readonly target: string;
+  readonly storageLocation: PacketCaptureStorageLocation;
+  readonly bytesToCapturePerPacket?: number;
+  readonly totalBytesPerSession?: number;
+  readonly timeLimitInSeconds?: number;
+  readonly filters?: readonly PacketCaptureFilter[];
+}
+
+/** Request body of the create packet capture operation. */
+export interface PacketCapture {
+  readonly properties: PacketCaptureParameters;
+}
+
+/** Properties of a packet capture session. */
+export interface PacketCaptureResultProperties extends PacketCaptureParameters {
+  readonly provisioningState?: ProvisioningState;
+}
+
+/** Information about a packet capture session. */
+export interface PacketCaptureResult {
+  readonly name?: string;
+  readonly id?: string;
+  readonly etag?: string;
+  readonly properties?: PacketCaptureResultProperties;
+}
+
+/** List of packet capture sessions. */
+export interface PacketCaptureListResult {
+  readonly value?: readonly PacketCaptureResult[];
+}
+
+/** Status of a packet capture session. */
+export interface PacketCaptureQueryStatusResult {
+  readonly name?: string;
+  readonly id?: string;
+  readonly captureStartTime?: string;
+  readonly packetCaptureStatus?: PcStatus;
+  readonly stopReason?: string;
+  readonly packetCaptureError?: readonly string[];
+}
+
+/** Parameters that define the resource to query the troubleshooting result. */
+export interface QueryTroubleshootingParameters {
+  readonly targetResourceId: string;
+}
+
+/** Parameters that define the VM to check security groups for. */
+export interface SecurityGroupViewParameters {
+  readonly targetResourceId: string;
+}
+
+/** Reference to another subresource. */
+export interface SubResource {
+  readonly id?: string;
+}
+
+/** Network interface and its custom security rules. */
+export interface NetworkInterfaceAssociation {
+  readonly id?: string;
+  readonly securityRules?: readonly Record<string, unknown>[];
+}
+
+/** Subnet and its custom security rules. */
+export interface SubnetAssociation {
+  readonly id?: string;
+  readonly securityRules?: readonly Record<string, unknown>[];
+}
+
+/** All security rules associated with the network interface. */
+export interface SecurityRuleAssociations {
+  readonly networkInterfaceAssociation?: NetworkInterfaceAssociation;
+  readonly subnetAssociation?: SubnetAssociation;
+  readonly defaultSecurityRules?: readonly Record<string, unknown>[];
+  readonly effectiveSecurityRules?: readonly Record<string, unknown>[];
+}
+
+/** Network interface and all its associated security rules. */
+export interface SecurityGroupNetworkInterface {
+  readonly id?: string;
+  readonly securityRuleAssociations?: SecurityRuleAssociations;
+}
+
+/** The information about security rules applied to the specified VM. */
+export interface SecurityGroupViewResult {
+  readonly networkInterfaces?: readonly SecurityGroupNetworkInterface[];
+}
+
+/** Resources that have an association with the parent resource. */
+export interface TopologyAssociation {
+  readonly name?: string;
+  readonly resourceId?: string;
+  readonly associationType?: "Associated" | "Contains";
+}
+
+/** The network resource topology information for the given resource group. */
+export interface TopologyResource {
+  readonly name?: string;
+  readonly id?: string;
+  readonly location?: string;
+  readonly associations?: readonly TopologyAssociation[];
+}
+
+/** Topology of the specified resource group. */
+export interface Topology {
+  readonly id?: string;
+  readonly createdDateTime?: string;
+  readonly lastModified?: string;
+  readonly resources?: readonly TopologyResource[];
+}
+
+/** Parameters that define the representation of topology. */
+export interface TopologyParameters {
+  readonly targetResourceGroupName?: string;
+  readonly targetVirtualNetwork?: SubResource;
+  readonly targetSubnet?: SubResource;
+}
+
+/** Storage location provided for troubleshoot. */
+export interface TroubleshootingProperties {
+  readonly storageId: string;
+  readonly storagePath: string;
+}
+
+/** Parameters that define the resource to troubleshoot. */
+export interface TroubleshootingParameters {
+  readonly targetResourceId: string;
+  readonly properties: TroubleshootingProperties;
+}
+
+/** Recommended actions based on discovered issues. */
+export interface TroubleshootingRecommendedActions {
+  readonly actionId?: string;
+  readonly actionUri?: string;
+  readonly actionUriText?: string;
+  readonly actionText?: string;
+}
+
+/** Information gained from troubleshooting of specified resource. */
+export interface TroubleshootingDetails {
+  readonly id?: string;
+  readonly reasonType?: string;
+  readonly summary?: string;
+  readonly detail?: string;
+  readonly recommendedActions?: readonly TroubleshootingRecommendedActions[];
+}
+
+/** Troubleshooting information gained from specified resource. */
+export interface TroubleshootingResult {
+  readonly startTime?: string;
+  readonly endTime?: string;
+  readonly code?: string;
+  readonly results?: readonly TroubleshootingDetails[];
+}
+
+/** Constructor options for {@link OrchidClient}. */
+export interface ClientOptions {
+  /** API root, defaults to the first server of the OpenAPI document. */
+  baseUrl?: string;
+  /** Default `api-version` query parameter (defaults to the spec version). */
+  apiVersion?: string;
+  /** Bearer token sent as an `Authorization` header. */
+  accessToken?: string;
+  /** Extra headers merged into every request. */
+  headers?: Record<string, string>;
+  /** Per-attempt timeout in milliseconds (default 15000). */
+  timeoutMs?: number;
+  /** Retries for 429/502/503/504 and network failures (default 2). */
+  maxRetries?: number;
+  /** Base backoff delay in milliseconds (default 50). */
+  baseDelayMs?: number;
+  /** Injectable fetch implementation (default `globalThis.fetch`). */
+  fetch?: FetchLike;
+}
+
+/** Per-call options. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+/** Path/query parameters shared by every operation. */
+export interface SubscriptionParams {
+  subscriptionId: string;
+  apiVersion?: string;
+}
+
+/** Parameters for operations scoped to a resource group. */
+export interface ResourceGroupParams extends SubscriptionParams {
+  resourceGroupName: string;
+}
+
+/** Parameters for operations scoped to a network watcher. */
+export interface NetworkWatcherParams extends ResourceGroupParams {
+  networkWatcherName: string;
+}
+
+/** Parameters for operations scoped to a packet capture session. */
+export interface PacketCaptureParams extends NetworkWatcherParams {
+  packetCaptureName: string;
+}
+
+/** Error thrown for non-2xx responses or malformed payloads. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+const DEFAULT_BASE_URL = "https://management.azure.com";
+const DEFAULT_API_VERSION = "2019-08-01";
+const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+
+function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
+function encodeSegment(value: string, label: string): string {
+  if (value.length === 0) {
+    throw new Error(`Missing required path parameter: ${label}`);
+  }
+  return encodeURIComponent(value);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function parseBody(text: string, ok: boolean): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (ok) {
+      throw new ApiError("Malformed JSON response", 200, text);
+    }
+    return text;
+  }
+}
+
+/**
+ * Typed client for the Azure Network Watcher API.
+ *
+ * @example
+ * const client = new OrchidClient({ accessToken: token });
+ * const watchers = await client.networkWatchersListAll({ subscriptionId: "sub" });
+ */
+export class OrchidClient {
+  readonly baseUrl: string;
+  private readonly apiVersion: string;
+  private readonly accessToken: string | undefined;
+  private readonly headers: Readonly<Record<string, string>>;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly baseDelayMs: number;
+  private readonly fetchFn: FetchLike;
+
+  constructor(options: ClientOptions = {}) {
+    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.accessToken = options.accessToken;
+    this.headers = options.headers ?? {};
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Build a same-origin URL for a known endpoint path. */
+  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    const url = new URL(`${base}${relative}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.origin !== new URL(base).origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    return url;
+  }
+
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers`. */
+  async networkWatchersListAll(
+    params: SubscriptionParams,
+    options: RequestOptions = {}
+  ): Promise<NetworkWatcherListResult> {
+    return this.request<NetworkWatcherListResult>(
+      "GET",
+      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network/networkWatchers`,
+      this.query(params),
+      undefined,
+      options
+    );
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers`. */
+  async networkWatchersList(
+    params: ResourceGroupParams,
+    options: RequestOptions = {}
+  ): Promise<NetworkWatcherListResult> {
+    return this.request<NetworkWatcherListResult>(
+      "GET",
+      this.watchersPath(params),
+      this.query(params),
+      undefined,
+      options
+    );
+  }
+
+  /** `DELETE .../networkWatchers/{networkWatcherName}`. */
+  async networkWatchersDelete(params: NetworkWatcherParams, options: RequestOptions = {}): Promise<void> {
+    return this.request<void>("DELETE", this.watcherPath(params), this.query(params), undefined, options);
+  }
+
+  /** `GET .../networkWatchers/{networkWatcherName}`. */
+  async networkWatchersGet(
+    params: NetworkWatcherParams,
+    options: RequestOptions = {}
+  ): Promise<NetworkWatcher> {
+    return this.request<NetworkWatcher>("GET", this.watcherPath(params), this.query(params), undefined, options);
+  }
+
+  /** `PATCH .../networkWatchers/{networkWatcherName}`. */
+  async networkWatchersUpdateTags(
+    params: NetworkWatcherParams & { body: TagsObject },
+    options: RequestOptions = {}
+  ): Promise<NetworkWatcher> {
+    return this.request<NetworkWatcher>(
+      "PATCH",
+      this.watcherPath(params),
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `PUT .../networkWatchers/{networkWatcherName}`. */
+  async networkWatchersCreateOrUpdate(
+    params: NetworkWatcherParams & { body: NetworkWatcher },
+    options: RequestOptions = {}
+  ): Promise<NetworkWatcher> {
+    return this.request<NetworkWatcher>("PUT", this.watcherPath(params), this.query(params), params.body, options);
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/availableProvidersList`. */
+  async networkWatchersListAvailableProviders(
+    params: NetworkWatcherParams & { body: AvailableProvidersListParameters },
+    options: RequestOptions = {}
+  ): Promise<AvailableProvidersList> {
+    return this.request<AvailableProvidersList>(
+      "POST",
+      `${this.watcherPath(params)}/availableProvidersList`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/azureReachabilityReport`. */
+  async networkWatchersGetAzureReachabilityReport(
+    params: NetworkWatcherParams & { body: AzureReachabilityReportParameters },
+    options: RequestOptions = {}
+  ): Promise<AzureReachabilityReport> {
+    return this.request<AzureReachabilityReport>(
+      "POST",
+      `${this.watcherPath(params)}/azureReachabilityReport`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/configureFlowLog`. */
+  async networkWatchersSetFlowLogConfiguration(
+    params: NetworkWatcherParams & { body: FlowLogInformation },
+    options: RequestOptions = {}
+  ): Promise<FlowLogInformation> {
+    return this.request<FlowLogInformation>(
+      "POST",
+      `${this.watcherPath(params)}/configureFlowLog`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/connectivityCheck`. */
+  async networkWatchersCheckConnectivity(
+    params: NetworkWatcherParams & { body: ConnectivityParameters },
+    options: RequestOptions = {}
+  ): Promise<ConnectivityInformation> {
+    return this.request<ConnectivityInformation>(
+      "POST",
+      `${this.watcherPath(params)}/connectivityCheck`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/ipFlowVerify`. */
+  async networkWatchersVerifyIPFlow(
+    params: NetworkWatcherParams & { body: VerificationIPFlowParameters },
+    options: RequestOptions = {}
+  ): Promise<VerificationIPFlowResult> {
+    return this.request<VerificationIPFlowResult>(
+      "POST",
+      `${this.watcherPath(params)}/ipFlowVerify`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/networkConfigurationDiagnostic`. */
+  async networkWatchersGetNetworkConfigurationDiagnostic(
+    params: NetworkWatcherParams & { body: NetworkConfigurationDiagnosticParameters },
+    options: RequestOptions = {}
+  ): Promise<NetworkConfigurationDiagnosticResponse> {
+    return this.request<NetworkConfigurationDiagnosticResponse>(
+      "POST",
+      `${this.watcherPath(params)}/networkConfigurationDiagnostic`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/nextHop`. */
+  async networkWatchersGetNextHop(
+    params: NetworkWatcherParams & { body: NextHopParameters },
+    options: RequestOptions = {}
+  ): Promise<NextHopResult> {
+    return this.request<NextHopResult>(
+      "POST",
+      `${this.watcherPath(params)}/nextHop`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `GET .../networkWatchers/{networkWatcherName}/packetCaptures`. */
+  async packetCapturesList(
+    params: NetworkWatcherParams,
+    options: RequestOptions = {}
+  ): Promise<PacketCaptureListResult> {
+    return this.request<PacketCaptureListResult>(
+      "GET",
+      this.capturesPath(params),
+      this.query(params),
+      undefined,
+      options
+    );
+  }
+
+  /** `DELETE .../packetCaptures/{packetCaptureName}`. */
+  async packetCapturesDelete(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
+    return this.request<void>("DELETE", this.capturePath(params), this.query(params), undefined, options);
+  }
+
+  /** `GET .../packetCaptures/{packetCaptureName}`. */
+  async packetCapturesGet(
+    params: PacketCaptureParams,
+    options: RequestOptions = {}
+  ): Promise<PacketCaptureResult> {
+    return this.request<PacketCaptureResult>(
+      "GET",
+      this.capturePath(params),
+      this.query(params),
+      undefined,
+      options
+    );
+  }
+
+  /** `PUT .../packetCaptures/{packetCaptureName}`. */
+  async packetCapturesCreate(
+    params: PacketCaptureParams & { body: PacketCapture },
+    options: RequestOptions = {}
+  ): Promise<PacketCaptureResult> {
+    return this.request<PacketCaptureResult>(
+      "PUT",
+      this.capturePath(params),
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../packetCaptures/{packetCaptureName}/queryStatus`. */
+  async packetCapturesGetStatus(
+    params: PacketCaptureParams,
+    options: RequestOptions = {}
+  ): Promise<PacketCaptureQueryStatusResult> {
+    return this.request<PacketCaptureQueryStatusResult>(
+      "POST",
+      `${this.capturePath(params)}/queryStatus`,
+      this.query(params),
+      undefined,
+      options
+    );
+  }
+
+  /** `POST .../packetCaptures/{packetCaptureName}/stop`. */
+  async packetCapturesStop(params: PacketCaptureParams, options: RequestOptions = {}): Promise<void> {
+    return this.request<void>("POST", `${this.capturePath(params)}/stop`, this.query(params), undefined, options);
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/queryFlowLogStatus`. */
+  async networkWatchersGetFlowLogStatus(
+    params: NetworkWatcherParams & { body: FlowLogStatusParameters },
+    options: RequestOptions = {}
+  ): Promise<FlowLogInformation> {
+    return this.request<FlowLogInformation>(
+      "POST",
+      `${this.watcherPath(params)}/queryFlowLogStatus`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/queryTroubleshootResult`. */
+  async networkWatchersGetTroubleshootingResult(
+    params: NetworkWatcherParams & { body: QueryTroubleshootingParameters },
+    options: RequestOptions = {}
+  ): Promise<TroubleshootingResult> {
+    return this.request<TroubleshootingResult>(
+      "POST",
+      `${this.watcherPath(params)}/queryTroubleshootResult`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/securityGroupView`. */
+  async networkWatchersGetVMSecurityRules(
+    params: NetworkWatcherParams & { body: SecurityGroupViewParameters },
+    options: RequestOptions = {}
+  ): Promise<SecurityGroupViewResult> {
+    return this.request<SecurityGroupViewResult>(
+      "POST",
+      `${this.watcherPath(params)}/securityGroupView`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/topology`. */
+  async networkWatchersGetTopology(
+    params: NetworkWatcherParams & { body: TopologyParameters },
+    options: RequestOptions = {}
+  ): Promise<Topology> {
+    return this.request<Topology>(
+      "POST",
+      `${this.watcherPath(params)}/topology`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  /** `POST .../networkWatchers/{networkWatcherName}/troubleshoot`. */
+  async networkWatchersGetTroubleshooting(
+    params: NetworkWatcherParams & { body: TroubleshootingParameters },
+    options: RequestOptions = {}
+  ): Promise<TroubleshootingResult> {
+    return this.request<TroubleshootingResult>(
+      "POST",
+      `${this.watcherPath(params)}/troubleshoot`,
+      this.query(params),
+      params.body,
+      options
+    );
+  }
+
+  private query(params: SubscriptionParams): Record<string, QueryValue> {
+    return { "api-version": params.apiVersion ?? this.apiVersion };
+  }
+
+  private watchersPath(params: ResourceGroupParams): string {
+    return (
+      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
+      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
+      "/providers/Microsoft.Network/networkWatchers"
+    );
+  }
+
+  private watcherPath(params: NetworkWatcherParams): string {
+    return `${this.watchersPath(params)}/${encodeSegment(params.networkWatcherName, "networkWatcherName")}`;
+  }
+
+  private capturesPath(params: NetworkWatcherParams): string {
+    return `${this.watcherPath(params)}/packetCaptures`;
+  }
+
+  private capturePath(params: PacketCaptureParams): string {
+    return `${this.capturesPath(params)}/${encodeSegment(params.packetCaptureName, "packetCaptureName")}`;
+  }
+
+  private async request<T>(
+    method: HttpMethod,
+    path: string,
+    query: Record<string, QueryValue>,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    const url = this.buildUrl(path, query);
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(key, sanitizeHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        if (this.accessToken !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        }
+        const init: RequestInit = { method, headers, signal: controller.signal };
+        if (body !== undefined) {
+          headers.set("Content-Type", "application/json");
+          init.body = JSON.stringify(body);
+        }
+
+        const response = await this.fetchFn(url, init);
+        const text = await response.text();
+        const parsed = parseBody(text, response.ok);
+
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response, attempt));
+          continue;
+        }
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        lastError = error;
+        if (attempt < this.maxRetries) {
+          await sleep(this.baseDelayMs * (attempt + 1));
+          continue;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+
+    if (lastError instanceof Error) {
+      throw lastError;
+    }
+    throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
+  }
+}
+
+/** Convenience factory mirroring `new OrchidClient(options)`. */
+export function createClient(options: ClientOptions = {}): OrchidClient {
+  return new OrchidClient(options);
+}
