@@ -25,6 +25,15 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Supplies the credential sent as `Authorization` for a request.
+ *
+ * May perform I/O (for example an OAuth token refresh). Concurrent callers
+ * share a single in-flight invocation, so a burst of requests triggers at most
+ * one refresh.
+ */
+export type TokenProvider = () => Promise<string>;
+
 /** Configuration for {@link DirectConnectClient}. */
 export interface DirectConnectClientConfig {
   baseUrl?: string;
@@ -34,6 +43,7 @@ export interface DirectConnectClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  tokenProvider?: TokenProvider;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -57,146 +67,80 @@ export const SERVICE_TARGET_PREFIX = "OvertureService";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
-/** Amazon Web Services region name. */
+// Scalar aliases mirror the OpenAPI primitive definitions.
 export type Region = string;
-/** Identifier of a Direct Connect connection, for example dxcon-xxxx. */
 export type ConnectionId = string;
-/** Identifier of a Direct Connect interconnect. */
 export type InterconnectId = string;
-/** Identifier of a link aggregation group (LAG). */
 export type LagId = string;
-/** Identifier of a virtual interface. */
 export type VirtualInterfaceId = string;
-/** Identifier of a Direct Connect gateway. */
 export type DirectConnectGatewayId = string;
-/** Identifier of a Direct Connect gateway association. */
 export type DirectConnectGatewayAssociationId = string;
-/** Identifier of a Direct Connect gateway association proposal. */
 export type DirectConnectGatewayAssociationProposalId = string;
-/** Identifier of a virtual private gateway. */
 export type VirtualGatewayId = string;
-/** Identifier of an associated gateway (virtual private or transit gateway). */
 export type AssociatedGatewayId = string;
-/** Identifier of a gateway to associate with a Direct Connect gateway. */
 export type GatewayIdToAssociate = string;
-/** Identifier of a gateway (generic). */
 export type GatewayIdentifier = string;
-/** Identifier of a BGP peer. */
 export type BGPPeerId = string;
-/** Identifier of a virtual interface failover test. */
 export type TestId = string;
-/** Amazon Resource Name. */
 export type ResourceArn = string;
-/** Amazon Resource Name of a MAC Security (MACsec) secret key. */
 export type SecretARN = string;
-/** MACsec Connection Key Name. */
 export type Ckn = string;
-/** MACsec Connectivity Association Key. */
 export type Cak = string;
-/** Name of a customer agreement. */
 export type AgreementName = string;
-/** Owner account identifier. */
 export type OwnerAccount = string;
-/** Connection bandwidth, for example 1Gbps or 10Gbps. */
 export type Bandwidth = string;
-/** Name of a connection. */
 export type ConnectionName = string;
-/** Name of an interconnect. */
 export type InterconnectName = string;
-/** Name of a LAG. */
 export type LagName = string;
-/** Name of a Direct Connect gateway. */
 export type DirectConnectGatewayName = string;
-/** Name of a virtual interface as assigned by the customer network. */
 export type VirtualInterfaceName = string;
-/** Virtual LAN identifier. */
 export type VLAN = number;
-/** Autonomous system number. */
 export type ASN = number;
-/** 64-bit capable autonomous system number. */
 export type LongAsn = number;
-/** Location code of a Direct Connect location, for example EqSE2. */
 export type LocationCode = string;
-/** Human readable name of a Direct Connect location. */
 export type LocationName = string;
-/** Name of a service provider. */
 export type ProviderName = string;
-/** Name of a partner. */
 export type PartnerName = string;
-/** Border Gateway Protocol authentication key. */
 export type BGPAuthKey = string;
-/** IP address assigned to the Amazon interface. */
 export type AmazonAddress = string;
-/** IP address assigned to the customer interface. */
 export type CustomerAddress = string;
-/** Classless inter-domain routing block. */
 export type CIDR = string;
-/** Maximum transmission unit in bytes. */
 export type MTU = number;
-/** Number of items, or a link count. */
 export type Count = number;
-/** Maximum number of results returned by a paginated call. */
 export type MaxResultSetSize = number;
-/** Opaque pagination token. */
 export type PaginationToken = string;
-/** Boolean flag value. */
 export type BooleanFlag = boolean;
-/** Whether SiteLink is enabled. */
 export type EnableSiteLink = boolean;
-/** Whether MAC Security (MACsec) is requested. */
 export type RequestMACSec = boolean;
-/** Whether jumbo frames are supported. */
 export type JumboFrameCapable = boolean;
-/** Whether MAC Security (MACsec) is supported. */
 export type MacSecCapable = boolean;
-/** Port speed, for example 1Gbps. */
 export type PortSpeed = string;
-/** Duration of a virtual interface failover test in minutes. */
 export type TestDuration = number;
-/** Status string of a customer agreement. */
 export type Status = string;
-/** State of a MACsec secret key. */
 export type State = string;
-/** Date on which a MACsec secret key takes effect. */
 export type StartOnDate = string;
-/** Error message describing a failed state transition. */
 export type StateChangeError = string;
-/** ISO-8601 timestamp. */
 export type StartTime = string;
-/** ISO-8601 timestamp. */
 export type EndTime = string;
-/** Status of a virtual interface failover test in the history list. */
 export type FailureTestHistoryStatus = string;
-/** Router vendor name. */
 export type Vendor = string;
-/** Router platform name. */
 export type Platform = string;
-/** Router software version. */
 export type Software = string;
-/** Name of the XSLT template used to render router configuration. */
 export type XsltTemplateName = string;
-/** Name of the MACsec XSLT template used to render router configuration. */
 export type XsltTemplateNameForMacSec = string;
-/** Identifier of a router type. */
 export type RouterTypeIdentifier = string;
-/** Router configuration rendered as text. */
 export type RouterConfig = string;
-/** Binary contents of a LOA-CFA document, base64 encoded. */
 export type LoaContent = string;
-/** Virtual gateway state string. */
 export type VirtualGatewayState = string;
-/** Type of a virtual interface. */
 export type VirtualInterfaceType = string;
-/** Region in which a virtual interface is located. */
 export type VirtualInterfaceRegion = string;
-/** Region in which a virtual gateway is located. */
 export type VirtualGatewayRegion = string;
+export type TagKey = string;
+export type TagValue = string;
 
-/** Address family of a BGP peer. */
+// Enumerated aliases mirror the OpenAPI string enums.
 export type AddressFamily = "ipv4" | "ipv6";
-/** Gateway type that can be associated with a Direct Connect gateway. */
 export type GatewayType = "virtualPrivateGateway" | "transitGateway";
-/** State of a connection. */
 export type ConnectionState =
   | "ordering"
   | "requested"
@@ -207,7 +151,6 @@ export type ConnectionState =
   | "deleted"
   | "rejected"
   | "unknown";
-/** State of a virtual interface. */
 export type VirtualInterfaceState =
   | "confirming"
   | "verifying"
@@ -218,7 +161,6 @@ export type VirtualInterfaceState =
   | "deleted"
   | "rejected"
   | "unknown";
-/** State of an interconnect. */
 export type InterconnectState =
   | "requested"
   | "pending"
@@ -227,7 +169,6 @@ export type InterconnectState =
   | "deleting"
   | "deleted"
   | "unknown";
-/** State of a LAG. */
 export type LagState =
   | "requested"
   | "pending"
@@ -236,72 +177,44 @@ export type LagState =
   | "deleting"
   | "deleted"
   | "unknown";
-/** State of a BGP peer. */
 export type BGPPeerState = "verifying" | "pending" | "available" | "deleting" | "deleted";
-/** BGP session status. */
 export type BGPStatus = "up" | "down" | "unknown";
-/** Whether a resource supports logical redundancy. */
 export type HasLogicalRedundancy = "unknown" | "yes" | "no";
-/** State of a Direct Connect gateway. */
 export type DirectConnectGatewayState = "pending" | "available" | "deleting" | "deleted";
-/** State of a Direct Connect gateway association. */
 export type DirectConnectGatewayAssociationState =
   | "associating"
   | "associated"
   | "disassociating"
   | "disassociated"
   | "updating";
-/** State of a Direct Connect gateway association proposal. */
 export type DirectConnectGatewayAssociationProposalState = "requested" | "accepted" | "deleted";
-/** State of a Direct Connect gateway attachment. */
-export type DirectConnectGatewayAttachmentState =
-  | "attaching"
-  | "attached"
-  | "detaching"
-  | "detached";
-/** Type of a Direct Connect gateway attachment. */
+export type DirectConnectGatewayAttachmentState = "attaching" | "attached" | "detaching" | "detached";
 export type DirectConnectGatewayAttachmentType =
   | "TransitVirtualInterface"
   | "PrivateVirtualInterface";
-/** Media type of a LOA-CFA document. */
 export type LoaContentType = "application/pdf";
-/** Type of network-to-network interface partner. */
 export type NniPartnerType = "v1" | "v2" | "nonPartner";
 
-/** A key-value tag applied to a Direct Connect resource. */
+// Shared payload shapes.
 export interface Tag {
   key: string;
   value?: string;
 }
-
-/** One or more tags applied to a resource. */
 export type TagList = Tag[];
 
-/** A tag key. */
-export type TagKey = string;
-/** A tag value. */
-export type TagValue = string;
-
-/** A route filter prefix advertised through BGP over a public virtual interface. */
 export interface RouteFilterPrefix {
   cidr?: CIDR;
 }
-
-/** List of route filter prefixes. */
 export type RouteFilterPrefixList = RouteFilterPrefix[];
 
-/** Information about a MACsec secret key. */
 export interface MacSecKey {
   secretARN?: SecretARN;
   ckn?: Ckn;
   state?: State;
   startOn?: StartOnDate;
 }
-
-/** List of MACsec secret keys. */
 export type MacSecKeyList = MacSecKey[];
 
-/** Information about a BGP peer. */
 export interface BGPPeer {
   bgpPeerId?: BGPPeerId;
   asn?: ASN;
@@ -314,13 +227,9 @@ export interface BGPPeer {
   awsDeviceV2?: string;
   awsLogicalDeviceId?: string;
 }
-
-/** List of BGP peers. */
 export type BGPPeerList = BGPPeer[];
-/** List of BGP peer identifiers. */
 export type BGPPeerIdList = BGPPeerId[];
 
-/** Information about a new BGP peer. */
 export interface NewBGPPeer {
   asn?: ASN;
   authKey?: BGPAuthKey;
@@ -329,7 +238,6 @@ export interface NewBGPPeer {
   customerAddress?: CustomerAddress;
 }
 
-/** Information about a Direct Connect connection. */
 export interface Connection {
   ownerAccount?: OwnerAccount;
   connectionId?: ConnectionId;
@@ -354,11 +262,8 @@ export interface Connection {
   encryptionMode?: string;
   macSecKeys?: MacSecKeyList;
 }
-
-/** List of connections. */
 export type ConnectionList = Connection[];
 
-/** Information about an interconnect. */
 export interface Interconnect {
   interconnectId?: InterconnectId;
   interconnectName?: InterconnectName;
@@ -376,11 +281,8 @@ export interface Interconnect {
   tags?: TagList;
   providerName?: ProviderName;
 }
-
-/** List of interconnects. */
 export type InterconnectList = Interconnect[];
 
-/** Information about a link aggregation group (LAG). */
 export interface Lag {
   connectionsBandwidth?: Bandwidth;
   numberOfConnections?: Count;
@@ -404,11 +306,8 @@ export interface Lag {
   encryptionMode?: string;
   macSecKeys?: MacSecKeyList;
 }
-
-/** List of LAGs. */
 export type LagList = Lag[];
 
-/** A public virtual interface address family. */
 export interface VirtualInterface {
   ownerAccount?: OwnerAccount;
   virtualInterfaceId?: VirtualInterfaceId;
@@ -437,11 +336,8 @@ export interface VirtualInterface {
   tags?: TagList;
   siteLinkEnabled?: boolean;
 }
-
-/** List of virtual interfaces. */
 export type VirtualInterfaceList = VirtualInterface[];
 
-/** Information about a private virtual interface to be provisioned on a connection. */
 export interface NewPrivateVirtualInterfaceAllocation {
   virtualInterfaceName: VirtualInterfaceName;
   vlan: VLAN;
@@ -454,7 +350,6 @@ export interface NewPrivateVirtualInterfaceAllocation {
   tags?: TagList;
 }
 
-/** Information about a public virtual interface to be provisioned on a connection. */
 export interface NewPublicVirtualInterfaceAllocation {
   virtualInterfaceName: VirtualInterfaceName;
   vlan: VLAN;
@@ -467,7 +362,6 @@ export interface NewPublicVirtualInterfaceAllocation {
   tags?: TagList;
 }
 
-/** Information about a transit virtual interface to be provisioned on a connection. */
 export interface NewTransitVirtualInterfaceAllocation {
   virtualInterfaceName?: VirtualInterfaceName;
   vlan?: VLAN;
@@ -480,7 +374,6 @@ export interface NewTransitVirtualInterfaceAllocation {
   tags?: TagList;
 }
 
-/** Information about a private virtual interface. */
 export interface NewPrivateVirtualInterface {
   virtualInterfaceName: VirtualInterfaceName;
   vlan: VLAN;
@@ -496,7 +389,6 @@ export interface NewPrivateVirtualInterface {
   enableSiteLink?: EnableSiteLink;
 }
 
-/** Information about a public virtual interface. */
 export interface NewPublicVirtualInterface {
   virtualInterfaceName: VirtualInterfaceName;
   vlan: VLAN;
@@ -509,7 +401,6 @@ export interface NewPublicVirtualInterface {
   tags?: TagList;
 }
 
-/** Information about a transit virtual interface. */
 export interface NewTransitVirtualInterface {
   virtualInterfaceName?: VirtualInterfaceName;
   vlan?: VLAN;
@@ -524,7 +415,6 @@ export interface NewTransitVirtualInterface {
   enableSiteLink?: EnableSiteLink;
 }
 
-/** Information about the associated gateway. */
 export interface AssociatedGateway {
   id?: GatewayIdentifier;
   type?: GatewayType;
@@ -532,7 +422,6 @@ export interface AssociatedGateway {
   region?: Region;
 }
 
-/** Information about a Direct Connect gateway. */
 export interface DirectConnectGateway {
   directConnectGatewayId?: DirectConnectGatewayId;
   directConnectGatewayName?: DirectConnectGatewayName;
@@ -541,11 +430,8 @@ export interface DirectConnectGateway {
   directConnectGatewayState?: DirectConnectGatewayState;
   stateChangeError?: StateChangeError;
 }
-
-/** List of Direct Connect gateways. */
 export type DirectConnectGatewayList = DirectConnectGateway[];
 
-/** Information about an association between a Direct Connect gateway and a gateway. */
 export interface DirectConnectGatewayAssociation {
   directConnectGatewayId?: DirectConnectGatewayId;
   directConnectGatewayOwnerAccount?: OwnerAccount;
@@ -558,11 +444,8 @@ export interface DirectConnectGatewayAssociation {
   virtualGatewayRegion?: VirtualGatewayRegion;
   virtualGatewayOwnerAccount?: OwnerAccount;
 }
-
-/** List of Direct Connect gateway associations. */
 export type DirectConnectGatewayAssociationList = DirectConnectGatewayAssociation[];
 
-/** Information about the proposal to attach a gateway to a Direct Connect gateway. */
 export interface DirectConnectGatewayAssociationProposal {
   proposalId?: DirectConnectGatewayAssociationProposalId;
   directConnectGatewayId?: DirectConnectGatewayId;
@@ -572,11 +455,8 @@ export interface DirectConnectGatewayAssociationProposal {
   existingAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
   requestedAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
 }
-
-/** List of Direct Connect gateway association proposals. */
 export type DirectConnectGatewayAssociationProposalList = DirectConnectGatewayAssociationProposal[];
 
-/** Information about an attachment between a Direct Connect gateway and a virtual interface. */
 export interface DirectConnectGatewayAttachment {
   directConnectGatewayId?: DirectConnectGatewayId;
   virtualInterfaceId?: VirtualInterfaceId;
@@ -586,11 +466,8 @@ export interface DirectConnectGatewayAttachment {
   attachmentType?: DirectConnectGatewayAttachmentType;
   stateChangeError?: StateChangeError;
 }
-
-/** List of Direct Connect gateway attachments. */
 export type DirectConnectGatewayAttachmentList = DirectConnectGatewayAttachment[];
 
-/** Information about a Direct Connect location. */
 export interface Location {
   locationCode?: LocationCode;
   locationName?: LocationName;
@@ -599,11 +476,8 @@ export interface Location {
   availableProviders?: ProviderName[];
   availableMacSecPortSpeeds?: PortSpeed[];
 }
-
-/** List of Direct Connect locations. */
 export type LocationList = Location[];
 
-/** Information about the virtual router. */
 export interface RouterType {
   vendor?: Vendor;
   platform?: Platform;
@@ -613,40 +487,29 @@ export interface RouterType {
   routerTypeIdentifier?: RouterTypeIdentifier;
 }
 
-/** Information about a Letter of Authorization - Connecting Facility Assignment. */
 export interface Loa {
   loaContent?: LoaContent;
   loaContentType?: LoaContentType;
 }
 
-/** The name and status of a customer agreement. */
 export interface CustomerAgreement {
   agreementName?: AgreementName;
   status?: Status;
 }
-
-/** List of customer agreements. */
 export type AgreementList = CustomerAgreement[];
 
-/** Information about a tag associated with a Direct Connect resource. */
 export interface ResourceTag {
   resourceArn?: ResourceArn;
   tags?: TagList;
 }
-
-/** List of resource tags. */
 export type ResourceTagList = ResourceTag[];
 
-/** Information about a virtual private gateway for a private virtual interface. */
 export interface VirtualGateway {
   virtualGatewayId?: VirtualGatewayId;
   virtualGatewayState?: VirtualGatewayState;
 }
-
-/** List of virtual private gateways. */
 export type VirtualGatewayList = VirtualGateway[];
 
-/** Information about the virtual interface failover test. */
 export interface VirtualInterfaceTestHistory {
   testId?: TestId;
   virtualInterfaceId?: VirtualInterfaceId;
@@ -657,11 +520,8 @@ export interface VirtualInterfaceTestHistory {
   startTime?: StartTime;
   endTime?: EndTime;
 }
-
-/** List of virtual interface failover tests. */
 export type VirtualInterfaceTestHistoryList = VirtualInterfaceTestHistory[];
 
-/** Information about a MACsec secret key associated with a connection. */
 export interface MacSecKeyListHolder {
   macSecKeys?: MacSecKeyList;
 }
@@ -669,17 +529,16 @@ export interface MacSecKeyListHolder {
 /** Empty body returned by operations whose OpenAPI response carries no payload. */
 export type EmptyResult = JsonObject;
 
+// Request and response payloads, one pair per OpenAPI operation.
 export interface AcceptDirectConnectGatewayAssociationProposalRequest extends JsonObject {
   directConnectGatewayId: DirectConnectGatewayId;
   proposalId: DirectConnectGatewayAssociationProposalId;
   associatedGatewayOwnerAccount: OwnerAccount;
   overrideAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
 }
-
 export interface AcceptDirectConnectGatewayAssociationProposalResult extends JsonObject {
   directConnectGatewayAssociation?: DirectConnectGatewayAssociation;
 }
-
 export interface AllocateConnectionOnInterconnectRequest extends JsonObject {
   bandwidth: Bandwidth;
   connectionName: ConnectionName;
@@ -687,7 +546,6 @@ export interface AllocateConnectionOnInterconnectRequest extends JsonObject {
   interconnectId: InterconnectId;
   vlan: VLAN;
 }
-
 export interface AllocateHostedConnectionRequest extends JsonObject {
   connectionId: ConnectionId;
   ownerAccount: OwnerAccount;
@@ -696,108 +554,86 @@ export interface AllocateHostedConnectionRequest extends JsonObject {
   vlan: VLAN;
   tags?: TagList;
 }
-
 export interface AllocatePrivateVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   ownerAccount: OwnerAccount;
   newPrivateVirtualInterfaceAllocation: NewPrivateVirtualInterfaceAllocation;
 }
-
 export interface AllocatePublicVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   ownerAccount: OwnerAccount;
   newPublicVirtualInterfaceAllocation: NewPublicVirtualInterfaceAllocation;
 }
-
 export interface AllocateTransitVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   ownerAccount: OwnerAccount;
   newTransitVirtualInterfaceAllocation: NewTransitVirtualInterfaceAllocation;
 }
-
 export interface AllocateTransitVirtualInterfaceResult extends JsonObject {
   virtualInterface?: VirtualInterface;
 }
-
 export interface AssociateConnectionWithLagRequest extends JsonObject {
   connectionId: ConnectionId;
   lagId: LagId;
 }
-
 export interface AssociateHostedConnectionRequest extends JsonObject {
   connectionId: ConnectionId;
   parentConnectionId: ConnectionId;
 }
-
 export interface AssociateMacSecKeyRequest extends JsonObject {
   connectionId: ConnectionId;
   secretARN?: SecretARN;
   ckn?: Ckn;
   cak?: Cak;
 }
-
 export interface AssociateMacSecKeyResponse extends JsonObject {
   connectionId?: ConnectionId;
   macSecKeys?: MacSecKeyList;
 }
-
 export interface AssociateVirtualInterfaceRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   connectionId: ConnectionId;
 }
-
 export interface ConfirmConnectionRequest extends JsonObject {
   connectionId: ConnectionId;
 }
-
 export interface ConfirmConnectionResponse extends JsonObject {
   connectionState?: ConnectionState;
 }
-
 export interface ConfirmCustomerAgreementRequest extends JsonObject {
   agreementName?: AgreementName;
 }
-
 export interface ConfirmCustomerAgreementResponse extends JsonObject {
   status?: Status;
 }
-
 export interface ConfirmPrivateVirtualInterfaceRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   virtualGatewayId?: VirtualGatewayId;
   directConnectGatewayId?: DirectConnectGatewayId;
 }
-
 export interface ConfirmPrivateVirtualInterfaceResponse extends JsonObject {
   virtualInterfaceState?: VirtualInterfaceState;
 }
-
 export interface ConfirmPublicVirtualInterfaceRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
 }
-
 export interface ConfirmPublicVirtualInterfaceResponse extends JsonObject {
   virtualInterfaceState?: VirtualInterfaceState;
 }
-
 export interface ConfirmTransitVirtualInterfaceRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   directConnectGatewayId: DirectConnectGatewayId;
 }
-
 export interface ConfirmTransitVirtualInterfaceResponse extends JsonObject {
   virtualInterfaceState?: VirtualInterfaceState;
 }
-
 export interface CreateBGPPeerRequest extends JsonObject {
   virtualInterfaceId?: VirtualInterfaceId;
   newBGPPeer?: NewBGPPeer;
 }
-
 export interface CreateBGPPeerResponse extends JsonObject {
   virtualInterface?: VirtualInterface;
 }
-
 export interface CreateConnectionRequest extends JsonObject {
   location: LocationCode;
   bandwidth: Bandwidth;
@@ -807,27 +643,22 @@ export interface CreateConnectionRequest extends JsonObject {
   providerName?: ProviderName;
   requestMACSec?: RequestMACSec;
 }
-
 export interface CreateDirectConnectGatewayRequest extends JsonObject {
   directConnectGatewayName: DirectConnectGatewayName;
   amazonSideAsn?: LongAsn;
 }
-
 export interface CreateDirectConnectGatewayResult extends JsonObject {
   directConnectGateway?: DirectConnectGateway;
 }
-
 export interface CreateDirectConnectGatewayAssociationRequest extends JsonObject {
   directConnectGatewayId: DirectConnectGatewayId;
   gatewayId?: GatewayIdToAssociate;
   addAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
   virtualGatewayId?: VirtualGatewayId;
 }
-
 export interface CreateDirectConnectGatewayAssociationResult extends JsonObject {
   directConnectGatewayAssociation?: DirectConnectGatewayAssociation;
 }
-
 export interface CreateDirectConnectGatewayAssociationProposalRequest extends JsonObject {
   directConnectGatewayId: DirectConnectGatewayId;
   directConnectGatewayOwnerAccount: OwnerAccount;
@@ -835,11 +666,9 @@ export interface CreateDirectConnectGatewayAssociationProposalRequest extends Js
   addAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
   removeAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
 }
-
 export interface CreateDirectConnectGatewayAssociationProposalResult extends JsonObject {
   directConnectGatewayAssociationProposal?: DirectConnectGatewayAssociationProposal;
 }
-
 export interface CreateInterconnectRequest extends JsonObject {
   interconnectName: InterconnectName;
   bandwidth: Bandwidth;
@@ -848,7 +677,6 @@ export interface CreateInterconnectRequest extends JsonObject {
   tags?: TagList;
   providerName?: ProviderName;
 }
-
 export interface CreateLagRequest extends JsonObject {
   numberOfConnections: Count;
   location: LocationCode;
@@ -860,114 +688,89 @@ export interface CreateLagRequest extends JsonObject {
   providerName?: ProviderName;
   requestMACSec?: RequestMACSec;
 }
-
 export interface CreatePrivateVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   newPrivateVirtualInterface: NewPrivateVirtualInterface;
 }
-
 export interface CreatePublicVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   newPublicVirtualInterface: NewPublicVirtualInterface;
 }
-
 export interface CreateTransitVirtualInterfaceRequest extends JsonObject {
   connectionId: ConnectionId;
   newTransitVirtualInterface: NewTransitVirtualInterface;
 }
-
 export interface CreateTransitVirtualInterfaceResult extends JsonObject {
   virtualInterface?: VirtualInterface;
 }
-
 export interface DeleteBGPPeerRequest extends JsonObject {
   virtualInterfaceId?: VirtualInterfaceId;
   asn?: ASN;
   customerAddress?: CustomerAddress;
   bgpPeerId?: BGPPeerId;
 }
-
 export interface DeleteBGPPeerResponse extends JsonObject {
   virtualInterface?: VirtualInterface;
 }
-
 export interface DeleteConnectionRequest extends JsonObject {
   connectionId: ConnectionId;
 }
-
 export interface DeleteDirectConnectGatewayRequest extends JsonObject {
   directConnectGatewayId: DirectConnectGatewayId;
 }
-
 export interface DeleteDirectConnectGatewayResult extends JsonObject {
   directConnectGateway?: DirectConnectGateway;
 }
-
 export interface DeleteDirectConnectGatewayAssociationRequest extends JsonObject {
   associationId?: DirectConnectGatewayAssociationId;
   directConnectGatewayId?: DirectConnectGatewayId;
   virtualGatewayId?: VirtualGatewayId;
 }
-
 export interface DeleteDirectConnectGatewayAssociationResult extends JsonObject {
   directConnectGatewayAssociation?: DirectConnectGatewayAssociation;
 }
-
 export interface DeleteDirectConnectGatewayAssociationProposalRequest extends JsonObject {
   proposalId: DirectConnectGatewayAssociationProposalId;
 }
-
 export interface DeleteDirectConnectGatewayAssociationProposalResult extends JsonObject {
   directConnectGatewayAssociationProposal?: DirectConnectGatewayAssociationProposal;
 }
-
 export interface DeleteInterconnectRequest extends JsonObject {
   interconnectId: InterconnectId;
 }
-
 export interface DeleteInterconnectResponse extends JsonObject {
   interconnectState?: InterconnectState;
 }
-
 export interface DeleteLagRequest extends JsonObject {
   lagId: LagId;
 }
-
 export interface DeleteVirtualInterfaceRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
 }
-
 export interface DeleteVirtualInterfaceResponse extends JsonObject {
   virtualInterfaceState?: VirtualInterfaceState;
 }
-
 export interface DescribeConnectionLoaRequest extends JsonObject {
   connectionId: ConnectionId;
   providerName?: ProviderName;
   loaContentType?: LoaContentType;
 }
-
 export interface DescribeConnectionLoaResponse extends JsonObject {
   loa?: Loa;
 }
-
 export interface DescribeConnectionsRequest extends JsonObject {
   connectionId?: ConnectionId;
 }
-
 export interface Connections extends JsonObject {
   connections?: ConnectionList;
 }
-
 export interface DescribeConnectionsOnInterconnectRequest extends JsonObject {
   interconnectId: InterconnectId;
 }
-
 export interface DescribeCustomerMetadataResponse extends JsonObject {
   agreements?: AgreementList;
   nniPartnerType?: NniPartnerType;
 }
-
 export interface DescribeDirectConnectGatewayAssociationProposalsRequest extends JsonObject {
   directConnectGatewayId?: DirectConnectGatewayId;
   proposalId?: DirectConnectGatewayAssociationProposalId;
@@ -975,12 +778,10 @@ export interface DescribeDirectConnectGatewayAssociationProposalsRequest extends
   maxResults?: MaxResultSetSize;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewayAssociationProposalsResult extends JsonObject {
   directConnectGatewayAssociationProposals?: DirectConnectGatewayAssociationProposalList;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewayAssociationsRequest extends JsonObject {
   associationId?: DirectConnectGatewayAssociationId;
   associatedGatewayId?: AssociatedGatewayId;
@@ -989,123 +790,98 @@ export interface DescribeDirectConnectGatewayAssociationsRequest extends JsonObj
   nextToken?: PaginationToken;
   virtualGatewayId?: VirtualGatewayId;
 }
-
 export interface DescribeDirectConnectGatewayAssociationsResult extends JsonObject {
   directConnectGatewayAssociations?: DirectConnectGatewayAssociationList;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewayAttachmentsRequest extends JsonObject {
   directConnectGatewayId?: DirectConnectGatewayId;
   virtualInterfaceId?: VirtualInterfaceId;
   maxResults?: MaxResultSetSize;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewayAttachmentsResult extends JsonObject {
   directConnectGatewayAttachments?: DirectConnectGatewayAttachmentList;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewaysRequest extends JsonObject {
   directConnectGatewayId?: DirectConnectGatewayId;
   maxResults?: MaxResultSetSize;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeDirectConnectGatewaysResult extends JsonObject {
   directConnectGateways?: DirectConnectGatewayList;
   nextToken?: PaginationToken;
 }
-
 export interface DescribeHostedConnectionsRequest extends JsonObject {
   connectionId: ConnectionId;
 }
-
 export interface DescribeInterconnectLoaRequest extends JsonObject {
   interconnectId: InterconnectId;
   providerName?: ProviderName;
   loaContentType?: LoaContentType;
 }
-
 export interface DescribeInterconnectLoaResponse extends JsonObject {
   loa?: Loa;
 }
-
 export interface DescribeInterconnectsRequest extends JsonObject {
   interconnectId?: InterconnectId;
 }
-
 export interface Interconnects extends JsonObject {
   interconnects?: InterconnectList;
 }
-
 export interface DescribeLagsRequest extends JsonObject {
   lagId?: LagId;
 }
-
 export interface Lags extends JsonObject {
   lags?: LagList;
 }
-
 export interface DescribeLoaRequest extends JsonObject {
   connectionId: ConnectionId;
   providerName?: ProviderName;
   loaContentType?: LoaContentType;
 }
-
 export interface DescribeLocationsResult extends JsonObject {
   locations?: LocationList;
 }
-
 export interface DescribeRouterConfigurationRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   routerTypeIdentifier?: RouterTypeIdentifier;
 }
-
 export interface DescribeRouterConfigurationResponse extends JsonObject {
   customerRouterConfig?: RouterConfig;
   router?: RouterType;
   virtualInterfaceId?: VirtualInterfaceId;
   virtualInterfaceName?: VirtualInterfaceName;
 }
-
 export interface DescribeTagsRequest extends JsonObject {
   resourceArns: ResourceArn[];
 }
-
 export interface DescribeTagsResponse extends JsonObject {
   resourceTags?: ResourceTagList;
 }
-
 export interface DescribeVirtualGatewaysResult extends JsonObject {
   virtualGateways?: VirtualGatewayList;
 }
-
 export interface DescribeVirtualInterfacesRequest extends JsonObject {
   connectionId?: ConnectionId;
   virtualInterfaceId?: VirtualInterfaceId;
 }
-
 export interface VirtualInterfaces extends JsonObject {
   virtualInterfaces?: VirtualInterfaceList;
 }
-
 export interface DisassociateConnectionFromLagRequest extends JsonObject {
   connectionId: ConnectionId;
   lagId: LagId;
 }
-
 export interface DisassociateMacSecKeyRequest extends JsonObject {
   connectionId: ConnectionId;
   secretARN: SecretARN;
 }
-
 export interface DisassociateMacSecKeyResponse extends JsonObject {
   connectionId?: ConnectionId;
   macSecKeys?: MacSecKeyList;
 }
-
 export interface ListVirtualInterfaceTestHistoryRequest extends JsonObject {
   testId?: TestId;
   virtualInterfaceId?: VirtualInterfaceId;
@@ -1114,76 +890,60 @@ export interface ListVirtualInterfaceTestHistoryRequest extends JsonObject {
   maxResults?: MaxResultSetSize;
   nextToken?: PaginationToken;
 }
-
 export interface ListVirtualInterfaceTestHistoryResponse extends JsonObject {
   virtualInterfaceTestHistory?: VirtualInterfaceTestHistoryList;
   nextToken?: PaginationToken;
 }
-
 export interface StartBgpFailoverTestRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   bgpPeers?: BGPPeerIdList;
   testDurationInMinutes?: TestDuration;
 }
-
 export interface StartBgpFailoverTestResponse extends JsonObject {
   virtualInterfaceTest?: VirtualInterfaceTestHistory;
 }
-
 export interface StopBgpFailoverTestRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
 }
-
 export interface StopBgpFailoverTestResponse extends JsonObject {
   virtualInterfaceTest?: VirtualInterfaceTestHistory;
 }
-
 export interface TagResourceRequest extends JsonObject {
   resourceArn: ResourceArn;
   tags: TagList;
 }
-
 export interface TagResourceResponse extends JsonObject {}
-
 export interface UntagResourceRequest extends JsonObject {
   resourceArn: ResourceArn;
   tagKeys: TagKey[];
 }
-
 export interface UntagResourceResponse extends JsonObject {}
-
 export interface UpdateConnectionRequest extends JsonObject {
   connectionId: ConnectionId;
   connectionName?: ConnectionName;
   encryptionMode?: string;
 }
-
 export interface UpdateDirectConnectGatewayRequest extends JsonObject {
   directConnectGatewayId: DirectConnectGatewayId;
   newDirectConnectGatewayName: DirectConnectGatewayName;
 }
-
 export interface UpdateDirectConnectGatewayResponse extends JsonObject {
   directConnectGateway?: DirectConnectGateway;
 }
-
 export interface UpdateDirectConnectGatewayAssociationRequest extends JsonObject {
   associationId?: DirectConnectGatewayAssociationId;
   addAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
   removeAllowedPrefixesToDirectConnectGateway?: RouteFilterPrefixList;
 }
-
 export interface UpdateDirectConnectGatewayAssociationResult extends JsonObject {
   directConnectGatewayAssociation?: DirectConnectGatewayAssociation;
 }
-
 export interface UpdateLagRequest extends JsonObject {
   lagId: LagId;
   lagName?: LagName;
   minimumLinks?: Count;
   encryptionMode?: string;
 }
-
 export interface UpdateVirtualInterfaceAttributesRequest extends JsonObject {
   virtualInterfaceId: VirtualInterfaceId;
   mtu?: MTU;
@@ -1290,25 +1050,114 @@ function errorCode(body: unknown): string | undefined {
   return undefined;
 }
 
+const MAX_BACKOFF_MS = 2_000;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/** True when the signal exists and has fired. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Abortable sleep used between retries so a cancelled request stops at once. */
+function sleepOrAbort(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) {
+    return sleep(ms);
   }
-  return baseDelayMs * (attempt + 1);
+  if (isAborted(signal)) {
+    return Promise.reject(new Error("Request aborted during retry backoff"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted during retry backoff"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** Seconds from a `Retry-After` header, accepting only delay-seconds values. */
+function parseRetryAfter(header: string | null): number | undefined {
+  if (header === null) {
+    return undefined;
+  }
+  const trimmed = header.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return undefined;
+  }
+  const seconds = Number(trimmed);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined;
+}
+
+function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const seconds = parseRetryAfter(retryAfter);
+  if (seconds !== undefined) {
+    return Math.min(seconds * 1000, MAX_BACKOFF_MS);
+  }
+  return Math.min(baseDelayMs * 2 ** attempt, MAX_BACKOFF_MS);
+}
+
+/**
+ * Single-flight wrapper around a {@link TokenProvider}.
+ *
+ * Concurrent callers share one in-flight refresh: a second call while a
+ * refresh is running receives the same promise instead of starting another.
+ * A rejected refresh clears the slot so the next caller retries cleanly.
+ */
+export class TokenRefresher {
+  private readonly provider: TokenProvider;
+  private inflight: Promise<string> | null = null;
+  private cached: string | null = null;
+  private started = 0;
+
+  constructor(provider: TokenProvider) {
+    this.provider = provider;
+  }
+
+  /** Number of refreshes actually started so far. */
+  get refreshes(): number {
+    return this.started;
+  }
+
+  /** Returns the cached token or awaits the single in-flight refresh. */
+  async get(): Promise<string> {
+    if (this.cached !== null) {
+      return this.cached;
+    }
+    if (this.inflight === null) {
+      this.started += 1;
+      this.inflight = this.provider()
+        .then((token) => {
+          this.cached = token;
+          return token;
+        })
+        .finally(() => {
+          this.inflight = null;
+        });
+    }
+    return this.inflight;
+  }
+
+  /** Drops the cached token so the next caller refreshes again. */
+  invalidate(): void {
+    this.cached = null;
+  }
 }
 
 /**
  * Client for AWS Direct Connect.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, credential
+ * refresh) live in one place so each endpoint method stays a thin, typed
+ * wrapper.
  */
 export class DirectConnectClient {
   private readonly baseUrl: string;
@@ -1317,6 +1166,7 @@ export class DirectConnectClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokens: TokenRefresher | null;
 
   constructor(config: DirectConnectClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -1333,6 +1183,8 @@ export class DirectConnectClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokens =
+      config.tokenProvider === undefined ? null : new TokenRefresher(config.tokenProvider);
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -1356,6 +1208,9 @@ export class DirectConnectClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(external)) {
+        throw new Error(`Request for ${operationId} aborted`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -1368,6 +1223,9 @@ export class DirectConnectClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
+        if (this.tokens !== null) {
+          headers.set("Authorization", await this.tokens.get());
+        }
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
           headers.set(key, value);
         }
@@ -1377,16 +1235,19 @@ export class DirectConnectClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const text = await response.text();
+        if (response.ok && (response.status === 204 || text.trim().length === 0)) {
+          return {} as T;
+        }
+        const parsed = parseBody(text);
         if (response.ok) {
           return parsed as T;
         }
-        if (
-          external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries
-        ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (response.status === 401 && this.tokens !== null) {
+          this.tokens.invalidate();
+        }
+        if (!isAborted(external) && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          await sleepOrAbort(backoffMs(attempt, 50, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new DirectConnectApiError(
@@ -1397,11 +1258,11 @@ export class DirectConnectClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof DirectConnectApiError || external?.aborted === true) {
+        if (error instanceof DirectConnectApiError || isAborted(external)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleepOrAbort(backoffMs(attempt, 50, null), external);
           continue;
         }
         throw error;
@@ -1514,11 +1375,7 @@ export class DirectConnectClient {
     body: ConfirmCustomerAgreementRequest,
     options?: RequestOptions
   ): Promise<ConfirmCustomerAgreementResponse> {
-    return this.invoke<ConfirmCustomerAgreementResponse>(
-      "ConfirmCustomerAgreement",
-      body,
-      options
-    );
+    return this.invoke<ConfirmCustomerAgreementResponse>("ConfirmCustomerAgreement", body, options);
   }
 
   /** Accepts ownership of a private virtual interface created by another account. */
@@ -1742,9 +1599,7 @@ export class DirectConnectClient {
   }
 
   /** Lists customer agreements with their signed status and partner type. */
-  describeCustomerMetadata(
-    options?: RequestOptions
-  ): Promise<DescribeCustomerMetadataResponse> {
+  describeCustomerMetadata(options?: RequestOptions): Promise<DescribeCustomerMetadataResponse> {
     return this.invoke<DescribeCustomerMetadataResponse>(
       "DescribeCustomerMetadata",
       undefined,
@@ -1852,10 +1707,7 @@ export class DirectConnectClient {
   }
 
   /** Describes the tags associated with the specified resources. */
-  describeTags(
-    body: DescribeTagsRequest,
-    options?: RequestOptions
-  ): Promise<DescribeTagsResponse> {
+  describeTags(body: DescribeTagsRequest, options?: RequestOptions): Promise<DescribeTagsResponse> {
     return this.invoke<DescribeTagsResponse>("DescribeTags", body, options);
   }
 
@@ -1917,10 +1769,7 @@ export class DirectConnectClient {
   }
 
   /** Adds the specified tags to the specified Direct Connect resource. */
-  tagResource(
-    body: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<TagResourceResponse> {
+  tagResource(body: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse> {
     return this.invoke<TagResourceResponse>("TagResource", body, options);
   }
 

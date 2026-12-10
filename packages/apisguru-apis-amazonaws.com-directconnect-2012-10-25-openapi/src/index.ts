@@ -6,6 +6,7 @@ export {
   OPERATION_IDS,
   SDK_ENDPOINTS,
   SERVICE_TARGET_PREFIX,
+  TokenRefresher,
   createClient,
 } from "./client";
 
@@ -130,6 +131,7 @@ export type {
   TagValue,
   TestDuration,
   TestId,
+  TokenProvider,
   VLAN,
   Vendor,
   VirtualGateway,
