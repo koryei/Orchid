@@ -1,0 +1,10 @@
+Test suite notes for @orchid/apisguru-apis-hackathonwatch.com-0.1-openapi
+
+sdk.test.ts covers, against an in-memory mock fetch implementation:
+- the SDK_ENDPOINTS manifest (100% parity with the OpenAPI document),
+- every SDK method: getComingHackathons, getHackathon, getSwaggerDoc, getSwaggerDocByName,
+- URL building, path-traversal rejection, protocol/origin guards, CRLF header rejection,
+- 429 / 503 retry behaviour, non-retryable 4xx, malformed JSON, caller abort signals,
+- the MCP_TOOLS catalogue (one strict-Zod tool per endpoint) and its executable handlers.
+
+All HTTP responses are mocked inline; the suite never touches the network.
