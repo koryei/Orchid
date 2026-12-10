@@ -1,0 +1,5 @@
+{
+  "note": "Applied test fix: pagination query is asserted via URL.search and URL.hash instead of a single string, because RFC 3986 places the query before the fragment.",
+  "file": "test/sdk.test.ts",
+  "applied": true
+}
