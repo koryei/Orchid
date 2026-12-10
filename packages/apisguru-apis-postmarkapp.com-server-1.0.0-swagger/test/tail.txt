@@ -1,0 +1,11 @@
+Test layout for apisguru-apis-postmarkapp.com-server-1.0.0-swagger
+
+sdk.test.ts     Full suite for the SDK and MCP server:
+                - SDK_ENDPOINTS covers all 43 OpenAPI operations (unique keys)
+                - OrchidClient request building, query/path encoding, JSON bodies,
+                  server-token header, retry on 429/503, no retry on 4xx,
+                  malformed JSON, caller abort, CRLF header injection
+                - MCP_TOOLS parity with SDK_ENDPOINTS, strict Zod schemas,
+                  executable handlers and error envelopes
+origin.test.ts  Focused URL guard cases: protocol validation, same-origin
+                enforcement, query serialisation and path-segment encoding.
