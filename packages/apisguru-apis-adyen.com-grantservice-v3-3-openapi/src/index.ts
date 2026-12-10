@@ -1,0 +1,33 @@
+export {
+  DEFAULT_BASE_URL,
+  GrantServiceClient,
+  GrantServiceError,
+  SDK_ENDPOINTS,
+  createClient,
+  type Amount,
+  type CapitalBalance,
+  type CapitalGrant,
+  type CapitalGrantInfo,
+  type CapitalGrants,
+  type Counterparty,
+  type Fee,
+  type InvalidField,
+  type JSONObject,
+  type JSONPath,
+  type Repayment,
+  type RepaymentTerm,
+  type RestServiceError,
+  type SDKConfig,
+  type SDKEndpoint,
+  type ThresholdRepayment,
+} from "./client";
+
+export {
+  MCP_TOOLS,
+  createMcpTools,
+  findTool,
+  getGrantByIdInput,
+  getGrantsInput,
+  postGrantsInput,
+  type MCPTool,
+} from "./mcp";
