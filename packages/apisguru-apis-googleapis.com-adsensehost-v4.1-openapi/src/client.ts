@@ -1,9 +1,13 @@
 /**
  * Zero-dependency TypeScript SDK for the Google AdSense Host API (v4.1).
  *
- * Only Web Standards are used (`fetch`, `URL`, `Headers`, `AbortController`),
- * so the same code runs in browsers, Bun, Deno and Node 18+ without polyfills.
+ * Only Web Standards are used (`fetch`, `Headers`, `AbortController`), so the
+ * same code runs in browsers, Bun, Deno and Node 18+ without polyfills.
  */
+import { defaultHeaderList, mergeHeaders, type HeaderMap } from "./head.js";
+import { buildUrl, isPathParam, pathParamNames, type PathParams } from "./url.js";
+
+export { buildUrl } from "./url.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
@@ -321,7 +325,7 @@ export interface AssociationsessionsVerifyParams extends CommonParams {
 }
 
 export interface RequestOptions {
-  readonly headers?: { readonly [key: string]: string };
+  readonly headers?: HeaderMap;
   readonly signal?: AbortSignal;
 }
 
@@ -330,7 +334,7 @@ export interface ClientConfig {
   readonly apiKey?: string;
   readonly token?: string;
   readonly fetch?: FetchLike;
-  readonly headers?: { readonly [key: string]: string };
+  readonly headers?: HeaderMap;
   readonly timeoutMs?: number;
   readonly maxRetries?: number;
   readonly baseDelayMs?: number;
@@ -350,65 +354,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://www.googleapis.com/adsensehost/v4.1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
-const PATH_PARAM = /\{([^}]+)\}/g;
-
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe characters in header ${name}`);
-  }
-  return value;
-}
-
-function encodePathSegment(value: string): string {
-  if (
-    value.length === 0 ||
-    value.includes("..") ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    UNSAFE_CHARS.test(value)
-  ) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
-
-function applyQuery(url: URL, query?: object): void {
-  if (!query) return;
-  for (const [key, value] of Object.entries(query)) {
-    if (value === undefined || value === null) continue;
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      url.searchParams.set(key, String(value));
-    } else if (Array.isArray(value)) {
-      for (const item of value) url.searchParams.append(key, String(item));
-    }
-  }
-}
-
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams?: { readonly [key: string]: string },
-  query?: object
-): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
-  const resolved = pathTemplate.replace(PATH_PARAM, (_match, rawKey: string) => {
-    const value = pathParams?.[rawKey];
-    if (value === undefined) throw new Error(`Missing path parameter: ${rawKey}`);
-    return encodePathSegment(value);
-  });
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  applyQuery(url, query);
-  return url;
-}
 
 function parseBody(text: string): unknown {
   if (text.length === 0) return undefined;
@@ -455,7 +400,7 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 export class AdsenseHostClient {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
-  private readonly defaultHeaders: { readonly [key: string]: string };
+  private readonly defaultHeaders: HeaderMap;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -466,14 +411,7 @@ export class AdsenseHostClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
-
-    const headers: { [key: string]: string } = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
-    }
-    if (config.apiKey) headers["X-Goog-Api-Key"] = assertSafeHeader("X-Goog-Api-Key", config.apiKey);
-    if (config.token) headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.token)}`;
-    this.defaultHeaders = headers;
+    this.defaultHeaders = defaultHeaderList(config);
   }
 
   private async send(
@@ -483,32 +421,30 @@ export class AdsenseHostClient {
     body?: unknown,
     options?: RequestOptions
   ): Promise<unknown> {
-    const entries = Object.entries(params ?? {});
+    const record = (params ?? {}) as { readonly [key: string]: unknown };
+    const names = pathParamNames(pathTemplate);
     const pathParams: { [key: string]: string } = {};
-    for (const match of pathTemplate.matchAll(PATH_PARAM)) {
-      const name = match[1];
-      if (name === undefined) continue;
-      const found = entries.find(([key]) => key === name);
-      const value = found?.[1];
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i] as string;
+      const value = record[name];
       if (value === undefined || value === null || Array.isArray(value)) {
         throw new Error(`Missing path parameter: ${name}`);
       }
       pathParams[name] = String(value);
     }
-    const query: { [key: string]: unknown } = {};
-    for (const [key, value] of entries) {
-      if (key in pathParams) continue;
+    let query: { [key: string]: unknown } | undefined;
+    for (const key in record) {
+      if (isPathParam(pathTemplate, key)) continue;
+      const value = record[key];
       if (value === undefined || value === null) continue;
+      query ??= {};
       query[key] = value;
     }
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, query);
+    const href = buildUrl(this.baseUrl, pathTemplate, pathParams as PathParams, query);
 
     let attempt = 0;
     for (;;) {
-      const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
-      }
+      const headers = mergeHeaders(this.defaultHeaders, options?.headers);
       let payload: string | undefined;
       if (body !== undefined) {
         headers.set("Content-Type", "application/json");
@@ -521,7 +457,7 @@ export class AdsenseHostClient {
         else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
       }
       try {
-        const response = await this.fetchImpl(url.toString(), {
+        const response = await this.fetchImpl(href, {
           method,
           headers,
           body: payload,
