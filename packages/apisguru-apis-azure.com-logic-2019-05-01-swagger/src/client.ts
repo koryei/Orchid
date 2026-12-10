@@ -1,8 +1,6 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Logic Apps management API
- * (`apisguru-apis-azure.com-logic-2019-05-01-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Zero-dependency TypeScript SDK for the Azure Logic Apps management API.
+ * Pure Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,127 +10,145 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-interface EndpointTuple {
-  readonly operationId: string;
-  readonly method: string;
-  readonly path: string;
-}
+const S = "/subscriptions/{subscriptionId}";
+const G = "/resourceGroups/{resourceGroupName}";
+const L = "/providers/Microsoft.Logic";
+const P = S + L;
+const B = S + G + L;
+const I = B + "/integrationAccounts/{integrationAccountName}";
+const W = B + "/workflows/{workflowName}";
+const R = W + "/runs/{runName}";
+const A = R + "/actions/{actionName}";
+const T = W + "/triggers/{triggerName}";
+const E0 = S + "/resourceGroups/{resourceGroup}" + L + "/integrationServiceEnvironments";
+const E = E0 + "/{integrationServiceEnvironmentName}";
+const AG = I + "/agreements/{agreementName}";
+const AS = I + "/assemblies/{assemblyArtifactName}";
+const BC = I + "/batchConfigurations/{batchConfigurationName}";
+const CE = I + "/certificates/{certificateName}";
+const MA = I + "/maps/{mapName}";
+const PA = I + "/partners/{partnerName}";
+const SC = I + "/schemas/{schemaName}";
+const SE = I + "/sessions/{sessionName}";
+const RE = A + "/repetitions/{repetitionName}";
+const RH = A + "/requestHistories/{requestHistoryName}";
+const MP = E + "/managedApis/{apiName}";
 
-const ENDPOINTS: readonly EndpointTuple[] = [
-  { operationId: "Operations_List", method: "GET", path: "/providers/Microsoft.Logic/operations" },
-  { operationId: "IntegrationAccounts_ListBySubscription", method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Logic/integrationAccounts" },
-  { operationId: "IntegrationServiceEnvironments_ListBySubscription", method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Logic/integrationServiceEnvironments" },
-  { operationId: "Workflows_ListBySubscription", method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.Logic/workflows" },
-  { operationId: "IntegrationAccounts_ListByResourceGroup", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts" },
-  { operationId: "IntegrationAccounts_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}" },
-  { operationId: "IntegrationAccounts_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}" },
-  { operationId: "IntegrationAccounts_Update", method: "PATCH", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}" },
-  { operationId: "IntegrationAccounts_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}" },
-  { operationId: "IntegrationAccountAgreements_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/agreements" },
-  { operationId: "IntegrationAccountAgreements_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/agreements/{agreementName}" },
-  { operationId: "IntegrationAccountAgreements_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/agreements/{agreementName}" },
-  { operationId: "IntegrationAccountAgreements_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/agreements/{agreementName}" },
-  { operationId: "IntegrationAccountAgreements_ListContentCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/agreements/{agreementName}/listContentCallbackUrl" },
-  { operationId: "IntegrationAccountAssemblies_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/assemblies" },
-  { operationId: "IntegrationAccountAssemblies_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/assemblies/{assemblyArtifactName}" },
-  { operationId: "IntegrationAccountAssemblies_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/assemblies/{assemblyArtifactName}" },
-  { operationId: "IntegrationAccountAssemblies_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/assemblies/{assemblyArtifactName}" },
-  { operationId: "IntegrationAccountAssemblies_ListContentCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/assemblies/{assemblyArtifactName}/listContentCallbackUrl" },
-  { operationId: "IntegrationAccountBatchConfigurations_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/batchConfigurations" },
-  { operationId: "IntegrationAccountBatchConfigurations_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/batchConfigurations/{batchConfigurationName}" },
-  { operationId: "IntegrationAccountBatchConfigurations_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/batchConfigurations/{batchConfigurationName}" },
-  { operationId: "IntegrationAccountBatchConfigurations_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/batchConfigurations/{batchConfigurationName}" },
-  { operationId: "IntegrationAccountCertificates_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/certificates" },
-  { operationId: "IntegrationAccountCertificates_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/certificates/{certificateName}" },
-  { operationId: "IntegrationAccountCertificates_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/certificates/{certificateName}" },
-  { operationId: "IntegrationAccountCertificates_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/certificates/{certificateName}" },
-  { operationId: "IntegrationAccounts_ListCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/listCallbackUrl" },
-  { operationId: "IntegrationAccounts_ListKeyVaultKeys", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/listKeyVaultKeys" },
-  { operationId: "IntegrationAccounts_LogTrackingEvents", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/logTrackingEvents" },
-  { operationId: "IntegrationAccountMaps_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/maps" },
-  { operationId: "IntegrationAccountMaps_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/maps/{mapName}" },
-  { operationId: "IntegrationAccountMaps_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/maps/{mapName}" },
-  { operationId: "IntegrationAccountMaps_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/maps/{mapName}" },
-  { operationId: "IntegrationAccountMaps_ListContentCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/maps/{mapName}/listContentCallbackUrl" },
-  { operationId: "IntegrationAccountPartners_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/partners" },
-  { operationId: "IntegrationAccountPartners_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/partners/{partnerName}" },
-  { operationId: "IntegrationAccountPartners_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/partners/{partnerName}" },
-  { operationId: "IntegrationAccountPartners_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/partners/{partnerName}" },
-  { operationId: "IntegrationAccountPartners_ListContentCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/partners/{partnerName}/listContentCallbackUrl" },
-  { operationId: "IntegrationAccounts_RegenerateAccessKey", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/regenerateAccessKey" },
-  { operationId: "IntegrationAccountSchemas_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/schemas" },
-  { operationId: "IntegrationAccountSchemas_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/schemas/{schemaName}" },
-  { operationId: "IntegrationAccountSchemas_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/schemas/{schemaName}" },
-  { operationId: "IntegrationAccountSchemas_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/schemas/{schemaName}" },
-  { operationId: "IntegrationAccountSchemas_ListContentCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/schemas/{schemaName}/listContentCallbackUrl" },
-  { operationId: "IntegrationAccountSessions_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/sessions" },
-  { operationId: "IntegrationAccountSessions_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/sessions/{sessionName}" },
-  { operationId: "IntegrationAccountSessions_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/sessions/{sessionName}" },
-  { operationId: "IntegrationAccountSessions_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/integrationAccounts/{integrationAccountName}/sessions/{sessionName}" },
-  { operationId: "Workflows_ValidateByLocation", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/locations/{location}/workflows/{workflowName}/validate" },
-  { operationId: "Workflows_ListByResourceGroup", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows" },
-  { operationId: "Workflows_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}" },
-  { operationId: "Workflows_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}" },
-  { operationId: "Workflows_Update", method: "PATCH", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}" },
-  { operationId: "Workflows_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}" },
-  { operationId: "Workflows_Disable", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/disable" },
-  { operationId: "Workflows_Enable", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/enable" },
-  { operationId: "Workflows_GenerateUpgradedDefinition", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/generateUpgradedDefinition" },
-  { operationId: "Workflows_ListCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/listCallbackUrl" },
-  { operationId: "Workflows_ListSwagger", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/listSwagger" },
-  { operationId: "Workflows_Move", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/move" },
-  { operationId: "Workflows_RegenerateAccessKey", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/regenerateAccessKey" },
-  { operationId: "WorkflowRuns_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs" },
-  { operationId: "WorkflowRuns_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}" },
-  { operationId: "WorkflowRunActions_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions" },
-  { operationId: "WorkflowRunActions_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}" },
-  { operationId: "WorkflowRunActions_ListExpressionTraces", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/listExpressionTraces" },
-  { operationId: "WorkflowRunActionRepetitions_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/repetitions" },
-  { operationId: "WorkflowRunActionRepetitions_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/repetitions/{repetitionName}" },
-  { operationId: "WorkflowRunActionRepetitions_ListExpressionTraces", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/repetitions/{repetitionName}/listExpressionTraces" },
-  { operationId: "WorkflowRunActionRepetitionsRequestHistories_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/repetitions/{repetitionName}/requestHistories" },
-  { operationId: "WorkflowRunActionRepetitionsRequestHistories_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/repetitions/{repetitionName}/requestHistories/{requestHistoryName}" },
-  { operationId: "WorkflowRunActionRequestHistories_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/requestHistories" },
-  { operationId: "WorkflowRunActionRequestHistories_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/requestHistories/{requestHistoryName}" },
-  { operationId: "WorkflowRunActionScopeRepetitions_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/scopeRepetitions" },
-  { operationId: "WorkflowRunActionScopeRepetitions_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/actions/{actionName}/scopeRepetitions/{repetitionName}" },
-  { operationId: "WorkflowRuns_Cancel", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/cancel" },
-  { operationId: "WorkflowRunOperations_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/operations/{operationId}" },
-  { operationId: "WorkflowTriggers_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers" },
-  { operationId: "WorkflowTriggers_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}" },
-  { operationId: "WorkflowTriggerHistories_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/histories" },
-  { operationId: "WorkflowTriggerHistories_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/histories/{historyName}" },
-  { operationId: "WorkflowTriggerHistories_Resubmit", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/histories/{historyName}/resubmit" },
-  { operationId: "WorkflowTriggers_ListCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/listCallbackUrl" },
-  { operationId: "WorkflowTriggers_Reset", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/reset" },
-  { operationId: "WorkflowTriggers_Run", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/run" },
-  { operationId: "WorkflowTriggers_GetSchemaJson", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/schemas/json" },
-  { operationId: "WorkflowTriggers_SetState", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/setState" },
-  { operationId: "Workflows_ValidateByResourceGroup", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/validate" },
-  { operationId: "WorkflowVersions_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/versions" },
-  { operationId: "WorkflowVersions_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/versions/{versionId}" },
-  { operationId: "WorkflowVersionTriggers_ListCallbackUrl", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/versions/{versionId}/triggers/{triggerName}/listCallbackUrl" },
-  { operationId: "IntegrationServiceEnvironments_ListByResourceGroup", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments" },
-  { operationId: "IntegrationServiceEnvironments_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}" },
-  { operationId: "IntegrationServiceEnvironments_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}" },
-  { operationId: "IntegrationServiceEnvironments_Update", method: "PATCH", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}" },
-  { operationId: "IntegrationServiceEnvironments_CreateOrUpdate", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}" },
-  { operationId: "IntegrationServiceEnvironmentNetworkHealth_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/health/network" },
-  { operationId: "IntegrationServiceEnvironmentManagedApis_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/managedApis" },
-  { operationId: "IntegrationServiceEnvironmentManagedApis_Delete", method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/managedApis/{apiName}" },
-  { operationId: "IntegrationServiceEnvironmentManagedApis_Get", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/managedApis/{apiName}" },
-  { operationId: "IntegrationServiceEnvironmentManagedApis_Put", method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/managedApis/{apiName}" },
-  { operationId: "IntegrationServiceEnvironmentManagedApiOperations_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/managedApis/{apiName}/apiOperations" },
-  { operationId: "IntegrationServiceEnvironments_Restart", method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/restart" },
-  { operationId: "IntegrationServiceEnvironmentSkus_List", method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.Logic/integrationServiceEnvironments/{integrationServiceEnvironmentName}/skus" },
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/providers/Microsoft.Logic/operations", "Operations_List"],
+  ["GET", P + "/integrationAccounts", "IntegrationAccounts_ListBySubscription"],
+  ["GET", P + "/integrationServiceEnvironments", "IntegrationServiceEnvironments_ListBySubscription"],
+  ["GET", P + "/workflows", "Workflows_ListBySubscription"],
+  ["GET", B + "/integrationAccounts", "IntegrationAccounts_ListByResourceGroup"],
+  ["DELETE", I, "IntegrationAccounts_Delete"],
+  ["GET", I, "IntegrationAccounts_Get"],
+  ["PATCH", I, "IntegrationAccounts_Update"],
+  ["PUT", I, "IntegrationAccounts_CreateOrUpdate"],
+  ["GET", I + "/agreements", "IntegrationAccountAgreements_List"],
+  ["DELETE", AG, "IntegrationAccountAgreements_Delete"],
+  ["GET", AG, "IntegrationAccountAgreements_Get"],
+  ["PUT", AG, "IntegrationAccountAgreements_CreateOrUpdate"],
+  ["POST", AG + "/listContentCallbackUrl", "IntegrationAccountAgreements_ListContentCallbackUrl"],
+  ["GET", I + "/assemblies", "IntegrationAccountAssemblies_List"],
+  ["DELETE", AS, "IntegrationAccountAssemblies_Delete"],
+  ["GET", AS, "IntegrationAccountAssemblies_Get"],
+  ["PUT", AS, "IntegrationAccountAssemblies_CreateOrUpdate"],
+  ["POST", AS + "/listContentCallbackUrl", "IntegrationAccountAssemblies_ListContentCallbackUrl"],
+  ["GET", I + "/batchConfigurations", "IntegrationAccountBatchConfigurations_List"],
+  ["DELETE", BC, "IntegrationAccountBatchConfigurations_Delete"],
+  ["GET", BC, "IntegrationAccountBatchConfigurations_Get"],
+  ["PUT", BC, "IntegrationAccountBatchConfigurations_CreateOrUpdate"],
+  ["GET", I + "/certificates", "IntegrationAccountCertificates_List"],
+  ["DELETE", CE, "IntegrationAccountCertificates_Delete"],
+  ["GET", CE, "IntegrationAccountCertificates_Get"],
+  ["PUT", CE, "IntegrationAccountCertificates_CreateOrUpdate"],
+  ["POST", I + "/listCallbackUrl", "IntegrationAccounts_ListCallbackUrl"],
+  ["POST", I + "/listKeyVaultKeys", "IntegrationAccounts_ListKeyVaultKeys"],
+  ["POST", I + "/logTrackingEvents", "IntegrationAccounts_LogTrackingEvents"],
+  ["GET", I + "/maps", "IntegrationAccountMaps_List"],
+  ["DELETE", MA, "IntegrationAccountMaps_Delete"],
+  ["GET", MA, "IntegrationAccountMaps_Get"],
+  ["PUT", MA, "IntegrationAccountMaps_CreateOrUpdate"],
+  ["POST", MA + "/listContentCallbackUrl", "IntegrationAccountMaps_ListContentCallbackUrl"],
+  ["GET", I + "/partners", "IntegrationAccountPartners_List"],
+  ["DELETE", PA, "IntegrationAccountPartners_Delete"],
+  ["GET", PA, "IntegrationAccountPartners_Get"],
+  ["PUT", PA, "IntegrationAccountPartners_CreateOrUpdate"],
+  ["POST", PA + "/listContentCallbackUrl", "IntegrationAccountPartners_ListContentCallbackUrl"],
+  ["POST", I + "/regenerateAccessKey", "IntegrationAccounts_RegenerateAccessKey"],
+  ["GET", I + "/schemas", "IntegrationAccountSchemas_List"],
+  ["DELETE", SC, "IntegrationAccountSchemas_Delete"],
+  ["GET", SC, "IntegrationAccountSchemas_Get"],
+  ["PUT", SC, "IntegrationAccountSchemas_CreateOrUpdate"],
+  ["POST", SC + "/listContentCallbackUrl", "IntegrationAccountSchemas_ListContentCallbackUrl"],
+  ["GET", I + "/sessions", "IntegrationAccountSessions_List"],
+  ["DELETE", SE, "IntegrationAccountSessions_Delete"],
+  ["GET", SE, "IntegrationAccountSessions_Get"],
+  ["PUT", SE, "IntegrationAccountSessions_CreateOrUpdate"],
+  ["POST", B + "/locations/{location}/workflows/{workflowName}/validate", "Workflows_ValidateByLocation"],
+  ["GET", B + "/workflows", "Workflows_ListByResourceGroup"],
+  ["DELETE", W, "Workflows_Delete"],
+  ["GET", W, "Workflows_Get"],
+  ["PATCH", W, "Workflows_Update"],
+  ["PUT", W, "Workflows_CreateOrUpdate"],
+  ["POST", W + "/disable", "Workflows_Disable"],
+  ["POST", W + "/enable", "Workflows_Enable"],
+  ["POST", W + "/generateUpgradedDefinition", "Workflows_GenerateUpgradedDefinition"],
+  ["POST", W + "/listCallbackUrl", "Workflows_ListCallbackUrl"],
+  ["POST", W + "/listSwagger", "Workflows_ListSwagger"],
+  ["POST", W + "/move", "Workflows_Move"],
+  ["POST", W + "/regenerateAccessKey", "Workflows_RegenerateAccessKey"],
+  ["GET", W + "/runs", "WorkflowRuns_List"],
+  ["GET", R, "WorkflowRuns_Get"],
+  ["GET", R + "/actions", "WorkflowRunActions_List"],
+  ["GET", A, "WorkflowRunActions_Get"],
+  ["POST", A + "/listExpressionTraces", "WorkflowRunActions_ListExpressionTraces"],
+  ["GET", A + "/repetitions", "WorkflowRunActionRepetitions_List"],
+  ["GET", RE, "WorkflowRunActionRepetitions_Get"],
+  ["POST", RE + "/listExpressionTraces", "WorkflowRunActionRepetitions_ListExpressionTraces"],
+  ["GET", RE + "/requestHistories", "WorkflowRunActionRepetitionsRequestHistories_List"],
+  ["GET", RE + "/requestHistories/{requestHistoryName}", "WorkflowRunActionRepetitionsRequestHistories_Get"],
+  ["GET", A + "/requestHistories", "WorkflowRunActionRequestHistories_List"],
+  ["GET", RH, "WorkflowRunActionRequestHistories_Get"],
+  ["GET", A + "/scopeRepetitions", "WorkflowRunActionScopeRepetitions_List"],
+  ["GET", A + "/scopeRepetitions/{repetitionName}", "WorkflowRunActionScopeRepetitions_Get"],
+  ["POST", R + "/cancel", "WorkflowRuns_Cancel"],
+  ["GET", R + "/operations/{operationId}", "WorkflowRunOperations_Get"],
+  ["GET", W + "/triggers", "WorkflowTriggers_List"],
+  ["GET", T, "WorkflowTriggers_Get"],
+  ["GET", T + "/histories", "WorkflowTriggerHistories_List"],
+  ["GET", T + "/histories/{historyName}", "WorkflowTriggerHistories_Get"],
+  ["POST", T + "/histories/{historyName}/resubmit", "WorkflowTriggerHistories_Resubmit"],
+  ["POST", T + "/listCallbackUrl", "WorkflowTriggers_ListCallbackUrl"],
+  ["POST", T + "/reset", "WorkflowTriggers_Reset"],
+  ["POST", T + "/run", "WorkflowTriggers_Run"],
+  ["GET", T + "/schemas/json", "WorkflowTriggers_GetSchemaJson"],
+  ["POST", T + "/setState", "WorkflowTriggers_SetState"],
+  ["POST", W + "/validate", "Workflows_ValidateByResourceGroup"],
+  ["GET", W + "/versions", "WorkflowVersions_List"],
+  ["GET", W + "/versions/{versionId}", "WorkflowVersions_Get"],
+  ["POST", W + "/versions/{versionId}/triggers/{triggerName}/listCallbackUrl", "WorkflowVersionTriggers_ListCallbackUrl"],
+  ["GET", E0, "IntegrationServiceEnvironments_ListByResourceGroup"],
+  ["DELETE", E, "IntegrationServiceEnvironments_Delete"],
+  ["GET", E, "IntegrationServiceEnvironments_Get"],
+  ["PATCH", E, "IntegrationServiceEnvironments_Update"],
+  ["PUT", E, "IntegrationServiceEnvironments_CreateOrUpdate"],
+  ["GET", E + "/health/network", "IntegrationServiceEnvironmentNetworkHealth_Get"],
+  ["GET", E + "/managedApis", "IntegrationServiceEnvironmentManagedApis_List"],
+  ["DELETE", MP, "IntegrationServiceEnvironmentManagedApis_Delete"],
+  ["GET", MP, "IntegrationServiceEnvironmentManagedApis_Get"],
+  ["PUT", MP, "IntegrationServiceEnvironmentManagedApis_Put"],
+  ["GET", MP + "/apiOperations", "IntegrationServiceEnvironmentManagedApiOperations_List"],
+  ["POST", E + "/restart", "IntegrationServiceEnvironments_Restart"],
+  ["GET", E + "/skus", "IntegrationServiceEnvironmentSkus_List"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS;
-
-const ENDPOINTS_BY_ID: ReadonlyMap<string, EndpointTuple> = new Map(
-  ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
-);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([m, p, o]) => ({
+  method: m,
+  path: p,
+  operationId: o,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -255,43 +271,22 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-05-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const PLACEHOLDER = /\{([^}]+)\}/g;
+const D = "https://management.azure.com";
+const V = "2019-05-01";
+const RETRY = [429, 502, 503, 504];
+const PH = /\{([^}]+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+function clean(v: string): string {
+  if (/[\r\n]/.test(v)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+  return v;
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+  return new Promise((r) => {
+    setTimeout(r, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -305,39 +300,44 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly v: string;
+  private readonly hd: Headers;
+  private readonly to: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly f: FetchLike;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? D;
+    this.v = o.apiVersion ?? V;
+    this.to = o.timeoutMs ?? 15_000;
+    this.mr = o.maxRetries ?? 2;
+    this.bd = o.baseDelayMs ?? 50;
+    this.f = o.fetch ?? globalThis.fetch;
+    const hd = new Headers();
+    for (const [k, v] of Object.entries(o.headers ?? {})) {
+      hd.set(k, clean(v));
+    }
+    if (o.accessToken !== undefined) {
+      hd.set("Authorization", `Bearer ${clean(o.accessToken)}`);
+    }
+    hd.set("Accept", "application/json");
+    this.hd = hd;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : "/" + path));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    for (const [k, v] of Object.entries(query ?? {})) {
+      if (v !== undefined && v !== null && v !== "") {
+        url.searchParams.set(k, String(v));
       }
     }
     return url;
@@ -345,163 +345,118 @@ export class OrchidClient {
 
   /** Substitute `{placeholders}` in an OpenAPI path with encoded path parameters. */
   expandPath(template: string, pathParams: Record<string, string>): string {
-    return template.replace(PLACEHOLDER, (_match, name: string) => {
-      const value = pathParams[name];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${name}`);
+    return template.replace(PH, (_m, n: string) => {
+      const v = pathParams[n];
+      if (!v) {
+        throw new Error(`Missing required path parameter: ${n}`);
       }
-      return encodeSegment(value, name);
+      return encodeURIComponent(v);
     });
   }
 
   /**
    * Invoke any operation of the API by its `operationId`.
    *
-   * @param operationId OpenAPI operation id, see {@link SDK_ENDPOINTS}.
-   * @param params Path/query/body parameters for the operation.
+   * @param id OpenAPI operation id, see {@link SDK_ENDPOINTS}.
+   * @param p Path/query/body parameters for the operation.
+   * @param o Per-call options.
    */
-  async call<T = unknown>(
-    operationId: string,
-    params: OperationParams,
-    options: RequestOptions = {}
-  ): Promise<T> {
-    const endpoint = ENDPOINTS_BY_ID.get(operationId);
-    if (!endpoint) {
-      throw new Error(`Unknown operationId: ${operationId}`);
+  async call<T = unknown>(id: string, p: OperationParams, o: RequestOptions = {}): Promise<T> {
+    const e = SDK_ENDPOINTS.find((x) => x.operationId === id);
+    if (!e) {
+      throw new Error(`Unknown operationId: ${id}`);
     }
-    const path = this.expandPath(endpoint.path, params.pathParams);
-    const query = this.mergeQuery(params.query);
-    return this.request<T>(endpoint.method, path, query, params.body, options);
+    const query: Record<string, QueryValue> = { "api-version": this.v };
+    for (const [k, v] of Object.entries(p.query ?? {})) {
+      if (v !== undefined && v !== null && v !== "") {
+        query[k] = v;
+      }
+    }
+    return this.go<T>(e.method, this.expandPath(e.path, p.pathParams), query, p.body, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows` */
-  async workflowsListByResourceGroup(
-    params: ResourceGroupParams,
-    list: ListParams = {},
-    options: RequestOptions = {}
+  workflowsListByResourceGroup(
+    p: ResourceGroupParams,
+    l: ListParams = {},
+    o: RequestOptions = {}
   ): Promise<unknown> {
     return this.call(
       "Workflows_ListByResourceGroup",
       {
-        pathParams: { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-        query: { "$top": list.top, "$filter": list.filter, "api-version": list.apiVersion },
+        pathParams: { ...p },
+        query: { "$top": l.top, "$filter": l.filter, "api-version": l.apiVersion },
       },
-      options
+      o
     );
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/runs/{runName}/cancel` */
-  async workflowRunsCancel(params: WorkflowRunParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.call(
-      "WorkflowRuns_Cancel",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          workflowName: params.workflowName,
-          runName: params.runName,
-        },
-      },
-      options
-    );
+  /** `POST .../workflows/{workflowName}/runs/{runName}/cancel` */
+  workflowRunsCancel(p: WorkflowRunParams, o: RequestOptions = {}): Promise<unknown> {
+    return this.call("WorkflowRuns_Cancel", { pathParams: { ...p } }, o);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Logic/workflows/{workflowName}/triggers/{triggerName}/run` */
-  async workflowTriggersRun(params: WorkflowTriggerParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.call(
-      "WorkflowTriggers_Run",
-      {
-        pathParams: {
-          subscriptionId: params.subscriptionId,
-          resourceGroupName: params.resourceGroupName,
-          workflowName: params.workflowName,
-          triggerName: params.triggerName,
-        },
-      },
-      options
-    );
+  /** `POST .../workflows/{workflowName}/triggers/{triggerName}/run` */
+  workflowTriggersRun(p: WorkflowTriggerParams, o: RequestOptions = {}): Promise<unknown> {
+    return this.call("WorkflowTriggers_Run", { pathParams: { ...p } }, o);
   }
 
-  private mergeQuery(query?: Record<string, QueryValue>): Record<string, QueryValue> {
-    const merged: Record<string, QueryValue> = { "api-version": this.apiVersion };
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        merged[key] = value;
-      }
-    }
-    return merged;
-  }
-
-  private async request<T>(
+  private async go<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
     body: JsonBody | undefined,
-    options: RequestOptions
+    o: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    for (let a = 0; ; a += 1) {
+      const c = new AbortController();
+      const timer = setTimeout(() => c.abort(), this.to);
+      const onAbort = (): void => c.abort();
+      o.signal?.addEventListener("abort", onAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const headers = new Headers(this.hd);
+        const init: RequestInit = { method, headers, signal: c.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = typeof body === "string" ? body : JSON.stringify(body);
         }
-
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
+        const res = await this.f(url, init);
+        const text = await res.text();
+        let data: unknown;
+        if (text.length > 0) {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            if (res.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+            data = text;
+          }
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (res.ok) {
+          return data as T;
+        }
+        if (RETRY.includes(res.status) && a < this.mr) {
+          const ra = Number(res.headers.get("Retry-After") ?? 0);
+          await sleep(ra > 0 ? Math.min(ra * 1000, 2_000) : this.bd * (a + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
+        throw new ApiError(`HTTP ${res.status} for ${method} ${path}`, res.status, data);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          throw err;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (a < this.mr) {
+          await sleep(this.bd * (a + 1));
           continue;
         }
-        throw error;
+        throw err;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", onAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
