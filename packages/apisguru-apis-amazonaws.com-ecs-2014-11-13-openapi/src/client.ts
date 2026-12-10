@@ -680,7 +680,7 @@ export interface HealthCheck {
   readonly details?: readonly KeyValuePair[];
 }
 
-/** A key/value pair used for Docker labels and Ulimits hints. */
+/** A ulimit of a container definition. */
 export interface Ulimit {
   readonly name: string;
   readonly softLimit: number;
@@ -1060,10 +1060,6 @@ export class ApiError extends Error {
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 
-function defaultBaseUrl(region: string): string {
-  return `https://ecs.${region}.amazonaws.com`;
-}
-
 /** Reject CR/LF sequences so header values cannot be injected. */
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -1089,16 +1085,10 @@ function parseBody(text: string): unknown {
   }
 }
 
-/** Narrow a decoded response body to the shape declared for an operation. */
-function asResponse<T>(raw: unknown): T {
-  const value: unknown = raw === undefined || raw === null ? {} : raw;
-  return value as T;
-}
-
 /** Arguments for the internal request helper. */
 interface CallArgs {
   readonly operationId: OperationId;
-  readonly body?: unknown;
+  readonly body: unknown;
   readonly query?: Readonly<Record<string, QueryValue>>;
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
@@ -1125,13 +1115,12 @@ export interface Pagination {
   readonly nextToken?: string;
 }
 
-/** Inclusive/exclusive filters shared by list operations. */
-export interface IncludeFilter<T extends string> {
-  readonly include?: readonly T[];
-}
-
 /**
  * Typed client for the Amazon ECS API.
+ *
+ * Every operation of the API is available both through the generic
+ * {@link EcsClient.request} dispatcher and as a camel-cased convenience method
+ * (see the merged interface declarations below).
  *
  * @example
  * const client = new EcsClient({ region: "eu-west-1" });
@@ -1148,7 +1137,7 @@ export class EcsClient {
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? defaultBaseUrl(this.region);
+    this.baseUrl = options.baseUrl ?? `https://ecs.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -1164,14 +1153,13 @@ export class EcsClient {
    * `X-Amz-Target` header.
    */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/+$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
     const rawPath = path.split("#")[0] ?? path;
-    const relative = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}/${rawPath.replace(/^\/+/, "")}`);
     if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -1190,717 +1178,17 @@ export class EcsClient {
     options: RequestOptions = {},
     query?: Readonly<Record<string, QueryValue>>
   ): Promise<TOut> {
-    const args: CallArgs = {
-      operationId,
-      body,
-      query,
-      headers: options.headers,
-      signal: options.signal,
-    };
-    return asResponse<TOut>(await this.call(args));
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.CreateCapacityProvider`. */
-  async createCapacityProvider(
-    input: { readonly name: string; readonly autoScalingGroupProvider: AutoScalingGroupProvider; readonly tags?: Tags },
-    options: RequestOptions = {}
-  ): Promise<{ readonly capacityProvider?: CapacityProvider }> {
-    return this.request("CreateCapacityProvider", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.CreateCluster`. */
-  async createCluster(
-    input: {
-      readonly clusterName?: string;
-      readonly tags?: Tags;
-      readonly settings?: ClusterSettings;
-      readonly configuration?: ClusterConfiguration;
-      readonly capacityProviders?: StringList;
-      readonly defaultCapacityProviderStrategy?: CapacityProviderStrategy;
-      readonly serviceConnectDefaults?: ClusterServiceConnectDefaultsRequest;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly cluster?: Cluster }> {
-    return this.request("CreateCluster", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.CreateService`. */
-  async createService(
-    input: {
-      readonly cluster?: string;
-      readonly serviceName: string;
-      readonly taskDefinition?: string;
-      readonly loadBalancers?: LoadBalancers;
-      readonly serviceRegistries?: ServiceRegistries;
-      readonly desiredCount?: number;
-      readonly clientToken?: string;
-      readonly launchType?: string;
-      readonly capacityProviderStrategy?: CapacityProviderStrategy;
-      readonly platformVersion?: string;
-      readonly role?: string;
-      readonly deploymentConfiguration?: DeploymentConfiguration;
-      readonly placementConstraints?: PlacementConstraints;
-      readonly placementStrategy?: PlacementStrategies;
-      readonly networkConfiguration?: NetworkConfiguration;
-      readonly healthCheckGracePeriodSeconds?: number;
-      readonly schedulingStrategy?: string;
-      readonly deploymentController?: DeploymentController;
-      readonly tags?: Tags;
-      readonly enableECSManagedTags?: boolean;
-      readonly propagateTags?: string;
-      readonly enableExecuteCommand?: boolean;
-      readonly serviceConnectConfiguration?: ServiceConnectConfiguration;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly service?: Service }> {
-    return this.request("CreateService", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.CreateTaskSet`. */
-  async createTaskSet(
-    input: ServiceRef & {
-      readonly taskDefinition: string;
-      readonly externalId?: string;
-      readonly networkConfiguration?: NetworkConfiguration;
-      readonly loadBalancers?: LoadBalancers;
-      readonly serviceRegistries?: ServiceRegistries;
-      readonly launchType?: string;
-      readonly capacityProviderStrategy?: CapacityProviderStrategy;
-      readonly platformVersion?: string;
-      readonly scale?: Scale;
-      readonly clientToken?: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskSet?: TaskSet }> {
-    return this.request("CreateTaskSet", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteAccountSetting`. */
-  async deleteAccountSetting(
-    input: { readonly name: string; readonly principalArn?: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly setting?: Setting }> {
-    return this.request("DeleteAccountSetting", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteAttributes`. */
-  async deleteAttributes(
-    input: ClusterRef & { readonly attributes: Attributes },
-    options: RequestOptions = {}
-  ): Promise<{ readonly attributes?: Attributes }> {
-    return this.request("DeleteAttributes", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteCapacityProvider`. */
-  async deleteCapacityProvider(
-    input: { readonly capacityProvider: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly capacityProvider?: CapacityProvider }> {
-    return this.request("DeleteCapacityProvider", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteCluster`. */
-  async deleteCluster(
-    input: { readonly cluster: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly cluster?: Cluster }> {
-    return this.request("DeleteCluster", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteService`. */
-  async deleteService(
-    input: ServiceRef & { readonly force?: boolean },
-    options: RequestOptions = {}
-  ): Promise<{ readonly service?: Service }> {
-    return this.request("DeleteService", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteTaskDefinitions`. */
-  async deleteTaskDefinitions(
-    input: { readonly taskDefinitions: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskDefinitions?: TaskDefinitionList; readonly failures?: Failures }> {
-    return this.request("DeleteTaskDefinitions", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeleteTaskSet`. */
-  async deleteTaskSet(
-    input: ServiceRef & { readonly taskSet: string; readonly force?: boolean },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskSet?: TaskSet }> {
-    return this.request("DeleteTaskSet", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeregisterContainerInstance`. */
-  async deregisterContainerInstance(
-    input: ClusterRef & { readonly containerInstance: string; readonly force?: boolean },
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstance?: ContainerInstance }> {
-    return this.request("DeregisterContainerInstance", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DeregisterTaskDefinition`. */
-  async deregisterTaskDefinition(
-    input: { readonly taskDefinition: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskDefinition?: TaskDefinition }> {
-    return this.request("DeregisterTaskDefinition", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeCapacityProviders`. */
-  async describeCapacityProviders(
-    input: Pagination & {
-      readonly capacityProviders?: StringList;
-      readonly include?: StringList;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly capacityProviders?: CapacityProviders;
-    readonly failures?: Failures;
-    readonly nextToken?: string;
-  }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("DescribeCapacityProviders", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeClusters`. */
-  async describeClusters(
-    input: { readonly clusters?: StringList; readonly include?: StringList } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly clusters?: Clusters; readonly failures?: Failures }> {
-    return this.request("DescribeClusters", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeContainerInstances`. */
-  async describeContainerInstances(
-    input: ClusterRef & { readonly containerInstances: StringList; readonly include?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstances?: ContainerInstances; readonly failures?: Failures }> {
-    return this.request("DescribeContainerInstances", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeServices`. */
-  async describeServices(
-    input: ClusterRef & { readonly services: StringList; readonly include?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly services?: Services; readonly failures?: Failures }> {
-    return this.request("DescribeServices", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeTaskDefinition`. */
-  async describeTaskDefinition(
-    input: { readonly taskDefinition: string; readonly include?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskDefinition?: TaskDefinition; readonly tags?: Tags }> {
-    return this.request("DescribeTaskDefinition", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeTaskSets`. */
-  async describeTaskSets(
-    input: ServiceRef & { readonly taskSets?: StringList; readonly include?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskSets?: TaskSets; readonly failures?: Failures }> {
-    return this.request("DescribeTaskSets", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DescribeTasks`. */
-  async describeTasks(
-    input: ClusterRef & { readonly tasks: StringList; readonly include?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }> {
-    return this.request("DescribeTasks", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.DiscoverPollEndpoint`. */
-  async discoverPollEndpoint(
-    input: ClusterRef & { readonly containerInstance?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly endpoint?: string;
-    readonly telemetryEndpoint?: string;
-    readonly serviceConnectEndpoint?: string;
-  }> {
-    return this.request("DiscoverPollEndpoint", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ExecuteCommand`. */
-  async executeCommand(
-    input: ClusterRef & {
-      readonly container?: string;
-      readonly command: string;
-      readonly interactive: boolean;
-      readonly task: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly clusterArn?: string;
-    readonly containerArn?: string;
-    readonly containerName?: string;
-    readonly interactive?: boolean;
-    readonly session?: Session;
-    readonly taskArn?: string;
-  }> {
-    return this.request("ExecuteCommand", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.GetTaskProtection`. */
-  async getTaskProtection(
-    input: { readonly cluster: string; readonly tasks?: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }> {
-    return this.request("GetTaskProtection", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListAccountSettings`. */
-  async listAccountSettings(
-    input: Pagination & {
-      readonly name?: string;
-      readonly value?: string;
-      readonly principalArn?: string;
-      readonly effectiveSettings?: boolean;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly settings?: Settings; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListAccountSettings", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListAttributes`. */
-  async listAttributes(
-    input: ClusterRef &
-      Pagination & {
-        readonly targetType: string;
-        readonly attributeName?: string;
-        readonly attributeValue?: string;
-      },
-    options: RequestOptions = {}
-  ): Promise<{ readonly attributes?: Attributes; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListAttributes", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListClusters`. */
-  async listClusters(
-    input: Pagination = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly clusterArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListClusters", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListContainerInstances`. */
-  async listContainerInstances(
-    input: ClusterRef &
-      Pagination & { readonly filter?: string; readonly status?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstanceArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListContainerInstances", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListServices`. */
-  async listServices(
-    input: ClusterRef &
-      Pagination & { readonly launchType?: string; readonly schedulingStrategy?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListServices", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListServicesByNamespace`. */
-  async listServicesByNamespace(
-    input: { readonly namespace: string } & Pagination,
-    options: RequestOptions = {}
-  ): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListServicesByNamespace", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListTagsForResource`. */
-  async listTagsForResource(
-    input: { readonly resourceArn: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tags?: Tags }> {
-    return this.request("ListTagsForResource", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListTaskDefinitionFamilies`. */
-  async listTaskDefinitionFamilies(
-    input: Pagination & { readonly familyPrefix?: string; readonly status?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly families?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListTaskDefinitionFamilies", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListTaskDefinitions`. */
-  async listTaskDefinitions(
-    input: Pagination & {
-      readonly familyPrefix?: string;
-      readonly status?: string;
-      readonly sort?: string;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskDefinitionArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListTaskDefinitions", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.ListTasks`. */
-  async listTasks(
-    input: ClusterRef &
-      Pagination & {
-        readonly containerInstance?: string;
-        readonly family?: string;
-        readonly startedBy?: string;
-        readonly serviceName?: string;
-        readonly desiredStatus?: string;
-        readonly launchType?: string;
-      } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskArns?: StringList; readonly nextToken?: string }> {
-    const query: Record<string, QueryValue> = {
-      maxResults: input.maxResults,
-      nextToken: input.nextToken,
-    };
-    return this.request("ListTasks", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.PutAccountSetting`. */
-  async putAccountSetting(
-    input: { readonly name: string; readonly value: string; readonly principalArn?: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly setting?: Setting }> {
-    return this.request("PutAccountSetting", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.PutAccountSettingDefault`. */
-  async putAccountSettingDefault(
-    input: { readonly name: string; readonly value: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly setting?: Setting }> {
-    return this.request("PutAccountSettingDefault", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.PutAttributes`. */
-  async putAttributes(
-    input: ClusterRef & { readonly attributes: Attributes },
-    options: RequestOptions = {}
-  ): Promise<{ readonly attributes?: Attributes }> {
-    return this.request("PutAttributes", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.PutClusterCapacityProviders`. */
-  async putClusterCapacityProviders(
-    input: {
-      readonly cluster: string;
-      readonly capacityProviders: StringList;
-      readonly defaultCapacityProviderStrategy: CapacityProviderStrategy;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly cluster?: Cluster }> {
-    return this.request("PutClusterCapacityProviders", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.RegisterContainerInstance`. */
-  async registerContainerInstance(
-    input: ClusterRef & {
-      readonly instanceIdentityDocument?: string;
-      readonly instanceIdentityDocumentSignature?: string;
-      readonly totalResources?: Resources;
-      readonly versionInfo?: VersionInfo;
-      readonly containerInstanceArn?: string;
-      readonly attributes?: Attributes;
-      readonly platformDevices?: PlatformDevices;
-      readonly tags?: Tags;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstance?: ContainerInstance }> {
-    return this.request("RegisterContainerInstance", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.RegisterTaskDefinition`. */
-  async registerTaskDefinition(
-    input: {
-      readonly family: string;
-      readonly taskRoleArn?: string;
-      readonly executionRoleArn?: string;
-      readonly networkMode?: string;
-      readonly containerDefinitions: ContainerDefinitions;
-      readonly volumes?: Volumes;
-      readonly placementConstraints?: PlacementConstraints;
-      readonly requiresCompatibilities?: StringList;
-      readonly cpu?: string;
-      readonly memory?: string;
-      readonly tags?: Tags;
-      readonly pidMode?: string;
-      readonly ipcMode?: string;
-      readonly proxyConfiguration?: ProxyConfiguration;
-      readonly inferenceAccelerators?: InferenceAccelerators;
-      readonly ephemeralStorage?: EphemeralStorage;
-      readonly runtimePlatform?: RuntimePlatform;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ taskDefinition?: TaskDefinition; tags?: Tags }> {
-    return this.request("RegisterTaskDefinition", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.RunTask`. */
-  async runTask(
-    input: ClusterRef & {
-      readonly taskDefinition: string;
-      readonly overrides?: TaskOverride;
-      readonly count?: number;
-      readonly startedBy?: string;
-      readonly group?: string;
-      readonly launchType?: string;
-      readonly capacityProviderStrategy?: CapacityProviderStrategy;
-      readonly platformVersion?: string;
-      readonly enableECSManagedTags?: boolean;
-      readonly enableExecuteCommand?: boolean;
-      readonly networkConfiguration?: NetworkConfiguration;
-      readonly placementConstraints?: PlacementConstraints;
-      readonly placementStrategy?: PlacementStrategies;
-      readonly propagateTags?: string;
-      readonly referenceId?: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }> {
-    return this.request("RunTask", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.StartTask`. */
-  async startTask(
-    input: ClusterRef & {
-      readonly taskDefinition: string;
-      readonly containerInstances: StringList;
-      readonly overrides?: TaskOverride;
-      readonly startedBy?: string;
-      readonly group?: string;
-      readonly networkConfiguration?: NetworkConfiguration;
-      readonly enableECSManagedTags?: boolean;
-      readonly propagateTags?: string;
-      readonly referenceId?: string;
-      readonly tags?: Tags;
-      readonly enableExecuteCommand?: boolean;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }> {
-    return this.request("StartTask", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.StopTask`. */
-  async stopTask(
-    input: TaskRef & { readonly reason?: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly task?: Task }> {
-    return this.request("StopTask", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.SubmitAttachmentStateChanges`. */
-  async submitAttachmentStateChanges(
-    input: ClusterRef & { readonly attachments: Attachments },
-    options: RequestOptions = {}
-  ): Promise<{ readonly acknowledgment?: string }> {
-    return this.request("SubmitAttachmentStateChanges", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.SubmitContainerStateChange`. */
-  async submitContainerStateChange(
-    input: {
-      readonly cluster?: string;
-      readonly task?: string;
-      readonly containerName?: string;
-      readonly runtimeId?: string;
-      readonly status?: string;
-      readonly exitCode?: number;
-      readonly reason?: string;
-      readonly networkBindings?: NetworkBindings;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly acknowledgment?: string }> {
-    return this.request("SubmitContainerStateChange", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.SubmitTaskStateChange`. */
-  async submitTaskStateChange(
-    input: {
-      readonly cluster?: string;
-      readonly task?: string;
-      readonly status?: string;
-      readonly reason?: string;
-      readonly containers?: Containers;
-      readonly attachments?: Attachments;
-      readonly managedAgents?: ManagedAgentStateChanges;
-      readonly pullStartedAt?: string;
-      readonly pullStoppedAt?: string;
-      readonly executionStoppedAt?: string;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly acknowledgment?: string }> {
-    return this.request("SubmitTaskStateChange", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.TagResource`. */
-  async tagResource(
-    input: { readonly resourceArn: string; readonly tags: Tags },
-    options: RequestOptions = {}
-  ): Promise<Record<string, never>> {
-    return this.request("TagResource", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UntagResource`. */
-  async untagResource(
-    input: { readonly resourceArn: string; readonly tagKeys: StringList },
-    options: RequestOptions = {}
-  ): Promise<Record<string, never>> {
-    return this.request("UntagResource", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateCapacityProvider`. */
-  async updateCapacityProvider(
-    input: {
-      readonly name: string;
-      readonly autoScalingGroupProvider?: AutoScalingGroupProvider;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly capacityProvider?: CapacityProvider }> {
-    return this.request("UpdateCapacityProvider", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateCluster`. */
-  async updateCluster(
-    input: { readonly cluster: string; readonly settings?: ClusterSettings; readonly configuration?: ClusterConfiguration },
-    options: RequestOptions = {}
-  ): Promise<{ readonly cluster?: Cluster }> {
-    return this.request("UpdateCluster", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateClusterSettings`. */
-  async updateClusterSettings(
-    input: { readonly cluster: string; readonly settings: ClusterSettings },
-    options: RequestOptions = {}
-  ): Promise<{ readonly cluster?: Cluster }> {
-    return this.request("UpdateClusterSettings", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateContainerAgent`. */
-  async updateContainerAgent(
-    input: ClusterRef & { readonly containerInstance: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstance?: ContainerInstance }> {
-    return this.request("UpdateContainerAgent", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateContainerInstancesState`. */
-  async updateContainerInstancesState(
-    input: ClusterRef & {
-      readonly containerInstances: StringList;
-      readonly status: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly containerInstances?: ContainerInstances; readonly failures?: Failures }> {
-    return this.request("UpdateContainerInstancesState", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateService`. */
-  async updateService(
-    input: ServiceRef & {
-      readonly desiredCount?: number;
-      readonly taskDefinition?: string;
-      readonly capacityProviderStrategy?: CapacityProviderStrategy;
-      readonly deploymentConfiguration?: DeploymentConfiguration;
-      readonly availabilityZoneRebalancing?: string;
-      readonly networkConfiguration?: NetworkConfiguration;
-      readonly placementConstraints?: PlacementConstraints;
-      readonly placementStrategy?: PlacementStrategies;
-      readonly platformVersion?: string;
-      readonly forceNewDeployment?: boolean;
-      readonly healthCheckGracePeriodSeconds?: number;
-      readonly enableExecuteCommand?: boolean;
-      readonly enableECSManagedTags?: boolean;
-      readonly loadBalancers?: LoadBalancers;
-      readonly propagateTags?: string;
-      readonly serviceRegistries?: ServiceRegistries;
-      readonly serviceConnectConfiguration?: ServiceConnectConfiguration;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly service?: Service }> {
-    return this.request("UpdateService", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateServicePrimaryTaskSet`. */
-  async updateServicePrimaryTaskSet(
-    input: ServiceRef & { readonly primaryTaskSet: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskSet?: TaskSet }> {
-    return this.request("UpdateServicePrimaryTaskSet", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateTaskProtection`. */
-  async updateTaskProtection(
-    input: {
-      readonly cluster: string;
-      readonly tasks: StringList;
-      readonly protectionEnabled: boolean;
-      readonly expiresInMinutes?: number;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }> {
-    return this.request("UpdateTaskProtection", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AmazonEC2ContainerServiceV20141113.UpdateTaskSet`. */
-  async updateTaskSet(
-    input: {
-      readonly cluster: string;
-      readonly service: string;
-      readonly taskSet: string;
-      readonly scale: Scale;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly taskSet?: TaskSet }> {
-    return this.request("UpdateTaskSet", input, options);
+    const raw = await this.call({ operationId, body, query, headers: options.headers, signal: options.signal });
+    return (raw === undefined || raw === null ? {} : raw) as TOut;
   }
 
   private async call(args: CallArgs): Promise<unknown> {
-    const path = targetPath(args.operationId);
-    const url = this.buildUrl(path, args.query);
+    const { operationId } = args;
+    const url = this.buildUrl(targetPath(operationId), args.query);
     const payload = JSON.stringify(args.body ?? {});
     const extraHeaders = args.headers ?? {};
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1912,7 +1200,7 @@ export class EcsClient {
         }
         headers.set("Content-Type", "application/x-amz-json-1.1");
         headers.set("Accept", "application/json");
-        headers.set("X-Amz-Target", `${TARGET_PREFIX}.${args.operationId}`);
+        headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
 
         const response = await this.fetchFn(url, {
           method: "POST",
@@ -1920,50 +1208,126 @@ export class EcsClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
 
         if (response.ok) {
           return parsed;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay =
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for POST ${TARGET_PREFIX}.${args.operationId}`,
+          `HTTP ${response.status} for POST ${TARGET_PREFIX}.${operationId}`,
           response.status,
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         args.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: POST ${TARGET_PREFIX}.${args.operationId}`);
   }
+}
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+/**
+ * Typed convenience methods, one per operation.
+ *
+ * The implementations are installed on the prototype from {@link OPERATION_IDS}
+ * (see below); these declarations are erased at compile time and only provide
+ * editor/type information.
+ */
+export interface EcsClient {
+  createCapacityProvider(input: { readonly name: string; readonly autoScalingGroupProvider: AutoScalingGroupProvider; readonly tags?: Tags }, options?: RequestOptions): Promise<{ readonly capacityProvider?: CapacityProvider }>;
+  createCluster(input?: { readonly clusterName?: string; readonly tags?: Tags; readonly settings?: ClusterSettings; readonly configuration?: ClusterConfiguration; readonly capacityProviders?: StringList; readonly defaultCapacityProviderStrategy?: CapacityProviderStrategy; readonly serviceConnectDefaults?: ClusterServiceConnectDefaultsRequest }, options?: RequestOptions): Promise<{ readonly cluster?: Cluster }>;
+  createService(input: { readonly cluster?: string; readonly serviceName: string; readonly taskDefinition?: string; readonly loadBalancers?: LoadBalancers; readonly serviceRegistries?: ServiceRegistries; readonly desiredCount?: number; readonly clientToken?: string; readonly launchType?: string; readonly capacityProviderStrategy?: CapacityProviderStrategy; readonly platformVersion?: string; readonly role?: string; readonly deploymentConfiguration?: DeploymentConfiguration; readonly placementConstraints?: PlacementConstraints; readonly placementStrategy?: PlacementStrategies; readonly networkConfiguration?: NetworkConfiguration; readonly healthCheckGracePeriodSeconds?: number; readonly schedulingStrategy?: string; readonly deploymentController?: DeploymentController; readonly tags?: Tags; readonly enableECSManagedTags?: boolean; readonly propagateTags?: string; readonly enableExecuteCommand?: boolean; readonly serviceConnectConfiguration?: ServiceConnectConfiguration }, options?: RequestOptions): Promise<{ readonly service?: Service }>;
+  createTaskSet(input: ServiceRef & { readonly taskDefinition: string; readonly externalId?: string; readonly networkConfiguration?: NetworkConfiguration; readonly loadBalancers?: LoadBalancers; readonly serviceRegistries?: ServiceRegistries; readonly launchType?: string; readonly capacityProviderStrategy?: CapacityProviderStrategy; readonly platformVersion?: string; readonly scale?: Scale; readonly clientToken?: string; readonly tags?: Tags }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
+  deleteAccountSetting(input: { readonly name: string; readonly principalArn?: string }, options?: RequestOptions): Promise<{ readonly setting?: Setting }>;
+  deleteAttributes(input: ClusterRef & { readonly attributes: Attributes }, options?: RequestOptions): Promise<{ readonly attributes?: Attributes }>;
+  deleteCapacityProvider(input: { readonly capacityProvider: string }, options?: RequestOptions): Promise<{ readonly capacityProvider?: CapacityProvider }>;
+  deleteCluster(input: { readonly cluster: string }, options?: RequestOptions): Promise<{ readonly cluster?: Cluster }>;
+  deleteService(input: ServiceRef & { readonly force?: boolean }, options?: RequestOptions): Promise<{ readonly service?: Service }>;
+  deleteTaskDefinitions(input: { readonly taskDefinitions: StringList }, options?: RequestOptions): Promise<{ readonly taskDefinitions?: TaskDefinitionList; readonly failures?: Failures }>;
+  deleteTaskSet(input: ServiceRef & { readonly taskSet: string; readonly force?: boolean }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
+  deregisterContainerInstance(input: ClusterRef & { readonly containerInstance: string; readonly force?: boolean }, options?: RequestOptions): Promise<{ readonly containerInstance?: ContainerInstance }>;
+  deregisterTaskDefinition(input: { readonly taskDefinition: string }, options?: RequestOptions): Promise<{ readonly taskDefinition?: TaskDefinition }>;
+  describeCapacityProviders(input?: Pagination & { readonly capacityProviders?: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly capacityProviders?: CapacityProviders; readonly failures?: Failures; readonly nextToken?: string }>;
+  describeClusters(input?: { readonly clusters?: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly clusters?: Clusters; readonly failures?: Failures }>;
+  describeContainerInstances(input: ClusterRef & { readonly containerInstances: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly containerInstances?: ContainerInstances; readonly failures?: Failures }>;
+  describeServices(input: ClusterRef & { readonly services: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly services?: Services; readonly failures?: Failures }>;
+  describeTaskDefinition(input: { readonly taskDefinition: string; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly taskDefinition?: TaskDefinition; readonly tags?: Tags }>;
+  describeTaskSets(input: ServiceRef & { readonly taskSets?: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly taskSets?: TaskSets; readonly failures?: Failures }>;
+  describeTasks(input: ClusterRef & { readonly tasks: StringList; readonly include?: StringList }, options?: RequestOptions): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }>;
+  discoverPollEndpoint(input?: ClusterRef & { readonly containerInstance?: string }, options?: RequestOptions): Promise<{ readonly endpoint?: string; readonly telemetryEndpoint?: string; readonly serviceConnectEndpoint?: string }>;
+  executeCommand(input: ClusterRef & { readonly container?: string; readonly command: string; readonly interactive: boolean; readonly task: string }, options?: RequestOptions): Promise<{ readonly clusterArn?: string; readonly containerArn?: string; readonly containerName?: string; readonly interactive?: boolean; readonly session?: Session; readonly taskArn?: string }>;
+  getTaskProtection(input: { readonly cluster: string; readonly tasks?: StringList }, options?: RequestOptions): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }>;
+  listAccountSettings(input?: Pagination & { readonly name?: string; readonly value?: string; readonly principalArn?: string; readonly effectiveSettings?: boolean }, options?: RequestOptions): Promise<{ readonly settings?: Settings; readonly nextToken?: string }>;
+  listAttributes(input: ClusterRef & Pagination & { readonly targetType: string; readonly attributeName?: string; readonly attributeValue?: string }, options?: RequestOptions): Promise<{ readonly attributes?: Attributes; readonly nextToken?: string }>;
+  listClusters(input?: Pagination, options?: RequestOptions): Promise<{ readonly clusterArns?: StringList; readonly nextToken?: string }>;
+  listContainerInstances(input?: ClusterRef & Pagination & { readonly filter?: string; readonly status?: string }, options?: RequestOptions): Promise<{ readonly containerInstanceArns?: StringList; readonly nextToken?: string }>;
+  listServices(input?: ClusterRef & Pagination & { readonly launchType?: string; readonly schedulingStrategy?: string }, options?: RequestOptions): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }>;
+  listServicesByNamespace(input: { readonly namespace: string } & Pagination, options?: RequestOptions): Promise<{ readonly serviceArns?: StringList; readonly nextToken?: string }>;
+  listTagsForResource(input: { readonly resourceArn: string }, options?: RequestOptions): Promise<{ readonly tags?: Tags }>;
+  listTaskDefinitionFamilies(input?: Pagination & { readonly familyPrefix?: string; readonly status?: string }, options?: RequestOptions): Promise<{ readonly families?: StringList; readonly nextToken?: string }>;
+  listTaskDefinitions(input?: Pagination & { readonly familyPrefix?: string; readonly status?: string; readonly sort?: string }, options?: RequestOptions): Promise<{ readonly taskDefinitionArns?: StringList; readonly nextToken?: string }>;
+  listTasks(input?: ClusterRef & Pagination & { readonly containerInstance?: string; readonly family?: string; readonly startedBy?: string; readonly serviceName?: string; readonly desiredStatus?: string; readonly launchType?: string }, options?: RequestOptions): Promise<{ readonly taskArns?: StringList; readonly nextToken?: string }>;
+  putAccountSetting(input: { readonly name: string; readonly value: string; readonly principalArn?: string }, options?: RequestOptions): Promise<{ readonly setting?: Setting }>;
+  putAccountSettingDefault(input: { readonly name: string; readonly value: string }, options?: RequestOptions): Promise<{ readonly setting?: Setting }>;
+  putAttributes(input: ClusterRef & { readonly attributes: Attributes }, options?: RequestOptions): Promise<{ readonly attributes?: Attributes }>;
+  putClusterCapacityProviders(input: { readonly cluster: string; readonly capacityProviders: StringList; readonly defaultCapacityProviderStrategy: CapacityProviderStrategy }, options?: RequestOptions): Promise<{ readonly cluster?: Cluster }>;
+  registerContainerInstance(input?: ClusterRef & { readonly instanceIdentityDocument?: string; readonly instanceIdentityDocumentSignature?: string; readonly totalResources?: Resources; readonly versionInfo?: VersionInfo; readonly containerInstanceArn?: string; readonly attributes?: Attributes; readonly platformDevices?: PlatformDevices; readonly tags?: Tags }, options?: RequestOptions): Promise<{ readonly containerInstance?: ContainerInstance }>;
+  registerTaskDefinition(input: { readonly family: string; readonly taskRoleArn?: string; readonly executionRoleArn?: string; readonly networkMode?: string; readonly containerDefinitions: ContainerDefinitions; readonly volumes?: Volumes; readonly placementConstraints?: PlacementConstraints; readonly requiresCompatibilities?: StringList; readonly cpu?: string; readonly memory?: string; readonly tags?: Tags; readonly pidMode?: string; readonly ipcMode?: string; readonly proxyConfiguration?: ProxyConfiguration; readonly inferenceAccelerators?: InferenceAccelerators; readonly ephemeralStorage?: EphemeralStorage; readonly runtimePlatform?: RuntimePlatform }, options?: RequestOptions): Promise<{ readonly taskDefinition?: TaskDefinition; readonly tags?: Tags }>;
+  runTask(input: ClusterRef & { readonly taskDefinition: string; readonly overrides?: TaskOverride; readonly count?: number; readonly startedBy?: string; readonly group?: string; readonly launchType?: string; readonly capacityProviderStrategy?: CapacityProviderStrategy; readonly platformVersion?: string; readonly enableECSManagedTags?: boolean; readonly enableExecuteCommand?: boolean; readonly networkConfiguration?: NetworkConfiguration; readonly placementConstraints?: PlacementConstraints; readonly placementStrategy?: PlacementStrategies; readonly propagateTags?: string; readonly referenceId?: string; readonly tags?: Tags }, options?: RequestOptions): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }>;
+  startTask(input: ClusterRef & { readonly taskDefinition: string; readonly containerInstances: StringList; readonly overrides?: TaskOverride; readonly startedBy?: string; readonly group?: string; readonly networkConfiguration?: NetworkConfiguration; readonly enableECSManagedTags?: boolean; readonly propagateTags?: string; readonly referenceId?: string; readonly tags?: Tags; readonly enableExecuteCommand?: boolean }, options?: RequestOptions): Promise<{ readonly tasks?: Tasks; readonly failures?: Failures }>;
+  stopTask(input: TaskRef & { readonly reason?: string }, options?: RequestOptions): Promise<{ readonly task?: Task }>;
+  submitAttachmentStateChanges(input: ClusterRef & { readonly attachments: Attachments }, options?: RequestOptions): Promise<{ readonly acknowledgment?: string }>;
+  submitContainerStateChange(input?: { readonly cluster?: string; readonly task?: string; readonly containerName?: string; readonly runtimeId?: string; readonly status?: string; readonly exitCode?: number; readonly reason?: string; readonly networkBindings?: NetworkBindings }, options?: RequestOptions): Promise<{ readonly acknowledgment?: string }>;
+  submitTaskStateChange(input?: { readonly cluster?: string; readonly task?: string; readonly status?: string; readonly reason?: string; readonly containers?: Containers; readonly attachments?: Attachments; readonly managedAgents?: ManagedAgentStateChanges; readonly pullStartedAt?: string; readonly pullStoppedAt?: string; readonly executionStoppedAt?: string }, options?: RequestOptions): Promise<Record<string, never>>;
+  tagResource(input: { readonly resourceArn: string; readonly tags: Tags }, options?: RequestOptions): Promise<Record<string, never>>;
+  untagResource(input: { readonly resourceArn: string; readonly tagKeys: StringList }, options?: RequestOptions): Promise<Record<string, never>>;
+  updateCapacityProvider(input: { readonly name: string; readonly autoScalingGroupProvider?: AutoScalingGroupProvider }, options?: RequestOptions): Promise<{ readonly capacityProvider?: CapacityProvider }>;
+  updateCluster(input: { readonly cluster: string; readonly settings?: ClusterSettings; readonly configuration?: ClusterConfiguration }, options?: RequestOptions): Promise<{ readonly cluster?: Cluster }>;
+  updateClusterSettings(input: { readonly cluster: string; readonly settings: ClusterSettings }, options?: RequestOptions): Promise<{ readonly cluster?: Cluster }>;
+  updateContainerAgent(input: ClusterRef & { readonly containerInstance: string }, options?: RequestOptions): Promise<{ readonly containerInstance?: ContainerInstance }>;
+  updateContainerInstancesState(input: ClusterRef & { readonly containerInstances: StringList; readonly status: string }, options?: RequestOptions): Promise<{ readonly containerInstances?: ContainerInstances; readonly failures?: Failures }>;
+  updateService(input: ServiceRef & { readonly desiredCount?: number; readonly taskDefinition?: string; readonly capacityProviderStrategy?: CapacityProviderStrategy; readonly deploymentConfiguration?: DeploymentConfiguration; readonly availabilityZoneRebalancing?: string; readonly networkConfiguration?: NetworkConfiguration; readonly placementConstraints?: PlacementConstraints; readonly placementStrategy?: PlacementStrategies; readonly platformVersion?: string; readonly forceNewDeployment?: boolean; readonly healthCheckGracePeriodSeconds?: number; readonly enableExecuteCommand?: boolean; readonly enableECSManagedTags?: boolean; readonly loadBalancers?: LoadBalancers; readonly propagateTags?: string; readonly serviceRegistries?: ServiceRegistries; readonly serviceConnectConfiguration?: ServiceConnectConfiguration }, options?: RequestOptions): Promise<{ readonly service?: Service }>;
+  updateServicePrimaryTaskSet(input: ServiceRef & { readonly primaryTaskSet: string }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
+  updateTaskProtection(input: { readonly cluster: string; readonly tasks: StringList; readonly protectionEnabled: boolean; readonly expiresInMinutes?: number }, options?: RequestOptions): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }>;
+  updateTaskSet(input: { readonly cluster: string; readonly service: string; readonly taskSet: string; readonly scale: Scale }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
+}
+
+/**
+ * Install one camel-cased convenience method per operation.
+ *
+ * `maxResults`/`nextToken` are mirrored into the query string, matching how the
+ * ECS JSON protocol accepts pagination.
+ */
+const prototype = EcsClient.prototype as unknown as Record<string, unknown>;
+for (const operationId of OPERATION_IDS) {
+  prototype[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: EcsClient,
+    input: Record<string, unknown> = {},
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    const query: Record<string, QueryValue> = {};
+    for (const key of ["maxResults", "nextToken"]) {
+      const value = input[key];
+      if (typeof value === "string" || typeof value === "number") {
+        query[key] = value;
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
-  }
+    return this.request(operationId, input, options, query);
+  };
 }
 
 /** Convenience factory mirroring `new EcsClient(options)`. */
