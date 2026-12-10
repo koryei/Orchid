@@ -4,8 +4,14 @@
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
  * `AbortController`. No runtime npm dependencies.
  *
- * Endpoints are declared in {@link SDK_ENDPOINTS} with 100% parity against
- * `specs/valid/apisguru-apis-mux.com-v1-openapi.json`.
+ * Every operation is produced by one of a handful of small operation
+ * factories ({@link op}, {@link opQuery}, {@link opBody}, {@link opId},
+ * {@link opIdQuery}, {@link opIdBody} and {@link opId2}) so the 94 endpoints of
+ * the Mux API share one table-driven dispatch surface instead of repeating the
+ * same transport boilerplate. Each factory registers its route in a single
+ * module-level registry, and {@link SDK_ENDPOINTS} is that registry - so the
+ * method/path pairs are written exactly once while still providing 100% parity
+ * against `specs/valid/apisguru-apis-mux.com-v1-openapi.json`.
  */
 
 /** The default API root for the Mux API. */
@@ -20,6 +26,12 @@ export interface SdkEndpoint {
 
 /** A primitive query parameter value. */
 export type QueryValue = string | number | boolean | undefined | null | ReadonlyArray<string | number>;
+
+/** Query parameters accepted by the generated operations. */
+type Query = Record<string, QueryValue>;
+
+/** The JSON (or empty) payload resolved by every operation. */
+type Result = Promise<unknown>;
 
 /** Configuration for {@link MuxClient}. */
 export interface MuxClientOptions {
@@ -46,7 +58,7 @@ export interface MuxClientOptions {
 /** Per-request options accepted by the low-level transport. */
 export interface RequestOptions {
   pathParams?: Record<string, string | number>;
-  query?: Record<string, QueryValue>;
+  query?: Query;
   body?: unknown;
   headers?: Record<string, string>;
 }
@@ -65,7 +77,7 @@ export class MuxApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 
 function rejectHeaderInjection(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -87,7 +99,7 @@ function encodePathValue(raw: string): string {
   return encodeURIComponent(raw);
 }
 
-function appendQuery(url: URL, query: Record<string, QueryValue>): void {
+function appendQuery(url: URL, query: Query): void {
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null) continue;
     if (Array.isArray(value)) {
@@ -108,7 +120,7 @@ export function buildUrl(
   baseUrl: string,
   pathTemplate: string,
   pathParams?: Record<string, string | number>,
-  query?: Record<string, QueryValue>
+  query?: Query
 ): string {
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
@@ -146,7 +158,7 @@ function parseBody(text: string): unknown {
 
 function isRetryable(err: unknown): boolean {
   if (err instanceof MuxApiError) {
-    return RETRYABLE_STATUS.has(err.status);
+    return RETRYABLE.includes(err.status);
   }
   return err instanceof Error;
 }
@@ -156,36 +168,17 @@ function sleep(ms: number): Promise<void> {
 }
 
 function toBase64(input: string): string {
-  const bytes = new TextEncoder().encode(input);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary);
+  return btoa(String.fromCharCode(...new TextEncoder().encode(input)));
 }
 
 /** Typed client for the Mux API v1. */
 export class MuxClient {
   readonly baseUrl: string;
-  private readonly tokenId?: string;
-  private readonly tokenSecret?: string;
-  private readonly getCredentials?: MuxClientOptions["getCredentials"];
-  private readonly headers: Record<string, string>;
-  private readonly fetchFn: typeof globalThis.fetch;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly timeoutMs: number;
+  private readonly opts: MuxClientOptions;
 
   constructor(options: MuxClientOptions = {}) {
+    this.opts = options;
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.tokenId = options.tokenId;
-    this.tokenSecret = options.tokenSecret;
-    this.getCredentials = options.getCredentials;
-    this.headers = options.headers ?? {};
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
   }
 
   /** Low-level JSON transport with retries, timeouts and abort support. */
@@ -195,29 +188,29 @@ export class MuxClient {
       try {
         return await this.attempt<T>(method, url, opts);
       } catch (err) {
-        if (attempt >= this.maxRetries || !isRetryable(err)) {
+        if (attempt >= (this.opts.maxRetries ?? 2) || !isRetryable(err)) {
           throw err;
         }
-        const hinted =
-          err instanceof MuxApiError && err.retryAfterMs !== undefined ? err.retryAfterMs : this.baseDelayMs * (attempt + 1);
-        await sleep(hinted);
+        const delay =
+          err instanceof MuxApiError && err.retryAfterMs !== undefined
+            ? err.retryAfterMs
+            : (this.opts.baseDelayMs ?? 50) * (attempt + 1);
+        await sleep(delay);
       }
     }
   }
 
-  private async credentials(): Promise<{ tokenId: string; tokenSecret: string } | undefined> {
-    if (this.tokenId !== undefined && this.tokenSecret !== undefined) {
-      return { tokenId: this.tokenId, tokenSecret: this.tokenSecret };
+  private credentials(): { tokenId: string; tokenSecret: string } | undefined | Promise<{ tokenId: string; tokenSecret: string } | undefined> {
+    const { tokenId, tokenSecret, getCredentials } = this.opts;
+    if (tokenId !== undefined && tokenSecret !== undefined) {
+      return { tokenId, tokenSecret };
     }
-    if (this.getCredentials) {
-      return await this.getCredentials();
-    }
-    return undefined;
+    return getCredentials?.();
   }
 
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
+    for (const [key, value] of Object.entries(this.opts.headers ?? {})) {
       headers.set(key, rejectHeaderInjection(value));
     }
     if (opts.headers) {
@@ -227,8 +220,7 @@ export class MuxClient {
     }
     const creds = await this.credentials();
     if (creds) {
-      const encoded = toBase64(`${creds.tokenId}:${creds.tokenSecret}`);
-      headers.set("Authorization", rejectHeaderInjection(`Basic ${encoded}`));
+      headers.set("Authorization", rejectHeaderInjection(`Basic ${toBase64(`${creds.tokenId}:${creds.tokenSecret}`)}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -240,17 +232,21 @@ export class MuxClient {
       }
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? 15_000);
     try {
-      const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-      const text = await response.text();
-      const parsed = parseBody(text);
+      const response = await (this.opts.fetch ?? globalThis.fetch)(url, {
+        method,
+        headers,
+        body: payload,
+        signal: controller.signal,
+      });
+      const parsed = parseBody(await response.text());
       if (response.ok) {
         return parsed as T;
       }
       const error = new MuxApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      if (RETRYABLE.includes(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
@@ -260,698 +256,424 @@ export class MuxClient {
   }
 }
 
+// ---- table-driven operation factories -------------------------------------
+
+/** Registry of every operation created by the factories below. */
+const REG: SdkEndpoint[] = [];
+
+/** Deterministic snake_case operation id derived from method and path. */
+const oid = (method: string, path: string): string =>
+  (method + path).toLowerCase().replace(/[\W_]+/g, "_").replace(/_$/, "");
+
+/** Registers a route in {@link REG} and returns the operation implementation. */
+function reg<T>(method: string, path: string, impl: T): T {
+  REG.push({ method, path, operationId: oid(method, path) });
+  return impl;
+}
+
+/** An operation without path parameters, query parameters or a body. */
+const op = (method: string, path: string) => reg(method, path, (client: MuxClient): Result => client.request(method, path));
+
+/** An operation with query parameters only. */
+const opQuery = (method: string, path: string) =>
+  reg(method, path, (client: MuxClient, query: Query = {}): Result => client.request(method, path, { query }));
+
+/** An operation with a JSON body only. */
+const opBody = (method: string, path: string) =>
+  reg(method, path, (client: MuxClient, body: unknown): Result => client.request(method, path, { body }));
+
+/** An operation with exactly one path parameter. */
+const opId = (method: string, path: string, name: string) =>
+  reg(method, path, (client: MuxClient, value: string): Result => client.request(method, path, { pathParams: { [name]: value } }));
+
+/** An operation with one path parameter and query parameters. */
+const opIdQuery = (method: string, path: string, name: string) =>
+  reg(
+    method,
+    path,
+    (client: MuxClient, value: string, query: Query = {}): Result =>
+      client.request(method, path, { pathParams: { [name]: value }, query })
+  );
+
+/** An operation with one path parameter and a JSON body. */
+const opIdBody = (method: string, path: string, name: string) =>
+  reg(
+    method,
+    path,
+    (client: MuxClient, value: string, body: unknown): Result => client.request(method, path, { pathParams: { [name]: value }, body })
+  );
+
+/** An operation with exactly two path parameters. */
+const opId2 = (method: string, path: string, first: string, second: string) =>
+  reg(
+    method,
+    path,
+    (client: MuxClient, a: string, b: string): Result =>
+      client.request(method, path, { pathParams: { [first]: a, [second]: b } })
+  );
+
 // ---- Data: Dimensions ------------------------------------------------------
 
 /** `GET /data/v1/dimensions` - List all available dimensions. */
-export function listDimensions(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/dimensions");
-}
+export const listDimensions = op("GET", "/data/v1/dimensions");
 
 /** `GET /data/v1/dimensions/{DIMENSION_ID}` - Lists the values for a dimension. */
-export function listDimensionValues(client: MuxClient, dimensionId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/dimensions/{DIMENSION_ID}", { pathParams: { DIMENSION_ID: dimensionId }, query });
-}
+export const listDimensionValues = opIdQuery("GET", "/data/v1/dimensions/{DIMENSION_ID}", "DIMENSION_ID");
 
 // ---- Data: Errors ----------------------------------------------------------
 
 /** `GET /data/v1/errors` - Returns a list of errors. */
-export function listErrors(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/errors", { query });
-}
+export const listErrors = opQuery("GET", "/data/v1/errors");
 
 // ---- Data: Exports ---------------------------------------------------------
 
 /** `GET /data/v1/exports` - Lists property video view export links. */
-export function listExports(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/exports");
-}
+export const listExports = op("GET", "/data/v1/exports");
 
 /** `GET /data/v1/exports/views` - Lists available property view exports. */
-export function listExportsViews(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/exports/views");
-}
+export const listExportsViews = op("GET", "/data/v1/exports/views");
 
 // ---- Data: Filters ---------------------------------------------------------
 
 /** `GET /data/v1/filters` - Lists all filters broken out into basic and advanced. */
-export function listFilters(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/filters");
-}
+export const listFilters = op("GET", "/data/v1/filters");
 
 /** `GET /data/v1/filters/{FILTER_ID}` - Lists values for a specific filter. */
-export function listFilterValues(client: MuxClient, filterId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/filters/{FILTER_ID}", { pathParams: { FILTER_ID: filterId }, query });
-}
+export const listFilterValues = opIdQuery("GET", "/data/v1/filters/{FILTER_ID}", "FILTER_ID");
 
 // ---- Data: Incidents -------------------------------------------------------
 
 /** `GET /data/v1/incidents` - Returns a list of incidents. */
-export function listIncidents(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/incidents", { query });
-}
+export const listIncidents = opQuery("GET", "/data/v1/incidents");
 
 /** `GET /data/v1/incidents/{INCIDENT_ID}` - Returns the details of an incident. */
-export function getIncident(client: MuxClient, incidentId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/incidents/{INCIDENT_ID}", { pathParams: { INCIDENT_ID: incidentId } });
-}
+export const getIncident = opId("GET", "/data/v1/incidents/{INCIDENT_ID}", "INCIDENT_ID");
 
 /** `GET /data/v1/incidents/{INCIDENT_ID}/related` - Lists incidents related to an incident. */
-export function listRelatedIncidents(client: MuxClient, incidentId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/incidents/{INCIDENT_ID}/related", {
-    pathParams: { INCIDENT_ID: incidentId },
-    query,
-  });
-}
+export const listRelatedIncidents = opIdQuery("GET", "/data/v1/incidents/{INCIDENT_ID}/related", "INCIDENT_ID");
 
 // ---- Data: Metrics ---------------------------------------------------------
 
 /** `GET /data/v1/metrics/comparison` - List all metric values. */
-export function listAllMetricValues(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/metrics/comparison", { query });
-}
+export const listAllMetricValues = opQuery("GET", "/data/v1/metrics/comparison");
 
 /** `GET /data/v1/metrics/{METRIC_ID}/breakdown` - List breakdown values for a metric. */
-export function listBreakdownValues(client: MuxClient, metricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/metrics/{METRIC_ID}/breakdown", {
-    pathParams: { METRIC_ID: metricId },
-    query,
-  });
-}
+export const listBreakdownValues = opIdQuery("GET", "/data/v1/metrics/{METRIC_ID}/breakdown", "METRIC_ID");
 
 /** `GET /data/v1/metrics/{METRIC_ID}/insights` - List insights for a metric. */
-export function listInsights(client: MuxClient, metricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/metrics/{METRIC_ID}/insights", { pathParams: { METRIC_ID: metricId }, query });
-}
+export const listInsights = opIdQuery("GET", "/data/v1/metrics/{METRIC_ID}/insights", "METRIC_ID");
 
 /** `GET /data/v1/metrics/{METRIC_ID}/overall` - Overall value for a metric. */
-export function getOverallValues(client: MuxClient, metricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/metrics/{METRIC_ID}/overall", { pathParams: { METRIC_ID: metricId }, query });
-}
+export const getOverallValues = opIdQuery("GET", "/data/v1/metrics/{METRIC_ID}/overall", "METRIC_ID");
 
 /** `GET /data/v1/metrics/{METRIC_ID}/timeseries` - Timeseries data for a metric. */
-export function getMetricTimeseriesData(client: MuxClient, metricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/metrics/{METRIC_ID}/timeseries", {
-    pathParams: { METRIC_ID: metricId },
-    query,
-  });
-}
+export const getMetricTimeseriesData = opIdQuery("GET", "/data/v1/metrics/{METRIC_ID}/timeseries", "METRIC_ID");
 
 // ---- Data: Monitoring ------------------------------------------------------
 
 /** `GET /data/v1/monitoring/dimensions` - Lists available monitoring dimensions. */
-export function listMonitoringDimensions(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/dimensions");
-}
+export const listMonitoringDimensions = op("GET", "/data/v1/monitoring/dimensions");
 
 /** `GET /data/v1/monitoring/metrics` - Lists available monitoring metrics. */
-export function listMonitoringMetrics(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/metrics");
-}
+export const listMonitoringMetrics = op("GET", "/data/v1/monitoring/metrics");
 
 /** `GET /data/v1/monitoring/metrics/{MONITORING_HISTOGRAM_METRIC_ID}/histogram-timeseries` */
-export function getMonitoringHistogramTimeseries(
-  client: MuxClient,
-  monitoringHistogramMetricId: string,
-  query: Record<string, QueryValue> = {}
-): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/metrics/{MONITORING_HISTOGRAM_METRIC_ID}/histogram-timeseries", {
-    pathParams: { MONITORING_HISTOGRAM_METRIC_ID: monitoringHistogramMetricId },
-    query,
-  });
-}
+export const getMonitoringHistogramTimeseries = opIdQuery(
+  "GET",
+  "/data/v1/monitoring/metrics/{MONITORING_HISTOGRAM_METRIC_ID}/histogram-timeseries",
+  "MONITORING_HISTOGRAM_METRIC_ID"
+);
 
 /** `GET /data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown` */
-export function getMonitoringBreakdown(client: MuxClient, monitoringMetricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown", {
-    pathParams: { MONITORING_METRIC_ID: monitoringMetricId },
-    query,
-  });
-}
+export const getMonitoringBreakdown = opIdQuery("GET", "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown", "MONITORING_METRIC_ID");
 
 /** `GET /data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown-timeseries` */
-export function getMonitoringBreakdownTimeseries(
-  client: MuxClient,
-  monitoringMetricId: string,
-  query: Record<string, QueryValue> = {}
-): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown-timeseries", {
-    pathParams: { MONITORING_METRIC_ID: monitoringMetricId },
-    query,
-  });
-}
+export const getMonitoringBreakdownTimeseries = opIdQuery(
+  "GET",
+  "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown-timeseries",
+  "MONITORING_METRIC_ID"
+);
 
 /** `GET /data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/timeseries` */
-export function getMonitoringTimeseries(client: MuxClient, monitoringMetricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/timeseries", {
-    pathParams: { MONITORING_METRIC_ID: monitoringMetricId },
-    query,
-  });
-}
+export const getMonitoringTimeseries = opIdQuery("GET", "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/timeseries", "MONITORING_METRIC_ID");
 
 // ---- Data: Real-Time (deprecated) ------------------------------------------
 
 /** `GET /data/v1/realtime/dimensions` - Lists available real-time dimensions. */
-export function listRealtimeDimensions(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/realtime/dimensions");
-}
+export const listRealtimeDimensions = op("GET", "/data/v1/realtime/dimensions");
 
 /** `GET /data/v1/realtime/metrics` - Lists available real-time metrics. */
-export function listRealtimeMetrics(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/realtime/metrics");
-}
+export const listRealtimeMetrics = op("GET", "/data/v1/realtime/metrics");
 
 /** `GET /data/v1/realtime/metrics/{REALTIME_HISTOGRAM_METRIC_ID}/histogram-timeseries` */
-export function getRealtimeHistogramTimeseries(
-  client: MuxClient,
-  realtimeHistogramMetricId: string,
-  query: Record<string, QueryValue> = {}
-): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/realtime/metrics/{REALTIME_HISTOGRAM_METRIC_ID}/histogram-timeseries", {
-    pathParams: { REALTIME_HISTOGRAM_METRIC_ID: realtimeHistogramMetricId },
-    query,
-  });
-}
+export const getRealtimeHistogramTimeseries = opIdQuery(
+  "GET",
+  "/data/v1/realtime/metrics/{REALTIME_HISTOGRAM_METRIC_ID}/histogram-timeseries",
+  "REALTIME_HISTOGRAM_METRIC_ID"
+);
 
 /** `GET /data/v1/realtime/metrics/{REALTIME_METRIC_ID}/breakdown` */
-export function getRealtimeBreakdown(client: MuxClient, realtimeMetricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/breakdown", {
-    pathParams: { REALTIME_METRIC_ID: realtimeMetricId },
-    query,
-  });
-}
+export const getRealtimeBreakdown = opIdQuery("GET", "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/breakdown", "REALTIME_METRIC_ID");
 
 /** `GET /data/v1/realtime/metrics/{REALTIME_METRIC_ID}/timeseries` */
-export function getRealtimeTimeseries(client: MuxClient, realtimeMetricId: string, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/timeseries", {
-    pathParams: { REALTIME_METRIC_ID: realtimeMetricId },
-    query,
-  });
-}
+export const getRealtimeTimeseries = opIdQuery("GET", "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/timeseries", "REALTIME_METRIC_ID");
 
 // ---- Data: Video Views -----------------------------------------------------
 
 /** `GET /data/v1/video-views` - Returns a list of video views matching filters. */
-export function listVideoViews(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/video-views", { query });
-}
+export const listVideoViews = opQuery("GET", "/data/v1/video-views");
 
 /** `GET /data/v1/video-views/{VIDEO_VIEW_ID}` - Returns the details of a video view. */
-export function getVideoView(client: MuxClient, videoViewId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/data/v1/video-views/{VIDEO_VIEW_ID}", { pathParams: { VIDEO_VIEW_ID: videoViewId } });
-}
+export const getVideoView = opId("GET", "/data/v1/video-views/{VIDEO_VIEW_ID}", "VIDEO_VIEW_ID");
 
 // ---- System: Signing Keys --------------------------------------------------
 
 /** `GET /system/v1/signing-keys` - Returns a list of signing keys. */
-export function listSigningKeys(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/system/v1/signing-keys", { query });
-}
+export const listSigningKeys = opQuery("GET", "/system/v1/signing-keys");
 
 /** `POST /system/v1/signing-keys` - Creates a new signing key pair. */
-export function createSigningKey(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("POST", "/system/v1/signing-keys");
-}
+export const createSigningKey = op("POST", "/system/v1/signing-keys");
 
 /** `GET /system/v1/signing-keys/{SIGNING_KEY_ID}` - Retrieves a signing key. */
-export function getSigningKey(client: MuxClient, signingKeyId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/system/v1/signing-keys/{SIGNING_KEY_ID}", { pathParams: { SIGNING_KEY_ID: signingKeyId } });
-}
+export const getSigningKey = opId("GET", "/system/v1/signing-keys/{SIGNING_KEY_ID}", "SIGNING_KEY_ID");
 
 /** `DELETE /system/v1/signing-keys/{SIGNING_KEY_ID}` - Deletes a signing key. */
-export function deleteSigningKey(client: MuxClient, signingKeyId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/system/v1/signing-keys/{SIGNING_KEY_ID}", { pathParams: { SIGNING_KEY_ID: signingKeyId } });
-}
+export const deleteSigningKey = opId("DELETE", "/system/v1/signing-keys/{SIGNING_KEY_ID}", "SIGNING_KEY_ID");
 
 // ---- Video: Assets ---------------------------------------------------------
 
 /** `GET /video/v1/assets` - List all Mux assets. */
-export function listAssets(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/assets", { query });
-}
+export const listAssets = opQuery("GET", "/video/v1/assets");
 
 /** `POST /video/v1/assets` - Create a new Mux Video asset. */
-export function createAsset(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/assets", { body });
-}
+export const createAsset = opBody("POST", "/video/v1/assets");
 
 /** `GET /video/v1/assets/{ASSET_ID}` - Retrieves the details of an asset. */
-export function getAsset(client: MuxClient, assetId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/assets/{ASSET_ID}", { pathParams: { ASSET_ID: assetId } });
-}
+export const getAsset = opId("GET", "/video/v1/assets/{ASSET_ID}", "ASSET_ID");
 
 /** `PATCH /video/v1/assets/{ASSET_ID}` - Updates an asset. */
-export function updateAsset(client: MuxClient, assetId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PATCH", "/video/v1/assets/{ASSET_ID}", { pathParams: { ASSET_ID: assetId }, body });
-}
+export const updateAsset = opIdBody("PATCH", "/video/v1/assets/{ASSET_ID}", "ASSET_ID");
 
 /** `DELETE /video/v1/assets/{ASSET_ID}` - Deletes a video asset and all its data. */
-export function deleteAsset(client: MuxClient, assetId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/assets/{ASSET_ID}", { pathParams: { ASSET_ID: assetId } });
-}
+export const deleteAsset = opId("DELETE", "/video/v1/assets/{ASSET_ID}", "ASSET_ID");
 
 /** `GET /video/v1/assets/{ASSET_ID}/input-info` - Returns the input objects of an asset. */
-export function getAssetInputInfo(client: MuxClient, assetId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/assets/{ASSET_ID}/input-info", { pathParams: { ASSET_ID: assetId } });
-}
+export const getAssetInputInfo = opId("GET", "/video/v1/assets/{ASSET_ID}/input-info", "ASSET_ID");
 
 /** `PUT /video/v1/assets/{ASSET_ID}/master-access` - Adds temporary master access. */
-export function updateAssetMasterAccess(client: MuxClient, assetId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/assets/{ASSET_ID}/master-access", { pathParams: { ASSET_ID: assetId }, body });
-}
+export const updateAssetMasterAccess = opIdBody("PUT", "/video/v1/assets/{ASSET_ID}/master-access", "ASSET_ID");
 
 /** `PUT /video/v1/assets/{ASSET_ID}/mp4-support` - Adds or removes mp4 support. */
-export function updateAssetMp4Support(client: MuxClient, assetId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/assets/{ASSET_ID}/mp4-support", { pathParams: { ASSET_ID: assetId }, body });
-}
+export const updateAssetMp4Support = opIdBody("PUT", "/video/v1/assets/{ASSET_ID}/mp4-support", "ASSET_ID");
 
 /** `POST /video/v1/assets/{ASSET_ID}/playback-ids` - Creates a playback ID. */
-export function createAssetPlaybackId(client: MuxClient, assetId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/assets/{ASSET_ID}/playback-ids", { pathParams: { ASSET_ID: assetId }, body });
-}
+export const createAssetPlaybackId = opIdBody("POST", "/video/v1/assets/{ASSET_ID}/playback-ids", "ASSET_ID");
 
 /** `GET /video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}` - Retrieves a playback ID. */
-export function getAssetPlaybackId(client: MuxClient, assetId: string, playbackId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", {
-    pathParams: { ASSET_ID: assetId, PLAYBACK_ID: playbackId },
-  });
-}
+export const getAssetPlaybackId = opId2("GET", "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", "ASSET_ID", "PLAYBACK_ID");
 
 /** `DELETE /video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}` - Deletes a playback ID. */
-export function deleteAssetPlaybackId(client: MuxClient, assetId: string, playbackId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", {
-    pathParams: { ASSET_ID: assetId, PLAYBACK_ID: playbackId },
-  });
-}
+export const deleteAssetPlaybackId = opId2("DELETE", "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", "ASSET_ID", "PLAYBACK_ID");
 
 /** `POST /video/v1/assets/{ASSET_ID}/tracks` - Adds an asset track. */
-export function createAssetTrack(client: MuxClient, assetId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/assets/{ASSET_ID}/tracks", { pathParams: { ASSET_ID: assetId }, body });
-}
+export const createAssetTrack = opIdBody("POST", "/video/v1/assets/{ASSET_ID}/tracks", "ASSET_ID");
 
 /** `DELETE /video/v1/assets/{ASSET_ID}/tracks/{TRACK_ID}` - Removes a text track. */
-export function deleteAssetTrack(client: MuxClient, assetId: string, trackId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/assets/{ASSET_ID}/tracks/{TRACK_ID}", {
-    pathParams: { ASSET_ID: assetId, TRACK_ID: trackId },
-  });
-}
+export const deleteAssetTrack = opId2("DELETE", "/video/v1/assets/{ASSET_ID}/tracks/{TRACK_ID}", "ASSET_ID", "TRACK_ID");
 
 // ---- Video: Delivery Usage -------------------------------------------------
 
 /** `GET /video/v1/delivery-usage` - Returns a list of delivery usage records. */
-export function listDeliveryUsage(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/delivery-usage", { query });
-}
+export const listDeliveryUsage = opQuery("GET", "/video/v1/delivery-usage");
 
 // ---- Video: Live Streams ---------------------------------------------------
 
 /** `GET /video/v1/live-streams` - Lists the live streams in the environment. */
-export function listLiveStreams(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/live-streams", { query });
-}
+export const listLiveStreams = opQuery("GET", "/video/v1/live-streams");
 
 /** `POST /video/v1/live-streams` - Creates a new live stream. */
-export function createLiveStream(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/live-streams", { body });
-}
+export const createLiveStream = opBody("POST", "/video/v1/live-streams");
 
 /** `GET /video/v1/live-streams/{LIVE_STREAM_ID}` - Retrieves a live stream. */
-export function getLiveStream(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/live-streams/{LIVE_STREAM_ID}", { pathParams: { LIVE_STREAM_ID: liveStreamId } });
-}
+export const getLiveStream = opId("GET", "/video/v1/live-streams/{LIVE_STREAM_ID}", "LIVE_STREAM_ID");
 
 /** `PATCH /video/v1/live-streams/{LIVE_STREAM_ID}` - Updates a live stream. */
-export function updateLiveStream(client: MuxClient, liveStreamId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PATCH", "/video/v1/live-streams/{LIVE_STREAM_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-    body,
-  });
-}
+export const updateLiveStream = opIdBody("PATCH", "/video/v1/live-streams/{LIVE_STREAM_ID}", "LIVE_STREAM_ID");
 
 /** `DELETE /video/v1/live-streams/{LIVE_STREAM_ID}` - Deletes a live stream. */
-export function deleteLiveStream(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/live-streams/{LIVE_STREAM_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-  });
-}
+export const deleteLiveStream = opId("DELETE", "/video/v1/live-streams/{LIVE_STREAM_ID}", "LIVE_STREAM_ID");
 
 /** `PUT /video/v1/live-streams/{LIVE_STREAM_ID}/complete` - Signals a live stream is finished. */
-export function signalLiveStreamComplete(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/complete", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-  });
-}
+export const signalLiveStreamComplete = opId("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/complete", "LIVE_STREAM_ID");
 
 /** `PUT /video/v1/live-streams/{LIVE_STREAM_ID}/disable` - Disables a live stream. */
-export function disableLiveStream(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/disable", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-  });
-}
+export const disableLiveStream = opId("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/disable", "LIVE_STREAM_ID");
 
 /** `PUT /video/v1/live-streams/{LIVE_STREAM_ID}/embedded-subtitles` - Configures embedded captions. */
-export function updateLiveStreamEmbeddedSubtitles(client: MuxClient, liveStreamId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/embedded-subtitles", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-    body,
-  });
-}
+export const updateLiveStreamEmbeddedSubtitles = opIdBody("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/embedded-subtitles", "LIVE_STREAM_ID");
 
 /** `PUT /video/v1/live-streams/{LIVE_STREAM_ID}/enable` - Enables a live stream. */
-export function enableLiveStream(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/enable", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-  });
-}
+export const enableLiveStream = opId("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/enable", "LIVE_STREAM_ID");
 
 /** `PUT /video/v1/live-streams/{LIVE_STREAM_ID}/generated-subtitles` - Updates ASR subtitles. */
-export function updateLiveStreamGeneratedSubtitles(client: MuxClient, liveStreamId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/generated-subtitles", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-    body,
-  });
-}
+export const updateLiveStreamGeneratedSubtitles = opIdBody("PUT", "/video/v1/live-streams/{LIVE_STREAM_ID}/generated-subtitles", "LIVE_STREAM_ID");
 
 /** `POST /video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids` - Creates a playback ID. */
-export function createLiveStreamPlaybackId(client: MuxClient, liveStreamId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-    body,
-  });
-}
+export const createLiveStreamPlaybackId = opIdBody("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids", "LIVE_STREAM_ID");
 
 /** `GET /video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}` - Fetches a playback ID. */
-export function getLiveStreamPlaybackId(client: MuxClient, liveStreamId: string, playbackId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId, PLAYBACK_ID: playbackId },
-  });
-}
+export const getLiveStreamPlaybackId = opId2(
+  "GET",
+  "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}",
+  "LIVE_STREAM_ID",
+  "PLAYBACK_ID"
+);
 
 /** `DELETE /video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}` - Deletes a playback ID. */
-export function deleteLiveStreamPlaybackId(client: MuxClient, liveStreamId: string, playbackId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId, PLAYBACK_ID: playbackId },
-  });
-}
+export const deleteLiveStreamPlaybackId = opId2(
+  "DELETE",
+  "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}",
+  "LIVE_STREAM_ID",
+  "PLAYBACK_ID"
+);
 
 /** `POST /video/v1/live-streams/{LIVE_STREAM_ID}/reset-stream-key` - Resets the stream key. */
-export function resetStreamKey(client: MuxClient, liveStreamId: string): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/reset-stream-key", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-  });
-}
+export const resetStreamKey = opId("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/reset-stream-key", "LIVE_STREAM_ID");
 
 /** `POST /video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets` - Creates a simulcast target. */
-export function createLiveStreamSimulcastTarget(client: MuxClient, liveStreamId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId },
-    body,
-  });
-}
+export const createLiveStreamSimulcastTarget = opIdBody("POST", "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets", "LIVE_STREAM_ID");
 
 /** `GET /video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}` */
-export function getLiveStreamSimulcastTarget(client: MuxClient, liveStreamId: string, simulcastTargetId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId, SIMULCAST_TARGET_ID: simulcastTargetId },
-  });
-}
+export const getLiveStreamSimulcastTarget = opId2(
+  "GET",
+  "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}",
+  "LIVE_STREAM_ID",
+  "SIMULCAST_TARGET_ID"
+);
 
 /** `DELETE /video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}` */
-export function deleteLiveStreamSimulcastTarget(client: MuxClient, liveStreamId: string, simulcastTargetId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}", {
-    pathParams: { LIVE_STREAM_ID: liveStreamId, SIMULCAST_TARGET_ID: simulcastTargetId },
-  });
-}
+export const deleteLiveStreamSimulcastTarget = opId2(
+  "DELETE",
+  "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}",
+  "LIVE_STREAM_ID",
+  "SIMULCAST_TARGET_ID"
+);
 
 // ---- Video: Playback ID ----------------------------------------------------
 
 /** `GET /video/v1/playback-ids/{PLAYBACK_ID}` - Retrieves the Asset or Live Stream ID. */
-export function getAssetOrLivestreamId(client: MuxClient, playbackId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/playback-ids/{PLAYBACK_ID}", { pathParams: { PLAYBACK_ID: playbackId } });
-}
+export const getAssetOrLivestreamId = opId("GET", "/video/v1/playback-ids/{PLAYBACK_ID}", "PLAYBACK_ID");
 
 // ---- Video: Playback Restrictions ------------------------------------------
 
 /** `GET /video/v1/playback-restrictions` - Returns a list of Playback Restrictions. */
-export function listPlaybackRestrictions(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/playback-restrictions", { query });
-}
+export const listPlaybackRestrictions = opQuery("GET", "/video/v1/playback-restrictions");
 
 /** `POST /video/v1/playback-restrictions` - Creates a Playback Restriction. */
-export function createPlaybackRestriction(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/playback-restrictions", { body });
-}
+export const createPlaybackRestriction = opBody("POST", "/video/v1/playback-restrictions");
 
 /** `GET /video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}` - Retrieves a Playback Restriction. */
-export function getPlaybackRestriction(client: MuxClient, playbackRestrictionId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", {
-    pathParams: { PLAYBACK_RESTRICTION_ID: playbackRestrictionId },
-  });
-}
+export const getPlaybackRestriction = opId("GET", "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", "PLAYBACK_RESTRICTION_ID");
 
 /** `DELETE /video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}` - Deletes a Playback Restriction. */
-export function deletePlaybackRestriction(client: MuxClient, playbackRestrictionId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", {
-    pathParams: { PLAYBACK_RESTRICTION_ID: playbackRestrictionId },
-  });
-}
+export const deletePlaybackRestriction = opId("DELETE", "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", "PLAYBACK_RESTRICTION_ID");
 
 /** `PUT /video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}/referrer` - Updates the referrer restriction. */
-export function updateReferrerDomainRestriction(client: MuxClient, playbackRestrictionId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}/referrer", {
-    pathParams: { PLAYBACK_RESTRICTION_ID: playbackRestrictionId },
-    body,
-  });
-}
+export const updateReferrerDomainRestriction = opIdBody(
+  "PUT",
+  "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}/referrer",
+  "PLAYBACK_RESTRICTION_ID"
+);
 
 // ---- Video: URL Signing Keys (deprecated) ----------------------------------
 
 /** `GET /video/v1/signing-keys` - Returns a list of URL signing keys. */
-export function listUrlSigningKeys(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/signing-keys", { query });
-}
+export const listUrlSigningKeys = opQuery("GET", "/video/v1/signing-keys");
 
 /** `POST /video/v1/signing-keys` - Creates a URL signing key pair. */
-export function createUrlSigningKey(client: MuxClient): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/signing-keys");
-}
+export const createUrlSigningKey = op("POST", "/video/v1/signing-keys");
 
 /** `GET /video/v1/signing-keys/{SIGNING_KEY_ID}` - Retrieves a URL signing key. */
-export function getUrlSigningKey(client: MuxClient, signingKeyId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/signing-keys/{SIGNING_KEY_ID}", { pathParams: { SIGNING_KEY_ID: signingKeyId } });
-}
+export const getUrlSigningKey = opId("GET", "/video/v1/signing-keys/{SIGNING_KEY_ID}", "SIGNING_KEY_ID");
 
 /** `DELETE /video/v1/signing-keys/{SIGNING_KEY_ID}` - Deletes a URL signing key. */
-export function deleteUrlSigningKey(client: MuxClient, signingKeyId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/signing-keys/{SIGNING_KEY_ID}", {
-    pathParams: { SIGNING_KEY_ID: signingKeyId },
-  });
-}
+export const deleteUrlSigningKey = opId("DELETE", "/video/v1/signing-keys/{SIGNING_KEY_ID}", "SIGNING_KEY_ID");
 
 // ---- Video: Spaces (deprecated) --------------------------------------------
 
 /** `GET /video/v1/spaces` - Lists all spaces in the environment. */
-export function listSpaces(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/spaces", { query });
-}
+export const listSpaces = opQuery("GET", "/video/v1/spaces");
 
 /** `POST /video/v1/spaces` - Creates a new space. */
-export function createSpace(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/spaces", { body });
-}
+export const createSpace = opBody("POST", "/video/v1/spaces");
 
 /** `GET /video/v1/spaces/{SPACE_ID}` - Retrieves a space. */
-export function getSpace(client: MuxClient, spaceId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/spaces/{SPACE_ID}", { pathParams: { SPACE_ID: spaceId } });
-}
+export const getSpace = opId("GET", "/video/v1/spaces/{SPACE_ID}", "SPACE_ID");
 
 /** `DELETE /video/v1/spaces/{SPACE_ID}` - Deletes a space. */
-export function deleteSpace(client: MuxClient, spaceId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/spaces/{SPACE_ID}", { pathParams: { SPACE_ID: spaceId } });
-}
+export const deleteSpace = opId("DELETE", "/video/v1/spaces/{SPACE_ID}", "SPACE_ID");
 
 /** `POST /video/v1/spaces/{SPACE_ID}/broadcasts` - Creates a broadcast for a space. */
-export function createSpaceBroadcast(client: MuxClient, spaceId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts", { pathParams: { SPACE_ID: spaceId }, body });
-}
+export const createSpaceBroadcast = opIdBody("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts", "SPACE_ID");
 
 /** `GET /video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}` - Retrieves a space broadcast. */
-export function getSpaceBroadcast(client: MuxClient, spaceId: string, broadcastId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", {
-    pathParams: { SPACE_ID: spaceId, BROADCAST_ID: broadcastId },
-  });
-}
+export const getSpaceBroadcast = opId2("GET", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", "SPACE_ID", "BROADCAST_ID");
 
 /** `DELETE /video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}` - Deletes a space broadcast. */
-export function deleteSpaceBroadcast(client: MuxClient, spaceId: string, broadcastId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", {
-    pathParams: { SPACE_ID: spaceId, BROADCAST_ID: broadcastId },
-  });
-}
+export const deleteSpaceBroadcast = opId2("DELETE", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", "SPACE_ID", "BROADCAST_ID");
 
 /** `POST /video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/start` - Starts a space broadcast. */
-export function startSpaceBroadcast(client: MuxClient, spaceId: string, broadcastId: string): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/start", {
-    pathParams: { SPACE_ID: spaceId, BROADCAST_ID: broadcastId },
-  });
-}
+export const startSpaceBroadcast = opId2("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/start", "SPACE_ID", "BROADCAST_ID");
 
 /** `POST /video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/stop` - Stops a space broadcast. */
-export function stopSpaceBroadcast(client: MuxClient, spaceId: string, broadcastId: string): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/stop", {
-    pathParams: { SPACE_ID: spaceId, BROADCAST_ID: broadcastId },
-  });
-}
+export const stopSpaceBroadcast = opId2("POST", "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/stop", "SPACE_ID", "BROADCAST_ID");
 
 // ---- Video: Transcription Vocabularies -------------------------------------
 
 /** `GET /video/v1/transcription-vocabularies` - List all Transcription Vocabularies. */
-export function listTranscriptionVocabularies(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/transcription-vocabularies", { query });
-}
+export const listTranscriptionVocabularies = opQuery("GET", "/video/v1/transcription-vocabularies");
 
 /** `POST /video/v1/transcription-vocabularies` - Creates a Transcription Vocabulary. */
-export function createTranscriptionVocabulary(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/transcription-vocabularies", { body });
-}
+export const createTranscriptionVocabulary = opBody("POST", "/video/v1/transcription-vocabularies");
 
 /** `GET /video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}` */
-export function getTranscriptionVocabulary(client: MuxClient, transcriptionVocabularyId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", {
-    pathParams: { TRANSCRIPTION_VOCABULARY_ID: transcriptionVocabularyId },
-  });
-}
+export const getTranscriptionVocabulary = opId(
+  "GET",
+  "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}",
+  "TRANSCRIPTION_VOCABULARY_ID"
+);
 
 /** `PUT /video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}` */
-export function updateTranscriptionVocabulary(client: MuxClient, transcriptionVocabularyId: string, body: unknown): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", {
-    pathParams: { TRANSCRIPTION_VOCABULARY_ID: transcriptionVocabularyId },
-    body,
-  });
-}
+export const updateTranscriptionVocabulary = opIdBody(
+  "PUT",
+  "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}",
+  "TRANSCRIPTION_VOCABULARY_ID"
+);
 
 /** `DELETE /video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}` */
-export function deleteTranscriptionVocabulary(client: MuxClient, transcriptionVocabularyId: string): Promise<unknown> {
-  return client.request<unknown>("DELETE", "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", {
-    pathParams: { TRANSCRIPTION_VOCABULARY_ID: transcriptionVocabularyId },
-  });
-}
+export const deleteTranscriptionVocabulary = opId(
+  "DELETE",
+  "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}",
+  "TRANSCRIPTION_VOCABULARY_ID"
+);
 
 // ---- Video: Direct Uploads ------------------------------------------------
 
 /** `GET /video/v1/uploads` - Lists direct uploads in the environment. */
-export function listDirectUploads(client: MuxClient, query: Record<string, QueryValue> = {}): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/uploads", { query });
-}
+export const listDirectUploads = opQuery("GET", "/video/v1/uploads");
 
 /** `POST /video/v1/uploads` - Creates a new direct upload. */
-export function createDirectUpload(client: MuxClient, body: unknown): Promise<unknown> {
-  return client.request<unknown>("POST", "/video/v1/uploads", { body });
-}
+export const createDirectUpload = opBody("POST", "/video/v1/uploads");
 
 /** `GET /video/v1/uploads/{UPLOAD_ID}` - Fetches a single direct upload. */
-export function getDirectUpload(client: MuxClient, uploadId: string): Promise<unknown> {
-  return client.request<unknown>("GET", "/video/v1/uploads/{UPLOAD_ID}", { pathParams: { UPLOAD_ID: uploadId } });
-}
+export const getDirectUpload = opId("GET", "/video/v1/uploads/{UPLOAD_ID}", "UPLOAD_ID");
 
 /** `PUT /video/v1/uploads/{UPLOAD_ID}/cancel` - Cancels a direct upload. */
-export function cancelDirectUpload(client: MuxClient, uploadId: string): Promise<unknown> {
-  return client.request<unknown>("PUT", "/video/v1/uploads/{UPLOAD_ID}/cancel", { pathParams: { UPLOAD_ID: uploadId } });
-}
+export const cancelDirectUpload = opId("PUT", "/video/v1/uploads/{UPLOAD_ID}/cancel", "UPLOAD_ID");
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
- * One entry per `(METHOD, path)` pair in the OpenAPI document.
+ * One entry per `(METHOD, path)` pair in the OpenAPI document, produced by the
+ * same factory table that defines the operations, so it can never drift.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "GET", path: "/data/v1/dimensions", operationId: "listDimensions" },
-  { method: "GET", path: "/data/v1/dimensions/{DIMENSION_ID}", operationId: "listDimensionValues" },
-  { method: "GET", path: "/data/v1/errors", operationId: "listErrors" },
-  { method: "GET", path: "/data/v1/exports", operationId: "listExports" },
-  { method: "GET", path: "/data/v1/exports/views", operationId: "listExportsViews" },
-  { method: "GET", path: "/data/v1/filters", operationId: "listFilters" },
-  { method: "GET", path: "/data/v1/filters/{FILTER_ID}", operationId: "listFilterValues" },
-  { method: "GET", path: "/data/v1/incidents", operationId: "listIncidents" },
-  { method: "GET", path: "/data/v1/incidents/{INCIDENT_ID}", operationId: "getIncident" },
-  { method: "GET", path: "/data/v1/incidents/{INCIDENT_ID}/related", operationId: "listRelatedIncidents" },
-  { method: "GET", path: "/data/v1/metrics/comparison", operationId: "listAllMetricValues" },
-  { method: "GET", path: "/data/v1/metrics/{METRIC_ID}/breakdown", operationId: "listBreakdownValues" },
-  { method: "GET", path: "/data/v1/metrics/{METRIC_ID}/insights", operationId: "listInsights" },
-  { method: "GET", path: "/data/v1/metrics/{METRIC_ID}/overall", operationId: "getOverallValues" },
-  { method: "GET", path: "/data/v1/metrics/{METRIC_ID}/timeseries", operationId: "getMetricTimeseriesData" },
-  { method: "GET", path: "/data/v1/monitoring/dimensions", operationId: "listMonitoringDimensions" },
-  { method: "GET", path: "/data/v1/monitoring/metrics", operationId: "listMonitoringMetrics" },
-  { method: "GET", path: "/data/v1/monitoring/metrics/{MONITORING_HISTOGRAM_METRIC_ID}/histogram-timeseries", operationId: "getMonitoringHistogramTimeseries" },
-  { method: "GET", path: "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown", operationId: "getMonitoringBreakdown" },
-  { method: "GET", path: "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/breakdown-timeseries", operationId: "getMonitoringBreakdownTimeseries" },
-  { method: "GET", path: "/data/v1/monitoring/metrics/{MONITORING_METRIC_ID}/timeseries", operationId: "getMonitoringTimeseries" },
-  { method: "GET", path: "/data/v1/realtime/dimensions", operationId: "listRealtimeDimensions" },
-  { method: "GET", path: "/data/v1/realtime/metrics", operationId: "listRealtimeMetrics" },
-  { method: "GET", path: "/data/v1/realtime/metrics/{REALTIME_HISTOGRAM_METRIC_ID}/histogram-timeseries", operationId: "getRealtimeHistogramTimeseries" },
-  { method: "GET", path: "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/breakdown", operationId: "getRealtimeBreakdown" },
-  { method: "GET", path: "/data/v1/realtime/metrics/{REALTIME_METRIC_ID}/timeseries", operationId: "getRealtimeTimeseries" },
-  { method: "GET", path: "/data/v1/video-views", operationId: "listVideoViews" },
-  { method: "GET", path: "/data/v1/video-views/{VIDEO_VIEW_ID}", operationId: "getVideoView" },
-  { method: "GET", path: "/system/v1/signing-keys", operationId: "listSigningKeys" },
-  { method: "POST", path: "/system/v1/signing-keys", operationId: "createSigningKey" },
-  { method: "DELETE", path: "/system/v1/signing-keys/{SIGNING_KEY_ID}", operationId: "deleteSigningKey" },
-  { method: "GET", path: "/system/v1/signing-keys/{SIGNING_KEY_ID}", operationId: "getSigningKey" },
-  { method: "GET", path: "/video/v1/assets", operationId: "listAssets" },
-  { method: "POST", path: "/video/v1/assets", operationId: "createAsset" },
-  { method: "DELETE", path: "/video/v1/assets/{ASSET_ID}", operationId: "deleteAsset" },
-  { method: "GET", path: "/video/v1/assets/{ASSET_ID}", operationId: "getAsset" },
-  { method: "PATCH", path: "/video/v1/assets/{ASSET_ID}", operationId: "updateAsset" },
-  { method: "GET", path: "/video/v1/assets/{ASSET_ID}/input-info", operationId: "getAssetInputInfo" },
-  { method: "PUT", path: "/video/v1/assets/{ASSET_ID}/master-access", operationId: "updateAssetMasterAccess" },
-  { method: "PUT", path: "/video/v1/assets/{ASSET_ID}/mp4-support", operationId: "updateAssetMp4Support" },
-  { method: "POST", path: "/video/v1/assets/{ASSET_ID}/playback-ids", operationId: "createAssetPlaybackId" },
-  { method: "DELETE", path: "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", operationId: "deleteAssetPlaybackId" },
-  { method: "GET", path: "/video/v1/assets/{ASSET_ID}/playback-ids/{PLAYBACK_ID}", operationId: "getAssetPlaybackId" },
-  { method: "POST", path: "/video/v1/assets/{ASSET_ID}/tracks", operationId: "createAssetTrack" },
-  { method: "DELETE", path: "/video/v1/assets/{ASSET_ID}/tracks/{TRACK_ID}", operationId: "deleteAssetTrack" },
-  { method: "GET", path: "/video/v1/delivery-usage", operationId: "listDeliveryUsage" },
-  { method: "GET", path: "/video/v1/live-streams", operationId: "listLiveStreams" },
-  { method: "POST", path: "/video/v1/live-streams", operationId: "createLiveStream" },
-  { method: "DELETE", path: "/video/v1/live-streams/{LIVE_STREAM_ID}", operationId: "deleteLiveStream" },
-  { method: "GET", path: "/video/v1/live-streams/{LIVE_STREAM_ID}", operationId: "getLiveStream" },
-  { method: "PATCH", path: "/video/v1/live-streams/{LIVE_STREAM_ID}", operationId: "updateLiveStream" },
-  { method: "PUT", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/complete", operationId: "signalLiveStreamComplete" },
-  { method: "PUT", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/disable", operationId: "disableLiveStream" },
-  { method: "PUT", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/embedded-subtitles", operationId: "updateLiveStreamEmbeddedSubtitles" },
-  { method: "PUT", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/enable", operationId: "enableLiveStream" },
-  { method: "PUT", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/generated-subtitles", operationId: "updateLiveStreamGeneratedSubtitles" },
-  { method: "POST", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids", operationId: "createLiveStreamPlaybackId" },
-  { method: "DELETE", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}", operationId: "deleteLiveStreamPlaybackId" },
-  { method: "GET", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/playback-ids/{PLAYBACK_ID}", operationId: "getLiveStreamPlaybackId" },
-  { method: "POST", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/reset-stream-key", operationId: "resetStreamKey" },
-  { method: "POST", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets", operationId: "createLiveStreamSimulcastTarget" },
-  { method: "DELETE", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}", operationId: "deleteLiveStreamSimulcastTarget" },
-  { method: "GET", path: "/video/v1/live-streams/{LIVE_STREAM_ID}/simulcast-targets/{SIMULCAST_TARGET_ID}", operationId: "getLiveStreamSimulcastTarget" },
-  { method: "GET", path: "/video/v1/playback-ids/{PLAYBACK_ID}", operationId: "getAssetOrLivestreamId" },
-  { method: "GET", path: "/video/v1/playback-restrictions", operationId: "listPlaybackRestrictions" },
-  { method: "POST", path: "/video/v1/playback-restrictions", operationId: "createPlaybackRestriction" },
-  { method: "DELETE", path: "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", operationId: "deletePlaybackRestriction" },
-  { method: "GET", path: "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}", operationId: "getPlaybackRestriction" },
-  { method: "PUT", path: "/video/v1/playback-restrictions/{PLAYBACK_RESTRICTION_ID}/referrer", operationId: "updateReferrerDomainRestriction" },
-  { method: "GET", path: "/video/v1/signing-keys", operationId: "listUrlSigningKeys" },
-  { method: "POST", path: "/video/v1/signing-keys", operationId: "createUrlSigningKey" },
-  { method: "DELETE", path: "/video/v1/signing-keys/{SIGNING_KEY_ID}", operationId: "deleteUrlSigningKey" },
-  { method: "GET", path: "/video/v1/signing-keys/{SIGNING_KEY_ID}", operationId: "getUrlSigningKey" },
-  { method: "GET", path: "/video/v1/spaces", operationId: "listSpaces" },
-  { method: "POST", path: "/video/v1/spaces", operationId: "createSpace" },
-  { method: "DELETE", path: "/video/v1/spaces/{SPACE_ID}", operationId: "deleteSpace" },
-  { method: "GET", path: "/video/v1/spaces/{SPACE_ID}", operationId: "getSpace" },
-  { method: "POST", path: "/video/v1/spaces/{SPACE_ID}/broadcasts", operationId: "createSpaceBroadcast" },
-  { method: "DELETE", path: "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", operationId: "deleteSpaceBroadcast" },
-  { method: "GET", path: "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}", operationId: "getSpaceBroadcast" },
-  { method: "POST", path: "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/start", operationId: "startSpaceBroadcast" },
-  { method: "POST", path: "/video/v1/spaces/{SPACE_ID}/broadcasts/{BROADCAST_ID}/stop", operationId: "stopSpaceBroadcast" },
-  { method: "GET", path: "/video/v1/transcription-vocabularies", operationId: "listTranscriptionVocabularies" },
-  { method: "POST", path: "/video/v1/transcription-vocabularies", operationId: "createTranscriptionVocabulary" },
-  { method: "DELETE", path: "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", operationId: "deleteTranscriptionVocabulary" },
-  { method: "GET", path: "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", operationId: "getTranscriptionVocabulary" },
-  { method: "PUT", path: "/video/v1/transcription-vocabularies/{TRANSCRIPTION_VOCABULARY_ID}", operationId: "updateTranscriptionVocabulary" },
-  { method: "GET", path: "/video/v1/uploads", operationId: "listDirectUploads" },
-  { method: "POST", path: "/video/v1/uploads", operationId: "createDirectUpload" },
-  { method: "GET", path: "/video/v1/uploads/{UPLOAD_ID}", operationId: "getDirectUpload" },
-  { method: "PUT", path: "/video/v1/uploads/{UPLOAD_ID}/cancel", operationId: "cancelDirectUpload" },
-];
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = REG;
