@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, EventHubClient } from "./client";
+import { guardPayload, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +36,8 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-eventhub-eventhub-2017-04-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_ERROR_TEXT = 512;
+const MAX_ISSUES = 8;
 
 const NAMESPACES =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventHub/namespaces/{namespaceName}";
@@ -45,13 +48,54 @@ const EVENT_HUB_RULES = `${EVENT_HUBS}/{eventHubName}/authorizationRules`;
 const DISASTER_RECOVERY = `${NAMESPACES}/disasterRecoveryConfigs`;
 const DISASTER_RECOVERY_RULES = `${DISASTER_RECOVERY}/{alias}/AuthorizationRules`;
 
-const subscriptionId = z.string().min(1).describe("Subscription credentials that uniquely identify an Azure subscription.");
-const resourceGroupName = z.string().min(1).max(90).describe("Name of the resource group within the Azure subscription.");
-const namespaceName = z.string().min(6).max(50).describe("The Event Hubs namespace name.");
-const eventHubName = z.string().min(1).max(50).describe("The Event Hub name.");
-const authorizationRuleName = z.string().min(1).describe("The authorization rule name.");
-const alias = z.string().min(1).max(50).describe("The disaster recovery configuration (alias) name.");
-const consumerGroupName = z.string().min(1).max(50).describe("The consumer group name.");
+/**
+ * A path parameter must stay a single URL segment: no separators, no dot
+ * segments and no control characters (which would enable CRLF injection).
+ */
+const SAFE_SEGMENT = /^[^/\\\u0000-\u001f\u007f]+$/;
+
+const subscriptionId = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(SAFE_SEGMENT)
+  .describe("Subscription credentials that uniquely identify an Azure subscription.");
+const resourceGroupName = z
+  .string()
+  .min(1)
+  .max(90)
+  .regex(SAFE_SEGMENT)
+  .describe("Name of the resource group within the Azure subscription.");
+const namespaceName = z
+  .string()
+  .min(6)
+  .max(50)
+  .regex(SAFE_SEGMENT)
+  .describe("The Event Hubs namespace name.");
+const eventHubName = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(SAFE_SEGMENT)
+  .describe("The Event Hub name.");
+const authorizationRuleName = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(SAFE_SEGMENT)
+  .describe("The authorization rule name.");
+const alias = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(SAFE_SEGMENT)
+  .describe("The disaster recovery configuration (alias) name.");
+const consumerGroupName = z
+  .string()
+  .min(1)
+  .max(50)
+  .regex(SAFE_SEGMENT)
+  .describe("The consumer group name.");
 
 const namespaceScope = { subscriptionId, resourceGroupName, namespaceName };
 const eventHubScope = { ...namespaceScope, eventHubName };
@@ -71,7 +115,10 @@ const authorizationRuleBody = z
   .object({
     properties: z
       .object({
-        rights: z.array(z.enum(["Manage", "Send", "Listen"])).describe("The rights associated with the rule."),
+        rights: z
+          .array(z.enum(["Manage", "Send", "Listen"]))
+          .max(3)
+          .describe("The rights associated with the rule."),
       })
       .strict()
       .describe("Properties supplied to create or update AuthorizationRule"),
@@ -81,7 +128,7 @@ const authorizationRuleBody = z
 
 const regenerateKeyBody = z
   .object({
-    key: z.string().optional().describe("Optional key value; auto-generated when omitted."),
+    key: z.string().max(256).optional().describe("Optional key value; auto-generated when omitted."),
     keyType: z.enum(["PrimaryKey", "SecondaryKey"]).describe("The access key to regenerate."),
   })
   .strict()
@@ -89,7 +136,7 @@ const regenerateKeyBody = z
 
 const nameAvailabilityBody = z
   .object({
-    name: z.string().min(1).describe("Name to check the namespace name availability."),
+    name: z.string().min(1).max(256).describe("Name to check the namespace name availability."),
   })
   .strict()
   .describe("Parameters supplied to check Namespace name availability.");
@@ -104,8 +151,8 @@ const skuSchema = z
 
 const namespaceBody = z
   .object({
-    location: z.string().optional().describe("Resource location."),
-    tags: z.record(z.string()).optional().describe("Resource tags."),
+    location: z.string().max(256).optional().describe("Resource location."),
+    tags: z.record(z.string().max(256)).optional().describe("Resource tags."),
     sku: skuSchema.optional(),
     properties: z
       .object({
@@ -134,12 +181,12 @@ const captureDescriptionSchema = z
     skipEmptyArchives: z.boolean().optional(),
     destination: z
       .object({
-        name: z.string().optional(),
+        name: z.string().max(256).optional(),
         properties: z
           .object({
-            archiveNameFormat: z.string().optional(),
-            blobContainer: z.string().optional(),
-            storageAccountResourceId: z.string().optional(),
+            archiveNameFormat: z.string().max(1024).optional(),
+            blobContainer: z.string().max(256).optional(),
+            storageAccountResourceId: z.string().max(2048).optional(),
           })
           .strict()
           .optional(),
@@ -196,8 +243,12 @@ const disasterRecoveryBody = z
   .object({
     properties: z
       .object({
-        alternateName: z.string().optional().describe("Alternate name when alias and namespace names are the same."),
-        partnerNamespace: z.string().optional().describe("ARM id of the partner namespace."),
+        alternateName: z
+          .string()
+          .max(50)
+          .optional()
+          .describe("Alternate name when alias and namespace names are the same."),
+        partnerNamespace: z.string().max(2048).optional().describe("ARM id of the partner namespace."),
       })
       .strict()
       .optional(),
@@ -211,7 +262,12 @@ const networkRuleSetBody = z
       .object({
         defaultAction: z.enum(["Allow", "Deny"]).optional().describe("Default action for the network rule set."),
         ipRules: z
-          .array(z.object({ action: z.enum(["Allow"]).optional(), ipMask: z.string().optional() }).strict())
+          .array(
+            z
+              .object({ action: z.enum(["Allow"]).optional(), ipMask: z.string().max(64).optional() })
+              .strict()
+          )
+          .max(128)
           .optional()
           .describe("List of IP rules."),
         virtualNetworkRules: z
@@ -219,10 +275,11 @@ const networkRuleSetBody = z
             z
               .object({
                 ignoreMissingVnetServiceEndpoint: z.boolean().optional(),
-                subnet: z.object({ id: z.string().min(1) }).strict().optional(),
+                subnet: z.object({ id: z.string().min(1).max(2048) }).strict().optional(),
               })
               .strict()
           )
+          .max(128)
           .optional()
           .describe("List of virtual network rules."),
       })
@@ -238,8 +295,9 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const message = redactSecrets(raw).slice(0, MAX_ERROR_TEXT);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -251,10 +309,19 @@ async function run<Schema extends z.ZodTypeAny>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  const hostile = guardPayload(input);
+  if (hostile !== undefined) {
+    return errorResult(new Error(hostile));
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(
-      new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; "))
+      new Error(
+        parsed.error.issues
+          .slice(0, MAX_ISSUES)
+          .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+          .join("; ")
+      )
     );
   }
   try {
@@ -337,7 +404,10 @@ export function createMcpTools(client: EventHubClient): readonly McpTool[] {
         path: "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/sku/{sku}/regions",
         operationId: "Regions_ListBySku",
         schema: z
-          .object({ subscriptionId, sku: z.string().min(1).max(50).describe("The SKU type.") })
+          .object({
+            subscriptionId,
+            sku: z.string().min(1).max(50).regex(SAFE_SEGMENT).describe("The SKU type."),
+          })
           .strict(),
       },
       async (input) => client.listRegionsBySku(input.subscriptionId, input.sku)
@@ -1042,7 +1112,8 @@ export function createMcpServer(client: EventHubClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        const safeName = name.replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 64);
+        return { content: [{ type: "text", text: `Unknown tool: ${safeName}` }], isError: true };
       }
       return tool.handler(input);
     },

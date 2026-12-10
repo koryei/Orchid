@@ -3,7 +3,20 @@
  * (`apisguru-apis-azure.com-eventhub-eventhub-2017-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller-supplied value (base URL, path parameters, query values,
+ * headers, payloads, tokens) is validated by `./security` before it is used.
  */
+
+import {
+  assertSafeJson,
+  assertSafeKey,
+  encodeSegment,
+  normalizePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -173,6 +186,12 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/**
+ * Bearer-token source. Returning a promise lets a caller plug in an OAuth
+ * refresh; concurrent requests share a single in-flight refresh.
+ */
+export type TokenProvider = () => string | Promise<string>;
 
 /** Base Azure resource shape. */
 export interface Resource {
@@ -446,8 +465,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** `api-version` query value, defaults to `2017-04-01`. */
   apiVersion?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
-  token?: string;
+  /** OAuth2 bearer token (or a refresh function) sent as `Authorization: Bearer <token>`. */
+  token?: string | TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -487,6 +506,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-04-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_QUERY_LENGTH = 2_048;
 
 interface RawResult {
   readonly status: number;
@@ -501,31 +521,10 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function encodeSegment(key: string, value: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value).replace(/%24/gi, "$");
-  if (encoded.includes("%2F") || encoded.includes("%2E%2E")) {
-    throw new Error("Path traversal segment rejected");
-  }
-  return encoded;
 }
 
 function fillPath(template: string, params: Record<string, string>): string {
@@ -563,7 +562,9 @@ function parseBody(text: string, ok: boolean): unknown {
 export class EventHubClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly origin: string;
+  private readonly tokenSource: string | TokenProvider | undefined;
+  private pendingToken: Promise<string> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -572,9 +573,19 @@ export class EventHubClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    const base = parseBaseUrl(this.baseUrl);
+    this.origin = base.origin;
+    this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION);
+    if (typeof options.token === "string") {
+      sanitizeHeaderValue(options.token);
+    }
+    this.tokenSource = options.token;
+    const validatedHeaders: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      assertSafeKey(key);
+      validatedHeaders[sanitizeHeaderName(key)] = sanitizeHeaderValue(value);
+    }
+    this.headers = validatedHeaders;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -583,21 +594,55 @@ export class EventHubClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    const relative = normalizePath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (/[\u0000-\u001f\u007f]/.test(text) || text.length > MAX_QUERY_LENGTH) {
+          throw new Error("Invalid query parameter value");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into a single
+   * in-flight request so a token race can never issue parallel refreshes or
+   * hand a half-refreshed token to a request.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenSource === undefined) {
+      return undefined;
+    }
+    if (typeof this.tokenSource === "string") {
+      return this.tokenSource;
+    }
+    if (this.pendingToken === null) {
+      const provider = this.tokenSource;
+      const pending: Promise<string> = Promise.resolve()
+        .then(() => provider())
+        .then((value) => sanitizeHeaderValue(value));
+      this.pendingToken = pending;
+      try {
+        return await pending;
+      } finally {
+        if (this.pendingToken === pending) {
+          this.pendingToken = null;
+        }
+      }
+    }
+    return this.pendingToken;
   }
 
   /** `GET /providers/Microsoft.EventHub/operations` - list every Event Hub REST operation. */
@@ -1223,7 +1268,9 @@ export class EventHubClient {
   private async sendRaw(method: string, template: string, options: SendOptions): Promise<RawResult> {
     const path = fillPath(template, options.params ?? {});
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const safeBody = options.body === undefined ? undefined : assertSafeJson(options.body);
+    const bodyText = safeBody === undefined ? undefined : JSON.stringify(safeBody);
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1234,14 +1281,14 @@ export class EventHubClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -1260,17 +1307,21 @@ export class EventHubClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        lastError = error instanceof Error ? new Error(redactSecrets(error.message, token)) : error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

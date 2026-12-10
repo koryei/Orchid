@@ -45,6 +45,7 @@ export {
   type Resource,
   type Sku,
   type Subnet,
+  type TokenProvider,
   type TrackedResource,
   type UnavailableReason,
 } from "./client";
@@ -59,3 +60,15 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  assertSafeJson,
+  assertSafeKey,
+  encodeSegment,
+  guardPayload,
+  normalizePath,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
