@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { exceedsDepth, hasControlChars, redactSecrets, stripUnsafeKeys } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -548,7 +549,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -557,9 +558,17 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://www.googleapis.com/calendar/v3";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+function sanitizeHeaderName(name: string): string {
+  if (name.length === 0 || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (hasControlChars(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -575,14 +584,19 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  if (exceedsDepth(parsed)) {
+    throw new ApiError("Response payload nesting too deep", ok ? 200 : 0, undefined);
+  }
+  return parsed;
 }
 
 function fillPath(path: string, values: Record<string, string>): string {
@@ -590,6 +604,9 @@ function fillPath(path: string, values: Record<string, string>): string {
     const value = values[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
+    }
+    if (hasControlChars(value)) {
+      throw new Error(`Invalid control character in path parameter: ${name}`);
     }
     return encodeURIComponent(value);
   });
@@ -600,13 +617,24 @@ function appendQuery(url: URL, query: Record<string, QueryValue>): void {
     if (value === undefined || value === null || value === "") {
       continue;
     }
+    if (hasControlChars(key)) {
+      throw new Error("Invalid control character in query parameter name");
+    }
     if (typeof value === "object") {
       for (const item of value) {
-        url.searchParams.append(key, String(item));
+        const text = String(item);
+        if (hasControlChars(text)) {
+          throw new Error(`Invalid control character in query parameter: ${key}`);
+        }
+        url.searchParams.append(key, text);
       }
       continue;
     }
-    url.searchParams.set(key, String(value));
+    const text = String(value);
+    if (hasControlChars(text)) {
+      throw new Error(`Invalid control character in query parameter: ${key}`);
+    }
+    url.searchParams.set(key, text);
   }
 }
 
@@ -698,6 +726,9 @@ export class CalendarClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//")) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -1247,6 +1278,7 @@ export class CalendarClient {
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(fillPath(path, pathParams), query);
+    const payload = body === undefined ? undefined : JSON.stringify(stripUnsafeKeys(body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1257,17 +1289,17 @@ export class CalendarClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
+        const text = await readLimitedBody(response, DEFAULT_MAX_RESPONSE_BYTES);
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -1287,7 +1319,7 @@ export class CalendarClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1295,7 +1327,7 @@ export class CalendarClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -1307,6 +1339,33 @@ export class CalendarClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Read a response body, aborting once it exceeds `limit` bytes. */
+async function readLimitedBody(response: Response, limit: number): Promise<string> {
+  const stream = response.body;
+  if (!stream) {
+    return "";
+  }
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      total += chunk.value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw new ApiError("Response body exceeds size limit", response.status, undefined);
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return text + decoder.decode();
 }
 
 /** Convenience factory mirroring `new CalendarClient(options)`. */

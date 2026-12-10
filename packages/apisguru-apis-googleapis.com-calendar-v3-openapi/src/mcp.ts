@@ -15,6 +15,7 @@ import {
   type Setting,
   type Settings,
 } from "./client";
+import { exceedsDepth, hasControlChars, isUnsafeKey, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -48,20 +49,30 @@ export interface McpServer {
   callTool(name: string, input: unknown): Promise<McpToolResult>;
 }
 
+/** Hard limit on the serialized size of one tool invocation. */
+export const MAX_TOOL_INPUT_BYTES = 1_048_576;
+/** Hard limit on the number of entries of a map-shaped tool input. */
+export const MAX_TOOL_RECORD_KEYS = 256;
+/** Hard limit on the number of items of an array-shaped tool input. */
+export const MAX_TOOL_ARRAY_ITEMS = 256;
+
 const SERVER_NAME = "apisguru-apis-googleapis.com-calendar-v3-openapi";
 const SERVER_VERSION = "3.0.0";
+const MAX_ID_LENGTH = 1024;
+const MAX_TEXT_LENGTH = 8192;
+const MAX_TOKEN_LENGTH = 4096;
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof ApiError) {
-    return { content: [{ type: "text", text: `${error.status}: ${error.message}` }], isError: true };
+    return { content: [{ type: "text", text: redactSecrets(`${error.status}: ${error.message}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
-  return { content: [{ type: "text", text: message }], isError: true };
+  return { content: [{ type: "text", text: redactSecrets(message) }], isError: true };
 }
 
 /** Configuration of one semantic tool, parameterised by its Zod schema. */
@@ -75,6 +86,14 @@ interface ToolConfig<Schema extends z.ZodTypeAny> {
   readonly run: (input: z.infer<Schema>, client: CalendarClient) => Promise<unknown>;
 }
 
+function serializedSize(input: unknown): number {
+  try {
+    return JSON.stringify(input)?.length ?? 0;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
 function defineTool<Schema extends z.ZodTypeAny>(client: CalendarClient, config: ToolConfig<Schema>): McpTool {
   return {
     name: config.name,
@@ -84,6 +103,12 @@ function defineTool<Schema extends z.ZodTypeAny>(client: CalendarClient, config:
     operationId: config.operationId,
     inputSchema: config.inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      if (exceedsDepth(input)) {
+        return { content: [{ type: "text", text: "Invalid input: payload nesting too deep" }], isError: true };
+      }
+      if (serializedSize(input) > MAX_TOOL_INPUT_BYTES) {
+        return { content: [{ type: "text", text: "Invalid input: payload exceeds size limit" }], isError: true };
+      }
       const parsed = config.inputSchema.safeParse(input);
       if (!parsed.success) {
         const issues = parsed.error.issues.map((issue) => issue.message).join("; ");
@@ -98,19 +123,60 @@ function defineTool<Schema extends z.ZodTypeAny>(client: CalendarClient, config:
   };
 }
 
-const calendarIdSchema = z
-  .string()
-  .min(1)
-  .describe('Calendar identifier; use "primary" for the authenticated user primary calendar');
-const ruleIdSchema = z.string().min(1).describe("Access control rule identifier");
-const eventIdSchema = z.string().min(1).describe("Event identifier");
-const settingSchema = z.string().min(1).describe("Identifier of the user setting, e.g. timezone");
-const pageTokenSchema = z.string().min(1).optional().describe("Token of the result page to return");
-const syncTokenSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Incremental sync token taken from a previous nextSyncToken");
+/**
+ * Bounded string schema that refuses control characters (CRLF, NUL, ...).
+ *
+ * Every bound is a plain length check, so validation is linear in the input
+ * size and cannot be driven into catastrophic backtracking.
+ */
+function safeText(options: { min?: number; max: number; description?: string }): z.ZodType<string> {
+  let base = z.string().max(options.max);
+  if (options.min !== undefined) {
+    base = base.min(options.min);
+  }
+  let schema: z.ZodType<string> = base.refine((value) => !hasControlChars(value), {
+    message: "must not contain control characters",
+  });
+  if (options.description !== undefined) {
+    schema = schema.describe(options.description);
+  }
+  return schema;
+}
+
+/** Bounded map schema rejecting prototype-polluting keys and oversized maps. */
+function boundedRecord(): z.ZodType<Record<string, string>> {
+  const mapKey = safeText({ max: 256 }).refine((key) => !isUnsafeKey(key), {
+    message: "forbidden property name",
+  });
+  return z
+    .record(mapKey, safeText({ max: MAX_TEXT_LENGTH }))
+    .refine((record) => Object.keys(record).length <= MAX_TOOL_RECORD_KEYS, {
+      message: `at most ${MAX_TOOL_RECORD_KEYS} entries are allowed`,
+    });
+}
+
+const calendarIdSchema = safeText({
+  min: 1,
+  max: MAX_ID_LENGTH,
+  description: 'Calendar identifier; use "primary" for the authenticated user primary calendar',
+});
+const ruleIdSchema = safeText({ min: 1, max: MAX_ID_LENGTH, description: "Access control rule identifier" });
+const eventIdSchema = safeText({ min: 1, max: MAX_ID_LENGTH, description: "Event identifier" });
+const settingSchema = safeText({
+  min: 1,
+  max: MAX_ID_LENGTH,
+  description: "Identifier of the user setting, e.g. timezone",
+});
+const pageTokenSchema = safeText({
+  min: 1,
+  max: MAX_TOKEN_LENGTH,
+  description: "Token of the result page to return",
+}).optional();
+const syncTokenSchema = safeText({
+  min: 1,
+  max: MAX_TOKEN_LENGTH,
+  description: "Incremental sync token taken from a previous nextSyncToken",
+}).optional();
 const maxResultsSchema = z.number().int().min(1).optional().describe("Maximum number of entries per page");
 const sendNotificationsSchema = z
   .boolean()
@@ -134,77 +200,92 @@ const maxAttendeesSchema = z
   .min(1)
   .optional()
   .describe("Maximum number of attendees to include in the response");
-const timeZoneSchema = z.string().min(1).optional().describe("IANA time zone used in the response");
+const timeZoneSchema = safeText({ min: 1, max: 128, description: "IANA time zone used in the response" }).optional();
 const alwaysIncludeEmailSchema = z
   .boolean()
   .optional()
   .describe("Deprecated and ignored: e-mail fields are always populated");
 const eventTypesSchema = z
   .array(z.enum(["default", "focusTime", "outOfOffice", "workingLocation"]))
+  .max(MAX_TOOL_ARRAY_ITEMS)
   .optional()
   .describe("Event types to return");
 const extendedPropertySchema = z
-  .array(z.string())
+  .array(safeText({ max: MAX_TEXT_LENGTH }))
+  .max(MAX_TOOL_ARRAY_ITEMS)
   .optional()
   .describe("propertyName=value constraint; repeat to match all constraints");
-const timeBoundSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("RFC3339 timestamp with a mandatory time zone offset");
+const timeBoundSchema = safeText({
+  min: 1,
+  max: 64,
+  description: "RFC3339 timestamp with a mandatory time zone offset",
+}).optional();
 
 const commonShape = {
   alt: z.enum(["json"]).optional().describe("Data format for the response"),
-  fields: z.string().min(1).optional().describe("Selector specifying which fields to include in a partial response"),
-  key: z.string().min(1).optional().describe("API key identifying the project"),
-  oauthToken: z.string().min(1).optional().describe("OAuth 2.0 token for the current user (oauth_token)"),
+  fields: safeText({
+    max: MAX_TEXT_LENGTH,
+    description: "Selector specifying which fields to include in a partial response",
+  }).optional(),
+  key: safeText({ min: 1, max: 512, description: "API key identifying the project" }).optional(),
+  oauthToken: safeText({
+    min: 1,
+    max: MAX_TOKEN_LENGTH,
+    description: "OAuth 2.0 token for the current user (oauth_token)",
+  }).optional(),
   prettyPrint: z.boolean().optional().describe("Return the response with indentations and line breaks"),
-  quotaUser: z.string().max(40).optional().describe("Opaque user identifier for quota purposes (max 40 chars)"),
-  userIp: z.string().min(1).optional().describe("Deprecated: use quotaUser instead"),
+  quotaUser: safeText({ max: 40, description: "Opaque user identifier for quota purposes (max 40 chars)" }).optional(),
+  userIp: safeText({ min: 1, max: 64, description: "Deprecated: use quotaUser instead" }).optional(),
 };
 
 const eventDateTimeSchema = z
   .object({
-    date: z.string().optional().describe("Date (yyyy-mm-dd) for an all-day event"),
-    dateTime: z.string().optional().describe("RFC3339 date-time value"),
-    timeZone: z.string().optional().describe("IANA time zone of the value"),
+    date: safeText({ max: 64, description: "Date (yyyy-mm-dd) for an all-day event" }).optional(),
+    dateTime: safeText({ max: 64, description: "RFC3339 date-time value" }).optional(),
+    timeZone: safeText({ max: 128, description: "IANA time zone of the value" }).optional(),
   })
   .strict();
 
 const reminderSchema = z
   .object({
-    method: z.string().optional().describe("email or popup"),
+    method: z.enum(["email", "popup"]).optional().describe("email or popup"),
     minutes: z.number().int().min(0).max(40320).optional(),
   })
   .strict();
 
 const attendeeSchema = z
   .object({
-    email: z.string().optional(),
-    displayName: z.string().optional(),
+    email: safeText({ max: 512 }).optional(),
+    displayName: safeText({ max: 512 }).optional(),
     optional: z.boolean().optional(),
-    responseStatus: z.string().optional(),
-    comment: z.string().optional(),
-    additionalGuests: z.number().int().min(0).optional(),
+    responseStatus: z.enum(["needsAction", "declined", "tentative", "accepted"]).optional(),
+    comment: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    additionalGuests: z.number().int().min(0).max(1000).optional(),
   })
   .strict();
 
 const calendarBodySchema = z
   .object({
-    summary: z.string().optional().describe("Title of the calendar"),
-    description: z.string().optional(),
-    location: z.string().optional(),
-    timeZone: z.string().optional().describe("IANA time zone of the calendar"),
+    summary: safeText({ max: MAX_TEXT_LENGTH, description: "Title of the calendar" }).optional(),
+    description: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    location: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    timeZone: safeText({ max: 128, description: "IANA time zone of the calendar" }).optional(),
   })
   .strict();
 
 const aclRuleBodySchema = z
   .object({
-    role: z.string().optional().describe("none, freeBusyReader, reader, writer or owner"),
+    role: z
+      .enum(["none", "freeBusyReader", "reader", "writer", "owner"])
+      .optional()
+      .describe("Permission granted to the scope"),
     scope: z
       .object({
-        type: z.string().optional().describe("default, user, group or domain"),
-        value: z.string().optional().describe("E-mail address of the user or group, or a domain name"),
+        type: z.enum(["default", "user", "group", "domain"]).optional().describe("Kind of the scope"),
+        value: safeText({
+          max: 512,
+          description: "E-mail address of the user or group, or a domain name",
+        }).optional(),
       })
       .strict()
       .optional(),
@@ -213,66 +294,80 @@ const aclRuleBodySchema = z
 
 const channelBodySchema = z
   .object({
-    id: z.string().optional().describe("UUID or similar unique string identifying the channel"),
-    type: z.string().optional().describe('Delivery mechanism, e.g. "web_hook"'),
-    address: z.string().optional().describe("Address where notifications are delivered"),
-    token: z.string().optional().describe("Arbitrary string echoed with each notification"),
-    params: z.record(z.string(), z.string()).optional(),
+    id: safeText({ max: 256, description: "UUID or similar unique string identifying the channel" }).optional(),
+    type: z.enum(["web_hook", "webhook"]).optional().describe("Delivery mechanism"),
+    address: safeText({ max: 2048, description: "Address where notifications are delivered" }).optional(),
+    token: safeText({ max: MAX_TOKEN_LENGTH, description: "Arbitrary string echoed with each notification" }).optional(),
+    params: boundedRecord().optional(),
     payload: z.boolean().optional().describe("Whether a payload is wanted"),
-    expiration: z.string().optional().describe("Channel expiration as a Unix timestamp in milliseconds"),
+    expiration: safeText({
+      max: 32,
+      description: "Channel expiration as a Unix timestamp in milliseconds",
+    }).optional(),
   })
   .strict();
 
 const eventBodySchema = z
   .object({
-    id: z.string().optional(),
-    status: z.string().optional(),
-    summary: z.string().optional().describe("Title of the event"),
-    description: z.string().optional(),
-    location: z.string().optional(),
-    colorId: z.string().optional(),
-    iCalUID: z.string().optional().describe("RFC5545 unique identifier, required when importing"),
+    id: safeText({ max: MAX_ID_LENGTH }).optional(),
+    status: z.enum(["confirmed", "tentative", "cancelled"]).optional(),
+    summary: safeText({ max: MAX_TEXT_LENGTH, description: "Title of the event" }).optional(),
+    description: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    location: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    colorId: safeText({ max: 16 }).optional(),
+    iCalUID: safeText({
+      max: MAX_ID_LENGTH,
+      description: "RFC5545 unique identifier, required when importing",
+    }).optional(),
     start: eventDateTimeSchema.optional(),
     end: eventDateTimeSchema.optional(),
-    recurrence: z.array(z.string()).optional().describe("RRULE, EXRULE, RDATE and EXDATE lines"),
-    attendees: z.array(attendeeSchema).optional(),
+    recurrence: z
+      .array(safeText({ max: 2048 }))
+      .max(MAX_TOOL_ARRAY_ITEMS)
+      .optional()
+      .describe("RRULE, EXRULE, RDATE and EXDATE lines"),
+    attendees: z.array(attendeeSchema).max(MAX_TOOL_ARRAY_ITEMS).optional(),
     reminders: z
-      .object({ useDefault: z.boolean().optional(), overrides: z.array(reminderSchema).optional() })
+      .object({
+        useDefault: z.boolean().optional(),
+        overrides: z.array(reminderSchema).max(MAX_TOOL_ARRAY_ITEMS).optional(),
+      })
       .strict()
       .optional(),
     extendedProperties: z
       .object({
-        private: z.record(z.string(), z.string()).optional(),
-        shared: z.record(z.string(), z.string()).optional(),
+        private: boundedRecord().optional(),
+        shared: boundedRecord().optional(),
       })
       .strict()
       .optional(),
-    eventType: z.string().optional(),
+    eventType: z.enum(["default", "outOfOffice", "focusTime", "workingLocation"]).optional(),
   })
   .strict();
 
 const calendarListEntryBodySchema = z
   .object({
-    id: z.string().optional().describe("Identifier of the calendar"),
-    summaryOverride: z.string().optional(),
-    colorId: z.string().optional(),
-    backgroundColor: z.string().optional(),
-    foregroundColor: z.string().optional(),
+    id: safeText({ max: MAX_ID_LENGTH, description: "Identifier of the calendar" }).optional(),
+    summaryOverride: safeText({ max: MAX_TEXT_LENGTH }).optional(),
+    colorId: safeText({ max: 16 }).optional(),
+    backgroundColor: safeText({ max: 32 }).optional(),
+    foregroundColor: safeText({ max: 32 }).optional(),
     hidden: z.boolean().optional(),
     selected: z.boolean().optional(),
-    defaultReminders: z.array(reminderSchema).optional(),
+    defaultReminders: z.array(reminderSchema).max(MAX_TOOL_ARRAY_ITEMS).optional(),
   })
   .strict();
 
 const freeBusyBodySchema = z
   .object({
-    timeMin: z.string().optional().describe("Start of the queried interval (RFC3339)"),
-    timeMax: z.string().optional().describe("End of the queried interval (RFC3339)"),
-    timeZone: z.string().optional().describe("Time zone used in the response, default UTC"),
+    timeMin: safeText({ max: 64, description: "Start of the queried interval (RFC3339)" }).optional(),
+    timeMax: safeText({ max: 64, description: "End of the queried interval (RFC3339)" }).optional(),
+    timeZone: safeText({ max: 128, description: "Time zone used in the response, default UTC" }).optional(),
     groupExpansionMax: z.number().int().min(1).max(100).optional(),
     calendarExpansionMax: z.number().int().min(1).max(50).optional(),
     items: z
-      .array(z.object({ id: z.string().optional() }).strict())
+      .array(z.object({ id: safeText({ max: MAX_ID_LENGTH }).optional() }).strict())
+      .max(MAX_TOOL_ARRAY_ITEMS)
       .optional()
       .describe("Calendars and groups to query"),
   })
@@ -287,13 +382,13 @@ const eventsListShape = {
   ...commonShape,
   alwaysIncludeEmail: alwaysIncludeEmailSchema,
   eventTypes: eventTypesSchema,
-  iCalUID: z.string().min(1).optional().describe("iCalendar event identifier to search for"),
+  iCalUID: safeText({ min: 1, max: MAX_ID_LENGTH, description: "iCalendar event identifier to search for" }).optional(),
   maxAttendees: maxAttendeesSchema,
   maxResults: maxResultsSchema,
   orderBy: z.enum(["startTime", "updated"]).optional().describe("Order of the returned events"),
   pageToken: pageTokenSchema,
   privateExtendedProperty: extendedPropertySchema,
-  q: z.string().optional().describe("Free text search terms"),
+  q: safeText({ max: MAX_TEXT_LENGTH, description: "Free text search terms" }).optional(),
   sharedExtendedProperty: extendedPropertySchema,
   showDeleted: z.boolean().optional().describe("Include deleted events (status cancelled)"),
   showHiddenInvitations: z.boolean().optional().describe("Include hidden invitations"),
@@ -560,7 +655,7 @@ function eventsTools(client: CalendarClient): readonly McpTool[] {
         .object({
           ...commonShape,
           calendarId: calendarIdSchema,
-          text: z.string().min(1).describe("Text describing the event to create"),
+          text: safeText({ min: 1, max: MAX_TEXT_LENGTH, description: "Text describing the event to create" }),
           sendNotifications: sendNotificationsSchema,
           sendUpdates: sendUpdatesSchema,
         })
@@ -661,7 +756,7 @@ function eventsTools(client: CalendarClient): readonly McpTool[] {
           alwaysIncludeEmail: alwaysIncludeEmailSchema,
           maxAttendees: maxAttendeesSchema,
           maxResults: maxResultsSchema,
-          originalStart: z.string().min(1).optional().describe("Original start time of the instance"),
+          originalStart: safeText({ min: 1, max: 64, description: "Original start time of the instance" }).optional(),
           pageToken: pageTokenSchema,
           showDeleted: z.boolean().optional().describe("Include deleted instances"),
           timeMax: timeBoundSchema,
@@ -682,7 +777,7 @@ function eventsTools(client: CalendarClient): readonly McpTool[] {
           ...commonShape,
           calendarId: calendarIdSchema,
           eventId: eventIdSchema,
-          destination: z.string().min(1).describe("Identifier of the target calendar"),
+          destination: safeText({ min: 1, max: MAX_ID_LENGTH, description: "Identifier of the target calendar" }),
           sendNotifications: sendNotificationsSchema,
           sendUpdates: sendUpdatesSchema,
         })

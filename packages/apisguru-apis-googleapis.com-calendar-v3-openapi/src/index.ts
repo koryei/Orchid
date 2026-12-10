@@ -58,6 +58,9 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  MAX_TOOL_ARRAY_ITEMS,
+  MAX_TOOL_INPUT_BYTES,
+  MAX_TOOL_RECORD_KEYS,
   createMcpServer,
   createMcpTools,
   type McpServer,
@@ -65,3 +68,13 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_PAYLOAD_DEPTH,
+  exceedsDepth,
+  hasControlChars,
+  isUnsafeKey,
+  propertyChainKeys,
+  redactSecrets,
+  stripUnsafeKeys,
+} from "./security";
