@@ -1,0 +1,1694 @@
+/** Compact `METHOD path|operationId` manifest of every OpenAPI operation. */
+export const ENDPOINT_TABLE = `GET /|meta/root
+GET /app|apps/get-authenticated
+POST /app-manifests/{code}/conversions|apps/create-from-manifest
+GET /app/hook/config|apps/get-webhook-config-for-app
+PATCH /app/hook/config|apps/update-webhook-config-for-app
+GET /app/hook/deliveries|apps/list-webhook-deliveries
+GET /app/hook/deliveries/{delivery_id}|apps/get-webhook-delivery
+POST /app/hook/deliveries/{delivery_id}/attempts|apps/redeliver-webhook-delivery
+GET /app/installations|apps/list-installations
+GET /app/installations/{installation_id}|apps/get-installation
+DELETE /app/installations/{installation_id}|apps/delete-installation
+POST /app/installations/{installation_id}/access_tokens|apps/create-installation-access-token
+PUT /app/installations/{installation_id}/suspended|apps/suspend-installation
+DELETE /app/installations/{installation_id}/suspended|apps/unsuspend-installation
+DELETE /applications/{client_id}/grant|apps/delete-authorization
+POST /applications/{client_id}/token|apps/check-token
+PATCH /applications/{client_id}/token|apps/reset-token
+DELETE /applications/{client_id}/token|apps/delete-token
+POST /applications/{client_id}/token/scoped|apps/scope-token
+GET /apps/{app_slug}|apps/get-by-slug
+GET /codes_of_conduct|codes-of-conduct/get-all-codes-of-conduct
+GET /codes_of_conduct/{key}|codes-of-conduct/get-conduct-code
+GET /emojis|emojis/get
+GET /enterprises/{enterprise}/dependabot/alerts|dependabot/list-alerts-for-enterprise
+GET /enterprises/{enterprise}/secret-scanning/alerts|secret-scanning/list-alerts-for-enterprise
+GET /events|activity/list-public-events
+GET /feeds|activity/get-feeds
+GET /gists|gists/list
+POST /gists|gists/create
+GET /gists/public|gists/list-public
+GET /gists/starred|gists/list-starred
+GET /gists/{gist_id}|gists/get
+PATCH /gists/{gist_id}|gists/update
+DELETE /gists/{gist_id}|gists/delete
+GET /gists/{gist_id}/comments|gists/list-comments
+POST /gists/{gist_id}/comments|gists/create-comment
+GET /gists/{gist_id}/comments/{comment_id}|gists/get-comment
+PATCH /gists/{gist_id}/comments/{comment_id}|gists/update-comment
+DELETE /gists/{gist_id}/comments/{comment_id}|gists/delete-comment
+GET /gists/{gist_id}/commits|gists/list-commits
+GET /gists/{gist_id}/forks|gists/list-forks
+POST /gists/{gist_id}/forks|gists/fork
+GET /gists/{gist_id}/star|gists/check-is-starred
+PUT /gists/{gist_id}/star|gists/star
+DELETE /gists/{gist_id}/star|gists/unstar
+GET /gists/{gist_id}/{sha}|gists/get-revision
+GET /gitignore/templates|gitignore/get-all-templates
+GET /gitignore/templates/{name}|gitignore/get-template
+GET /installation/repositories|apps/list-repos-accessible-to-installation
+DELETE /installation/token|apps/revoke-installation-access-token
+GET /issues|issues/list
+GET /licenses|licenses/get-all-commonly-used
+GET /licenses/{license}|licenses/get
+POST /markdown|markdown/render
+POST /markdown/raw|markdown/render-raw
+GET /marketplace_listing/accounts/{account_id}|apps/get-subscription-plan-for-account
+GET /marketplace_listing/plans|apps/list-plans
+GET /marketplace_listing/plans/{plan_id}/accounts|apps/list-accounts-for-plan
+GET /marketplace_listing/stubbed/accounts/{account_id}|apps/get-subscription-plan-for-account-stubbed
+GET /marketplace_listing/stubbed/plans|apps/list-plans-stubbed
+GET /marketplace_listing/stubbed/plans/{plan_id}/accounts|apps/list-accounts-for-plan-stubbed
+GET /meta|meta/get
+GET /networks/{owner}/{repo}/events|activity/list-public-events-for-repo-network
+GET /notifications|activity/list-notifications-for-authenticated-user
+PUT /notifications|activity/mark-notifications-as-read
+GET /notifications/threads/{thread_id}|activity/get-thread
+PATCH /notifications/threads/{thread_id}|activity/mark-thread-as-read
+GET /notifications/threads/{thread_id}/subscription|activity/get-thread-subscription-for-authenticated-user
+PUT /notifications/threads/{thread_id}/subscription|activity/set-thread-subscription
+DELETE /notifications/threads/{thread_id}/subscription|activity/delete-thread-subscription
+GET /octocat|meta/get-octocat
+GET /organizations|orgs/list
+GET /orgs/{org}|orgs/get
+PATCH /orgs/{org}|orgs/update
+GET /orgs/{org}/actions/cache/usage|actions/get-actions-cache-usage-for-org
+GET /orgs/{org}/actions/cache/usage-by-repository|actions/get-actions-cache-usage-by-repo-for-org
+GET /orgs/{org}/actions/oidc/customization/sub|oidc/get-oidc-custom-sub-template-for-org
+PUT /orgs/{org}/actions/oidc/customization/sub|oidc/update-oidc-custom-sub-template-for-org
+GET /orgs/{org}/actions/permissions|actions/get-github-actions-permissions-organization
+PUT /orgs/{org}/actions/permissions|actions/set-github-actions-permissions-organization
+GET /orgs/{org}/actions/permissions/repositories|actions/list-selected-repositories-enabled-github-actions-organization
+PUT /orgs/{org}/actions/permissions/repositories|actions/set-selected-repositories-enabled-github-actions-organization
+PUT /orgs/{org}/actions/permissions/repositories/{repository_id}|actions/enable-selected-repository-github-actions-organization
+DELETE /orgs/{org}/actions/permissions/repositories/{repository_id}|actions/disable-selected-repository-github-actions-organization
+GET /orgs/{org}/actions/permissions/selected-actions|actions/get-allowed-actions-organization
+PUT /orgs/{org}/actions/permissions/selected-actions|actions/set-allowed-actions-organization
+GET /orgs/{org}/actions/permissions/workflow|actions/get-github-actions-default-workflow-permissions-organization
+PUT /orgs/{org}/actions/permissions/workflow|actions/set-github-actions-default-workflow-permissions-organization
+GET /orgs/{org}/actions/required_workflows|actions/list-required-workflows
+POST /orgs/{org}/actions/required_workflows|actions/create-required-workflow
+GET /orgs/{org}/actions/required_workflows/{required_workflow_id}|actions/get-required-workflow
+PATCH /orgs/{org}/actions/required_workflows/{required_workflow_id}|actions/update-required-workflow
+DELETE /orgs/{org}/actions/required_workflows/{required_workflow_id}|actions/delete-required-workflow
+GET /orgs/{org}/actions/required_workflows/{required_workflow_id}/repositories|actions/list-selected-repositories-required-workflow
+PUT /orgs/{org}/actions/required_workflows/{required_workflow_id}/repositories|actions/set-selected-repos-to-required-workflow
+PUT /orgs/{org}/actions/required_workflows/{required_workflow_id}/repositories/{repository_id}|actions/add-selected-repo-to-required-workflow
+DELETE /orgs/{org}/actions/required_workflows/{required_workflow_id}/repositories/{repository_id}|actions/remove-selected-repo-from-required-workflow
+GET /orgs/{org}/actions/runners|actions/list-self-hosted-runners-for-org
+GET /orgs/{org}/actions/runners/downloads|actions/list-runner-applications-for-org
+POST /orgs/{org}/actions/runners/registration-token|actions/create-registration-token-for-org
+POST /orgs/{org}/actions/runners/remove-token|actions/create-remove-token-for-org
+GET /orgs/{org}/actions/runners/{runner_id}|actions/get-self-hosted-runner-for-org
+DELETE /orgs/{org}/actions/runners/{runner_id}|actions/delete-self-hosted-runner-from-org
+GET /orgs/{org}/actions/runners/{runner_id}/labels|actions/list-labels-for-self-hosted-runner-for-org
+POST /orgs/{org}/actions/runners/{runner_id}/labels|actions/add-custom-labels-to-self-hosted-runner-for-org
+PUT /orgs/{org}/actions/runners/{runner_id}/labels|actions/set-custom-labels-for-self-hosted-runner-for-org
+DELETE /orgs/{org}/actions/runners/{runner_id}/labels|actions/remove-all-custom-labels-from-self-hosted-runner-for-org
+DELETE /orgs/{org}/actions/runners/{runner_id}/labels/{name}|actions/remove-custom-label-from-self-hosted-runner-for-org
+GET /orgs/{org}/actions/secrets|actions/list-org-secrets
+GET /orgs/{org}/actions/secrets/public-key|actions/get-org-public-key
+GET /orgs/{org}/actions/secrets/{secret_name}|actions/get-org-secret
+PUT /orgs/{org}/actions/secrets/{secret_name}|actions/create-or-update-org-secret
+DELETE /orgs/{org}/actions/secrets/{secret_name}|actions/delete-org-secret
+GET /orgs/{org}/actions/secrets/{secret_name}/repositories|actions/list-selected-repos-for-org-secret
+PUT /orgs/{org}/actions/secrets/{secret_name}/repositories|actions/set-selected-repos-for-org-secret
+PUT /orgs/{org}/actions/secrets/{secret_name}/repositories/{repository_id}|actions/add-selected-repo-to-org-secret
+DELETE /orgs/{org}/actions/secrets/{secret_name}/repositories/{repository_id}|actions/remove-selected-repo-from-org-secret
+GET /orgs/{org}/actions/variables|actions/list-org-variables
+POST /orgs/{org}/actions/variables|actions/create-org-variable
+GET /orgs/{org}/actions/variables/{name}|actions/get-org-variable
+PATCH /orgs/{org}/actions/variables/{name}|actions/update-org-variable
+DELETE /orgs/{org}/actions/variables/{name}|actions/delete-org-variable
+GET /orgs/{org}/actions/variables/{name}/repositories|actions/list-selected-repos-for-org-variable
+PUT /orgs/{org}/actions/variables/{name}/repositories|actions/set-selected-repos-for-org-variable
+PUT /orgs/{org}/actions/variables/{name}/repositories/{repository_id}|actions/add-selected-repo-to-org-variable
+DELETE /orgs/{org}/actions/variables/{name}/repositories/{repository_id}|actions/remove-selected-repo-from-org-variable
+GET /orgs/{org}/blocks|orgs/list-blocked-users
+GET /orgs/{org}/blocks/{username}|orgs/check-blocked-user
+PUT /orgs/{org}/blocks/{username}|orgs/block-user
+DELETE /orgs/{org}/blocks/{username}|orgs/unblock-user
+GET /orgs/{org}/code-scanning/alerts|code-scanning/list-alerts-for-org
+GET /orgs/{org}/codespaces|codespaces/list-in-organization
+PUT /orgs/{org}/codespaces/billing|codespaces/set-codespaces-billing
+POST /orgs/{org}/codespaces/billing/selected_users|codespaces/set-codespaces-billing-users
+DELETE /orgs/{org}/codespaces/billing/selected_users|codespaces/delete-codespaces-billing-users
+GET /orgs/{org}/codespaces/secrets|codespaces/list-org-secrets
+GET /orgs/{org}/codespaces/secrets/public-key|codespaces/get-org-public-key
+GET /orgs/{org}/codespaces/secrets/{secret_name}|codespaces/get-org-secret
+PUT /orgs/{org}/codespaces/secrets/{secret_name}|codespaces/create-or-update-org-secret
+DELETE /orgs/{org}/codespaces/secrets/{secret_name}|codespaces/delete-org-secret
+GET /orgs/{org}/codespaces/secrets/{secret_name}/repositories|codespaces/list-selected-repos-for-org-secret
+PUT /orgs/{org}/codespaces/secrets/{secret_name}/repositories|codespaces/set-selected-repos-for-org-secret
+PUT /orgs/{org}/codespaces/secrets/{secret_name}/repositories/{repository_id}|codespaces/add-selected-repo-to-org-secret
+DELETE /orgs/{org}/codespaces/secrets/{secret_name}/repositories/{repository_id}|codespaces/remove-selected-repo-from-org-secret
+GET /orgs/{org}/dependabot/alerts|dependabot/list-alerts-for-org
+GET /orgs/{org}/dependabot/secrets|dependabot/list-org-secrets
+GET /orgs/{org}/dependabot/secrets/public-key|dependabot/get-org-public-key
+GET /orgs/{org}/dependabot/secrets/{secret_name}|dependabot/get-org-secret
+PUT /orgs/{org}/dependabot/secrets/{secret_name}|dependabot/create-or-update-org-secret
+DELETE /orgs/{org}/dependabot/secrets/{secret_name}|dependabot/delete-org-secret
+GET /orgs/{org}/dependabot/secrets/{secret_name}/repositories|dependabot/list-selected-repos-for-org-secret
+PUT /orgs/{org}/dependabot/secrets/{secret_name}/repositories|dependabot/set-selected-repos-for-org-secret
+PUT /orgs/{org}/dependabot/secrets/{secret_name}/repositories/{repository_id}|dependabot/add-selected-repo-to-org-secret
+DELETE /orgs/{org}/dependabot/secrets/{secret_name}/repositories/{repository_id}|dependabot/remove-selected-repo-from-org-secret
+GET /orgs/{org}/events|activity/list-public-org-events
+GET /orgs/{org}/failed_invitations|orgs/list-failed-invitations
+GET /orgs/{org}/hooks|orgs/list-webhooks
+POST /orgs/{org}/hooks|orgs/create-webhook
+GET /orgs/{org}/hooks/{hook_id}|orgs/get-webhook
+PATCH /orgs/{org}/hooks/{hook_id}|orgs/update-webhook
+DELETE /orgs/{org}/hooks/{hook_id}|orgs/delete-webhook
+GET /orgs/{org}/hooks/{hook_id}/config|orgs/get-webhook-config-for-org
+PATCH /orgs/{org}/hooks/{hook_id}/config|orgs/update-webhook-config-for-org
+GET /orgs/{org}/hooks/{hook_id}/deliveries|orgs/list-webhook-deliveries
+GET /orgs/{org}/hooks/{hook_id}/deliveries/{delivery_id}|orgs/get-webhook-delivery
+POST /orgs/{org}/hooks/{hook_id}/deliveries/{delivery_id}/attempts|orgs/redeliver-webhook-delivery
+POST /orgs/{org}/hooks/{hook_id}/pings|orgs/ping-webhook
+GET /orgs/{org}/installation|apps/get-org-installation
+GET /orgs/{org}/installations|orgs/list-app-installations
+GET /orgs/{org}/interaction-limits|interactions/get-restrictions-for-org
+PUT /orgs/{org}/interaction-limits|interactions/set-restrictions-for-org
+DELETE /orgs/{org}/interaction-limits|interactions/remove-restrictions-for-org
+GET /orgs/{org}/invitations|orgs/list-pending-invitations
+POST /orgs/{org}/invitations|orgs/create-invitation
+DELETE /orgs/{org}/invitations/{invitation_id}|orgs/cancel-invitation
+GET /orgs/{org}/invitations/{invitation_id}/teams|orgs/list-invitation-teams
+GET /orgs/{org}/issues|issues/list-for-org
+GET /orgs/{org}/members|orgs/list-members
+GET /orgs/{org}/members/{username}|orgs/check-membership-for-user
+DELETE /orgs/{org}/members/{username}|orgs/remove-member
+GET /orgs/{org}/members/{username}/codespaces|codespaces/get-codespaces-for-user-in-org
+DELETE /orgs/{org}/members/{username}/codespaces/{codespace_name}|codespaces/delete-from-organization
+POST /orgs/{org}/members/{username}/codespaces/{codespace_name}/stop|codespaces/stop-in-organization
+GET /orgs/{org}/memberships/{username}|orgs/get-membership-for-user
+PUT /orgs/{org}/memberships/{username}|orgs/set-membership-for-user
+DELETE /orgs/{org}/memberships/{username}|orgs/remove-membership-for-user
+GET /orgs/{org}/migrations|migrations/list-for-org
+POST /orgs/{org}/migrations|migrations/start-for-org
+GET /orgs/{org}/migrations/{migration_id}|migrations/get-status-for-org
+GET /orgs/{org}/migrations/{migration_id}/archive|migrations/download-archive-for-org
+DELETE /orgs/{org}/migrations/{migration_id}/archive|migrations/delete-archive-for-org
+DELETE /orgs/{org}/migrations/{migration_id}/repos/{repo_name}/lock|migrations/unlock-repo-for-org
+GET /orgs/{org}/migrations/{migration_id}/repositories|migrations/list-repos-for-org
+GET /orgs/{org}/outside_collaborators|orgs/list-outside-collaborators
+PUT /orgs/{org}/outside_collaborators/{username}|orgs/convert-member-to-outside-collaborator
+DELETE /orgs/{org}/outside_collaborators/{username}|orgs/remove-outside-collaborator
+GET /orgs/{org}/packages|packages/list-packages-for-organization
+GET /orgs/{org}/packages/{package_type}/{package_name}|packages/get-package-for-organization
+DELETE /orgs/{org}/packages/{package_type}/{package_name}|packages/delete-package-for-org
+POST /orgs/{org}/packages/{package_type}/{package_name}/restore|packages/restore-package-for-org
+GET /orgs/{org}/packages/{package_type}/{package_name}/versions|packages/get-all-package-versions-for-package-owned-by-org
+GET /orgs/{org}/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/get-package-version-for-organization
+DELETE /orgs/{org}/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/delete-package-version-for-org
+POST /orgs/{org}/packages/{package_type}/{package_name}/versions/{package_version_id}/restore|packages/restore-package-version-for-org
+GET /orgs/{org}/projects|projects/list-for-org
+POST /orgs/{org}/projects|projects/create-for-org
+GET /orgs/{org}/public_members|orgs/list-public-members
+GET /orgs/{org}/public_members/{username}|orgs/check-public-membership-for-user
+PUT /orgs/{org}/public_members/{username}|orgs/set-public-membership-for-authenticated-user
+DELETE /orgs/{org}/public_members/{username}|orgs/remove-public-membership-for-authenticated-user
+GET /orgs/{org}/repos|repos/list-for-org
+POST /orgs/{org}/repos|repos/create-in-org
+GET /orgs/{org}/secret-scanning/alerts|secret-scanning/list-alerts-for-org
+GET /orgs/{org}/security-managers|orgs/list-security-manager-teams
+PUT /orgs/{org}/security-managers/teams/{team_slug}|orgs/add-security-manager-team
+DELETE /orgs/{org}/security-managers/teams/{team_slug}|orgs/remove-security-manager-team
+GET /orgs/{org}/settings/billing/actions|billing/get-github-actions-billing-org
+GET /orgs/{org}/settings/billing/packages|billing/get-github-packages-billing-org
+GET /orgs/{org}/settings/billing/shared-storage|billing/get-shared-storage-billing-org
+GET /orgs/{org}/teams|teams/list
+POST /orgs/{org}/teams|teams/create
+GET /orgs/{org}/teams/{team_slug}|teams/get-by-name
+PATCH /orgs/{org}/teams/{team_slug}|teams/update-in-org
+DELETE /orgs/{org}/teams/{team_slug}|teams/delete-in-org
+GET /orgs/{org}/teams/{team_slug}/discussions|teams/list-discussions-in-org
+POST /orgs/{org}/teams/{team_slug}/discussions|teams/create-discussion-in-org
+GET /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}|teams/get-discussion-in-org
+PATCH /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}|teams/update-discussion-in-org
+DELETE /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}|teams/delete-discussion-in-org
+GET /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments|teams/list-discussion-comments-in-org
+POST /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments|teams/create-discussion-comment-in-org
+GET /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}|teams/get-discussion-comment-in-org
+PATCH /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}|teams/update-discussion-comment-in-org
+DELETE /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}|teams/delete-discussion-comment-in-org
+GET /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}/reactions|reactions/list-for-team-discussion-comment-in-org
+POST /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}/reactions|reactions/create-for-team-discussion-comment-in-org
+DELETE /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/comments/{comment_number}/reactions/{reaction_id}|reactions/delete-for-team-discussion-comment
+GET /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/reactions|reactions/list-for-team-discussion-in-org
+POST /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/reactions|reactions/create-for-team-discussion-in-org
+DELETE /orgs/{org}/teams/{team_slug}/discussions/{discussion_number}/reactions/{reaction_id}|reactions/delete-for-team-discussion
+GET /orgs/{org}/teams/{team_slug}/invitations|teams/list-pending-invitations-in-org
+GET /orgs/{org}/teams/{team_slug}/members|teams/list-members-in-org
+GET /orgs/{org}/teams/{team_slug}/memberships/{username}|teams/get-membership-for-user-in-org
+PUT /orgs/{org}/teams/{team_slug}/memberships/{username}|teams/add-or-update-membership-for-user-in-org
+DELETE /orgs/{org}/teams/{team_slug}/memberships/{username}|teams/remove-membership-for-user-in-org
+GET /orgs/{org}/teams/{team_slug}/projects|teams/list-projects-in-org
+GET /orgs/{org}/teams/{team_slug}/projects/{project_id}|teams/check-permissions-for-project-in-org
+PUT /orgs/{org}/teams/{team_slug}/projects/{project_id}|teams/add-or-update-project-permissions-in-org
+DELETE /orgs/{org}/teams/{team_slug}/projects/{project_id}|teams/remove-project-in-org
+GET /orgs/{org}/teams/{team_slug}/repos|teams/list-repos-in-org
+GET /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}|teams/check-permissions-for-repo-in-org
+PUT /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}|teams/add-or-update-repo-permissions-in-org
+DELETE /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}|teams/remove-repo-in-org
+GET /orgs/{org}/teams/{team_slug}/teams|teams/list-child-in-org
+POST /orgs/{org}/{security_product}/{enablement}|orgs/enable-or-disable-security-product-on-all-org-repos
+GET /projects/columns/cards/{card_id}|projects/get-card
+PATCH /projects/columns/cards/{card_id}|projects/update-card
+DELETE /projects/columns/cards/{card_id}|projects/delete-card
+POST /projects/columns/cards/{card_id}/moves|projects/move-card
+GET /projects/columns/{column_id}|projects/get-column
+PATCH /projects/columns/{column_id}|projects/update-column
+DELETE /projects/columns/{column_id}|projects/delete-column
+GET /projects/columns/{column_id}/cards|projects/list-cards
+POST /projects/columns/{column_id}/cards|projects/create-card
+POST /projects/columns/{column_id}/moves|projects/move-column
+GET /projects/{project_id}|projects/get
+PATCH /projects/{project_id}|projects/update
+DELETE /projects/{project_id}|projects/delete
+GET /projects/{project_id}/collaborators|projects/list-collaborators
+PUT /projects/{project_id}/collaborators/{username}|projects/add-collaborator
+DELETE /projects/{project_id}/collaborators/{username}|projects/remove-collaborator
+GET /projects/{project_id}/collaborators/{username}/permission|projects/get-permission-for-user
+GET /projects/{project_id}/columns|projects/list-columns
+POST /projects/{project_id}/columns|projects/create-column
+GET /rate_limit|rate-limit/get
+GET /repos/{org}/{repo}/actions/required_workflows|actions/list-repo-required-workflows
+GET /repos/{org}/{repo}/actions/required_workflows/{required_workflow_id_for_repo}|actions/get-repo-required-workflow
+GET /repos/{org}/{repo}/actions/required_workflows/{required_workflow_id_for_repo}/timing|actions/get-repo-required-workflow-usage
+GET /repos/{owner}/{repo}|repos/get
+PATCH /repos/{owner}/{repo}|repos/update
+DELETE /repos/{owner}/{repo}|repos/delete
+GET /repos/{owner}/{repo}/actions/artifacts|actions/list-artifacts-for-repo
+GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}|actions/get-artifact
+DELETE /repos/{owner}/{repo}/actions/artifacts/{artifact_id}|actions/delete-artifact
+GET /repos/{owner}/{repo}/actions/artifacts/{artifact_id}/{archive_format}|actions/download-artifact
+GET /repos/{owner}/{repo}/actions/cache/usage|actions/get-actions-cache-usage
+GET /repos/{owner}/{repo}/actions/caches|actions/get-actions-cache-list
+DELETE /repos/{owner}/{repo}/actions/caches|actions/delete-actions-cache-by-key
+DELETE /repos/{owner}/{repo}/actions/caches/{cache_id}|actions/delete-actions-cache-by-id
+GET /repos/{owner}/{repo}/actions/jobs/{job_id}|actions/get-job-for-workflow-run
+GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs|actions/download-job-logs-for-workflow-run
+POST /repos/{owner}/{repo}/actions/jobs/{job_id}/rerun|actions/re-run-job-for-workflow-run
+GET /repos/{owner}/{repo}/actions/oidc/customization/sub|actions/get-custom-oidc-sub-claim-for-repo
+PUT /repos/{owner}/{repo}/actions/oidc/customization/sub|actions/set-custom-oidc-sub-claim-for-repo
+GET /repos/{owner}/{repo}/actions/permissions|actions/get-github-actions-permissions-repository
+PUT /repos/{owner}/{repo}/actions/permissions|actions/set-github-actions-permissions-repository
+GET /repos/{owner}/{repo}/actions/permissions/access|actions/get-workflow-access-to-repository
+PUT /repos/{owner}/{repo}/actions/permissions/access|actions/set-workflow-access-to-repository
+GET /repos/{owner}/{repo}/actions/permissions/selected-actions|actions/get-allowed-actions-repository
+PUT /repos/{owner}/{repo}/actions/permissions/selected-actions|actions/set-allowed-actions-repository
+GET /repos/{owner}/{repo}/actions/permissions/workflow|actions/get-github-actions-default-workflow-permissions-repository
+PUT /repos/{owner}/{repo}/actions/permissions/workflow|actions/set-github-actions-default-workflow-permissions-repository
+GET /repos/{owner}/{repo}/actions/required_workflows/{required_workflow_id_for_repo}/runs|actions/list-required-workflow-runs
+GET /repos/{owner}/{repo}/actions/runners|actions/list-self-hosted-runners-for-repo
+GET /repos/{owner}/{repo}/actions/runners/downloads|actions/list-runner-applications-for-repo
+POST /repos/{owner}/{repo}/actions/runners/registration-token|actions/create-registration-token-for-repo
+POST /repos/{owner}/{repo}/actions/runners/remove-token|actions/create-remove-token-for-repo
+GET /repos/{owner}/{repo}/actions/runners/{runner_id}|actions/get-self-hosted-runner-for-repo
+DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}|actions/delete-self-hosted-runner-from-repo
+GET /repos/{owner}/{repo}/actions/runners/{runner_id}/labels|actions/list-labels-for-self-hosted-runner-for-repo
+POST /repos/{owner}/{repo}/actions/runners/{runner_id}/labels|actions/add-custom-labels-to-self-hosted-runner-for-repo
+PUT /repos/{owner}/{repo}/actions/runners/{runner_id}/labels|actions/set-custom-labels-for-self-hosted-runner-for-repo
+DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}/labels|actions/remove-all-custom-labels-from-self-hosted-runner-for-repo
+DELETE /repos/{owner}/{repo}/actions/runners/{runner_id}/labels/{name}|actions/remove-custom-label-from-self-hosted-runner-for-repo
+GET /repos/{owner}/{repo}/actions/runs|actions/list-workflow-runs-for-repo
+GET /repos/{owner}/{repo}/actions/runs/{run_id}|actions/get-workflow-run
+DELETE /repos/{owner}/{repo}/actions/runs/{run_id}|actions/delete-workflow-run
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals|actions/get-reviews-for-run
+POST /repos/{owner}/{repo}/actions/runs/{run_id}/approve|actions/approve-workflow-run
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/artifacts|actions/list-workflow-run-artifacts
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}|actions/get-workflow-run-attempt
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/jobs|actions/list-jobs-for-workflow-run-attempt
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt_number}/logs|actions/download-workflow-run-attempt-logs
+POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel|actions/cancel-workflow-run
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs|actions/list-jobs-for-workflow-run
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/logs|actions/download-workflow-run-logs
+DELETE /repos/{owner}/{repo}/actions/runs/{run_id}/logs|actions/delete-workflow-run-logs
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments|actions/get-pending-deployments-for-run
+POST /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments|actions/review-pending-deployments-for-run
+POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun|actions/re-run-workflow
+POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs|actions/re-run-workflow-failed-jobs
+GET /repos/{owner}/{repo}/actions/runs/{run_id}/timing|actions/get-workflow-run-usage
+GET /repos/{owner}/{repo}/actions/secrets|actions/list-repo-secrets
+GET /repos/{owner}/{repo}/actions/secrets/public-key|actions/get-repo-public-key
+GET /repos/{owner}/{repo}/actions/secrets/{secret_name}|actions/get-repo-secret
+PUT /repos/{owner}/{repo}/actions/secrets/{secret_name}|actions/create-or-update-repo-secret
+DELETE /repos/{owner}/{repo}/actions/secrets/{secret_name}|actions/delete-repo-secret
+GET /repos/{owner}/{repo}/actions/variables|actions/list-repo-variables
+POST /repos/{owner}/{repo}/actions/variables|actions/create-repo-variable
+GET /repos/{owner}/{repo}/actions/variables/{name}|actions/get-repo-variable
+PATCH /repos/{owner}/{repo}/actions/variables/{name}|actions/update-repo-variable
+DELETE /repos/{owner}/{repo}/actions/variables/{name}|actions/delete-repo-variable
+GET /repos/{owner}/{repo}/actions/workflows|actions/list-repo-workflows
+GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}|actions/get-workflow
+PUT /repos/{owner}/{repo}/actions/workflows/{workflow_id}/disable|actions/disable-workflow
+POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches|actions/create-workflow-dispatch
+PUT /repos/{owner}/{repo}/actions/workflows/{workflow_id}/enable|actions/enable-workflow
+GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs|actions/list-workflow-runs
+GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/timing|actions/get-workflow-usage
+GET /repos/{owner}/{repo}/assignees|issues/list-assignees
+GET /repos/{owner}/{repo}/assignees/{assignee}|issues/check-user-can-be-assigned
+GET /repos/{owner}/{repo}/autolinks|repos/list-autolinks
+POST /repos/{owner}/{repo}/autolinks|repos/create-autolink
+GET /repos/{owner}/{repo}/autolinks/{autolink_id}|repos/get-autolink
+DELETE /repos/{owner}/{repo}/autolinks/{autolink_id}|repos/delete-autolink
+PUT /repos/{owner}/{repo}/automated-security-fixes|repos/enable-automated-security-fixes
+DELETE /repos/{owner}/{repo}/automated-security-fixes|repos/disable-automated-security-fixes
+GET /repos/{owner}/{repo}/branches|repos/list-branches
+GET /repos/{owner}/{repo}/branches/{branch}|repos/get-branch
+GET /repos/{owner}/{repo}/branches/{branch}/protection|repos/get-branch-protection
+PUT /repos/{owner}/{repo}/branches/{branch}/protection|repos/update-branch-protection
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection|repos/delete-branch-protection
+GET /repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins|repos/get-admin-branch-protection
+POST /repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins|repos/set-admin-branch-protection
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/enforce_admins|repos/delete-admin-branch-protection
+GET /repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews|repos/get-pull-request-review-protection
+PATCH /repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews|repos/update-pull-request-review-protection
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/required_pull_request_reviews|repos/delete-pull-request-review-protection
+GET /repos/{owner}/{repo}/branches/{branch}/protection/required_signatures|repos/get-commit-signature-protection
+POST /repos/{owner}/{repo}/branches/{branch}/protection/required_signatures|repos/create-commit-signature-protection
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/required_signatures|repos/delete-commit-signature-protection
+GET /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks|repos/get-status-checks-protection
+PATCH /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks|repos/update-status-check-protection
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks|repos/remove-status-check-protection
+GET /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts|repos/get-all-status-check-contexts
+POST /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts|repos/add-status-check-contexts
+PUT /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts|repos/set-status-check-contexts
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks/contexts|repos/remove-status-check-contexts
+GET /repos/{owner}/{repo}/branches/{branch}/protection/restrictions|repos/get-access-restrictions
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/restrictions|repos/delete-access-restrictions
+GET /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps|repos/get-apps-with-access-to-protected-branch
+POST /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps|repos/add-app-access-restrictions
+PUT /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps|repos/set-app-access-restrictions
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/apps|repos/remove-app-access-restrictions
+GET /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams|repos/get-teams-with-access-to-protected-branch
+POST /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams|repos/add-team-access-restrictions
+PUT /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams|repos/set-team-access-restrictions
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/teams|repos/remove-team-access-restrictions
+GET /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users|repos/get-users-with-access-to-protected-branch
+POST /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users|repos/add-user-access-restrictions
+PUT /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users|repos/set-user-access-restrictions
+DELETE /repos/{owner}/{repo}/branches/{branch}/protection/restrictions/users|repos/remove-user-access-restrictions
+POST /repos/{owner}/{repo}/branches/{branch}/rename|repos/rename-branch
+POST /repos/{owner}/{repo}/check-runs|checks/create
+GET /repos/{owner}/{repo}/check-runs/{check_run_id}|checks/get
+PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}|checks/update
+GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations|checks/list-annotations
+POST /repos/{owner}/{repo}/check-runs/{check_run_id}/rerequest|checks/rerequest-run
+POST /repos/{owner}/{repo}/check-suites|checks/create-suite
+PATCH /repos/{owner}/{repo}/check-suites/preferences|checks/set-suites-preferences
+GET /repos/{owner}/{repo}/check-suites/{check_suite_id}|checks/get-suite
+GET /repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs|checks/list-for-suite
+POST /repos/{owner}/{repo}/check-suites/{check_suite_id}/rerequest|checks/rerequest-suite
+GET /repos/{owner}/{repo}/code-scanning/alerts|code-scanning/list-alerts-for-repo
+GET /repos/{owner}/{repo}/code-scanning/alerts/{alert_number}|code-scanning/get-alert
+PATCH /repos/{owner}/{repo}/code-scanning/alerts/{alert_number}|code-scanning/update-alert
+GET /repos/{owner}/{repo}/code-scanning/alerts/{alert_number}/instances|code-scanning/list-alert-instances
+GET /repos/{owner}/{repo}/code-scanning/analyses|code-scanning/list-recent-analyses
+GET /repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}|code-scanning/get-analysis
+DELETE /repos/{owner}/{repo}/code-scanning/analyses/{analysis_id}|code-scanning/delete-analysis
+GET /repos/{owner}/{repo}/code-scanning/codeql/databases|code-scanning/list-codeql-databases
+GET /repos/{owner}/{repo}/code-scanning/codeql/databases/{language}|code-scanning/get-codeql-database
+POST /repos/{owner}/{repo}/code-scanning/sarifs|code-scanning/upload-sarif
+GET /repos/{owner}/{repo}/code-scanning/sarifs/{sarif_id}|code-scanning/get-sarif
+GET /repos/{owner}/{repo}/codeowners/errors|repos/codeowners-errors
+GET /repos/{owner}/{repo}/codespaces|codespaces/list-in-repository-for-authenticated-user
+POST /repos/{owner}/{repo}/codespaces|codespaces/create-with-repo-for-authenticated-user
+GET /repos/{owner}/{repo}/codespaces/devcontainers|codespaces/list-devcontainers-in-repository-for-authenticated-user
+GET /repos/{owner}/{repo}/codespaces/machines|codespaces/repo-machines-for-authenticated-user
+GET /repos/{owner}/{repo}/codespaces/new|codespaces/pre-flight-with-repo-for-authenticated-user
+GET /repos/{owner}/{repo}/codespaces/secrets|codespaces/list-repo-secrets
+GET /repos/{owner}/{repo}/codespaces/secrets/public-key|codespaces/get-repo-public-key
+GET /repos/{owner}/{repo}/codespaces/secrets/{secret_name}|codespaces/get-repo-secret
+PUT /repos/{owner}/{repo}/codespaces/secrets/{secret_name}|codespaces/create-or-update-repo-secret
+DELETE /repos/{owner}/{repo}/codespaces/secrets/{secret_name}|codespaces/delete-repo-secret
+GET /repos/{owner}/{repo}/collaborators|repos/list-collaborators
+GET /repos/{owner}/{repo}/collaborators/{username}|repos/check-collaborator
+PUT /repos/{owner}/{repo}/collaborators/{username}|repos/add-collaborator
+DELETE /repos/{owner}/{repo}/collaborators/{username}|repos/remove-collaborator
+GET /repos/{owner}/{repo}/collaborators/{username}/permission|repos/get-collaborator-permission-level
+GET /repos/{owner}/{repo}/comments|repos/list-commit-comments-for-repo
+GET /repos/{owner}/{repo}/comments/{comment_id}|repos/get-commit-comment
+PATCH /repos/{owner}/{repo}/comments/{comment_id}|repos/update-commit-comment
+DELETE /repos/{owner}/{repo}/comments/{comment_id}|repos/delete-commit-comment
+GET /repos/{owner}/{repo}/comments/{comment_id}/reactions|reactions/list-for-commit-comment
+POST /repos/{owner}/{repo}/comments/{comment_id}/reactions|reactions/create-for-commit-comment
+DELETE /repos/{owner}/{repo}/comments/{comment_id}/reactions/{reaction_id}|reactions/delete-for-commit-comment
+GET /repos/{owner}/{repo}/commits|repos/list-commits
+GET /repos/{owner}/{repo}/commits/{commit_sha}/branches-where-head|repos/list-branches-for-head-commit
+GET /repos/{owner}/{repo}/commits/{commit_sha}/comments|repos/list-comments-for-commit
+POST /repos/{owner}/{repo}/commits/{commit_sha}/comments|repos/create-commit-comment
+GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls|repos/list-pull-requests-associated-with-commit
+GET /repos/{owner}/{repo}/commits/{ref}|repos/get-commit
+GET /repos/{owner}/{repo}/commits/{ref}/check-runs|checks/list-for-ref
+GET /repos/{owner}/{repo}/commits/{ref}/check-suites|checks/list-suites-for-ref
+GET /repos/{owner}/{repo}/commits/{ref}/status|repos/get-combined-status-for-ref
+GET /repos/{owner}/{repo}/commits/{ref}/statuses|repos/list-commit-statuses-for-ref
+GET /repos/{owner}/{repo}/community/profile|repos/get-community-profile-metrics
+GET /repos/{owner}/{repo}/compare/{basehead}|repos/compare-commits
+GET /repos/{owner}/{repo}/contents/{path}|repos/get-content
+PUT /repos/{owner}/{repo}/contents/{path}|repos/create-or-update-file-contents
+DELETE /repos/{owner}/{repo}/contents/{path}|repos/delete-file
+GET /repos/{owner}/{repo}/contributors|repos/list-contributors
+GET /repos/{owner}/{repo}/dependabot/alerts|dependabot/list-alerts-for-repo
+GET /repos/{owner}/{repo}/dependabot/alerts/{alert_number}|dependabot/get-alert
+PATCH /repos/{owner}/{repo}/dependabot/alerts/{alert_number}|dependabot/update-alert
+GET /repos/{owner}/{repo}/dependabot/secrets|dependabot/list-repo-secrets
+GET /repos/{owner}/{repo}/dependabot/secrets/public-key|dependabot/get-repo-public-key
+GET /repos/{owner}/{repo}/dependabot/secrets/{secret_name}|dependabot/get-repo-secret
+PUT /repos/{owner}/{repo}/dependabot/secrets/{secret_name}|dependabot/create-or-update-repo-secret
+DELETE /repos/{owner}/{repo}/dependabot/secrets/{secret_name}|dependabot/delete-repo-secret
+GET /repos/{owner}/{repo}/dependency-graph/compare/{basehead}|dependency-graph/diff-range
+POST /repos/{owner}/{repo}/dependency-graph/snapshots|dependency-graph/create-repository-snapshot
+GET /repos/{owner}/{repo}/deployments|repos/list-deployments
+POST /repos/{owner}/{repo}/deployments|repos/create-deployment
+GET /repos/{owner}/{repo}/deployments/{deployment_id}|repos/get-deployment
+DELETE /repos/{owner}/{repo}/deployments/{deployment_id}|repos/delete-deployment
+GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses|repos/list-deployment-statuses
+POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses|repos/create-deployment-status
+GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses/{status_id}|repos/get-deployment-status
+POST /repos/{owner}/{repo}/dispatches|repos/create-dispatch-event
+GET /repos/{owner}/{repo}/environments|repos/get-all-environments
+GET /repos/{owner}/{repo}/environments/{environment_name}|repos/get-environment
+PUT /repos/{owner}/{repo}/environments/{environment_name}|repos/create-or-update-environment
+DELETE /repos/{owner}/{repo}/environments/{environment_name}|repos/delete-an-environment
+GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies|repos/list-deployment-branch-policies
+POST /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies|repos/create-deployment-branch-policy
+GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}|repos/get-deployment-branch-policy
+PUT /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}|repos/update-deployment-branch-policy
+DELETE /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}|repos/delete-deployment-branch-policy
+GET /repos/{owner}/{repo}/events|activity/list-repo-events
+GET /repos/{owner}/{repo}/forks|repos/list-forks
+POST /repos/{owner}/{repo}/forks|repos/create-fork
+POST /repos/{owner}/{repo}/git/blobs|git/create-blob
+GET /repos/{owner}/{repo}/git/blobs/{file_sha}|git/get-blob
+POST /repos/{owner}/{repo}/git/commits|git/create-commit
+GET /repos/{owner}/{repo}/git/commits/{commit_sha}|git/get-commit
+GET /repos/{owner}/{repo}/git/matching-refs/{ref}|git/list-matching-refs
+GET /repos/{owner}/{repo}/git/ref/{ref}|git/get-ref
+POST /repos/{owner}/{repo}/git/refs|git/create-ref
+PATCH /repos/{owner}/{repo}/git/refs/{ref}|git/update-ref
+DELETE /repos/{owner}/{repo}/git/refs/{ref}|git/delete-ref
+POST /repos/{owner}/{repo}/git/tags|git/create-tag
+GET /repos/{owner}/{repo}/git/tags/{tag_sha}|git/get-tag
+POST /repos/{owner}/{repo}/git/trees|git/create-tree
+GET /repos/{owner}/{repo}/git/trees/{tree_sha}|git/get-tree
+GET /repos/{owner}/{repo}/hooks|repos/list-webhooks
+POST /repos/{owner}/{repo}/hooks|repos/create-webhook
+GET /repos/{owner}/{repo}/hooks/{hook_id}|repos/get-webhook
+PATCH /repos/{owner}/{repo}/hooks/{hook_id}|repos/update-webhook
+DELETE /repos/{owner}/{repo}/hooks/{hook_id}|repos/delete-webhook
+GET /repos/{owner}/{repo}/hooks/{hook_id}/config|repos/get-webhook-config-for-repo
+PATCH /repos/{owner}/{repo}/hooks/{hook_id}/config|repos/update-webhook-config-for-repo
+GET /repos/{owner}/{repo}/hooks/{hook_id}/deliveries|repos/list-webhook-deliveries
+GET /repos/{owner}/{repo}/hooks/{hook_id}/deliveries/{delivery_id}|repos/get-webhook-delivery
+POST /repos/{owner}/{repo}/hooks/{hook_id}/deliveries/{delivery_id}/attempts|repos/redeliver-webhook-delivery
+POST /repos/{owner}/{repo}/hooks/{hook_id}/pings|repos/ping-webhook
+POST /repos/{owner}/{repo}/hooks/{hook_id}/tests|repos/test-push-webhook
+GET /repos/{owner}/{repo}/import|migrations/get-import-status
+PUT /repos/{owner}/{repo}/import|migrations/start-import
+PATCH /repos/{owner}/{repo}/import|migrations/update-import
+DELETE /repos/{owner}/{repo}/import|migrations/cancel-import
+GET /repos/{owner}/{repo}/import/authors|migrations/get-commit-authors
+PATCH /repos/{owner}/{repo}/import/authors/{author_id}|migrations/map-commit-author
+GET /repos/{owner}/{repo}/import/large_files|migrations/get-large-files
+PATCH /repos/{owner}/{repo}/import/lfs|migrations/set-lfs-preference
+GET /repos/{owner}/{repo}/installation|apps/get-repo-installation
+GET /repos/{owner}/{repo}/interaction-limits|interactions/get-restrictions-for-repo
+PUT /repos/{owner}/{repo}/interaction-limits|interactions/set-restrictions-for-repo
+DELETE /repos/{owner}/{repo}/interaction-limits|interactions/remove-restrictions-for-repo
+GET /repos/{owner}/{repo}/invitations|repos/list-invitations
+PATCH /repos/{owner}/{repo}/invitations/{invitation_id}|repos/update-invitation
+DELETE /repos/{owner}/{repo}/invitations/{invitation_id}|repos/delete-invitation
+GET /repos/{owner}/{repo}/issues|issues/list-for-repo
+POST /repos/{owner}/{repo}/issues|issues/create
+GET /repos/{owner}/{repo}/issues/comments|issues/list-comments-for-repo
+GET /repos/{owner}/{repo}/issues/comments/{comment_id}|issues/get-comment
+PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}|issues/update-comment
+DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}|issues/delete-comment
+GET /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions|reactions/list-for-issue-comment
+POST /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions|reactions/create-for-issue-comment
+DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions/{reaction_id}|reactions/delete-for-issue-comment
+GET /repos/{owner}/{repo}/issues/events|issues/list-events-for-repo
+GET /repos/{owner}/{repo}/issues/events/{event_id}|issues/get-event
+GET /repos/{owner}/{repo}/issues/{issue_number}|issues/get
+PATCH /repos/{owner}/{repo}/issues/{issue_number}|issues/update
+POST /repos/{owner}/{repo}/issues/{issue_number}/assignees|issues/add-assignees
+DELETE /repos/{owner}/{repo}/issues/{issue_number}/assignees|issues/remove-assignees
+GET /repos/{owner}/{repo}/issues/{issue_number}/assignees/{assignee}|issues/check-user-can-be-assigned-to-issue
+GET /repos/{owner}/{repo}/issues/{issue_number}/comments|issues/list-comments
+POST /repos/{owner}/{repo}/issues/{issue_number}/comments|issues/create-comment
+GET /repos/{owner}/{repo}/issues/{issue_number}/events|issues/list-events
+GET /repos/{owner}/{repo}/issues/{issue_number}/labels|issues/list-labels-on-issue
+POST /repos/{owner}/{repo}/issues/{issue_number}/labels|issues/add-labels
+PUT /repos/{owner}/{repo}/issues/{issue_number}/labels|issues/set-labels
+DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels|issues/remove-all-labels
+DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}|issues/remove-label
+PUT /repos/{owner}/{repo}/issues/{issue_number}/lock|issues/lock
+DELETE /repos/{owner}/{repo}/issues/{issue_number}/lock|issues/unlock
+GET /repos/{owner}/{repo}/issues/{issue_number}/reactions|reactions/list-for-issue
+POST /repos/{owner}/{repo}/issues/{issue_number}/reactions|reactions/create-for-issue
+DELETE /repos/{owner}/{repo}/issues/{issue_number}/reactions/{reaction_id}|reactions/delete-for-issue
+GET /repos/{owner}/{repo}/issues/{issue_number}/timeline|issues/list-events-for-timeline
+GET /repos/{owner}/{repo}/keys|repos/list-deploy-keys
+POST /repos/{owner}/{repo}/keys|repos/create-deploy-key
+GET /repos/{owner}/{repo}/keys/{key_id}|repos/get-deploy-key
+DELETE /repos/{owner}/{repo}/keys/{key_id}|repos/delete-deploy-key
+GET /repos/{owner}/{repo}/labels|issues/list-labels-for-repo
+POST /repos/{owner}/{repo}/labels|issues/create-label
+GET /repos/{owner}/{repo}/labels/{name}|issues/get-label
+PATCH /repos/{owner}/{repo}/labels/{name}|issues/update-label
+DELETE /repos/{owner}/{repo}/labels/{name}|issues/delete-label
+GET /repos/{owner}/{repo}/languages|repos/list-languages
+PUT /repos/{owner}/{repo}/lfs|repos/enable-lfs-for-repo
+DELETE /repos/{owner}/{repo}/lfs|repos/disable-lfs-for-repo
+GET /repos/{owner}/{repo}/license|licenses/get-for-repo
+POST /repos/{owner}/{repo}/merge-upstream|repos/merge-upstream
+POST /repos/{owner}/{repo}/merges|repos/merge
+GET /repos/{owner}/{repo}/milestones|issues/list-milestones
+POST /repos/{owner}/{repo}/milestones|issues/create-milestone
+GET /repos/{owner}/{repo}/milestones/{milestone_number}|issues/get-milestone
+PATCH /repos/{owner}/{repo}/milestones/{milestone_number}|issues/update-milestone
+DELETE /repos/{owner}/{repo}/milestones/{milestone_number}|issues/delete-milestone
+GET /repos/{owner}/{repo}/milestones/{milestone_number}/labels|issues/list-labels-for-milestone
+GET /repos/{owner}/{repo}/notifications|activity/list-repo-notifications-for-authenticated-user
+PUT /repos/{owner}/{repo}/notifications|activity/mark-repo-notifications-as-read
+GET /repos/{owner}/{repo}/pages|repos/get-pages
+POST /repos/{owner}/{repo}/pages|repos/create-pages-site
+PUT /repos/{owner}/{repo}/pages|repos/update-information-about-pages-site
+DELETE /repos/{owner}/{repo}/pages|repos/delete-pages-site
+GET /repos/{owner}/{repo}/pages/builds|repos/list-pages-builds
+POST /repos/{owner}/{repo}/pages/builds|repos/request-pages-build
+GET /repos/{owner}/{repo}/pages/builds/latest|repos/get-latest-pages-build
+GET /repos/{owner}/{repo}/pages/builds/{build_id}|repos/get-pages-build
+POST /repos/{owner}/{repo}/pages/deployment|repos/create-pages-deployment
+GET /repos/{owner}/{repo}/pages/health|repos/get-pages-health-check
+GET /repos/{owner}/{repo}/projects|projects/list-for-repo
+POST /repos/{owner}/{repo}/projects|projects/create-for-repo
+GET /repos/{owner}/{repo}/pulls|pulls/list
+POST /repos/{owner}/{repo}/pulls|pulls/create
+GET /repos/{owner}/{repo}/pulls/comments|pulls/list-review-comments-for-repo
+GET /repos/{owner}/{repo}/pulls/comments/{comment_id}|pulls/get-review-comment
+PATCH /repos/{owner}/{repo}/pulls/comments/{comment_id}|pulls/update-review-comment
+DELETE /repos/{owner}/{repo}/pulls/comments/{comment_id}|pulls/delete-review-comment
+GET /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions|reactions/list-for-pull-request-review-comment
+POST /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions|reactions/create-for-pull-request-review-comment
+DELETE /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions/{reaction_id}|reactions/delete-for-pull-request-comment
+GET /repos/{owner}/{repo}/pulls/{pull_number}|pulls/get
+PATCH /repos/{owner}/{repo}/pulls/{pull_number}|pulls/update
+POST /repos/{owner}/{repo}/pulls/{pull_number}/codespaces|codespaces/create-with-pr-for-authenticated-user
+GET /repos/{owner}/{repo}/pulls/{pull_number}/comments|pulls/list-review-comments
+POST /repos/{owner}/{repo}/pulls/{pull_number}/comments|pulls/create-review-comment
+POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies|pulls/create-reply-for-review-comment
+GET /repos/{owner}/{repo}/pulls/{pull_number}/commits|pulls/list-commits
+GET /repos/{owner}/{repo}/pulls/{pull_number}/files|pulls/list-files
+GET /repos/{owner}/{repo}/pulls/{pull_number}/merge|pulls/check-if-merged
+PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge|pulls/merge
+GET /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers|pulls/list-requested-reviewers
+POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers|pulls/request-reviewers
+DELETE /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers|pulls/remove-requested-reviewers
+GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews|pulls/list-reviews
+POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews|pulls/create-review
+GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}|pulls/get-review
+PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}|pulls/update-review
+DELETE /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}|pulls/delete-pending-review
+GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/comments|pulls/list-comments-for-review
+PUT /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/dismissals|pulls/dismiss-review
+POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/events|pulls/submit-review
+PUT /repos/{owner}/{repo}/pulls/{pull_number}/update-branch|pulls/update-branch
+GET /repos/{owner}/{repo}/readme|repos/get-readme
+GET /repos/{owner}/{repo}/readme/{dir}|repos/get-readme-in-directory
+GET /repos/{owner}/{repo}/releases|repos/list-releases
+POST /repos/{owner}/{repo}/releases|repos/create-release
+GET /repos/{owner}/{repo}/releases/assets/{asset_id}|repos/get-release-asset
+PATCH /repos/{owner}/{repo}/releases/assets/{asset_id}|repos/update-release-asset
+DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}|repos/delete-release-asset
+POST /repos/{owner}/{repo}/releases/generate-notes|repos/generate-release-notes
+GET /repos/{owner}/{repo}/releases/latest|repos/get-latest-release
+GET /repos/{owner}/{repo}/releases/tags/{tag}|repos/get-release-by-tag
+GET /repos/{owner}/{repo}/releases/{release_id}|repos/get-release
+PATCH /repos/{owner}/{repo}/releases/{release_id}|repos/update-release
+DELETE /repos/{owner}/{repo}/releases/{release_id}|repos/delete-release
+GET /repos/{owner}/{repo}/releases/{release_id}/assets|repos/list-release-assets
+POST /repos/{owner}/{repo}/releases/{release_id}/assets|repos/upload-release-asset
+GET /repos/{owner}/{repo}/releases/{release_id}/reactions|reactions/list-for-release
+POST /repos/{owner}/{repo}/releases/{release_id}/reactions|reactions/create-for-release
+DELETE /repos/{owner}/{repo}/releases/{release_id}/reactions/{reaction_id}|reactions/delete-for-release
+GET /repos/{owner}/{repo}/secret-scanning/alerts|secret-scanning/list-alerts-for-repo
+GET /repos/{owner}/{repo}/secret-scanning/alerts/{alert_number}|secret-scanning/get-alert
+PATCH /repos/{owner}/{repo}/secret-scanning/alerts/{alert_number}|secret-scanning/update-alert
+GET /repos/{owner}/{repo}/secret-scanning/alerts/{alert_number}/locations|secret-scanning/list-locations-for-alert
+GET /repos/{owner}/{repo}/stargazers|activity/list-stargazers-for-repo
+GET /repos/{owner}/{repo}/stats/code_frequency|repos/get-code-frequency-stats
+GET /repos/{owner}/{repo}/stats/commit_activity|repos/get-commit-activity-stats
+GET /repos/{owner}/{repo}/stats/contributors|repos/get-contributors-stats
+GET /repos/{owner}/{repo}/stats/participation|repos/get-participation-stats
+GET /repos/{owner}/{repo}/stats/punch_card|repos/get-punch-card-stats
+POST /repos/{owner}/{repo}/statuses/{sha}|repos/create-commit-status
+GET /repos/{owner}/{repo}/subscribers|activity/list-watchers-for-repo
+GET /repos/{owner}/{repo}/subscription|activity/get-repo-subscription
+PUT /repos/{owner}/{repo}/subscription|activity/set-repo-subscription
+DELETE /repos/{owner}/{repo}/subscription|activity/delete-repo-subscription
+GET /repos/{owner}/{repo}/tags|repos/list-tags
+GET /repos/{owner}/{repo}/tags/protection|repos/list-tag-protection
+POST /repos/{owner}/{repo}/tags/protection|repos/create-tag-protection
+DELETE /repos/{owner}/{repo}/tags/protection/{tag_protection_id}|repos/delete-tag-protection
+GET /repos/{owner}/{repo}/tarball/{ref}|repos/download-tarball-archive
+GET /repos/{owner}/{repo}/teams|repos/list-teams
+GET /repos/{owner}/{repo}/topics|repos/get-all-topics
+PUT /repos/{owner}/{repo}/topics|repos/replace-all-topics
+GET /repos/{owner}/{repo}/traffic/clones|repos/get-clones
+GET /repos/{owner}/{repo}/traffic/popular/paths|repos/get-top-paths
+GET /repos/{owner}/{repo}/traffic/popular/referrers|repos/get-top-referrers
+GET /repos/{owner}/{repo}/traffic/views|repos/get-views
+POST /repos/{owner}/{repo}/transfer|repos/transfer
+GET /repos/{owner}/{repo}/vulnerability-alerts|repos/check-vulnerability-alerts
+PUT /repos/{owner}/{repo}/vulnerability-alerts|repos/enable-vulnerability-alerts
+DELETE /repos/{owner}/{repo}/vulnerability-alerts|repos/disable-vulnerability-alerts
+GET /repos/{owner}/{repo}/zipball/{ref}|repos/download-zipball-archive
+POST /repos/{template_owner}/{template_repo}/generate|repos/create-using-template
+GET /repositories|repos/list-public
+GET /repositories/{repository_id}/environments/{environment_name}/secrets|actions/list-environment-secrets
+GET /repositories/{repository_id}/environments/{environment_name}/secrets/public-key|actions/get-environment-public-key
+GET /repositories/{repository_id}/environments/{environment_name}/secrets/{secret_name}|actions/get-environment-secret
+PUT /repositories/{repository_id}/environments/{environment_name}/secrets/{secret_name}|actions/create-or-update-environment-secret
+DELETE /repositories/{repository_id}/environments/{environment_name}/secrets/{secret_name}|actions/delete-environment-secret
+GET /repositories/{repository_id}/environments/{environment_name}/variables|actions/list-environment-variables
+POST /repositories/{repository_id}/environments/{environment_name}/variables|actions/create-environment-variable
+GET /repositories/{repository_id}/environments/{environment_name}/variables/{name}|actions/get-environment-variable
+PATCH /repositories/{repository_id}/environments/{environment_name}/variables/{name}|actions/update-environment-variable
+DELETE /repositories/{repository_id}/environments/{environment_name}/variables/{name}|actions/delete-environment-variable
+GET /search/code|search/code
+GET /search/commits|search/commits
+GET /search/issues|search/issues-and-pull-requests
+GET /search/labels|search/labels
+GET /search/repositories|search/repos
+GET /search/topics|search/topics
+GET /search/users|search/users
+GET /teams/{team_id}|teams/get-legacy
+PATCH /teams/{team_id}|teams/update-legacy
+DELETE /teams/{team_id}|teams/delete-legacy
+GET /teams/{team_id}/discussions|teams/list-discussions-legacy
+POST /teams/{team_id}/discussions|teams/create-discussion-legacy
+GET /teams/{team_id}/discussions/{discussion_number}|teams/get-discussion-legacy
+PATCH /teams/{team_id}/discussions/{discussion_number}|teams/update-discussion-legacy
+DELETE /teams/{team_id}/discussions/{discussion_number}|teams/delete-discussion-legacy
+GET /teams/{team_id}/discussions/{discussion_number}/comments|teams/list-discussion-comments-legacy
+POST /teams/{team_id}/discussions/{discussion_number}/comments|teams/create-discussion-comment-legacy
+GET /teams/{team_id}/discussions/{discussion_number}/comments/{comment_number}|teams/get-discussion-comment-legacy
+PATCH /teams/{team_id}/discussions/{discussion_number}/comments/{comment_number}|teams/update-discussion-comment-legacy
+DELETE /teams/{team_id}/discussions/{discussion_number}/comments/{comment_number}|teams/delete-discussion-comment-legacy
+GET /teams/{team_id}/discussions/{discussion_number}/comments/{comment_number}/reactions|reactions/list-for-team-discussion-comment-legacy
+POST /teams/{team_id}/discussions/{discussion_number}/comments/{comment_number}/reactions|reactions/create-for-team-discussion-comment-legacy
+GET /teams/{team_id}/discussions/{discussion_number}/reactions|reactions/list-for-team-discussion-legacy
+POST /teams/{team_id}/discussions/{discussion_number}/reactions|reactions/create-for-team-discussion-legacy
+GET /teams/{team_id}/invitations|teams/list-pending-invitations-legacy
+GET /teams/{team_id}/members|teams/list-members-legacy
+GET /teams/{team_id}/members/{username}|teams/get-member-legacy
+PUT /teams/{team_id}/members/{username}|teams/add-member-legacy
+DELETE /teams/{team_id}/members/{username}|teams/remove-member-legacy
+GET /teams/{team_id}/memberships/{username}|teams/get-membership-for-user-legacy
+PUT /teams/{team_id}/memberships/{username}|teams/add-or-update-membership-for-user-legacy
+DELETE /teams/{team_id}/memberships/{username}|teams/remove-membership-for-user-legacy
+GET /teams/{team_id}/projects|teams/list-projects-legacy
+GET /teams/{team_id}/projects/{project_id}|teams/check-permissions-for-project-legacy
+PUT /teams/{team_id}/projects/{project_id}|teams/add-or-update-project-permissions-legacy
+DELETE /teams/{team_id}/projects/{project_id}|teams/remove-project-legacy
+GET /teams/{team_id}/repos|teams/list-repos-legacy
+GET /teams/{team_id}/repos/{owner}/{repo}|teams/check-permissions-for-repo-legacy
+PUT /teams/{team_id}/repos/{owner}/{repo}|teams/add-or-update-repo-permissions-legacy
+DELETE /teams/{team_id}/repos/{owner}/{repo}|teams/remove-repo-legacy
+GET /teams/{team_id}/teams|teams/list-child-legacy
+GET /user|users/get-authenticated
+PATCH /user|users/update-authenticated
+GET /user/blocks|users/list-blocked-by-authenticated-user
+GET /user/blocks/{username}|users/check-blocked
+PUT /user/blocks/{username}|users/block
+DELETE /user/blocks/{username}|users/unblock
+GET /user/codespaces|codespaces/list-for-authenticated-user
+POST /user/codespaces|codespaces/create-for-authenticated-user
+GET /user/codespaces/secrets|codespaces/list-secrets-for-authenticated-user
+GET /user/codespaces/secrets/public-key|codespaces/get-public-key-for-authenticated-user
+GET /user/codespaces/secrets/{secret_name}|codespaces/get-secret-for-authenticated-user
+PUT /user/codespaces/secrets/{secret_name}|codespaces/create-or-update-secret-for-authenticated-user
+DELETE /user/codespaces/secrets/{secret_name}|codespaces/delete-secret-for-authenticated-user
+GET /user/codespaces/secrets/{secret_name}/repositories|codespaces/list-repositories-for-secret-for-authenticated-user
+PUT /user/codespaces/secrets/{secret_name}/repositories|codespaces/set-repositories-for-secret-for-authenticated-user
+PUT /user/codespaces/secrets/{secret_name}/repositories/{repository_id}|codespaces/add-repository-for-secret-for-authenticated-user
+DELETE /user/codespaces/secrets/{secret_name}/repositories/{repository_id}|codespaces/remove-repository-for-secret-for-authenticated-user
+GET /user/codespaces/{codespace_name}|codespaces/get-for-authenticated-user
+PATCH /user/codespaces/{codespace_name}|codespaces/update-for-authenticated-user
+DELETE /user/codespaces/{codespace_name}|codespaces/delete-for-authenticated-user
+POST /user/codespaces/{codespace_name}/exports|codespaces/export-for-authenticated-user
+GET /user/codespaces/{codespace_name}/exports/{export_id}|codespaces/get-export-details-for-authenticated-user
+GET /user/codespaces/{codespace_name}/machines|codespaces/codespace-machines-for-authenticated-user
+POST /user/codespaces/{codespace_name}/publish|codespaces/publish-for-authenticated-user
+POST /user/codespaces/{codespace_name}/start|codespaces/start-for-authenticated-user
+POST /user/codespaces/{codespace_name}/stop|codespaces/stop-for-authenticated-user
+PATCH /user/email/visibility|users/set-primary-email-visibility-for-authenticated-user
+GET /user/emails|users/list-emails-for-authenticated-user
+POST /user/emails|users/add-email-for-authenticated-user
+DELETE /user/emails|users/delete-email-for-authenticated-user
+GET /user/followers|users/list-followers-for-authenticated-user
+GET /user/following|users/list-followed-by-authenticated-user
+GET /user/following/{username}|users/check-person-is-followed-by-authenticated
+PUT /user/following/{username}|users/follow
+DELETE /user/following/{username}|users/unfollow
+GET /user/gpg_keys|users/list-gpg-keys-for-authenticated-user
+POST /user/gpg_keys|users/create-gpg-key-for-authenticated-user
+GET /user/gpg_keys/{gpg_key_id}|users/get-gpg-key-for-authenticated-user
+DELETE /user/gpg_keys/{gpg_key_id}|users/delete-gpg-key-for-authenticated-user
+GET /user/installations|apps/list-installations-for-authenticated-user
+GET /user/installations/{installation_id}/repositories|apps/list-installation-repos-for-authenticated-user
+PUT /user/installations/{installation_id}/repositories/{repository_id}|apps/add-repo-to-installation-for-authenticated-user
+DELETE /user/installations/{installation_id}/repositories/{repository_id}|apps/remove-repo-from-installation-for-authenticated-user
+GET /user/interaction-limits|interactions/get-restrictions-for-authenticated-user
+PUT /user/interaction-limits|interactions/set-restrictions-for-authenticated-user
+DELETE /user/interaction-limits|interactions/remove-restrictions-for-authenticated-user
+GET /user/issues|issues/list-for-authenticated-user
+GET /user/keys|users/list-public-ssh-keys-for-authenticated-user
+POST /user/keys|users/create-public-ssh-key-for-authenticated-user
+GET /user/keys/{key_id}|users/get-public-ssh-key-for-authenticated-user
+DELETE /user/keys/{key_id}|users/delete-public-ssh-key-for-authenticated-user
+GET /user/marketplace_purchases|apps/list-subscriptions-for-authenticated-user
+GET /user/marketplace_purchases/stubbed|apps/list-subscriptions-for-authenticated-user-stubbed
+GET /user/memberships/orgs|orgs/list-memberships-for-authenticated-user
+GET /user/memberships/orgs/{org}|orgs/get-membership-for-authenticated-user
+PATCH /user/memberships/orgs/{org}|orgs/update-membership-for-authenticated-user
+GET /user/migrations|migrations/list-for-authenticated-user
+POST /user/migrations|migrations/start-for-authenticated-user
+GET /user/migrations/{migration_id}|migrations/get-status-for-authenticated-user
+GET /user/migrations/{migration_id}/archive|migrations/get-archive-for-authenticated-user
+DELETE /user/migrations/{migration_id}/archive|migrations/delete-archive-for-authenticated-user
+DELETE /user/migrations/{migration_id}/repos/{repo_name}/lock|migrations/unlock-repo-for-authenticated-user
+GET /user/migrations/{migration_id}/repositories|migrations/list-repos-for-authenticated-user
+GET /user/orgs|orgs/list-for-authenticated-user
+GET /user/packages|packages/list-packages-for-authenticated-user
+GET /user/packages/{package_type}/{package_name}|packages/get-package-for-authenticated-user
+DELETE /user/packages/{package_type}/{package_name}|packages/delete-package-for-authenticated-user
+POST /user/packages/{package_type}/{package_name}/restore|packages/restore-package-for-authenticated-user
+GET /user/packages/{package_type}/{package_name}/versions|packages/get-all-package-versions-for-package-owned-by-authenticated-user
+GET /user/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/get-package-version-for-authenticated-user
+DELETE /user/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/delete-package-version-for-authenticated-user
+POST /user/packages/{package_type}/{package_name}/versions/{package_version_id}/restore|packages/restore-package-version-for-authenticated-user
+POST /user/projects|projects/create-for-authenticated-user
+GET /user/public_emails|users/list-public-emails-for-authenticated-user
+GET /user/repos|repos/list-for-authenticated-user
+POST /user/repos|repos/create-for-authenticated-user
+GET /user/repository_invitations|repos/list-invitations-for-authenticated-user
+PATCH /user/repository_invitations/{invitation_id}|repos/accept-invitation-for-authenticated-user
+DELETE /user/repository_invitations/{invitation_id}|repos/decline-invitation-for-authenticated-user
+GET /user/ssh_signing_keys|users/list-ssh-signing-keys-for-authenticated-user
+POST /user/ssh_signing_keys|users/create-ssh-signing-key-for-authenticated-user
+GET /user/ssh_signing_keys/{ssh_signing_key_id}|users/get-ssh-signing-key-for-authenticated-user
+DELETE /user/ssh_signing_keys/{ssh_signing_key_id}|users/delete-ssh-signing-key-for-authenticated-user
+GET /user/starred|activity/list-repos-starred-by-authenticated-user
+GET /user/starred/{owner}/{repo}|activity/check-repo-is-starred-by-authenticated-user
+PUT /user/starred/{owner}/{repo}|activity/star-repo-for-authenticated-user
+DELETE /user/starred/{owner}/{repo}|activity/unstar-repo-for-authenticated-user
+GET /user/subscriptions|activity/list-watched-repos-for-authenticated-user
+GET /user/teams|teams/list-for-authenticated-user
+GET /users|users/list
+GET /users/{username}|users/get-by-username
+GET /users/{username}/events|activity/list-events-for-authenticated-user
+GET /users/{username}/events/orgs/{org}|activity/list-org-events-for-authenticated-user
+GET /users/{username}/events/public|activity/list-public-events-for-user
+GET /users/{username}/followers|users/list-followers-for-user
+GET /users/{username}/following|users/list-following-for-user
+GET /users/{username}/following/{target_user}|users/check-following-for-user
+GET /users/{username}/gists|gists/list-for-user
+GET /users/{username}/gpg_keys|users/list-gpg-keys-for-user
+GET /users/{username}/hovercard|users/get-context-for-user
+GET /users/{username}/installation|apps/get-user-installation
+GET /users/{username}/keys|users/list-public-keys-for-user
+GET /users/{username}/orgs|orgs/list-for-user
+GET /users/{username}/packages|packages/list-packages-for-user
+GET /users/{username}/packages/{package_type}/{package_name}|packages/get-package-for-user
+DELETE /users/{username}/packages/{package_type}/{package_name}|packages/delete-package-for-user
+POST /users/{username}/packages/{package_type}/{package_name}/restore|packages/restore-package-for-user
+GET /users/{username}/packages/{package_type}/{package_name}/versions|packages/get-all-package-versions-for-package-owned-by-user
+GET /users/{username}/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/get-package-version-for-user
+DELETE /users/{username}/packages/{package_type}/{package_name}/versions/{package_version_id}|packages/delete-package-version-for-user
+POST /users/{username}/packages/{package_type}/{package_name}/versions/{package_version_id}/restore|packages/restore-package-version-for-user
+GET /users/{username}/projects|projects/list-for-user
+GET /users/{username}/received_events|activity/list-received-events-for-user
+GET /users/{username}/received_events/public|activity/list-received-public-events-for-user
+GET /users/{username}/repos|repos/list-for-user
+GET /users/{username}/settings/billing/actions|billing/get-github-actions-billing-user
+GET /users/{username}/settings/billing/packages|billing/get-github-packages-billing-user
+GET /users/{username}/settings/billing/shared-storage|billing/get-shared-storage-billing-user
+GET /users/{username}/ssh_signing_keys|users/list-ssh-signing-keys-for-user
+GET /users/{username}/starred|activity/list-repos-starred-by-user
+GET /users/{username}/subscriptions|activity/list-repos-watched-by-user
+GET /versions|meta/get-all-versions
+GET /zen|meta/get-zen`;
+
+/** Literal union of every operationId in the OpenAPI document. */
+export type OperationId =
+  | "meta/root"
+  | "apps/get-authenticated"
+  | "apps/create-from-manifest"
+  | "apps/get-webhook-config-for-app"
+  | "apps/update-webhook-config-for-app"
+  | "apps/list-webhook-deliveries"
+  | "apps/get-webhook-delivery"
+  | "apps/redeliver-webhook-delivery"
+  | "apps/list-installations"
+  | "apps/get-installation"
+  | "apps/delete-installation"
+  | "apps/create-installation-access-token"
+  | "apps/suspend-installation"
+  | "apps/unsuspend-installation"
+  | "apps/delete-authorization"
+  | "apps/check-token"
+  | "apps/reset-token"
+  | "apps/delete-token"
+  | "apps/scope-token"
+  | "apps/get-by-slug"
+  | "codes-of-conduct/get-all-codes-of-conduct"
+  | "codes-of-conduct/get-conduct-code"
+  | "emojis/get"
+  | "dependabot/list-alerts-for-enterprise"
+  | "secret-scanning/list-alerts-for-enterprise"
+  | "activity/list-public-events"
+  | "activity/get-feeds"
+  | "gists/list"
+  | "gists/create"
+  | "gists/list-public"
+  | "gists/list-starred"
+  | "gists/get"
+  | "gists/update"
+  | "gists/delete"
+  | "gists/list-comments"
+  | "gists/create-comment"
+  | "gists/get-comment"
+  | "gists/update-comment"
+  | "gists/delete-comment"
+  | "gists/list-commits"
+  | "gists/list-forks"
+  | "gists/fork"
+  | "gists/check-is-starred"
+  | "gists/star"
+  | "gists/unstar"
+  | "gists/get-revision"
+  | "gitignore/get-all-templates"
+  | "gitignore/get-template"
+  | "apps/list-repos-accessible-to-installation"
+  | "apps/revoke-installation-access-token"
+  | "issues/list"
+  | "licenses/get-all-commonly-used"
+  | "licenses/get"
+  | "markdown/render"
+  | "markdown/render-raw"
+  | "apps/get-subscription-plan-for-account"
+  | "apps/list-plans"
+  | "apps/list-accounts-for-plan"
+  | "apps/get-subscription-plan-for-account-stubbed"
+  | "apps/list-plans-stubbed"
+  | "apps/list-accounts-for-plan-stubbed"
+  | "meta/get"
+  | "activity/list-public-events-for-repo-network"
+  | "activity/list-notifications-for-authenticated-user"
+  | "activity/mark-notifications-as-read"
+  | "activity/get-thread"
+  | "activity/mark-thread-as-read"
+  | "activity/get-thread-subscription-for-authenticated-user"
+  | "activity/set-thread-subscription"
+  | "activity/delete-thread-subscription"
+  | "meta/get-octocat"
+  | "orgs/list"
+  | "orgs/get"
+  | "orgs/update"
+  | "actions/get-actions-cache-usage-for-org"
+  | "actions/get-actions-cache-usage-by-repo-for-org"
+  | "oidc/get-oidc-custom-sub-template-for-org"
+  | "oidc/update-oidc-custom-sub-template-for-org"
+  | "actions/get-github-actions-permissions-organization"
+  | "actions/set-github-actions-permissions-organization"
+  | "actions/list-selected-repositories-enabled-github-actions-organization"
+  | "actions/set-selected-repositories-enabled-github-actions-organization"
+  | "actions/enable-selected-repository-github-actions-organization"
+  | "actions/disable-selected-repository-github-actions-organization"
+  | "actions/get-allowed-actions-organization"
+  | "actions/set-allowed-actions-organization"
+  | "actions/get-github-actions-default-workflow-permissions-organization"
+  | "actions/set-github-actions-default-workflow-permissions-organization"
+  | "actions/list-required-workflows"
+  | "actions/create-required-workflow"
+  | "actions/get-required-workflow"
+  | "actions/update-required-workflow"
+  | "actions/delete-required-workflow"
+  | "actions/list-selected-repositories-required-workflow"
+  | "actions/set-selected-repos-to-required-workflow"
+  | "actions/add-selected-repo-to-required-workflow"
+  | "actions/remove-selected-repo-from-required-workflow"
+  | "actions/list-self-hosted-runners-for-org"
+  | "actions/list-runner-applications-for-org"
+  | "actions/create-registration-token-for-org"
+  | "actions/create-remove-token-for-org"
+  | "actions/get-self-hosted-runner-for-org"
+  | "actions/delete-self-hosted-runner-from-org"
+  | "actions/list-labels-for-self-hosted-runner-for-org"
+  | "actions/add-custom-labels-to-self-hosted-runner-for-org"
+  | "actions/set-custom-labels-for-self-hosted-runner-for-org"
+  | "actions/remove-all-custom-labels-from-self-hosted-runner-for-org"
+  | "actions/remove-custom-label-from-self-hosted-runner-for-org"
+  | "actions/list-org-secrets"
+  | "actions/get-org-public-key"
+  | "actions/get-org-secret"
+  | "actions/create-or-update-org-secret"
+  | "actions/delete-org-secret"
+  | "actions/list-selected-repos-for-org-secret"
+  | "actions/set-selected-repos-for-org-secret"
+  | "actions/add-selected-repo-to-org-secret"
+  | "actions/remove-selected-repo-from-org-secret"
+  | "actions/list-org-variables"
+  | "actions/create-org-variable"
+  | "actions/get-org-variable"
+  | "actions/update-org-variable"
+  | "actions/delete-org-variable"
+  | "actions/list-selected-repos-for-org-variable"
+  | "actions/set-selected-repos-for-org-variable"
+  | "actions/add-selected-repo-to-org-variable"
+  | "actions/remove-selected-repo-from-org-variable"
+  | "orgs/list-blocked-users"
+  | "orgs/check-blocked-user"
+  | "orgs/block-user"
+  | "orgs/unblock-user"
+  | "code-scanning/list-alerts-for-org"
+  | "codespaces/list-in-organization"
+  | "codespaces/set-codespaces-billing"
+  | "codespaces/set-codespaces-billing-users"
+  | "codespaces/delete-codespaces-billing-users"
+  | "codespaces/list-org-secrets"
+  | "codespaces/get-org-public-key"
+  | "codespaces/get-org-secret"
+  | "codespaces/create-or-update-org-secret"
+  | "codespaces/delete-org-secret"
+  | "codespaces/list-selected-repos-for-org-secret"
+  | "codespaces/set-selected-repos-for-org-secret"
+  | "codespaces/add-selected-repo-to-org-secret"
+  | "codespaces/remove-selected-repo-from-org-secret"
+  | "dependabot/list-alerts-for-org"
+  | "dependabot/list-org-secrets"
+  | "dependabot/get-org-public-key"
+  | "dependabot/get-org-secret"
+  | "dependabot/create-or-update-org-secret"
+  | "dependabot/delete-org-secret"
+  | "dependabot/list-selected-repos-for-org-secret"
+  | "dependabot/set-selected-repos-for-org-secret"
+  | "dependabot/add-selected-repo-to-org-secret"
+  | "dependabot/remove-selected-repo-from-org-secret"
+  | "activity/list-public-org-events"
+  | "orgs/list-failed-invitations"
+  | "orgs/list-webhooks"
+  | "orgs/create-webhook"
+  | "orgs/get-webhook"
+  | "orgs/update-webhook"
+  | "orgs/delete-webhook"
+  | "orgs/get-webhook-config-for-org"
+  | "orgs/update-webhook-config-for-org"
+  | "orgs/list-webhook-deliveries"
+  | "orgs/get-webhook-delivery"
+  | "orgs/redeliver-webhook-delivery"
+  | "orgs/ping-webhook"
+  | "apps/get-org-installation"
+  | "orgs/list-app-installations"
+  | "interactions/get-restrictions-for-org"
+  | "interactions/set-restrictions-for-org"
+  | "interactions/remove-restrictions-for-org"
+  | "orgs/list-pending-invitations"
+  | "orgs/create-invitation"
+  | "orgs/cancel-invitation"
+  | "orgs/list-invitation-teams"
+  | "issues/list-for-org"
+  | "orgs/list-members"
+  | "orgs/check-membership-for-user"
+  | "orgs/remove-member"
+  | "codespaces/get-codespaces-for-user-in-org"
+  | "codespaces/delete-from-organization"
+  | "codespaces/stop-in-organization"
+  | "orgs/get-membership-for-user"
+  | "orgs/set-membership-for-user"
+  | "orgs/remove-membership-for-user"
+  | "migrations/list-for-org"
+  | "migrations/start-for-org"
+  | "migrations/get-status-for-org"
+  | "migrations/download-archive-for-org"
+  | "migrations/delete-archive-for-org"
+  | "migrations/unlock-repo-for-org"
+  | "migrations/list-repos-for-org"
+  | "orgs/list-outside-collaborators"
+  | "orgs/convert-member-to-outside-collaborator"
+  | "orgs/remove-outside-collaborator"
+  | "packages/list-packages-for-organization"
+  | "packages/get-package-for-organization"
+  | "packages/delete-package-for-org"
+  | "packages/restore-package-for-org"
+  | "packages/get-all-package-versions-for-package-owned-by-org"
+  | "packages/get-package-version-for-organization"
+  | "packages/delete-package-version-for-org"
+  | "packages/restore-package-version-for-org"
+  | "projects/list-for-org"
+  | "projects/create-for-org"
+  | "orgs/list-public-members"
+  | "orgs/check-public-membership-for-user"
+  | "orgs/set-public-membership-for-authenticated-user"
+  | "orgs/remove-public-membership-for-authenticated-user"
+  | "repos/list-for-org"
+  | "repos/create-in-org"
+  | "secret-scanning/list-alerts-for-org"
+  | "orgs/list-security-manager-teams"
+  | "orgs/add-security-manager-team"
+  | "orgs/remove-security-manager-team"
+  | "billing/get-github-actions-billing-org"
+  | "billing/get-github-packages-billing-org"
+  | "billing/get-shared-storage-billing-org"
+  | "teams/list"
+  | "teams/create"
+  | "teams/get-by-name"
+  | "teams/update-in-org"
+  | "teams/delete-in-org"
+  | "teams/list-discussions-in-org"
+  | "teams/create-discussion-in-org"
+  | "teams/get-discussion-in-org"
+  | "teams/update-discussion-in-org"
+  | "teams/delete-discussion-in-org"
+  | "teams/list-discussion-comments-in-org"
+  | "teams/create-discussion-comment-in-org"
+  | "teams/get-discussion-comment-in-org"
+  | "teams/update-discussion-comment-in-org"
+  | "teams/delete-discussion-comment-in-org"
+  | "reactions/list-for-team-discussion-comment-in-org"
+  | "reactions/create-for-team-discussion-comment-in-org"
+  | "reactions/delete-for-team-discussion-comment"
+  | "reactions/list-for-team-discussion-in-org"
+  | "reactions/create-for-team-discussion-in-org"
+  | "reactions/delete-for-team-discussion"
+  | "teams/list-pending-invitations-in-org"
+  | "teams/list-members-in-org"
+  | "teams/get-membership-for-user-in-org"
+  | "teams/add-or-update-membership-for-user-in-org"
+  | "teams/remove-membership-for-user-in-org"
+  | "teams/list-projects-in-org"
+  | "teams/check-permissions-for-project-in-org"
+  | "teams/add-or-update-project-permissions-in-org"
+  | "teams/remove-project-in-org"
+  | "teams/list-repos-in-org"
+  | "teams/check-permissions-for-repo-in-org"
+  | "teams/add-or-update-repo-permissions-in-org"
+  | "teams/remove-repo-in-org"
+  | "teams/list-child-in-org"
+  | "orgs/enable-or-disable-security-product-on-all-org-repos"
+  | "projects/get-card"
+  | "projects/update-card"
+  | "projects/delete-card"
+  | "projects/move-card"
+  | "projects/get-column"
+  | "projects/update-column"
+  | "projects/delete-column"
+  | "projects/list-cards"
+  | "projects/create-card"
+  | "projects/move-column"
+  | "projects/get"
+  | "projects/update"
+  | "projects/delete"
+  | "projects/list-collaborators"
+  | "projects/add-collaborator"
+  | "projects/remove-collaborator"
+  | "projects/get-permission-for-user"
+  | "projects/list-columns"
+  | "projects/create-column"
+  | "rate-limit/get"
+  | "actions/list-repo-required-workflows"
+  | "actions/get-repo-required-workflow"
+  | "actions/get-repo-required-workflow-usage"
+  | "repos/get"
+  | "repos/update"
+  | "repos/delete"
+  | "actions/list-artifacts-for-repo"
+  | "actions/get-artifact"
+  | "actions/delete-artifact"
+  | "actions/download-artifact"
+  | "actions/get-actions-cache-usage"
+  | "actions/get-actions-cache-list"
+  | "actions/delete-actions-cache-by-key"
+  | "actions/delete-actions-cache-by-id"
+  | "actions/get-job-for-workflow-run"
+  | "actions/download-job-logs-for-workflow-run"
+  | "actions/re-run-job-for-workflow-run"
+  | "actions/get-custom-oidc-sub-claim-for-repo"
+  | "actions/set-custom-oidc-sub-claim-for-repo"
+  | "actions/get-github-actions-permissions-repository"
+  | "actions/set-github-actions-permissions-repository"
+  | "actions/get-workflow-access-to-repository"
+  | "actions/set-workflow-access-to-repository"
+  | "actions/get-allowed-actions-repository"
+  | "actions/set-allowed-actions-repository"
+  | "actions/get-github-actions-default-workflow-permissions-repository"
+  | "actions/set-github-actions-default-workflow-permissions-repository"
+  | "actions/list-required-workflow-runs"
+  | "actions/list-self-hosted-runners-for-repo"
+  | "actions/list-runner-applications-for-repo"
+  | "actions/create-registration-token-for-repo"
+  | "actions/create-remove-token-for-repo"
+  | "actions/get-self-hosted-runner-for-repo"
+  | "actions/delete-self-hosted-runner-from-repo"
+  | "actions/list-labels-for-self-hosted-runner-for-repo"
+  | "actions/add-custom-labels-to-self-hosted-runner-for-repo"
+  | "actions/set-custom-labels-for-self-hosted-runner-for-repo"
+  | "actions/remove-all-custom-labels-from-self-hosted-runner-for-repo"
+  | "actions/remove-custom-label-from-self-hosted-runner-for-repo"
+  | "actions/list-workflow-runs-for-repo"
+  | "actions/get-workflow-run"
+  | "actions/delete-workflow-run"
+  | "actions/get-reviews-for-run"
+  | "actions/approve-workflow-run"
+  | "actions/list-workflow-run-artifacts"
+  | "actions/get-workflow-run-attempt"
+  | "actions/list-jobs-for-workflow-run-attempt"
+  | "actions/download-workflow-run-attempt-logs"
+  | "actions/cancel-workflow-run"
+  | "actions/list-jobs-for-workflow-run"
+  | "actions/download-workflow-run-logs"
+  | "actions/delete-workflow-run-logs"
+  | "actions/get-pending-deployments-for-run"
+  | "actions/review-pending-deployments-for-run"
+  | "actions/re-run-workflow"
+  | "actions/re-run-workflow-failed-jobs"
+  | "actions/get-workflow-run-usage"
+  | "actions/list-repo-secrets"
+  | "actions/get-repo-public-key"
+  | "actions/get-repo-secret"
+  | "actions/create-or-update-repo-secret"
+  | "actions/delete-repo-secret"
+  | "actions/list-repo-variables"
+  | "actions/create-repo-variable"
+  | "actions/get-repo-variable"
+  | "actions/update-repo-variable"
+  | "actions/delete-repo-variable"
+  | "actions/list-repo-workflows"
+  | "actions/get-workflow"
+  | "actions/disable-workflow"
+  | "actions/create-workflow-dispatch"
+  | "actions/enable-workflow"
+  | "actions/list-workflow-runs"
+  | "actions/get-workflow-usage"
+  | "issues/list-assignees"
+  | "issues/check-user-can-be-assigned"
+  | "repos/list-autolinks"
+  | "repos/create-autolink"
+  | "repos/get-autolink"
+  | "repos/delete-autolink"
+  | "repos/enable-automated-security-fixes"
+  | "repos/disable-automated-security-fixes"
+  | "repos/list-branches"
+  | "repos/get-branch"
+  | "repos/get-branch-protection"
+  | "repos/update-branch-protection"
+  | "repos/delete-branch-protection"
+  | "repos/get-admin-branch-protection"
+  | "repos/set-admin-branch-protection"
+  | "repos/delete-admin-branch-protection"
+  | "repos/get-pull-request-review-protection"
+  | "repos/update-pull-request-review-protection"
+  | "repos/delete-pull-request-review-protection"
+  | "repos/get-commit-signature-protection"
+  | "repos/create-commit-signature-protection"
+  | "repos/delete-commit-signature-protection"
+  | "repos/get-status-checks-protection"
+  | "repos/update-status-check-protection"
+  | "repos/remove-status-check-protection"
+  | "repos/get-all-status-check-contexts"
+  | "repos/add-status-check-contexts"
+  | "repos/set-status-check-contexts"
+  | "repos/remove-status-check-contexts"
+  | "repos/get-access-restrictions"
+  | "repos/delete-access-restrictions"
+  | "repos/get-apps-with-access-to-protected-branch"
+  | "repos/add-app-access-restrictions"
+  | "repos/set-app-access-restrictions"
+  | "repos/remove-app-access-restrictions"
+  | "repos/get-teams-with-access-to-protected-branch"
+  | "repos/add-team-access-restrictions"
+  | "repos/set-team-access-restrictions"
+  | "repos/remove-team-access-restrictions"
+  | "repos/get-users-with-access-to-protected-branch"
+  | "repos/add-user-access-restrictions"
+  | "repos/set-user-access-restrictions"
+  | "repos/remove-user-access-restrictions"
+  | "repos/rename-branch"
+  | "checks/create"
+  | "checks/get"
+  | "checks/update"
+  | "checks/list-annotations"
+  | "checks/rerequest-run"
+  | "checks/create-suite"
+  | "checks/set-suites-preferences"
+  | "checks/get-suite"
+  | "checks/list-for-suite"
+  | "checks/rerequest-suite"
+  | "code-scanning/list-alerts-for-repo"
+  | "code-scanning/get-alert"
+  | "code-scanning/update-alert"
+  | "code-scanning/list-alert-instances"
+  | "code-scanning/list-recent-analyses"
+  | "code-scanning/get-analysis"
+  | "code-scanning/delete-analysis"
+  | "code-scanning/list-codeql-databases"
+  | "code-scanning/get-codeql-database"
+  | "code-scanning/upload-sarif"
+  | "code-scanning/get-sarif"
+  | "repos/codeowners-errors"
+  | "codespaces/list-in-repository-for-authenticated-user"
+  | "codespaces/create-with-repo-for-authenticated-user"
+  | "codespaces/list-devcontainers-in-repository-for-authenticated-user"
+  | "codespaces/repo-machines-for-authenticated-user"
+  | "codespaces/pre-flight-with-repo-for-authenticated-user"
+  | "codespaces/list-repo-secrets"
+  | "codespaces/get-repo-public-key"
+  | "codespaces/get-repo-secret"
+  | "codespaces/create-or-update-repo-secret"
+  | "codespaces/delete-repo-secret"
+  | "repos/list-collaborators"
+  | "repos/check-collaborator"
+  | "repos/add-collaborator"
+  | "repos/remove-collaborator"
+  | "repos/get-collaborator-permission-level"
+  | "repos/list-commit-comments-for-repo"
+  | "repos/get-commit-comment"
+  | "repos/update-commit-comment"
+  | "repos/delete-commit-comment"
+  | "reactions/list-for-commit-comment"
+  | "reactions/create-for-commit-comment"
+  | "reactions/delete-for-commit-comment"
+  | "repos/list-commits"
+  | "repos/list-branches-for-head-commit"
+  | "repos/list-comments-for-commit"
+  | "repos/create-commit-comment"
+  | "repos/list-pull-requests-associated-with-commit"
+  | "repos/get-commit"
+  | "checks/list-for-ref"
+  | "checks/list-suites-for-ref"
+  | "repos/get-combined-status-for-ref"
+  | "repos/list-commit-statuses-for-ref"
+  | "repos/get-community-profile-metrics"
+  | "repos/compare-commits"
+  | "repos/get-content"
+  | "repos/create-or-update-file-contents"
+  | "repos/delete-file"
+  | "repos/list-contributors"
+  | "dependabot/list-alerts-for-repo"
+  | "dependabot/get-alert"
+  | "dependabot/update-alert"
+  | "dependabot/list-repo-secrets"
+  | "dependabot/get-repo-public-key"
+  | "dependabot/get-repo-secret"
+  | "dependabot/create-or-update-repo-secret"
+  | "dependabot/delete-repo-secret"
+  | "dependency-graph/diff-range"
+  | "dependency-graph/create-repository-snapshot"
+  | "repos/list-deployments"
+  | "repos/create-deployment"
+  | "repos/get-deployment"
+  | "repos/delete-deployment"
+  | "repos/list-deployment-statuses"
+  | "repos/create-deployment-status"
+  | "repos/get-deployment-status"
+  | "repos/create-dispatch-event"
+  | "repos/get-all-environments"
+  | "repos/get-environment"
+  | "repos/create-or-update-environment"
+  | "repos/delete-an-environment"
+  | "repos/list-deployment-branch-policies"
+  | "repos/create-deployment-branch-policy"
+  | "repos/get-deployment-branch-policy"
+  | "repos/update-deployment-branch-policy"
+  | "repos/delete-deployment-branch-policy"
+  | "activity/list-repo-events"
+  | "repos/list-forks"
+  | "repos/create-fork"
+  | "git/create-blob"
+  | "git/get-blob"
+  | "git/create-commit"
+  | "git/get-commit"
+  | "git/list-matching-refs"
+  | "git/get-ref"
+  | "git/create-ref"
+  | "git/update-ref"
+  | "git/delete-ref"
+  | "git/create-tag"
+  | "git/get-tag"
+  | "git/create-tree"
+  | "git/get-tree"
+  | "repos/list-webhooks"
+  | "repos/create-webhook"
+  | "repos/get-webhook"
+  | "repos/update-webhook"
+  | "repos/delete-webhook"
+  | "repos/get-webhook-config-for-repo"
+  | "repos/update-webhook-config-for-repo"
+  | "repos/list-webhook-deliveries"
+  | "repos/get-webhook-delivery"
+  | "repos/redeliver-webhook-delivery"
+  | "repos/ping-webhook"
+  | "repos/test-push-webhook"
+  | "migrations/get-import-status"
+  | "migrations/start-import"
+  | "migrations/update-import"
+  | "migrations/cancel-import"
+  | "migrations/get-commit-authors"
+  | "migrations/map-commit-author"
+  | "migrations/get-large-files"
+  | "migrations/set-lfs-preference"
+  | "apps/get-repo-installation"
+  | "interactions/get-restrictions-for-repo"
+  | "interactions/set-restrictions-for-repo"
+  | "interactions/remove-restrictions-for-repo"
+  | "repos/list-invitations"
+  | "repos/update-invitation"
+  | "repos/delete-invitation"
+  | "issues/list-for-repo"
+  | "issues/create"
+  | "issues/list-comments-for-repo"
+  | "issues/get-comment"
+  | "issues/update-comment"
+  | "issues/delete-comment"
+  | "reactions/list-for-issue-comment"
+  | "reactions/create-for-issue-comment"
+  | "reactions/delete-for-issue-comment"
+  | "issues/list-events-for-repo"
+  | "issues/get-event"
+  | "issues/get"
+  | "issues/update"
+  | "issues/add-assignees"
+  | "issues/remove-assignees"
+  | "issues/check-user-can-be-assigned-to-issue"
+  | "issues/list-comments"
+  | "issues/create-comment"
+  | "issues/list-events"
+  | "issues/list-labels-on-issue"
+  | "issues/add-labels"
+  | "issues/set-labels"
+  | "issues/remove-all-labels"
+  | "issues/remove-label"
+  | "issues/lock"
+  | "issues/unlock"
+  | "reactions/list-for-issue"
+  | "reactions/create-for-issue"
+  | "reactions/delete-for-issue"
+  | "issues/list-events-for-timeline"
+  | "repos/list-deploy-keys"
+  | "repos/create-deploy-key"
+  | "repos/get-deploy-key"
+  | "repos/delete-deploy-key"
+  | "issues/list-labels-for-repo"
+  | "issues/create-label"
+  | "issues/get-label"
+  | "issues/update-label"
+  | "issues/delete-label"
+  | "repos/list-languages"
+  | "repos/enable-lfs-for-repo"
+  | "repos/disable-lfs-for-repo"
+  | "licenses/get-for-repo"
+  | "repos/merge-upstream"
+  | "repos/merge"
+  | "issues/list-milestones"
+  | "issues/create-milestone"
+  | "issues/get-milestone"
+  | "issues/update-milestone"
+  | "issues/delete-milestone"
+  | "issues/list-labels-for-milestone"
+  | "activity/list-repo-notifications-for-authenticated-user"
+  | "activity/mark-repo-notifications-as-read"
+  | "repos/get-pages"
+  | "repos/create-pages-site"
+  | "repos/update-information-about-pages-site"
+  | "repos/delete-pages-site"
+  | "repos/list-pages-builds"
+  | "repos/request-pages-build"
+  | "repos/get-latest-pages-build"
+  | "repos/get-pages-build"
+  | "repos/create-pages-deployment"
+  | "repos/get-pages-health-check"
+  | "projects/list-for-repo"
+  | "projects/create-for-repo"
+  | "pulls/list"
+  | "pulls/create"
+  | "pulls/list-review-comments-for-repo"
+  | "pulls/get-review-comment"
+  | "pulls/update-review-comment"
+  | "pulls/delete-review-comment"
+  | "reactions/list-for-pull-request-review-comment"
+  | "reactions/create-for-pull-request-review-comment"
+  | "reactions/delete-for-pull-request-comment"
+  | "pulls/get"
+  | "pulls/update"
+  | "codespaces/create-with-pr-for-authenticated-user"
+  | "pulls/list-review-comments"
+  | "pulls/create-review-comment"
+  | "pulls/create-reply-for-review-comment"
+  | "pulls/list-commits"
+  | "pulls/list-files"
+  | "pulls/check-if-merged"
+  | "pulls/merge"
+  | "pulls/list-requested-reviewers"
+  | "pulls/request-reviewers"
+  | "pulls/remove-requested-reviewers"
+  | "pulls/list-reviews"
+  | "pulls/create-review"
+  | "pulls/get-review"
+  | "pulls/update-review"
+  | "pulls/delete-pending-review"
+  | "pulls/list-comments-for-review"
+  | "pulls/dismiss-review"
+  | "pulls/submit-review"
+  | "pulls/update-branch"
+  | "repos/get-readme"
+  | "repos/get-readme-in-directory"
+  | "repos/list-releases"
+  | "repos/create-release"
+  | "repos/get-release-asset"
+  | "repos/update-release-asset"
+  | "repos/delete-release-asset"
+  | "repos/generate-release-notes"
+  | "repos/get-latest-release"
+  | "repos/get-release-by-tag"
+  | "repos/get-release"
+  | "repos/update-release"
+  | "repos/delete-release"
+  | "repos/list-release-assets"
+  | "repos/upload-release-asset"
+  | "reactions/list-for-release"
+  | "reactions/create-for-release"
+  | "reactions/delete-for-release"
+  | "secret-scanning/list-alerts-for-repo"
+  | "secret-scanning/get-alert"
+  | "secret-scanning/update-alert"
+  | "secret-scanning/list-locations-for-alert"
+  | "activity/list-stargazers-for-repo"
+  | "repos/get-code-frequency-stats"
+  | "repos/get-commit-activity-stats"
+  | "repos/get-contributors-stats"
+  | "repos/get-participation-stats"
+  | "repos/get-punch-card-stats"
+  | "repos/create-commit-status"
+  | "activity/list-watchers-for-repo"
+  | "activity/get-repo-subscription"
+  | "activity/set-repo-subscription"
+  | "activity/delete-repo-subscription"
+  | "repos/list-tags"
+  | "repos/list-tag-protection"
+  | "repos/create-tag-protection"
+  | "repos/delete-tag-protection"
+  | "repos/download-tarball-archive"
+  | "repos/list-teams"
+  | "repos/get-all-topics"
+  | "repos/replace-all-topics"
+  | "repos/get-clones"
+  | "repos/get-top-paths"
+  | "repos/get-top-referrers"
+  | "repos/get-views"
+  | "repos/transfer"
+  | "repos/check-vulnerability-alerts"
+  | "repos/enable-vulnerability-alerts"
+  | "repos/disable-vulnerability-alerts"
+  | "repos/download-zipball-archive"
+  | "repos/create-using-template"
+  | "repos/list-public"
+  | "actions/list-environment-secrets"
+  | "actions/get-environment-public-key"
+  | "actions/get-environment-secret"
+  | "actions/create-or-update-environment-secret"
+  | "actions/delete-environment-secret"
+  | "actions/list-environment-variables"
+  | "actions/create-environment-variable"
+  | "actions/get-environment-variable"
+  | "actions/update-environment-variable"
+  | "actions/delete-environment-variable"
+  | "search/code"
+  | "search/commits"
+  | "search/issues-and-pull-requests"
+  | "search/labels"
+  | "search/repos"
+  | "search/topics"
+  | "search/users"
+  | "teams/get-legacy"
+  | "teams/update-legacy"
+  | "teams/delete-legacy"
+  | "teams/list-discussions-legacy"
+  | "teams/create-discussion-legacy"
+  | "teams/get-discussion-legacy"
+  | "teams/update-discussion-legacy"
+  | "teams/delete-discussion-legacy"
+  | "teams/list-discussion-comments-legacy"
+  | "teams/create-discussion-comment-legacy"
+  | "teams/get-discussion-comment-legacy"
+  | "teams/update-discussion-comment-legacy"
+  | "teams/delete-discussion-comment-legacy"
+  | "reactions/list-for-team-discussion-comment-legacy"
+  | "reactions/create-for-team-discussion-comment-legacy"
+  | "reactions/list-for-team-discussion-legacy"
+  | "reactions/create-for-team-discussion-legacy"
+  | "teams/list-pending-invitations-legacy"
+  | "teams/list-members-legacy"
+  | "teams/get-member-legacy"
+  | "teams/add-member-legacy"
+  | "teams/remove-member-legacy"
+  | "teams/get-membership-for-user-legacy"
+  | "teams/add-or-update-membership-for-user-legacy"
+  | "teams/remove-membership-for-user-legacy"
+  | "teams/list-projects-legacy"
+  | "teams/check-permissions-for-project-legacy"
+  | "teams/add-or-update-project-permissions-legacy"
+  | "teams/remove-project-legacy"
+  | "teams/list-repos-legacy"
+  | "teams/check-permissions-for-repo-legacy"
+  | "teams/add-or-update-repo-permissions-legacy"
+  | "teams/remove-repo-legacy"
+  | "teams/list-child-legacy"
+  | "users/get-authenticated"
+  | "users/update-authenticated"
+  | "users/list-blocked-by-authenticated-user"
+  | "users/check-blocked"
+  | "users/block"
+  | "users/unblock"
+  | "codespaces/list-for-authenticated-user"
+  | "codespaces/create-for-authenticated-user"
+  | "codespaces/list-secrets-for-authenticated-user"
+  | "codespaces/get-public-key-for-authenticated-user"
+  | "codespaces/get-secret-for-authenticated-user"
+  | "codespaces/create-or-update-secret-for-authenticated-user"
+  | "codespaces/delete-secret-for-authenticated-user"
+  | "codespaces/list-repositories-for-secret-for-authenticated-user"
+  | "codespaces/set-repositories-for-secret-for-authenticated-user"
+  | "codespaces/add-repository-for-secret-for-authenticated-user"
+  | "codespaces/remove-repository-for-secret-for-authenticated-user"
+  | "codespaces/get-for-authenticated-user"
+  | "codespaces/update-for-authenticated-user"
+  | "codespaces/delete-for-authenticated-user"
+  | "codespaces/export-for-authenticated-user"
+  | "codespaces/get-export-details-for-authenticated-user"
+  | "codespaces/codespace-machines-for-authenticated-user"
+  | "codespaces/publish-for-authenticated-user"
+  | "codespaces/start-for-authenticated-user"
+  | "codespaces/stop-for-authenticated-user"
+  | "users/set-primary-email-visibility-for-authenticated-user"
+  | "users/list-emails-for-authenticated-user"
+  | "users/add-email-for-authenticated-user"
+  | "users/delete-email-for-authenticated-user"
+  | "users/list-followers-for-authenticated-user"
+  | "users/list-followed-by-authenticated-user"
+  | "users/check-person-is-followed-by-authenticated"
+  | "users/follow"
+  | "users/unfollow"
+  | "users/list-gpg-keys-for-authenticated-user"
+  | "users/create-gpg-key-for-authenticated-user"
+  | "users/get-gpg-key-for-authenticated-user"
+  | "users/delete-gpg-key-for-authenticated-user"
+  | "apps/list-installations-for-authenticated-user"
+  | "apps/list-installation-repos-for-authenticated-user"
+  | "apps/add-repo-to-installation-for-authenticated-user"
+  | "apps/remove-repo-from-installation-for-authenticated-user"
+  | "interactions/get-restrictions-for-authenticated-user"
+  | "interactions/set-restrictions-for-authenticated-user"
+  | "interactions/remove-restrictions-for-authenticated-user"
+  | "issues/list-for-authenticated-user"
+  | "users/list-public-ssh-keys-for-authenticated-user"
+  | "users/create-public-ssh-key-for-authenticated-user"
+  | "users/get-public-ssh-key-for-authenticated-user"
+  | "users/delete-public-ssh-key-for-authenticated-user"
+  | "apps/list-subscriptions-for-authenticated-user"
+  | "apps/list-subscriptions-for-authenticated-user-stubbed"
+  | "orgs/list-memberships-for-authenticated-user"
+  | "orgs/get-membership-for-authenticated-user"
+  | "orgs/update-membership-for-authenticated-user"
+  | "migrations/list-for-authenticated-user"
+  | "migrations/start-for-authenticated-user"
+  | "migrations/get-status-for-authenticated-user"
+  | "migrations/get-archive-for-authenticated-user"
+  | "migrations/delete-archive-for-authenticated-user"
+  | "migrations/unlock-repo-for-authenticated-user"
+  | "migrations/list-repos-for-authenticated-user"
+  | "orgs/list-for-authenticated-user"
+  | "packages/list-packages-for-authenticated-user"
+  | "packages/get-package-for-authenticated-user"
+  | "packages/delete-package-for-authenticated-user"
+  | "packages/restore-package-for-authenticated-user"
+  | "packages/get-all-package-versions-for-package-owned-by-authenticated-user"
+  | "packages/get-package-version-for-authenticated-user"
+  | "packages/delete-package-version-for-authenticated-user"
+  | "packages/restore-package-version-for-authenticated-user"
+  | "projects/create-for-authenticated-user"
+  | "users/list-public-emails-for-authenticated-user"
+  | "repos/list-for-authenticated-user"
+  | "repos/create-for-authenticated-user"
+  | "repos/list-invitations-for-authenticated-user"
+  | "repos/accept-invitation-for-authenticated-user"
+  | "repos/decline-invitation-for-authenticated-user"
+  | "users/list-ssh-signing-keys-for-authenticated-user"
+  | "users/create-ssh-signing-key-for-authenticated-user"
+  | "users/get-ssh-signing-key-for-authenticated-user"
+  | "users/delete-ssh-signing-key-for-authenticated-user"
+  | "activity/list-repos-starred-by-authenticated-user"
+  | "activity/check-repo-is-starred-by-authenticated-user"
+  | "activity/star-repo-for-authenticated-user"
+  | "activity/unstar-repo-for-authenticated-user"
+  | "activity/list-watched-repos-for-authenticated-user"
+  | "teams/list-for-authenticated-user"
+  | "users/list"
+  | "users/get-by-username"
+  | "activity/list-events-for-authenticated-user"
+  | "activity/list-org-events-for-authenticated-user"
+  | "activity/list-public-events-for-user"
+  | "users/list-followers-for-user"
+  | "users/list-following-for-user"
+  | "users/check-following-for-user"
+  | "gists/list-for-user"
+  | "users/list-gpg-keys-for-user"
+  | "users/get-context-for-user"
+  | "apps/get-user-installation"
+  | "users/list-public-keys-for-user"
+  | "orgs/list-for-user"
+  | "packages/list-packages-for-user"
+  | "packages/get-package-for-user"
+  | "packages/delete-package-for-user"
+  | "packages/restore-package-for-user"
+  | "packages/get-all-package-versions-for-package-owned-by-user"
+  | "packages/get-package-version-for-user"
+  | "packages/delete-package-version-for-user"
+  | "packages/restore-package-version-for-user"
+  | "projects/list-for-user"
+  | "activity/list-received-events-for-user"
+  | "activity/list-received-public-events-for-user"
+  | "repos/list-for-user"
+  | "billing/get-github-actions-billing-user"
+  | "billing/get-github-packages-billing-user"
+  | "billing/get-shared-storage-billing-user"
+  | "users/list-ssh-signing-keys-for-user"
+  | "activity/list-repos-starred-by-user"
+  | "activity/list-repos-watched-by-user"
+  | "meta/get-all-versions"
+  | "meta/get-zen";
