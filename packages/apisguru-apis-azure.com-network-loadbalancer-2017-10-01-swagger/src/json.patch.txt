@@ -1,0 +1,9 @@
+JsonObject index signature note
+-------------------------------
+Azure returns loosely typed JSON for several resources (subnet, public IP
+address, network interface IP configuration). To let the hand-written SDK
+types and the Zod-derived MCP input types interoperate, JsonObject keeps a
+`readonly [key: string]: unknown` index signature instead of a recursive
+JsonValue union: `z.record(z.unknown())` produces `Record<string, unknown>`,
+which is not assignable to a recursive JSON union, so the narrower signature
+keeps `tsc --noEmit` strict-clean without casting.
