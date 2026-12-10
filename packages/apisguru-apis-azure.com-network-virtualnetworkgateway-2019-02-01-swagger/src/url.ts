@@ -3,9 +3,10 @@
  *
  * Every network call goes through {@link buildRequestUrl}, which pins the
  * request to the configured origin so a hostile template or base URL can never
- * redirect traffic elsewhere (SSRF).
+ * redirect traffic elsewhere (SSRF), and validates every query parameter.
  */
 import { fillPath } from "./paths";
+import { sanitizeQueryKey, sanitizeQueryValue } from "./security";
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
@@ -18,8 +19,8 @@ export function normalizeBaseUrl(baseUrl: string): string {
 /**
  * Build a request URL from a base URL, an endpoint template and parameters.
  *
- * @throws when a path placeholder is missing, the protocol is not http(s), or
- * the resolved origin differs from the base origin.
+ * @throws when a path placeholder is missing, the protocol is not http(s), the
+ * resolved origin differs from the base origin, or a query parameter is hostile.
  */
 export function buildRequestUrl(
   baseUrl: string,
@@ -39,7 +40,7 @@ export function buildRequestUrl(
   }
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(sanitizeQueryKey(key), sanitizeQueryValue(String(value)));
     }
   }
   return url;

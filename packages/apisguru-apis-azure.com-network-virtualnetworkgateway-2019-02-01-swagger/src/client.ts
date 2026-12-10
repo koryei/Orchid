@@ -12,6 +12,7 @@ import {
   LOCAL_GATEWAY,
   LOCAL_GATEWAYS,
 } from "./paths";
+import { assertSafeStructure, redactSecrets, sanitizeHeaderName, sanitizeHeaderValue } from "./security";
 import { buildRequestUrl, type QueryValue } from "./url";
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -116,6 +117,9 @@ export type { QueryValue };
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+/** Supplies a bearer token, refreshed when the API answers 401. */
+export type TokenProvider = () => Promise<string>;
 
 /** Azure resource tags payload used by PATCH operations. */
 export interface TagsObject {
@@ -438,7 +442,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -491,23 +495,18 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Async bearer-token source; refreshed single-flight on a 401 response. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, 401 refreshes and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -530,16 +529,20 @@ export class NetworkManagementClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private refreshPromise: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -554,6 +557,41 @@ export class NetworkManagementClient {
     query: Record<string, QueryValue> = {}
   ): URL {
     return buildRequestUrl(this.baseUrl, template, pathParams, query);
+  }
+
+  /**
+   * Resolve the bearer token, coalescing concurrent refreshes into a single
+   * provider call so a token race can never stampede the identity endpoint.
+   */
+  private async resolveToken(forceRefresh = false): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return sanitizeHeaderValue(this.accessToken);
+    }
+    if (this.tokenProvider === undefined) {
+      return undefined;
+    }
+    if (forceRefresh) {
+      this.cachedToken = undefined;
+    }
+    const cached = this.cachedToken;
+    if (cached !== undefined) {
+      return cached;
+    }
+    const inFlight = this.refreshPromise;
+    if (inFlight !== undefined) {
+      return inFlight;
+    }
+    const refresh = this.tokenProvider().then((token) => {
+      const safe = sanitizeHeaderValue(token);
+      this.cachedToken = safe;
+      return safe;
+    });
+    this.refreshPromise = refresh;
+    try {
+      return await refresh;
+    } finally {
+      this.refreshPromise = undefined;
+    }
   }
 
   // --- VirtualNetworkGatewayConnections ---------------------------------
@@ -1009,6 +1047,10 @@ export class NetworkManagementClient {
     signal: AbortSignal | undefined
   ): Promise<Response> {
     const url = this.buildUrl(pathTemplate, pathParams, query);
+    const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+    if (serializedBody !== undefined) {
+      assertSafeStructure(JSON.parse(serializedBody) as unknown);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -1018,16 +1060,17 @@ export class NetworkManagementClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.resolveToken(false);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${token}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (serializedBody !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = serializedBody;
         }
 
         const response = await this.fetchFn(url, init);
@@ -1035,13 +1078,17 @@ export class NetworkManagementClient {
           return response;
         }
         const text = await response.text();
-        let parsed: unknown = text;
+        let parsed: unknown = redactSecrets(text);
         if (text.length > 0) {
           try {
             parsed = JSON.parse(text) as unknown;
           } catch {
-            parsed = text;
+            parsed = redactSecrets(text);
           }
+        }
+        if (response.status === 401 && this.tokenProvider !== undefined && attempt < this.maxRetries) {
+          await this.resolveToken(true);
+          continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -1055,6 +1102,9 @@ export class NetworkManagementClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message));
         }
         throw error;
       } finally {

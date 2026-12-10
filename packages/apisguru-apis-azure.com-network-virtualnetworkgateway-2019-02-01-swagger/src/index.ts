@@ -12,6 +12,20 @@ export {
 export { buildRequestUrl, normalizeBaseUrl, type QueryValue } from "./url";
 
 export {
+  DEFAULT_STRUCTURE_LIMITS,
+  UnsafeInputError,
+  assertSafeStructure,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+  type StructureLimits,
+} from "./security";
+
+export {
   ApiError,
   NetworkManagementClient,
   SDK_ENDPOINTS,
@@ -37,6 +51,7 @@ export {
   type SubResource,
   type SubscriptionParams,
   type TagsObject,
+  type TokenProvider,
   type TunnelConnectionHealth,
   type VirtualNetworkConnectionGatewayReference,
   type VirtualNetworkGateway,

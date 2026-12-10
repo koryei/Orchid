@@ -17,6 +17,7 @@ import {
   type GatewayRouteListResult,
   type LocalNetworkGateway,
   type LocalNetworkGatewayListResult,
+  type TokenProvider,
   type VirtualNetworkGateway,
   type VirtualNetworkGatewayConnection,
   type VirtualNetworkGatewayConnectionListResult,
@@ -24,6 +25,7 @@ import {
   type VirtualNetworkGatewayListResult,
   type VpnClientIPsecParameters,
 } from "./client";
+import { assertSafeStructure, redactSecrets, UnsafeInputError } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -60,26 +62,42 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetworkgateway-2019-02-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription");
+/** Upper bound on any path/query identifier accepted from a caller. */
+const MAX_IDENTIFIER_LENGTH = 256;
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+/**
+ * A single ARM resource identifier segment: bounded length, no control
+ * characters, no dot segments and no pre-encoded separators.
+ */
+function identifierSchema(description: string) {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_IDENTIFIER_LENGTH)
+    .refine((value) => !/[\u0000-\u001F\u007F]/.test(value), "must not contain control characters")
+    .refine((value) => !/(^|[/\\])\.\.?([/\\]|$)/.test(value), "must not contain dot segments")
+    .refine((value) => !/%2e|%2f|%5c/i.test(value), "must not contain encoded separators")
+    .describe(description);
+}
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
+const subscriptionIdSchema = identifierSchema(
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription"
+);
+
+const resourceGroupNameSchema = identifierSchema("The name of the resource group");
+
+const apiVersionSchema = identifierSchema("Client API version, defaults to 2019-02-01").optional();
+
+const connectionNameSchema = identifierSchema("The name of the virtual network gateway connection");
+
+const gatewayNameSchema = identifierSchema("The name of the virtual network gateway");
+
+const localGatewayNameSchema = identifierSchema("The name of the local network gateway");
+
+const tagsSchema = z
+  .record(z.string().max(MAX_IDENTIFIER_LENGTH))
   .optional()
-  .describe("Client API version, defaults to 2019-02-01");
-
-const connectionNameSchema = z.string().min(1).describe("The name of the virtual network gateway connection");
-
-const gatewayNameSchema = z.string().min(1).describe("The name of the virtual network gateway");
-
-const localGatewayNameSchema = z.string().min(1).describe("The name of the local network gateway");
-
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
+  .describe("Resource tags");
 
 const ipsecPolicySchema = z
   .object({
@@ -253,18 +271,17 @@ const gatewayCreateSchema = z.object({ ...gatewayFields, body: gatewayBodySchema
 const gatewayClientPackageSchema = z.object({ ...gatewayFields, body: vpnClientParametersSchema }).strict();
 const gatewayIpsecSetSchema = z.object({ ...gatewayFields, body: vpnClientIpsecParametersSchema }).strict();
 const gatewayAdvertisedRoutesSchema = z
-  .object({ ...gatewayFields, peer: z.string().min(1).describe("The IP address of the peer") })
+  .object({ ...gatewayFields, peer: identifierSchema("The IP address of the peer") })
   .strict();
 const gatewayBgpPeerSchema = z
-  .object({ ...gatewayFields, peer: z.string().optional().describe("The IP address of the peer") })
+  .object({ ...gatewayFields, peer: identifierSchema("The IP address of the peer").optional() })
   .strict();
 const gatewayResetSchema = z
   .object({
     ...gatewayFields,
-    gatewayVip: z
-      .string()
-      .optional()
-      .describe("Virtual network gateway vip address supplied to the begin reset of an active-active gateway"),
+    gatewayVip: identifierSchema(
+      "Virtual network gateway vip address supplied to the begin reset of an active-active gateway"
+    ).optional(),
   })
   .strict();
 
@@ -288,8 +305,9 @@ function zodErrorResult(error: z.ZodError): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -312,6 +330,14 @@ function makeTool<Schema extends z.ZodTypeAny, Out>(
     ...meta,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      try {
+        assertSafeStructure(input);
+      } catch (error) {
+        if (error instanceof UnsafeInputError) {
+          return { content: [{ type: "text", text: `Invalid input: ${error.message}` }], isError: true };
+        }
+        throw error;
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return zodErrorResult(parsed.error);
@@ -719,7 +745,7 @@ export function createMcpServer(client: NetworkManagementClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -732,4 +758,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new NetworkManagemen
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new NetworkManagementClient());
 
-export type { ClientOptions };
+export type { ClientOptions, TokenProvider };

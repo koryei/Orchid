@@ -2,6 +2,7 @@
  * Endpoint path templates for the Azure Network management API, shared by the
  * SDK client and its callers.
  */
+import { sanitizePathParam } from "./security";
 
 /** Root of every ARM network resource path. */
 export const NETWORK_PREFIX =
@@ -28,6 +29,10 @@ export const GATEWAY = `${GATEWAYS}/{virtualNetworkGatewayName}`;
 /**
  * Substitute `{name}` placeholders in an endpoint template.
  *
+ * Values are validated and percent-encoded by {@link sanitizePathParam}, so a
+ * hostile value can never introduce a dot segment, an encoded separator or a
+ * control character into the resolved path.
+ *
  * @throws when the template is protocol-relative or a placeholder has no
  * non-empty value.
  */
@@ -40,6 +45,6 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return sanitizePathParam(name, value);
   });
 }
