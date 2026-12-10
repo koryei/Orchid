@@ -5,6 +5,11 @@
  * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
  * is a POST to the service root with an `X-Amz-Target` header naming the
  * operation and a JSON body.
+ *
+ * Operation methods are registered from the single {@link OPERATION_IDS}
+ * table, so each operation name is emitted exactly once; the typed method
+ * surface lives in the {@link WorkspacesClient} interface, which is erased at
+ * build time.
  */
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
@@ -906,6 +911,16 @@ export const QUERY_OPERATION_IDS: readonly OperationId[] = [
   "DescribeWorkspaces",
 ];
 
+/**
+ * Body fields that are also sent as query parameters, per operation. One
+ * table drives the wire details so no operation repeats them.
+ */
+const QUERY_KEYS: Readonly<Record<string, readonly string[]>> = {
+  DescribeWorkspaceBundles: ["NextToken"],
+  DescribeWorkspaceDirectories: ["NextToken"],
+  DescribeWorkspaces: ["Limit", "NextToken"],
+};
+
 /** Path of one operation, including its `X-Amz-Target` selector. */
 export function operationPath(operationId: string): string {
   return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
@@ -946,19 +961,19 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
 }
 
 /**
- * Client for Amazon WorkSpaces.
+ * Transport for Amazon WorkSpaces.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Timeouts, abort signals and retry with backoff live in {@link WorkspacesClient.invoke};
+ * every operation method is a table-driven forwarder onto it.
  */
 export class WorkspacesClient {
   private readonly baseUrl: string;
@@ -988,23 +1003,24 @@ export class WorkspacesClient {
   }
 
   /** Path of one operation, including its `X-Amz-Target` selector. */
-  operationPath(operationId: OperationId): string {
+  operationPath(operationId: string): string {
     return operationPath(operationId);
   }
 
-  private async invoke<T>(
-    operationId: OperationId,
-    body: JsonObject | undefined,
-    options?: RequestOptions,
-    query?: Record<string, string | number | undefined>
-  ): Promise<T> {
-    const path = appendQuery(this.operationPath(operationId), query ?? {});
-    const url = this.buildUrl(path);
+  /** Dispatches one operation by name: the single implementation behind every method. */
+  async invoke<T>(operationId: string, body?: JsonObject, options?: RequestOptions): Promise<T> {
+    const keys = QUERY_KEYS[operationId];
+    const query: Record<string, string | number | undefined> = {};
+    if (keys !== undefined) {
+      for (const key of keys) {
+        query[key] = body?.[key] as string | number | undefined;
+      }
+    }
+    const url = this.buildUrl(appendQuery(this.operationPath(operationId), query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -1030,8 +1046,12 @@ export class WorkspacesClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (external?.aborted !== true && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        const retryable =
+          external?.aborted !== true &&
+          RETRYABLE_STATUS.has(response.status) &&
+          attempt < this.maxRetries;
+        if (retryable) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new WorkspacesApiError(
@@ -1041,537 +1061,269 @@ export class WorkspacesClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof WorkspacesApiError || external?.aborted === true) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
+}
 
-  /** Associates a connection alias with a directory. */
+/**
+ * Typed operation surface. Each member forwards to
+ * {@link WorkspacesClient.invoke}; declaration merging keeps it type-only so
+ * no method body is emitted per operation.
+ */
+export interface WorkspacesClient {
   associateConnectionAlias(
     body: AssociateConnectionAliasRequest,
     options?: RequestOptions
-  ): Promise<AssociateConnectionAliasResponse> {
-    return this.invoke<AssociateConnectionAliasResponse>("AssociateConnectionAlias", body, options);
-  }
-
-  /** Associates an IP access control group with a directory. */
-  associateIpGroups(body: AssociateIpGroupsRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateIpGroups", body, options);
-  }
-
-  /** Adds one or more rules to an IP access control group. */
-  authorizeIpRules(body: AuthorizeIpRulesRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AuthorizeIpRules", body, options);
-  }
-
-  /** Copies a WorkSpace image from one Region to the current Region. */
+  ): Promise<AssociateConnectionAliasResponse>;
+  associateIpGroups(body: AssociateIpGroupsRequest, options?: RequestOptions): Promise<EmptyResult>;
+  authorizeIpRules(body: AuthorizeIpRulesRequest, options?: RequestOptions): Promise<EmptyResult>;
   copyWorkspaceImage(
     body: CopyWorkspaceImageRequest,
     options?: RequestOptions
-  ): Promise<CopyWorkspaceImageResponse> {
-    return this.invoke<CopyWorkspaceImageResponse>("CopyWorkspaceImage", body, options);
-  }
-
-  /** Creates an Amazon Connect client add-in for a directory. */
+  ): Promise<CopyWorkspaceImageResponse>;
   createConnectClientAddIn(
     body: CreateConnectClientAddInRequest,
     options?: RequestOptions
-  ): Promise<CreateConnectClientAddInResponse> {
-    return this.invoke<CreateConnectClientAddInResponse>("CreateConnectClientAddIn", body, options);
-  }
-
-  /** Creates a connection alias used for cross-Region redirection. */
+  ): Promise<CreateConnectClientAddInResponse>;
   createConnectionAlias(
     body: CreateConnectionAliasRequest,
     options?: RequestOptions
-  ): Promise<CreateConnectionAliasResponse> {
-    return this.invoke<CreateConnectionAliasResponse>("CreateConnectionAlias", body, options);
-  }
-
-  /** Creates an IP access control group. */
-  createIpGroup(body: CreateIpGroupRequest, options?: RequestOptions): Promise<CreateIpGroupResponse> {
-    return this.invoke<CreateIpGroupResponse>("CreateIpGroup", body, options);
-  }
-
-  /** Creates a standby WorkSpace in a secondary Region. */
+  ): Promise<CreateConnectionAliasResponse>;
+  createIpGroup(
+    body: CreateIpGroupRequest,
+    options?: RequestOptions
+  ): Promise<CreateIpGroupResponse>;
   createStandbyWorkspaces(
     body: CreateStandbyWorkspacesRequest,
     options?: RequestOptions
-  ): Promise<CreateStandbyWorkspacesResponse> {
-    return this.invoke<CreateStandbyWorkspacesResponse>("CreateStandbyWorkspaces", body, options);
-  }
-
-  /** Creates tags for a WorkSpaces resource. */
-  createTags(body: CreateTagsRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("CreateTags", body, options);
-  }
-
-  /** Creates an updated WorkSpace image from a source image. */
+  ): Promise<CreateStandbyWorkspacesResponse>;
+  createTags(body: CreateTagsRequest, options?: RequestOptions): Promise<EmptyResult>;
   createUpdatedWorkspaceImage(
     body: CreateUpdatedWorkspaceImageRequest,
     options?: RequestOptions
-  ): Promise<CreateUpdatedWorkspaceImageResponse> {
-    return this.invoke<CreateUpdatedWorkspaceImageResponse>(
-      "CreateUpdatedWorkspaceImage",
-      body,
-      options
-    );
-  }
-
-  /** Creates a WorkSpace bundle from an image. */
+  ): Promise<CreateUpdatedWorkspaceImageResponse>;
   createWorkspaceBundle(
     body: CreateWorkspaceBundleRequest,
     options?: RequestOptions
-  ): Promise<CreateWorkspaceBundleResponse> {
-    return this.invoke<CreateWorkspaceBundleResponse>("CreateWorkspaceBundle", body, options);
-  }
-
-  /** Creates a WorkSpace image from an existing WorkSpace. */
+  ): Promise<CreateWorkspaceBundleResponse>;
   createWorkspaceImage(
     body: CreateWorkspaceImageRequest,
     options?: RequestOptions
-  ): Promise<CreateWorkspaceImageResponse> {
-    return this.invoke<CreateWorkspaceImageResponse>("CreateWorkspaceImage", body, options);
-  }
-
-  /** Creates one or more WorkSpaces. */
+  ): Promise<CreateWorkspaceImageResponse>;
   createWorkspaces(
     body: CreateWorkspacesRequest,
     options?: RequestOptions
-  ): Promise<CreateWorkspacesResponse> {
-    return this.invoke<CreateWorkspacesResponse>("CreateWorkspaces", body, options);
-  }
-
-  /** Deletes customized client branding for the given device types. */
+  ): Promise<CreateWorkspacesResponse>;
   deleteClientBranding(
     body: DeleteClientBrandingRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteClientBranding", body, options);
-  }
-
-  /** Deletes an Amazon Connect client add-in. */
+  ): Promise<EmptyResult>;
   deleteConnectClientAddIn(
     body: DeleteConnectClientAddInRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteConnectClientAddIn", body, options);
-  }
-
-  /** Deletes a connection alias. */
+  ): Promise<EmptyResult>;
   deleteConnectionAlias(
     body: DeleteConnectionAliasRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteConnectionAlias", body, options);
-  }
-
-  /** Deletes an IP access control group. */
-  deleteIpGroup(body: DeleteIpGroupRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteIpGroup", body, options);
-  }
-
-  /** Deletes tags from a WorkSpaces resource. */
-  deleteTags(body: DeleteTagsRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteTags", body, options);
-  }
-
-  /** Deletes a WorkSpace bundle. */
+  ): Promise<EmptyResult>;
+  deleteIpGroup(body: DeleteIpGroupRequest, options?: RequestOptions): Promise<EmptyResult>;
+  deleteTags(body: DeleteTagsRequest, options?: RequestOptions): Promise<EmptyResult>;
   deleteWorkspaceBundle(
     body: DeleteWorkspaceBundleRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteWorkspaceBundle", body, options);
-  }
-
-  /** Deletes a WorkSpace image. */
+  ): Promise<EmptyResult>;
   deleteWorkspaceImage(
     body: DeleteWorkspaceImageRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteWorkspaceImage", body, options);
-  }
-
-  /** Deregisters a directory from WorkSpaces. */
+  ): Promise<EmptyResult>;
   deregisterWorkspaceDirectory(
     body: DeregisterWorkspaceDirectoryRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeregisterWorkspaceDirectory", body, options);
-  }
-
-  /** Describes Bring Your Own License configuration of the account. */
-  describeAccount(
-    body: JsonObject = {},
-    options?: RequestOptions
-  ): Promise<DescribeAccountResponse> {
-    return this.invoke<DescribeAccountResponse>("DescribeAccount", body, options);
-  }
-
-  /** Describes modifications to the BYOL configuration of the account. */
+  ): Promise<EmptyResult>;
+  describeAccount(body?: JsonObject, options?: RequestOptions): Promise<DescribeAccountResponse>;
   describeAccountModifications(
-    body: DescribeAccountModificationsRequest = {},
+    body?: DescribeAccountModificationsRequest,
     options?: RequestOptions
-  ): Promise<DescribeAccountModificationsResponse> {
-    return this.invoke<DescribeAccountModificationsResponse>(
-      "DescribeAccountModifications",
-      body,
-      options
-    );
-  }
-
-  /** Describes client branding for a directory. */
+  ): Promise<DescribeAccountModificationsResponse>;
   describeClientBranding(
     body: DescribeClientBrandingRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("DescribeClientBranding", body, options);
-  }
-
-  /** Describes WorkSpaces client properties for directories. */
+  ): Promise<JsonObject>;
   describeClientProperties(
     body: DescribeClientPropertiesRequest,
     options?: RequestOptions
-  ): Promise<DescribeClientPropertiesResponse> {
-    return this.invoke<DescribeClientPropertiesResponse>("DescribeClientProperties", body, options);
-  }
-
-  /** Retrieves the Amazon Connect client add-ins created for a directory. */
+  ): Promise<DescribeClientPropertiesResponse>;
   describeConnectClientAddIns(
     body: DescribeConnectClientAddInsRequest,
     options?: RequestOptions
-  ): Promise<DescribeConnectClientAddInsResponse> {
-    return this.invoke<DescribeConnectClientAddInsResponse>(
-      "DescribeConnectClientAddIns",
-      body,
-      options
-    );
-  }
-
-  /** Describes permissions granted for a connection alias. */
+  ): Promise<DescribeConnectClientAddInsResponse>;
   describeConnectionAliasPermissions(
     body: DescribeConnectionAliasPermissionsRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("DescribeConnectionAliasPermissions", body, options);
-  }
-
-  /** Retrieves the connection aliases used for cross-Region redirection. */
+  ): Promise<JsonObject>;
   describeConnectionAliases(
-    body: DescribeConnectionAliasesRequest = {},
+    body?: DescribeConnectionAliasesRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("DescribeConnectionAliases", body, options);
-  }
-
-  /** Describes IP access control groups. */
+  ): Promise<JsonObject>;
   describeIpGroups(
-    body: DescribeIpGroupsRequest = {},
+    body?: DescribeIpGroupsRequest,
     options?: RequestOptions
-  ): Promise<DescribeIpGroupsResponse> {
-    return this.invoke<DescribeIpGroupsResponse>("DescribeIpGroups", body, options);
-  }
-
-  /** Describes tags for a WorkSpaces resource. */
+  ): Promise<DescribeIpGroupsResponse>;
   describeTags(
     body: DescribeTagsRequest,
     options?: RequestOptions
-  ): Promise<DescribeTagsResponse> {
-    return this.invoke<DescribeTagsResponse>("DescribeTags", body, options);
-  }
-
-  /** Retrieves the available WorkSpace bundles. */
+  ): Promise<DescribeTagsResponse>;
   describeWorkspaceBundles(
-    body: DescribeWorkspaceBundlesRequest = {},
+    body?: DescribeWorkspaceBundlesRequest,
     options?: RequestOptions
-  ): Promise<DescribeWorkspaceBundlesResponse> {
-    return this.invoke<DescribeWorkspaceBundlesResponse>("DescribeWorkspaceBundles", body, options, {
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Describes the directories registered with WorkSpaces. */
+  ): Promise<DescribeWorkspaceBundlesResponse>;
   describeWorkspaceDirectories(
-    body: DescribeWorkspaceDirectoriesRequest = {},
+    body?: DescribeWorkspaceDirectoriesRequest,
     options?: RequestOptions
-  ): Promise<DescribeWorkspaceDirectoriesResponse> {
-    return this.invoke<DescribeWorkspaceDirectoriesResponse>(
-      "DescribeWorkspaceDirectories",
-      body,
-      options,
-      { NextToken: body.NextToken }
-    );
-  }
-
-  /** Describes image permissions granted to other accounts. */
+  ): Promise<DescribeWorkspaceDirectoriesResponse>;
   describeWorkspaceImagePermissions(
     body: DescribeWorkspaceImagePermissionsRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("DescribeWorkspaceImagePermissions", body, options);
-  }
-
-  /** Describes WorkSpace images. */
+  ): Promise<JsonObject>;
   describeWorkspaceImages(
-    body: DescribeWorkspaceImagesRequest = {},
+    body?: DescribeWorkspaceImagesRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("DescribeWorkspaceImages", body, options);
-  }
-
-  /** Describes the snapshots of a WorkSpace. */
+  ): Promise<JsonObject>;
   describeWorkspaceSnapshots(
     body: DescribeWorkspaceSnapshotsRequest,
     options?: RequestOptions
-  ): Promise<DescribeWorkspaceSnapshotsResponse> {
-    return this.invoke<DescribeWorkspaceSnapshotsResponse>(
-      "DescribeWorkspaceSnapshots",
-      body,
-      options
-    );
-  }
-
-  /** Describes WorkSpaces, optionally filtered. */
+  ): Promise<DescribeWorkspaceSnapshotsResponse>;
   describeWorkspaces(
-    body: DescribeWorkspacesRequest = {},
+    body?: DescribeWorkspacesRequest,
     options?: RequestOptions
-  ): Promise<DescribeWorkspacesResponse> {
-    return this.invoke<DescribeWorkspacesResponse>("DescribeWorkspaces", body, options, {
-      Limit: body.Limit,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Describes the connection status of WorkSpaces. */
+  ): Promise<DescribeWorkspacesResponse>;
   describeWorkspacesConnectionStatus(
-    body: DescribeWorkspacesConnectionStatusRequest = {},
+    body?: DescribeWorkspacesConnectionStatusRequest,
     options?: RequestOptions
-  ): Promise<DescribeWorkspacesConnectionStatusResponse> {
-    return this.invoke<DescribeWorkspacesConnectionStatusResponse>(
-      "DescribeWorkspacesConnectionStatus",
-      body,
-      options
-    );
-  }
-
-  /** Disassociates a connection alias from a directory. */
+  ): Promise<DescribeWorkspacesConnectionStatusResponse>;
   disassociateConnectionAlias(
     body: DisassociateConnectionAliasRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociateConnectionAlias", body, options);
-  }
-
-  /** Disassociates an IP access control group from a directory. */
+  ): Promise<EmptyResult>;
   disassociateIpGroups(
     body: DisassociateIpGroupsRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociateIpGroups", body, options);
-  }
-
-  /** Imports client branding for a directory. */
+  ): Promise<EmptyResult>;
   importClientBranding(
     body: ImportClientBrandingRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("ImportClientBranding", body, options);
-  }
-
-  /** Imports a BYOL image into WorkSpaces. */
+  ): Promise<JsonObject>;
   importWorkspaceImage(
     body: ImportWorkspaceImageRequest,
     options?: RequestOptions
-  ): Promise<ImportWorkspaceImageResponse> {
-    return this.invoke<ImportWorkspaceImageResponse>("ImportWorkspaceImage", body, options);
-  }
-
-  /** Lists IPv4 CIDR ranges available for the management network interface. */
+  ): Promise<ImportWorkspaceImageResponse>;
   listAvailableManagementCidrRanges(
     body: ListAvailableManagementCidrRangesRequest,
     options?: RequestOptions
-  ): Promise<ListAvailableManagementCidrRangesResponse> {
-    return this.invoke<ListAvailableManagementCidrRangesResponse>(
-      "ListAvailableManagementCidrRanges",
-      body,
-      options
-    );
-  }
-
-  /** Migrates a WorkSpace to a different bundle. */
+  ): Promise<ListAvailableManagementCidrRangesResponse>;
   migrateWorkspace(
     body: MigrateWorkspaceRequest,
     options?: RequestOptions
-  ): Promise<MigrateWorkspaceResponse> {
-    return this.invoke<MigrateWorkspaceResponse>("MigrateWorkspace", body, options);
-  }
-
-  /** Modifies the BYOL configuration of the account. */
-  modifyAccount(body: ModifyAccountRequest = {}, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyAccount", body, options);
-  }
-
-  /** Modifies certificate-based authentication properties of a directory. */
+  ): Promise<MigrateWorkspaceResponse>;
+  modifyAccount(body?: ModifyAccountRequest, options?: RequestOptions): Promise<EmptyResult>;
   modifyCertificateBasedAuthProperties(
     body: ModifyCertificateBasedAuthPropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyCertificateBasedAuthProperties", body, options);
-  }
-
-  /** Modifies client properties of a directory. */
+  ): Promise<EmptyResult>;
   modifyClientProperties(
     body: ModifyClientPropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyClientProperties", body, options);
-  }
-
-  /** Modifies SAML 2.0 properties of a directory. */
+  ): Promise<EmptyResult>;
   modifySamlProperties(
     body: ModifySamlPropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifySamlProperties", body, options);
-  }
-
-  /** Modifies self-service capabilities for end users. */
+  ): Promise<EmptyResult>;
   modifySelfservicePermissions(
     body: ModifySelfservicePermissionsRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifySelfservicePermissions", body, options);
-  }
-
-  /** Modifies which devices can access WorkSpaces in a directory. */
+  ): Promise<EmptyResult>;
   modifyWorkspaceAccessProperties(
     body: ModifyWorkspaceAccessPropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyWorkspaceAccessProperties", body, options);
-  }
-
-  /** Modifies the default WorkSpace creation properties of a directory. */
+  ): Promise<EmptyResult>;
   modifyWorkspaceCreationProperties(
     body: ModifyWorkspaceCreationPropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyWorkspaceCreationProperties", body, options);
-  }
-
-  /** Modifies the properties of a WorkSpace. */
+  ): Promise<EmptyResult>;
   modifyWorkspaceProperties(
     body: ModifyWorkspacePropertiesRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyWorkspaceProperties", body, options);
-  }
-
-  /** Sets the state of a WorkSpace. */
+  ): Promise<EmptyResult>;
   modifyWorkspaceState(
     body: ModifyWorkspaceStateRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("ModifyWorkspaceState", body, options);
-  }
-
-  /** Reboots WorkSpaces. */
-  rebootWorkspaces(body: RebootWorkspacesRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("RebootWorkspaces", body, options);
-  }
-
-  /** Rebuilds WorkSpaces. */
-  rebuildWorkspaces(body: RebuildWorkspacesRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("RebuildWorkspaces", body, options);
-  }
-
-  /** Registers a directory with WorkSpaces. */
+  ): Promise<EmptyResult>;
+  rebootWorkspaces(body: RebootWorkspacesRequest, options?: RequestOptions): Promise<JsonObject>;
+  rebuildWorkspaces(body: RebuildWorkspacesRequest, options?: RequestOptions): Promise<JsonObject>;
   registerWorkspaceDirectory(
     body: RegisterWorkspaceDirectoryRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RegisterWorkspaceDirectory", body, options);
-  }
-
-  /** Restores a WorkSpace to its last known healthy state. */
-  restoreWorkspace(body: RestoreWorkspaceRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RestoreWorkspace", body, options);
-  }
-
-  /** Removes rules from an IP access control group. */
-  revokeIpRules(body: RevokeIpRulesRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RevokeIpRules", body, options);
-  }
-
-  /** Starts WorkSpaces. */
-  startWorkspaces(body: StartWorkspacesRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("StartWorkspaces", body, options);
-  }
-
-  /** Stops WorkSpaces. */
-  stopWorkspaces(body: StopWorkspacesRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.invoke<JsonObject>("StopWorkspaces", body, options);
-  }
-
-  /** Terminates WorkSpaces. */
+  ): Promise<EmptyResult>;
+  restoreWorkspace(
+    body: RestoreWorkspaceRequest,
+    options?: RequestOptions
+  ): Promise<EmptyResult>;
+  revokeIpRules(body: RevokeIpRulesRequest, options?: RequestOptions): Promise<EmptyResult>;
+  startWorkspaces(body: StartWorkspacesRequest, options?: RequestOptions): Promise<JsonObject>;
+  stopWorkspaces(body: StopWorkspacesRequest, options?: RequestOptions): Promise<JsonObject>;
   terminateWorkspaces(
     body: TerminateWorkspacesRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.invoke<JsonObject>("TerminateWorkspaces", body, options);
-  }
-
-  /** Updates an Amazon Connect client add-in. */
+  ): Promise<JsonObject>;
   updateConnectClientAddIn(
     body: UpdateConnectClientAddInRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateConnectClientAddIn", body, options);
-  }
-
-  /** Shares or unshares a connection alias with an account. */
+  ): Promise<EmptyResult>;
   updateConnectionAliasPermission(
     body: UpdateConnectionAliasPermissionRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateConnectionAliasPermission", body, options);
-  }
-
-  /** Replaces the rules of an IP access control group. */
+  ): Promise<EmptyResult>;
   updateRulesOfIpGroup(
     body: UpdateRulesOfIpGroupRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateRulesOfIpGroup", body, options);
-  }
-
-  /** Updates a WorkSpace bundle with a new image. */
+  ): Promise<EmptyResult>;
   updateWorkspaceBundle(
     body: UpdateWorkspaceBundleRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateWorkspaceBundle", body, options);
-  }
-
-  /** Shares or unshares an image with an account. */
+  ): Promise<EmptyResult>;
   updateWorkspaceImagePermission(
     body: UpdateWorkspaceImagePermissionRequest,
     options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("UpdateWorkspaceImagePermission", body, options);
-  }
+  ): Promise<EmptyResult>;
+}
+
+type OperationForwarder = (
+  this: WorkspacesClient,
+  body?: JsonObject,
+  options?: RequestOptions
+) => Promise<unknown>;
+
+const forwarders = WorkspacesClient.prototype as unknown as Record<string, OperationForwarder>;
+
+for (const operationId of OPERATION_IDS) {
+  forwarders[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: WorkspacesClient,
+    body?: JsonObject,
+    options?: RequestOptions
+  ): Promise<unknown> {
+    return this.invoke(operationId, body, options);
+  };
 }
 
 /** Creates a client with the given configuration. */
