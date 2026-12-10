@@ -716,6 +716,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff wait in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -761,6 +763,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when the per-attempt timeout (or the caller signal) aborts a request. */
+export class TimeoutError extends Error {
+  readonly timedOut: boolean;
+
+  constructor(message: string, timedOut: boolean) {
+    super(message);
+    this.name = "TimeoutError";
+    this.timedOut = timedOut;
   }
 }
 
@@ -849,6 +862,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -857,8 +871,9 @@ export class OrchidClient {
     this.tokenQueryParam = options.tokenQueryParam;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
+    this.maxRetries = Math.max(0, options.maxRetries ?? 2);
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -920,13 +935,22 @@ export class OrchidClient {
     const url = this.buildUrl(endpoint.path, args.path, args.query);
     const method = endpoint.method;
     const hasBody = args.form !== undefined || args.body !== undefined;
+    const callerSignal = args.options?.signal;
     let lastError: unknown = undefined;
+
+    if (callerSignal?.aborted) {
+      throw new TimeoutError(`Request aborted before start: ${method} ${endpoint.path}`, false);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      args.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -973,15 +997,26 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
+        const aborted = timedOut || callerSignal?.aborted === true;
+        const normalized =
+          aborted && error instanceof Error
+            ? new TimeoutError(
+                timedOut
+                  ? `Request timed out after ${this.timeoutMs}ms: ${method} ${endpoint.path}`
+                  : `Request aborted: ${method} ${endpoint.path}`,
+                timedOut
+              )
+            : error;
+        lastError = normalized;
+        const retryable = !callerSignal?.aborted && attempt < this.maxRetries;
+        if (retryable) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw normalized;
       } finally {
         clearTimeout(timer);
-        args.options?.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -1008,9 +1043,9 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * Math.pow(2, attempt), this.maxDelayMs);
   }
 }
 

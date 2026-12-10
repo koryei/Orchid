@@ -3,6 +3,7 @@ export {
   OPERATIONS_BY_ID,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type CallArgs,
   type ClientOptions,
@@ -17,6 +18,8 @@ export {
 export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools, type McpServer, type McpTextContent, type McpTool, type McpToolResult } from "./mcp";
 
 export { SafeOrchidClient, assertSafeBaseUrl, createSafeClient } from "./safe-client";
+
+export { TokenProvider, createTokenProvider, type TokenProviderOptions, type TokenSet } from "./token-provider";
 
 export {
   MAX_INPUT_DEPTH,
