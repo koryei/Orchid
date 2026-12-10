@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-twilio.com-twilio_intelligence_v2-1.55.0-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Twilio Intelligence API (v2).",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
