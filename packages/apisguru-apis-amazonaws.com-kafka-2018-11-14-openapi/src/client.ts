@@ -34,11 +34,12 @@ export type QueryParams = Record<string, QueryValue>;
 /** Values substituted into the `{name}` placeholders of a path template. */
 export type PathParams = Record<string, string | number | boolean>;
 
-/** Everything a single endpoint call may carry. */
-export interface CallOptions extends RequestOptions {
-  pathParams?: PathParams;
-  query?: QueryParams;
-  body?: unknown;
+/** Query parameters accepted by the paginated list operations. */
+export interface ListQuery {
+  maxResults?: number;
+  nextToken?: string;
+  MaxResults?: string;
+  NextToken?: string;
 }
 
 /** Configuration for {@link KafkaClient}. */
@@ -1008,78 +1009,83 @@ export interface UpdateStorageInput extends JsonObject {
 /** Result of an operation whose response carries no body. */
 export type EmptyResult = JsonObject;
 
-/** Wire definition of one OpenAPI operation. */
-interface OperationDef {
-  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  readonly path: string;
-  readonly body: boolean;
-}
-
+/**
+ * Wire definition of every OpenAPI operation, encoded as
+ * `"<METHOD> <path template>"` so the whole route table stays one compact
+ * literal that drives both {@link SDK_ENDPOINTS} and {@link KafkaClient.call}.
+ */
 const OPERATIONS = {
-  BatchAssociateScramSecret: { method: "POST", path: "/v1/clusters/{clusterArn}/scram-secrets", body: true },
-  BatchDisassociateScramSecret: { method: "PATCH", path: "/v1/clusters/{clusterArn}/scram-secrets", body: true },
-  ListScramSecrets: { method: "GET", path: "/v1/clusters/{clusterArn}/scram-secrets", body: false },
-  CreateCluster: { method: "POST", path: "/v1/clusters", body: true },
-  ListClusters: { method: "GET", path: "/v1/clusters", body: false },
-  CreateClusterV2: { method: "POST", path: "/api/v2/clusters", body: true },
-  ListClustersV2: { method: "GET", path: "/api/v2/clusters", body: false },
-  CreateConfiguration: { method: "POST", path: "/v1/configurations", body: true },
-  ListConfigurations: { method: "GET", path: "/v1/configurations", body: false },
-  CreateVpcConnection: { method: "POST", path: "/v1/vpc-connection", body: true },
-  DeleteCluster: { method: "DELETE", path: "/v1/clusters/{clusterArn}", body: false },
-  DescribeCluster: { method: "GET", path: "/v1/clusters/{clusterArn}", body: false },
-  DeleteClusterPolicy: { method: "DELETE", path: "/v1/clusters/{clusterArn}/policy", body: false },
-  GetClusterPolicy: { method: "GET", path: "/v1/clusters/{clusterArn}/policy", body: false },
-  PutClusterPolicy: { method: "PUT", path: "/v1/clusters/{clusterArn}/policy", body: true },
-  DeleteConfiguration: { method: "DELETE", path: "/v1/configurations/{arn}", body: false },
-  DescribeConfiguration: { method: "GET", path: "/v1/configurations/{arn}", body: false },
-  UpdateConfiguration: { method: "PUT", path: "/v1/configurations/{arn}", body: true },
-  DeleteVpcConnection: { method: "DELETE", path: "/v1/vpc-connection/{arn}", body: false },
-  DescribeVpcConnection: { method: "GET", path: "/v1/vpc-connection/{arn}", body: false },
-  DescribeClusterV2: { method: "GET", path: "/api/v2/clusters/{clusterArn}", body: false },
-  DescribeClusterOperation: { method: "GET", path: "/v1/operations/{clusterOperationArn}", body: false },
-  DescribeClusterOperationV2: { method: "GET", path: "/api/v2/operations/{clusterOperationArn}", body: false },
-  DescribeConfigurationRevision: { method: "GET", path: "/v1/configurations/{arn}/revisions/{revision}", body: false },
-  GetBootstrapBrokers: { method: "GET", path: "/v1/clusters/{clusterArn}/bootstrap-brokers", body: false },
-  GetCompatibleKafkaVersions: { method: "GET", path: "/v1/compatible-kafka-versions", body: false },
-  ListClusterOperations: { method: "GET", path: "/v1/clusters/{clusterArn}/operations", body: false },
-  ListClusterOperationsV2: { method: "GET", path: "/api/v2/clusters/{clusterArn}/operations", body: false },
-  ListConfigurationRevisions: { method: "GET", path: "/v1/configurations/{arn}/revisions", body: false },
-  ListKafkaVersions: { method: "GET", path: "/v1/kafka-versions", body: false },
-  ListNodes: { method: "GET", path: "/v1/clusters/{clusterArn}/nodes", body: false },
-  ListTagsForResource: { method: "GET", path: "/v1/tags/{resourceArn}", body: false },
-  TagResource: { method: "POST", path: "/v1/tags/{resourceArn}", body: true },
-  ListClientVpcConnections: { method: "GET", path: "/v1/clusters/{clusterArn}/client-vpc-connections", body: false },
-  ListVpcConnections: { method: "GET", path: "/v1/vpc-connections", body: false },
-  RejectClientVpcConnection: { method: "PUT", path: "/v1/clusters/{clusterArn}/client-vpc-connection", body: true },
-  RebootBroker: { method: "PUT", path: "/v1/clusters/{clusterArn}/reboot-broker", body: true },
-  UntagResource: { method: "DELETE", path: "/v1/tags/{resourceArn}#tagKeys", body: false },
-  UpdateBrokerCount: { method: "PUT", path: "/v1/clusters/{clusterArn}/nodes/count", body: true },
-  UpdateBrokerType: { method: "PUT", path: "/v1/clusters/{clusterArn}/nodes/type", body: true },
-  UpdateBrokerStorage: { method: "PUT", path: "/v1/clusters/{clusterArn}/nodes/storage", body: true },
-  UpdateConnectivity: { method: "PUT", path: "/v1/clusters/{clusterArn}/connectivity", body: true },
-  UpdateClusterConfiguration: { method: "PUT", path: "/v1/clusters/{clusterArn}/configuration", body: true },
-  UpdateClusterKafkaVersion: { method: "PUT", path: "/v1/clusters/{clusterArn}/version", body: true },
-  UpdateMonitoring: { method: "PUT", path: "/v1/clusters/{clusterArn}/monitoring", body: true },
-  UpdateSecurity: { method: "PATCH", path: "/v1/clusters/{clusterArn}/security", body: true },
-  UpdateStorage: { method: "PUT", path: "/v1/clusters/{clusterArn}/storage", body: true },
-} as const satisfies Record<string, OperationDef>;
+  BatchAssociateScramSecret: "POST /v1/clusters/{clusterArn}/scram-secrets",
+  BatchDisassociateScramSecret: "PATCH /v1/clusters/{clusterArn}/scram-secrets",
+  ListScramSecrets: "GET /v1/clusters/{clusterArn}/scram-secrets",
+  CreateCluster: "POST /v1/clusters",
+  ListClusters: "GET /v1/clusters",
+  CreateClusterV2: "POST /api/v2/clusters",
+  ListClustersV2: "GET /api/v2/clusters",
+  CreateConfiguration: "POST /v1/configurations",
+  ListConfigurations: "GET /v1/configurations",
+  CreateVpcConnection: "POST /v1/vpc-connection",
+  DeleteCluster: "DELETE /v1/clusters/{clusterArn}",
+  DescribeCluster: "GET /v1/clusters/{clusterArn}",
+  DeleteClusterPolicy: "DELETE /v1/clusters/{clusterArn}/policy",
+  GetClusterPolicy: "GET /v1/clusters/{clusterArn}/policy",
+  PutClusterPolicy: "PUT /v1/clusters/{clusterArn}/policy",
+  DeleteConfiguration: "DELETE /v1/configurations/{arn}",
+  DescribeConfiguration: "GET /v1/configurations/{arn}",
+  UpdateConfiguration: "PUT /v1/configurations/{arn}",
+  DeleteVpcConnection: "DELETE /v1/vpc-connection/{arn}",
+  DescribeVpcConnection: "GET /v1/vpc-connection/{arn}",
+  DescribeClusterV2: "GET /api/v2/clusters/{clusterArn}",
+  DescribeClusterOperation: "GET /v1/operations/{clusterOperationArn}",
+  DescribeClusterOperationV2: "GET /api/v2/operations/{clusterOperationArn}",
+  DescribeConfigurationRevision: "GET /v1/configurations/{arn}/revisions/{revision}",
+  GetBootstrapBrokers: "GET /v1/clusters/{clusterArn}/bootstrap-brokers",
+  GetCompatibleKafkaVersions: "GET /v1/compatible-kafka-versions",
+  ListClusterOperations: "GET /v1/clusters/{clusterArn}/operations",
+  ListClusterOperationsV2: "GET /api/v2/clusters/{clusterArn}/operations",
+  ListConfigurationRevisions: "GET /v1/configurations/{arn}/revisions",
+  ListKafkaVersions: "GET /v1/kafka-versions",
+  ListNodes: "GET /v1/clusters/{clusterArn}/nodes",
+  ListTagsForResource: "GET /v1/tags/{resourceArn}",
+  TagResource: "POST /v1/tags/{resourceArn}",
+  ListClientVpcConnections: "GET /v1/clusters/{clusterArn}/client-vpc-connections",
+  ListVpcConnections: "GET /v1/vpc-connections",
+  RejectClientVpcConnection: "PUT /v1/clusters/{clusterArn}/client-vpc-connection",
+  RebootBroker: "PUT /v1/clusters/{clusterArn}/reboot-broker",
+  UntagResource: "DELETE /v1/tags/{resourceArn}#tagKeys",
+  UpdateBrokerCount: "PUT /v1/clusters/{clusterArn}/nodes/count",
+  UpdateBrokerType: "PUT /v1/clusters/{clusterArn}/nodes/type",
+  UpdateBrokerStorage: "PUT /v1/clusters/{clusterArn}/nodes/storage",
+  UpdateConnectivity: "PUT /v1/clusters/{clusterArn}/connectivity",
+  UpdateClusterConfiguration: "PUT /v1/clusters/{clusterArn}/configuration",
+  UpdateClusterKafkaVersion: "PUT /v1/clusters/{clusterArn}/version",
+  UpdateMonitoring: "PUT /v1/clusters/{clusterArn}/monitoring",
+  UpdateSecurity: "PATCH /v1/clusters/{clusterArn}/security",
+  UpdateStorage: "PUT /v1/clusters/{clusterArn}/storage",
+} as const;
 
 /** Identifier of one OpenAPI operation. */
 export type OperationId = keyof typeof OPERATIONS;
+
+/** Splits a compact operation definition into its method and path template. */
+function splitDef(def: string): [string, string] {
+  const at = def.indexOf(" ");
+  return [def.slice(0, at), def.slice(at + 1)];
+}
 
 /** Every operation of the OpenAPI document, in specification order. */
 export const OPERATION_IDS = Object.keys(OPERATIONS) as OperationId[];
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
-  method: OPERATIONS[operationId].method,
-  path: OPERATIONS[operationId].path,
-  operationId,
-}));
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => {
+  const [method, path] = splitDef(OPERATIONS[operationId]);
+  return { method, path, operationId };
+});
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** HTTP status codes worth retrying. */
+const RETRYABLE = [429, 500, 502, 503, 504];
 
+/** Encodes one path segment, refusing traversal values. */
 function encodeSegment(value: string | number | boolean): string {
   const raw = String(value);
   if (raw === "." || raw === "..") {
@@ -1088,8 +1094,9 @@ function encodeSegment(value: string | number | boolean): string {
   return encodeURIComponent(raw);
 }
 
+/** Parses a response body, tolerating empty and non-JSON payloads. */
 function parseBody(text: string): unknown {
-  if (text.trim().length === 0) {
+  if (!text.trim()) {
     return {};
   }
   try {
@@ -1099,36 +1106,25 @@ function parseBody(text: string): unknown {
   }
 }
 
+/** Extracts the API error code from a parsed error body. */
 function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "message" in body) {
-    const message = (body as JsonObject)["message"];
-    if (typeof message === "string" && message.length > 0) {
-      return message;
-    }
-  }
-  return undefined;
+  const message = body !== null && typeof body === "object" ? (body as JsonObject)["message"] : undefined;
+  return typeof message === "string" && message ? message : undefined;
 }
 
+/** Waits for the given number of milliseconds. */
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
+/** Backoff delay of one retry, honouring a server supplied Retry-After. */
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
-
-/** Query parameters accepted by the paginated list operations. */
-export interface ListQuery {
-  maxResults?: number;
-  nextToken?: string;
-  MaxResults?: string;
-  NextToken?: string;
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : baseDelayMs * (attempt + 1);
 }
 
 /**
@@ -1149,9 +1145,8 @@ export class KafkaClient {
   private readonly getAuthHeader: (() => Promise<string | undefined> | string | undefined) | undefined;
 
   constructor(config: KafkaClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://kafka.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.baseUrl = (config.baseUrl ?? `https://kafka.${config.region ?? DEFAULT_REGION}.amazonaws.com`).replace(/\/+$/, "");
+    this.defaultHeaders = { ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -1171,42 +1166,38 @@ export class KafkaClient {
     });
     const hashAt = resolved.indexOf("#");
     const pathname = hashAt < 0 ? resolved : resolved.slice(0, hashAt);
-    const hash = hashAt < 0 ? "" : resolved.slice(hashAt);
-    const base = new URL(this.baseUrl);
-    const url = new URL(`${this.baseUrl}${pathname.startsWith("/") ? pathname : `/${pathname}`}`);
-    if (url.origin !== base.origin) {
-      throw new Error(`Refusing to build a URL for a foreign origin: ${url.origin}`);
+    if (!pathname.startsWith("/") || pathname.startsWith("//")) {
+      throw new Error(`Foreign origin: ${pathname}`);
     }
+    const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined) continue;
       if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+        for (const item of value) search.append(key, String(item));
       } else {
-        url.searchParams.set(key, String(value));
+        search.set(key, String(value));
       }
     }
-    return `${url.origin}${url.pathname}${url.search}${hash}`;
+    const qs = search.toString();
+    return `${this.baseUrl}${pathname}${qs ? `?${qs}` : ""}${hashAt < 0 ? "" : resolved.slice(hashAt)}`;
   }
 
   /** Dispatches one operation by id, retrying transient failures. */
-  async call<T>(operationId: OperationId, options: CallOptions = {}): Promise<T> {
-    const operation: OperationDef = OPERATIONS[operationId];
-    const url = this.buildUrl(operation.path, options.pathParams, options.query);
-    const payload =
-      operation.body && options.body !== undefined ? JSON.stringify(options.body) : undefined;
+  async call<T>(
+    operationId: OperationId,
+    options: RequestOptions = {},
+    pathParams?: PathParams,
+    query?: QueryParams,
+    body?: unknown
+  ): Promise<T> {
+    const [method, path] = splitDef(OPERATIONS[operationId]);
+    const url = this.buildUrl(path, pathParams, query);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      if (external !== undefined) {
-        if (external.aborted) {
-          controller.abort();
-        }
-        external.addEventListener("abort", onAbort);
-      }
+    for (let attempt = 0; ; attempt += 1) {
+      const timeout = AbortSignal.timeout(this.timeoutMs);
+      const signal = external === undefined ? timeout : AbortSignal.any([external, timeout]);
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
@@ -1217,25 +1208,16 @@ export class KafkaClient {
         }
         if (this.getAuthHeader !== undefined) {
           const auth = await this.getAuthHeader();
-          if (auth !== undefined && auth.length > 0) {
+          if (auth) {
             headers.set("Authorization", auth);
           }
         }
-        const response = await this.fetchImpl(url, {
-          method: operation.method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await this.fetchImpl(url, { method, headers, body: payload, signal });
         const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
-        if (
-          external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries
-        ) {
+        if (external?.aborted !== true && RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, this.baseDelayMs, response.headers.get("Retry-After")));
           continue;
         }
@@ -1246,257 +1228,248 @@ export class KafkaClient {
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof KafkaApiError || external?.aborted === true) {
+        if (error instanceof KafkaApiError || external?.aborted === true || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, this.baseDelayMs, null));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+        await sleep(backoffMs(attempt, this.baseDelayMs, null));
       }
     }
-    throw lastError;
   }
 
   /** Associates one or more Scram Secrets with an Amazon MSK cluster. */
-  batchAssociateScramSecret(clusterArn: string, body: BatchAssociateScramSecretInput, options?: RequestOptions): Promise<BatchAssociateScramSecretOutput> {
-    return this.call("BatchAssociateScramSecret", { ...options, pathParams: { clusterArn }, body });
+  batchAssociateScramSecret(clusterArn: string, body: BatchAssociateScramSecretInput, options?: RequestOptions) {
+    return this.call<BatchAssociateScramSecretOutput>("BatchAssociateScramSecret", options, { clusterArn }, undefined, body);
   }
 
   /** Disassociates one or more Scram Secrets from an Amazon MSK cluster. */
-  batchDisassociateScramSecret(clusterArn: string, body: BatchDisassociateScramSecretInput, options?: RequestOptions): Promise<BatchDisassociateScramSecretOutput> {
-    return this.call("BatchDisassociateScramSecret", { ...options, pathParams: { clusterArn }, body });
+  batchDisassociateScramSecret(clusterArn: string, body: BatchDisassociateScramSecretInput, options?: RequestOptions) {
+    return this.call<BatchDisassociateScramSecretOutput>("BatchDisassociateScramSecret", options, { clusterArn }, undefined, body);
   }
 
   /** Returns a list of the Scram Secrets associated with an Amazon MSK cluster. */
-  listScramSecrets(clusterArn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListScramSecretsOutput> {
-    return this.call("ListScramSecrets", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  listScramSecrets(clusterArn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListScramSecretsOutput>("ListScramSecrets", options, { clusterArn }, { ...params });
   }
 
   /** Creates a new MSK cluster. */
-  createCluster(body: CreateClusterInput, options?: RequestOptions): Promise<CreateClusterOutput> {
-    return this.call("CreateCluster", { ...options, body });
+  createCluster(body: CreateClusterInput, options?: RequestOptions) {
+    return this.call<CreateClusterOutput>("CreateCluster", options, undefined, undefined, body);
   }
 
   /** Returns a list of all the MSK clusters in the current Region. */
-  listClusters(params: ListQuery & { clusterNameFilter?: string } = {}, options?: RequestOptions): Promise<ListClustersOutput> {
-    return this.call("ListClusters", { ...options, query: { ...params } });
+  listClusters(params: ListQuery & { clusterNameFilter?: string } = {}, options?: RequestOptions) {
+    return this.call<ListClustersOutput>("ListClusters", options, undefined, { ...params });
   }
 
   /** Creates a new MSK cluster using the v2 API. */
-  createClusterV2(body: CreateClusterV2Input, options?: RequestOptions): Promise<CreateClusterV2Output> {
-    return this.call("CreateClusterV2", { ...options, body });
+  createClusterV2(body: CreateClusterV2Input, options?: RequestOptions) {
+    return this.call<CreateClusterV2Output>("CreateClusterV2", options, undefined, undefined, body);
   }
 
   /** Returns a list of all the MSK clusters in the current Region using the v2 API. */
-  listClustersV2(params: ListQuery & { clusterNameFilter?: string; clusterTypeFilter?: string } = {}, options?: RequestOptions): Promise<ListClustersV2Output> {
-    return this.call("ListClustersV2", { ...options, query: { ...params } });
+  listClustersV2(params: ListQuery & { clusterNameFilter?: string; clusterTypeFilter?: string } = {}, options?: RequestOptions) {
+    return this.call<ListClustersV2Output>("ListClustersV2", options, undefined, { ...params });
   }
 
   /** Creates a new MSK configuration. */
-  createConfiguration(body: CreateConfigurationInput, options?: RequestOptions): Promise<CreateConfigurationOutput> {
-    return this.call("CreateConfiguration", { ...options, body });
+  createConfiguration(body: CreateConfigurationInput, options?: RequestOptions) {
+    return this.call<CreateConfigurationOutput>("CreateConfiguration", options, undefined, undefined, body);
   }
 
   /** Returns a list of all the MSK configurations in this Region. */
-  listConfigurations(params: ListQuery = {}, options?: RequestOptions): Promise<ListConfigurationsOutput> {
-    return this.call("ListConfigurations", { ...options, query: { ...params } });
+  listConfigurations(params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListConfigurationsOutput>("ListConfigurations", options, undefined, { ...params });
   }
 
   /** Creates a new MSK VPC connection. */
-  createVpcConnection(body: CreateVpcConnectionInput, options?: RequestOptions): Promise<CreateVpcConnectionOutput> {
-    return this.call("CreateVpcConnection", { ...options, body });
+  createVpcConnection(body: CreateVpcConnectionInput, options?: RequestOptions) {
+    return this.call<CreateVpcConnectionOutput>("CreateVpcConnection", options, undefined, undefined, body);
   }
 
   /** Deletes the MSK cluster specified by the ARN in the request. */
-  deleteCluster(clusterArn: string, params: { currentVersion?: string } = {}, options?: RequestOptions): Promise<DeleteClusterOutput> {
-    return this.call("DeleteCluster", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  deleteCluster(clusterArn: string, params: { currentVersion?: string } = {}, options?: RequestOptions) {
+    return this.call<DeleteClusterOutput>("DeleteCluster", options, { clusterArn }, { ...params });
   }
 
   /** Returns a description of the MSK cluster whose ARN is specified. */
-  describeCluster(clusterArn: string, options?: RequestOptions): Promise<DescribeClusterOutput> {
-    return this.call("DescribeCluster", { ...options, pathParams: { clusterArn } });
+  describeCluster(clusterArn: string, options?: RequestOptions) {
+    return this.call<DescribeClusterOutput>("DescribeCluster", options, { clusterArn });
   }
 
   /** Deletes the MSK cluster policy specified by the ARN in the request. */
-  deleteClusterPolicy(clusterArn: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DeleteClusterPolicy", { ...options, pathParams: { clusterArn } });
+  deleteClusterPolicy(clusterArn: string, options?: RequestOptions) {
+    return this.call<JsonObject>("DeleteClusterPolicy", options, { clusterArn });
   }
 
   /** Gets the MSK cluster policy specified by the ARN in the request. */
-  getClusterPolicy(clusterArn: string, options?: RequestOptions): Promise<GetClusterPolicyOutput> {
-    return this.call("GetClusterPolicy", { ...options, pathParams: { clusterArn } });
+  getClusterPolicy(clusterArn: string, options?: RequestOptions) {
+    return this.call<GetClusterPolicyOutput>("GetClusterPolicy", options, { clusterArn });
   }
 
   /** Creates or updates the MSK cluster policy specified by the ARN. */
-  putClusterPolicy(clusterArn: string, body: PutClusterPolicyInput, options?: RequestOptions): Promise<PutClusterPolicyOutput> {
-    return this.call("PutClusterPolicy", { ...options, pathParams: { clusterArn }, body });
+  putClusterPolicy(clusterArn: string, body: PutClusterPolicyInput, options?: RequestOptions) {
+    return this.call<PutClusterPolicyOutput>("PutClusterPolicy", options, { clusterArn }, undefined, body);
   }
 
   /** Deletes an MSK configuration. */
-  deleteConfiguration(arn: string, options?: RequestOptions): Promise<DeleteConfigurationOutput> {
-    return this.call("DeleteConfiguration", { ...options, pathParams: { arn } });
+  deleteConfiguration(arn: string, options?: RequestOptions) {
+    return this.call<DeleteConfigurationOutput>("DeleteConfiguration", options, { arn });
   }
 
   /** Returns a description of this MSK configuration. */
-  describeConfiguration(arn: string, options?: RequestOptions): Promise<DescribeConfigurationOutput> {
-    return this.call("DescribeConfiguration", { ...options, pathParams: { arn } });
+  describeConfiguration(arn: string, options?: RequestOptions) {
+    return this.call<DescribeConfigurationOutput>("DescribeConfiguration", options, { arn });
   }
 
   /** Updates an MSK configuration. */
-  updateConfiguration(arn: string, body: UpdateConfigurationInput, options?: RequestOptions): Promise<UpdateConfigurationOutput> {
-    return this.call("UpdateConfiguration", { ...options, pathParams: { arn }, body });
+  updateConfiguration(arn: string, body: UpdateConfigurationInput, options?: RequestOptions) {
+    return this.call<UpdateConfigurationOutput>("UpdateConfiguration", options, { arn }, undefined, body);
   }
 
   /** Deletes an MSK VPC connection. */
-  deleteVpcConnection(arn: string, options?: RequestOptions): Promise<DeleteVpcConnectionOutput> {
-    return this.call("DeleteVpcConnection", { ...options, pathParams: { arn } });
+  deleteVpcConnection(arn: string, options?: RequestOptions) {
+    return this.call<DeleteVpcConnectionOutput>("DeleteVpcConnection", options, { arn });
   }
 
   /** Returns a description of this MSK VPC connection. */
-  describeVpcConnection(arn: string, options?: RequestOptions): Promise<DescribeVpcConnectionOutput> {
-    return this.call("DescribeVpcConnection", { ...options, pathParams: { arn } });
+  describeVpcConnection(arn: string, options?: RequestOptions) {
+    return this.call<DescribeVpcConnectionOutput>("DescribeVpcConnection", options, { arn });
   }
 
   /** Returns a description of the MSK cluster using the v2 API. */
-  describeClusterV2(clusterArn: string, options?: RequestOptions): Promise<DescribeClusterV2Output> {
-    return this.call("DescribeClusterV2", { ...options, pathParams: { clusterArn } });
+  describeClusterV2(clusterArn: string, options?: RequestOptions) {
+    return this.call<DescribeClusterV2Output>("DescribeClusterV2", options, { clusterArn });
   }
 
   /** Returns a description of the cluster operation specified by the ARN. */
-  describeClusterOperation(clusterOperationArn: string, options?: RequestOptions): Promise<DescribeClusterOperationOutput> {
-    return this.call("DescribeClusterOperation", { ...options, pathParams: { clusterOperationArn } });
+  describeClusterOperation(clusterOperationArn: string, options?: RequestOptions) {
+    return this.call<DescribeClusterOperationOutput>("DescribeClusterOperation", options, { clusterOperationArn });
   }
 
   /** Returns a description of the cluster operation using the v2 API. */
-  describeClusterOperationV2(clusterOperationArn: string, options?: RequestOptions): Promise<DescribeClusterOperationV2Output> {
-    return this.call("DescribeClusterOperationV2", { ...options, pathParams: { clusterOperationArn } });
+  describeClusterOperationV2(clusterOperationArn: string, options?: RequestOptions) {
+    return this.call<DescribeClusterOperationV2Output>("DescribeClusterOperationV2", options, { clusterOperationArn });
   }
 
   /** Returns a description of this revision of the configuration. */
-  describeConfigurationRevision(arn: string, revision: number, options?: RequestOptions): Promise<DescribeConfigurationRevisionOutput> {
-    return this.call("DescribeConfigurationRevision", { ...options, pathParams: { arn, revision } });
+  describeConfigurationRevision(arn: string, revision: number, options?: RequestOptions) {
+    return this.call<DescribeConfigurationRevisionOutput>("DescribeConfigurationRevision", options, { arn, revision });
   }
 
   /** A list of brokers that a client application can use to bootstrap. */
-  getBootstrapBrokers(clusterArn: string, options?: RequestOptions): Promise<GetBootstrapBrokersOutput> {
-    return this.call("GetBootstrapBrokers", { ...options, pathParams: { clusterArn } });
+  getBootstrapBrokers(clusterArn: string, options?: RequestOptions) {
+    return this.call<GetBootstrapBrokersOutput>("GetBootstrapBrokers", options, { clusterArn });
   }
 
   /** Gets the Apache Kafka versions to which you can update the MSK cluster. */
-  getCompatibleKafkaVersions(params: { clusterArn?: string } = {}, options?: RequestOptions): Promise<GetCompatibleKafkaVersionsOutput> {
-    return this.call("GetCompatibleKafkaVersions", { ...options, query: { ...params } });
+  getCompatibleKafkaVersions(params: { clusterArn?: string } = {}, options?: RequestOptions) {
+    return this.call<GetCompatibleKafkaVersionsOutput>("GetCompatibleKafkaVersions", options, undefined, { ...params });
   }
 
   /** Returns all the operations performed on the specified MSK cluster. */
-  listClusterOperations(clusterArn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListClusterOperationsOutput> {
-    return this.call("ListClusterOperations", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  listClusterOperations(clusterArn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListClusterOperationsOutput>("ListClusterOperations", options, { clusterArn }, { ...params });
   }
 
   /** Returns all the operations performed on the specified MSK cluster (v2 API). */
-  listClusterOperationsV2(clusterArn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListClusterOperationsV2Output> {
-    return this.call("ListClusterOperationsV2", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  listClusterOperationsV2(clusterArn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListClusterOperationsV2Output>("ListClusterOperationsV2", options, { clusterArn }, { ...params });
   }
 
   /** Returns all revisions of the specified MSK configuration. */
-  listConfigurationRevisions(arn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListConfigurationRevisionsOutput> {
-    return this.call("ListConfigurationRevisions", { ...options, pathParams: { arn }, query: { ...params } });
+  listConfigurationRevisions(arn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListConfigurationRevisionsOutput>("ListConfigurationRevisions", options, { arn }, { ...params });
   }
 
   /** Returns a list of Apache Kafka versions. */
-  listKafkaVersions(params: ListQuery = {}, options?: RequestOptions): Promise<ListKafkaVersionsOutput> {
-    return this.call("ListKafkaVersions", { ...options, query: { ...params } });
+  listKafkaVersions(params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListKafkaVersionsOutput>("ListKafkaVersions", options, undefined, { ...params });
   }
 
   /** Returns a list of the broker nodes in the cluster. */
-  listNodes(clusterArn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListNodesOutput> {
-    return this.call("ListNodes", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  listNodes(clusterArn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListNodesOutput>("ListNodes", options, { clusterArn }, { ...params });
   }
 
   /** Returns a list of the tags associated with the specified resource. */
-  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<ListTagsForResourceOutput> {
-    return this.call("ListTagsForResource", { ...options, pathParams: { resourceArn } });
+  listTagsForResource(resourceArn: string, options?: RequestOptions) {
+    return this.call<ListTagsForResourceOutput>("ListTagsForResource", options, { resourceArn });
   }
 
   /** Adds tags to the specified MSK resource. */
-  tagResource(resourceArn: string, body: TagResourceInput, options?: RequestOptions): Promise<EmptyResult> {
-    return this.call("TagResource", { ...options, pathParams: { resourceArn }, body });
+  tagResource(resourceArn: string, body: TagResourceInput, options?: RequestOptions) {
+    return this.call<EmptyResult>("TagResource", options, { resourceArn }, undefined, body);
   }
 
   /** Returns a list of all the VPC connections in this Region. */
-  listClientVpcConnections(clusterArn: string, params: ListQuery = {}, options?: RequestOptions): Promise<ListClientVpcConnectionsOutput> {
-    return this.call("ListClientVpcConnections", { ...options, pathParams: { clusterArn }, query: { ...params } });
+  listClientVpcConnections(clusterArn: string, params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListClientVpcConnectionsOutput>("ListClientVpcConnections", options, { clusterArn }, { ...params });
   }
 
   /** Returns a list of all the VPC connections in this Region. */
-  listVpcConnections(params: ListQuery = {}, options?: RequestOptions): Promise<ListVpcConnectionsOutput> {
-    return this.call("ListVpcConnections", { ...options, query: { ...params } });
+  listVpcConnections(params: ListQuery = {}, options?: RequestOptions) {
+    return this.call<ListVpcConnectionsOutput>("ListVpcConnections", options, undefined, { ...params });
   }
 
   /** Rejects a client VPC connection and returns an empty response. */
-  rejectClientVpcConnection(clusterArn: string, body: RejectClientVpcConnectionInput, options?: RequestOptions): Promise<EmptyResult> {
-    return this.call("RejectClientVpcConnection", { ...options, pathParams: { clusterArn }, body });
+  rejectClientVpcConnection(clusterArn: string, body: RejectClientVpcConnectionInput, options?: RequestOptions) {
+    return this.call<EmptyResult>("RejectClientVpcConnection", options, { clusterArn }, undefined, body);
   }
 
   /** Reboots one broker at a time. */
-  rebootBroker(clusterArn: string, body: RebootBrokerInput, options?: RequestOptions): Promise<RebootBrokerOutput> {
-    return this.call("RebootBroker", { ...options, pathParams: { clusterArn }, body });
+  rebootBroker(clusterArn: string, body: RebootBrokerInput, options?: RequestOptions) {
+    return this.call<RebootBrokerOutput>("RebootBroker", options, { clusterArn }, undefined, body);
   }
 
   /** Removes the tags associated with the keys provided in the query. */
-  untagResource(resourceArn: string, tagKeys: string[] | string, options?: RequestOptions): Promise<EmptyResult> {
+  untagResource(resourceArn: string, tagKeys: string[] | string, options?: RequestOptions) {
     const keys = Array.isArray(tagKeys) ? tagKeys : [tagKeys];
-    return this.call("UntagResource", { ...options, pathParams: { resourceArn }, query: { tagKeys: keys } });
+    return this.call<EmptyResult>("UntagResource", options, { resourceArn }, { tagKeys: keys });
   }
 
   /** Updates the number of broker nodes in the cluster. */
-  updateBrokerCount(clusterArn: string, body: UpdateBrokerCountInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateBrokerCount", { ...options, pathParams: { clusterArn }, body });
+  updateBrokerCount(clusterArn: string, body: UpdateBrokerCountInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateBrokerCount", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the EC2 instance type of the brokers. */
-  updateBrokerType(clusterArn: string, body: UpdateBrokerTypeInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateBrokerType", { ...options, pathParams: { clusterArn }, body });
+  updateBrokerType(clusterArn: string, body: UpdateBrokerTypeInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateBrokerType", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the EBS storage associated with MSK brokers. */
-  updateBrokerStorage(clusterArn: string, body: UpdateBrokerStorageInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateBrokerStorage", { ...options, pathParams: { clusterArn }, body });
+  updateBrokerStorage(clusterArn: string, body: UpdateBrokerStorageInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateBrokerStorage", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the cluster's connectivity configuration. */
-  updateConnectivity(clusterArn: string, body: UpdateConnectivityInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateConnectivity", { ...options, pathParams: { clusterArn }, body });
+  updateConnectivity(clusterArn: string, body: UpdateConnectivityInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateConnectivity", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the cluster with the configuration specified in the request body. */
-  updateClusterConfiguration(clusterArn: string, body: UpdateClusterConfigurationInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateClusterConfiguration", { ...options, pathParams: { clusterArn }, body });
+  updateClusterConfiguration(clusterArn: string, body: UpdateClusterConfigurationInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateClusterConfiguration", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the Apache Kafka version for the cluster. */
-  updateClusterKafkaVersion(clusterArn: string, body: UpdateClusterKafkaVersionInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateClusterKafkaVersion", { ...options, pathParams: { clusterArn }, body });
+  updateClusterKafkaVersion(clusterArn: string, body: UpdateClusterKafkaVersionInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateClusterKafkaVersion", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the monitoring settings for the cluster. */
-  updateMonitoring(clusterArn: string, body: UpdateMonitoringInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateMonitoring", { ...options, pathParams: { clusterArn }, body });
+  updateMonitoring(clusterArn: string, body: UpdateMonitoringInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateMonitoring", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the security settings for the cluster. */
-  updateSecurity(clusterArn: string, body: UpdateSecurityInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateSecurity", { ...options, pathParams: { clusterArn }, body });
+  updateSecurity(clusterArn: string, body: UpdateSecurityInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateSecurity", options, { clusterArn }, undefined, body);
   }
 
   /** Updates the cluster broker volume size or storage mode. */
-  updateStorage(clusterArn: string, body: UpdateStorageInput, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateStorage", { ...options, pathParams: { clusterArn }, body });
+  updateStorage(clusterArn: string, body: UpdateStorageInput, options?: RequestOptions) {
+    return this.call<JsonObject>("UpdateStorage", options, { clusterArn }, undefined, body);
   }
 }
 
