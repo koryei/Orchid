@@ -186,3 +186,117 @@ export async function requestJson<T>(
   }
   throw lastErr;
 }
+
+/** Options accepted by every generated SDK operation method. */
+export interface OperationRequestOptions {
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+/**
+ * Maps an operation-id union to camel-cased SDK methods, so a package only
+ * declares its operation ids instead of hand-writing one method per endpoint.
+ */
+export type OperationMethods<Ops extends string> = {
+  [K in Ops as Uncapitalize<K>]: (
+    input?: Record<string, unknown>,
+    options?: OperationRequestOptions
+  ) => Promise<Record<string, unknown>>;
+};
+
+/** Statuses worth retrying: throttling plus transient server failures. */
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+
+/** True when an HTTP status should be retried with backoff. */
+export function isRetryableStatus(status: number): boolean {
+  return RETRYABLE_STATUS.has(status);
+}
+
+/** Promise-based delay used between retry attempts. */
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Delay before the next attempt, honouring a bounded `Retry-After` header. */
+export function backoffDelay(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 2000);
+  }
+  return baseDelayMs * (attempt + 1);
+}
+
+/** Parses a JSON body, falling back to the raw text for non-JSON payloads. */
+export function parseJsonOrText(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
+ * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ */
+export function resolveSameOrigin(baseUrl: string, path: string): string {
+  const base = new URL(baseUrl);
+  const relative = path.startsWith("/") ? path : `/${path}`;
+  if (relative.startsWith("//") || relative.includes("\\")) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  const url = new URL(`${base.origin}${relative}`);
+  if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  return url.toString();
+}
+
+/**
+ * Expands `{name}` placeholders with URL-encoded values, rejecting values that
+ * would smuggle a path separator or traversal sequence.
+ */
+export function expandPath(template: string, params: Record<string, string | number>): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, name: string) => {
+    const value = params[name];
+    if (value === undefined) {
+      throw new Error(`Missing path parameter: ${name}`);
+    }
+    const raw = String(value);
+    if (raw.length === 0 || raw === "." || raw === "..") {
+      throw new Error(`Invalid path parameter: ${name}`);
+    }
+    return encodeURIComponent(raw);
+  });
+}
+
+/**
+ * Appends query parameters to `path`, preserving any fragment. `undefined`
+ * and empty values are dropped.
+ */
+export function appendQuery(
+  path: string,
+  params: Record<string, string | number | boolean | undefined>
+): string {
+  const entries: Array<[string, string]> = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === "") {
+      continue;
+    }
+    entries.push([key, String(value)]);
+  }
+  if (entries.length === 0) {
+    return path;
+  }
+  const qs = new URLSearchParams(entries).toString();
+  const hashAt = path.indexOf("#");
+  const head = hashAt < 0 ? path : path.slice(0, hashAt);
+  const tail = hashAt < 0 ? "" : path.slice(hashAt);
+  const sep = head.includes("?") ? "&" : "?";
+  return `${head}${sep}${qs}${tail}`;
+}
