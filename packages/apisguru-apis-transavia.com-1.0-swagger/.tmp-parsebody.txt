@@ -1,0 +1,7 @@
+Notes on this package
+=====================
+
+Package: apisguru-apis-transavia.com-1.0-swagger
+API: Transavia Airports API v2
+SDK: src/client.ts (zero runtime dependencies, Web Standards only)
+MCP: src/mcp.ts (strict Zod input schemas, one tool per OpenAPI operation)
