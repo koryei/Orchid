@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type DataContainer,
+  type DataStatus,
+  type EndpointSpec,
+  type ErrorDetail,
+  type FetchLike,
+  type GetOnboardingStatusParams,
+  type OnboardingStatus,
+  type ProxyResource,
+  type QueryValue,
+  type RequestOptions,
+  type ResponseWithError,
+  type VMInsightsOnboardingStatus,
+  type VMInsightsOnboardingStatusProperties,
+  type WorkspaceInfo,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
