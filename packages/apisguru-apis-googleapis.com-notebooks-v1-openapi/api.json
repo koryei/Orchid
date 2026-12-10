@@ -1,0 +1,9 @@
+{
+  "name": "Notebooks API",
+  "provider": "googleapis.com",
+  "version": "v1",
+  "baseUrl": "https://notebooks.googleapis.com",
+  "endpoints": 41,
+  "sdk": "src/client.ts",
+  "mcp": "src/mcp.ts"
+}
