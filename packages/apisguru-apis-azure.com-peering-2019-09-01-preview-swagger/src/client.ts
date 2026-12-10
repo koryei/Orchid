@@ -26,135 +26,50 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the PeeringManagementClient OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Peering/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/CheckServiceProviderAvailability",
-    operationId: "CheckServiceProviderAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/legacyPeerings",
-    operationId: "LegacyPeerings_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns",
-    operationId: "PeerAsns_ListBySubscription",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-    operationId: "PeerAsns_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-    operationId: "PeerAsns_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-    operationId: "PeerAsns_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringLocations",
-    operationId: "PeeringLocations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceLocations",
-    operationId: "PeeringServiceLocations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceProviders",
-    operationId: "PeeringServiceProviders_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServices",
-    operationId: "PeeringServices_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerings",
-    operationId: "Peerings_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices",
-    operationId: "PeeringServices_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-    operationId: "PeeringServices_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-    operationId: "PeeringServices_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-    operationId: "PeeringServices_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-    operationId: "PeeringServices_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes",
-    operationId: "Prefixes_ListByPeeringService",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-    operationId: "Prefixes_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-    operationId: "Prefixes_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-    operationId: "Prefixes_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings",
-    operationId: "Peerings_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-    operationId: "Peerings_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-    operationId: "Peerings_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-    operationId: "Peerings_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-    operationId: "Peerings_CreateOrUpdate",
-  },
+const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
+const MGMT = `${SUBSCRIPTION}/providers/Microsoft.Peering`;
+const RES = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering`;
+const OPERATIONS = "/providers/Microsoft.Peering/operations";
+const PEER_ASN = `${MGMT}/peerAsns/{peerAsnName}`;
+const SERVICE = `${RES}/peeringServices/{peeringServiceName}`;
+const PREFIX = `${SERVICE}/prefixes/{prefixName}`;
+const PEERING = `${RES}/peerings/{peeringName}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", OPERATIONS, "Operations_List"],
+  ["POST", `${MGMT}/CheckServiceProviderAvailability`, "CheckServiceProviderAvailability"],
+  ["GET", `${MGMT}/legacyPeerings`, "LegacyPeerings_List"],
+  ["GET", `${MGMT}/peerAsns`, "PeerAsns_ListBySubscription"],
+  ["DELETE", PEER_ASN, "PeerAsns_Delete"],
+  ["GET", PEER_ASN, "PeerAsns_Get"],
+  ["PUT", PEER_ASN, "PeerAsns_CreateOrUpdate"],
+  ["GET", `${MGMT}/peeringLocations`, "PeeringLocations_List"],
+  ["GET", `${MGMT}/peeringServiceLocations`, "PeeringServiceLocations_List"],
+  ["GET", `${MGMT}/peeringServiceProviders`, "PeeringServiceProviders_List"],
+  ["GET", `${MGMT}/peeringServices`, "PeeringServices_ListBySubscription"],
+  ["GET", `${MGMT}/peerings`, "Peerings_ListBySubscription"],
+  ["GET", `${RES}/peeringServices`, "PeeringServices_ListByResourceGroup"],
+  ["DELETE", SERVICE, "PeeringServices_Delete"],
+  ["GET", SERVICE, "PeeringServices_Get"],
+  ["PATCH", SERVICE, "PeeringServices_Update"],
+  ["PUT", SERVICE, "PeeringServices_CreateOrUpdate"],
+  ["GET", `${SERVICE}/prefixes`, "Prefixes_ListByPeeringService"],
+  ["DELETE", PREFIX, "Prefixes_Delete"],
+  ["GET", PREFIX, "Prefixes_Get"],
+  ["PUT", PREFIX, "Prefixes_CreateOrUpdate"],
+  ["GET", `${RES}/peerings`, "Peerings_ListByResourceGroup"],
+  ["DELETE", PEERING, "Peerings_Delete"],
+  ["GET", PEERING, "Peerings_Get"],
+  ["PATCH", PEERING, "Peerings_Update"],
+  ["PUT", PEERING, "Peerings_CreateOrUpdate"],
 ];
+
+/** 100% of the operations defined in the PeeringManagementClient OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -505,25 +420,8 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-09-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_RETRY_AFTER_MS = 2_000;
-
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
-
-/** Path parameters of a single operation. */
-type PathParams = Readonly<Record<string, string>>;
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -531,17 +429,17 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function fillPath(template: string, params: PathParams): string {
-  return template
-    .replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-      const key = rawKey.trim();
-      const value = params[key];
-      if (value === undefined) {
-        throw new Error(`Missing path parameter: ${key}`);
-      }
-      return assertSafePathParam(key, value);
-    })
-    .replace(/\/{2,}/g, "/");
+function fillPath(template: string, params: readonly string[]): string {
+  let index = 0;
+  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
+    const key = rawKey.trim();
+    const value = params[index];
+    index += 1;
+    if (value === undefined) {
+      throw new Error(`Missing path parameter: ${key}`);
+    }
+    return assertSafePathParam(key, value);
+  });
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -571,36 +469,25 @@ function parseBody(text: string, ok: boolean): unknown {
 export class PeeringClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly config: ClientOptions;
 
   constructor(options: ClientOptions = {}) {
+    this.config = options;
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    for (const [name, value] of Object.entries(this.headers)) {
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
       assertSafeHeaderName(name);
       sanitizeHeaderValue(name, value);
     }
-    if (this.token !== undefined) {
-      sanitizeHeaderValue("Authorization", this.token);
+    if (options.token !== undefined) {
+      sanitizeHeaderValue("Authorization", options.token);
     }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     assertSameOrigin(base, url);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -611,259 +498,175 @@ export class PeeringClient {
   }
 
   /** `GET /providers/Microsoft.Peering/operations` - list every peering REST operation. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", "/providers/Microsoft.Peering/operations", {
-      signal: options.signal,
-    });
+  listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
+    return this.call("GET", OPERATIONS, [], options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Peering/CheckServiceProviderAvailability`. */
-  async checkServiceProviderAvailability(
+  checkServiceProviderAvailability(
     subscriptionId: string,
     body: CheckServiceProviderAvailabilityInput,
     options: RequestOptions = {}
   ): Promise<ServiceProviderAvailability> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/CheckServiceProviderAvailability",
-      { subscriptionId }
-    );
-    return this.send<ServiceProviderAvailability>("POST", path, { body, signal: options.signal });
+    return this.call("POST", `${MGMT}/CheckServiceProviderAvailability`, [subscriptionId], options, undefined, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/legacyPeerings`. */
-  async listLegacyPeerings(
+  listLegacyPeerings(
     subscriptionId: string,
     params: { peeringLocation: string; kind: string },
     options: RequestOptions = {}
   ): Promise<PeeringListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Peering/legacyPeerings", {
-      subscriptionId,
-    });
-    return this.send<PeeringListResult>("GET", path, {
-      query: { peeringLocation: params.peeringLocation, kind: params.kind },
-      signal: options.signal,
-    });
+    return this.call("GET", `${MGMT}/legacyPeerings`, [subscriptionId], options, params);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns`. */
-  async listPeerAsnsBySubscription(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<PeerAsnListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns", {
-      subscriptionId,
-    });
-    return this.send<PeerAsnListResult>("GET", path, { signal: options.signal });
+  listPeerAsnsBySubscription(subscriptionId: string, options: RequestOptions = {}): Promise<PeerAsnListResult> {
+    return this.call("GET", `${MGMT}/peerAsns`, [subscriptionId], options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}`. */
-  async deletePeerAsn(
-    subscriptionId: string,
-    peerAsnName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-      { subscriptionId, peerAsnName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+  deletePeerAsn(subscriptionId: string, peerAsnName: string, options: RequestOptions = {}): Promise<void> {
+    return this.callVoid("DELETE", PEER_ASN, [subscriptionId, peerAsnName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}`. */
-  async getPeerAsn(
-    subscriptionId: string,
-    peerAsnName: string,
-    options: RequestOptions = {}
-  ): Promise<PeerAsn> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-      { subscriptionId, peerAsnName }
-    );
-    return this.send<PeerAsn>("GET", path, { signal: options.signal });
+  getPeerAsn(subscriptionId: string, peerAsnName: string, options: RequestOptions = {}): Promise<PeerAsn> {
+    return this.call("GET", PEER_ASN, [subscriptionId, peerAsnName], options);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}`. */
-  async createOrUpdatePeerAsn(
+  createOrUpdatePeerAsn(
     subscriptionId: string,
     peerAsnName: string,
     body: PeerAsn,
     options: RequestOptions = {}
   ): Promise<PeerAsn> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerAsns/{peerAsnName}",
-      { subscriptionId, peerAsnName }
-    );
-    return this.send<PeerAsn>("PUT", path, { body, signal: options.signal });
+    return this.call("PUT", PEER_ASN, [subscriptionId, peerAsnName], options, undefined, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringLocations`. */
-  async listPeeringLocations(
+  listPeeringLocations(
     subscriptionId: string,
     params: { kind: string; directPeeringType?: string },
     options: RequestOptions = {}
   ): Promise<PeeringLocationListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringLocations", {
-      subscriptionId,
-    });
-    return this.send<PeeringLocationListResult>("GET", path, {
-      query: { kind: params.kind, directPeeringType: params.directPeeringType },
-      signal: options.signal,
-    });
+    return this.call("GET", `${MGMT}/peeringLocations`, [subscriptionId], options, params);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceLocations`. */
-  async listPeeringServiceLocations(
+  listPeeringServiceLocations(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<PeeringServiceLocationListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceLocations",
-      { subscriptionId }
-    );
-    return this.send<PeeringServiceLocationListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${MGMT}/peeringServiceLocations`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceProviders`. */
-  async listPeeringServiceProviders(
+  listPeeringServiceProviders(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<PeeringServiceProviderListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServiceProviders",
-      { subscriptionId }
-    );
-    return this.send<PeeringServiceProviderListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${MGMT}/peeringServiceProviders`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServices`. */
-  async listPeeringServicesBySubscription(
+  listPeeringServicesBySubscription(
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<PeeringServiceListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peeringServices",
-      { subscriptionId }
-    );
-    return this.send<PeeringServiceListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${MGMT}/peeringServices`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerings`. */
-  async listPeeringsBySubscription(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<PeeringListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Peering/peerings", {
-      subscriptionId,
-    });
-    return this.send<PeeringListResult>("GET", path, { signal: options.signal });
+  listPeeringsBySubscription(subscriptionId: string, options: RequestOptions = {}): Promise<PeeringListResult> {
+    return this.call("GET", `${MGMT}/peerings`, [subscriptionId], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices`. */
-  async listPeeringServicesByResourceGroup(
+  listPeeringServicesByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<PeeringServiceListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<PeeringServiceListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${RES}/peeringServices`, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}`. */
-  async deletePeeringService(
+  deletePeeringService(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-      { subscriptionId, resourceGroupName, peeringServiceName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.callVoid("DELETE", SERVICE, [subscriptionId, resourceGroupName, peeringServiceName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}`. */
-  async getPeeringService(
+  getPeeringService(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     options: RequestOptions = {}
   ): Promise<PeeringService> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-      { subscriptionId, resourceGroupName, peeringServiceName }
-    );
-    return this.send<PeeringService>("GET", path, { signal: options.signal });
+    return this.call("GET", SERVICE, [subscriptionId, resourceGroupName, peeringServiceName], options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}`. */
-  async updatePeeringService(
+  updatePeeringService(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     body: ResourceTags,
     options: RequestOptions = {}
   ): Promise<PeeringService> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-      { subscriptionId, resourceGroupName, peeringServiceName }
+    return this.call(
+      "PATCH",
+      SERVICE,
+      [subscriptionId, resourceGroupName, peeringServiceName],
+      options,
+      undefined,
+      body
     );
-    return this.send<PeeringService>("PATCH", path, { body, signal: options.signal });
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}`. */
-  async createOrUpdatePeeringService(
+  createOrUpdatePeeringService(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     body: PeeringService,
     options: RequestOptions = {}
   ): Promise<PeeringService> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}",
-      { subscriptionId, resourceGroupName, peeringServiceName }
-    );
-    return this.send<PeeringService>("PUT", path, { body, signal: options.signal });
+    return this.call("PUT", SERVICE, [subscriptionId, resourceGroupName, peeringServiceName], options, undefined, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes`. */
-  async listPrefixesByPeeringService(
+  listPrefixesByPeeringService(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     params: { "$expand"?: string } = {},
     options: RequestOptions = {}
   ): Promise<PeeringServicePrefixListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes",
-      { subscriptionId, resourceGroupName, peeringServiceName }
-    );
-    return this.send<PeeringServicePrefixListResult>("GET", path, {
-      query: { "$expand": params["$expand"] },
-      signal: options.signal,
+    return this.call("GET", `${SERVICE}/prefixes`, [subscriptionId, resourceGroupName, peeringServiceName], options, {
+      "$expand": params["$expand"],
     });
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}`. */
-  async deletePrefix(
+  deletePrefix(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
     prefixName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-      { subscriptionId, resourceGroupName, peeringServiceName, prefixName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.callVoid("DELETE", PREFIX, [subscriptionId, resourceGroupName, peeringServiceName, prefixName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}`. */
-  async getPrefix(
+  getPrefix(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
@@ -871,18 +674,17 @@ export class PeeringClient {
     params: { "$expand"?: string } = {},
     options: RequestOptions = {}
   ): Promise<PeeringServicePrefix> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-      { subscriptionId, resourceGroupName, peeringServiceName, prefixName }
+    return this.call(
+      "GET",
+      PREFIX,
+      [subscriptionId, resourceGroupName, peeringServiceName, prefixName],
+      options,
+      { "$expand": params["$expand"] }
     );
-    return this.send<PeeringServicePrefix>("GET", path, {
-      query: { "$expand": params["$expand"] },
-      signal: options.signal,
-    });
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}`. */
-  async createOrUpdatePrefix(
+  createOrUpdatePrefix(
     subscriptionId: string,
     resourceGroupName: string,
     peeringServiceName: string,
@@ -890,113 +692,115 @@ export class PeeringClient {
     body: PeeringServicePrefix,
     options: RequestOptions = {}
   ): Promise<PeeringServicePrefix> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peeringServices/{peeringServiceName}/prefixes/{prefixName}",
-      { subscriptionId, resourceGroupName, peeringServiceName, prefixName }
+    return this.call(
+      "PUT",
+      PREFIX,
+      [subscriptionId, resourceGroupName, peeringServiceName, prefixName],
+      options,
+      undefined,
+      body
     );
-    return this.send<PeeringServicePrefix>("PUT", path, { body, signal: options.signal });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings`. */
-  async listPeeringsByResourceGroup(
+  listPeeringsByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<PeeringListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings",
-      { subscriptionId, resourceGroupName }
-    );
-    return this.send<PeeringListResult>("GET", path, { signal: options.signal });
+    return this.call("GET", `${RES}/peerings`, [subscriptionId, resourceGroupName], options);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}`. */
-  async deletePeering(
+  deletePeering(
     subscriptionId: string,
     resourceGroupName: string,
     peeringName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-      { subscriptionId, resourceGroupName, peeringName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    return this.callVoid("DELETE", PEERING, [subscriptionId, resourceGroupName, peeringName], options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}`. */
-  async getPeering(
+  getPeering(
     subscriptionId: string,
     resourceGroupName: string,
     peeringName: string,
     options: RequestOptions = {}
   ): Promise<Peering> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-      { subscriptionId, resourceGroupName, peeringName }
-    );
-    return this.send<Peering>("GET", path, { signal: options.signal });
+    return this.call("GET", PEERING, [subscriptionId, resourceGroupName, peeringName], options);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}`. */
-  async updatePeering(
+  updatePeering(
     subscriptionId: string,
     resourceGroupName: string,
     peeringName: string,
     body: ResourceTags,
     options: RequestOptions = {}
   ): Promise<Peering> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-      { subscriptionId, resourceGroupName, peeringName }
-    );
-    return this.send<Peering>("PATCH", path, { body, signal: options.signal });
+    return this.call("PATCH", PEERING, [subscriptionId, resourceGroupName, peeringName], options, undefined, body);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}`. */
-  async createOrUpdatePeering(
+  createOrUpdatePeering(
     subscriptionId: string,
     resourceGroupName: string,
     peeringName: string,
     body: Peering,
     options: RequestOptions = {}
   ): Promise<Peering> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Peering/peerings/{peeringName}",
-      { subscriptionId, resourceGroupName, peeringName }
-    );
-    return this.send<Peering>("PUT", path, { body, signal: options.signal });
+    return this.call("PUT", PEERING, [subscriptionId, resourceGroupName, peeringName], options, undefined, body);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
+  private async callVoid(
+    method: string,
+    template: string,
+    params: readonly string[],
+    options: RequestOptions
+  ): Promise<void> {
+    await this.call(method, template, params, options);
   }
 
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : serializeRequestBody(options.body);
-    let lastError: unknown = null;
+  private async call<T>(
+    method: string,
+    template: string,
+    params: readonly string[],
+    options: RequestOptions,
+    query?: Record<string, QueryValue>,
+    body?: unknown
+  ): Promise<T> {
+    const path = fillPath(template, params);
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const bodyText = body === undefined ? undefined : serializeRequestBody(body);
+    const {
+      token,
+      headers: extra,
+      fetch: fetchImpl = globalThis.fetch,
+      maxRetries = 2,
+      baseDelayMs = 50,
+      timeoutMs = 15000,
+    } = this.config;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(extra ?? {})) {
           headers.set(key, sanitizeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue("Authorization", this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue("Authorization", token)}`);
         }
 
-        const response = await this.fetchFn(url, {
+        const response = await fetchImpl(url, {
           method,
           headers,
           body: bodyText,
@@ -1006,51 +810,30 @@ export class PeeringClient {
         if (text.length > MAX_RESPONSE_BODY_BYTES) {
           throw new ApiError("Response body too large", response.status, undefined);
         }
-        const parsed = parseBody(text, response.ok);
-
+        const data = parseBody(text, response.ok);
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return data as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS) : baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(
-          redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.token),
-          response.status,
-          parsed
-        );
+        throw new ApiError(redactSecret(`HTTP ${response.status} for ${method} ${path}`, token), response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < maxRetries) {
+          await sleep(baseDelayMs * (attempt + 1));
           continue;
         }
-        if (error instanceof Error) {
-          throw new Error(redactSecret(error.message, this.token));
-        }
-        throw error;
+        throw error instanceof Error ? new Error(redactSecret(error.message, token)) : error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redactSecret(lastError.message, this.token));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
