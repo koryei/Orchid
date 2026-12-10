@@ -7,6 +7,8 @@
  * OpenAPI document's `HTTPBasic` security scheme.
  */
 
+import { assertSafeHeader, assertSameOrigin, encodePathSegment, isForbiddenKey, redactSecrets } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -354,6 +356,12 @@ export interface MeetsResponse {
   readonly meets?: readonly Json[];
 }
 
+/** Credentials resolved by a refresh callback. */
+export interface Credentials {
+  readonly username: string;
+  readonly password: string;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the OpenAPI server `https://api.theracingapi.com/`. */
@@ -362,6 +370,11 @@ export interface ClientOptions {
   username?: string;
   /** HTTP Basic password (The Racing API "Password" key). */
   password?: string;
+  /**
+   * Optional credential refresh hook (OAuth-style). Concurrent requests share a
+   * single in-flight refresh, so a token race can never fire it twice.
+   */
+  refreshCredentials?: () => Promise<Credentials | null>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -470,13 +483,6 @@ function basicAuth(username: string, password: string): string {
   return `Basic ${btoa(binary)}`;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -498,6 +504,9 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function appendParam(url: URL, key: string, value: QueryValue | readonly string[]): void {
+  if (isForbiddenKey(key)) {
+    return;
+  }
   if (value === undefined || value === null || value === "") {
     return;
   }
@@ -518,6 +527,9 @@ function appendParam(url: URL, key: string, value: QueryValue | readonly string[
 function toQueryRecord(query: object): QueryRecord {
   const record: QueryRecord = {};
   for (const key of Object.keys(query)) {
+    if (isForbiddenKey(key)) {
+      continue;
+    }
     const value: unknown = (query as Record<string, unknown>)[key];
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       record[key] = value;
@@ -537,18 +549,29 @@ function toQueryRecord(query: object): QueryRecord {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly username: string | undefined;
   private readonly password: string | undefined;
+  private readonly refreshCredentials: (() => Promise<Credentials | null>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private authInFlight: Promise<string | null> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.origin = new URL(this.baseUrl).origin;
+    if (options.username !== undefined) {
+      assertSafeHeader("Authorization", options.username);
+    }
+    if (options.password !== undefined) {
+      assertSafeHeader("Authorization", options.password);
+    }
     this.username = options.username;
     this.password = options.password;
+    this.refreshCredentials = options.refreshCredentials;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -556,17 +579,17 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** The only origin this client is permitted to contact (SSRF lock). */
+  get allowedOrigin(): string {
+    return this.origin;
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: QueryRecord = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSameOrigin(url, this.origin);
     for (const [key, value] of Object.entries(query)) {
       appendParam(url, key, value);
     }
@@ -1058,13 +1081,65 @@ export class OrchidClient {
   }
 
   private resolvePath(template: string, params: Record<string, string>): string {
-    return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return encodePathSegment(value);
     });
+    for (const segment of resolved.split("/")) {
+      if (segment === ".." || segment === ".") {
+        throw new Error("Path traversal detected");
+      }
+    }
+    return resolved;
+  }
+
+  /** Redact configured credentials from any text that may surface in an error. */
+  private redact(text: string): string {
+    const secrets: string[] = [];
+    if (this.password !== undefined) {
+      secrets.push(this.password);
+    }
+    if (this.username !== undefined) {
+      secrets.push(this.username);
+    }
+    return redactSecrets(text, secrets);
+  }
+
+  private async deriveAuthorization(): Promise<string | null> {
+    if (this.refreshCredentials !== undefined) {
+      const fresh = await this.refreshCredentials();
+      if (fresh === null) {
+        return null;
+      }
+      assertSafeHeader("Authorization", fresh.username);
+      assertSafeHeader("Authorization", fresh.password);
+      return basicAuth(fresh.username, fresh.password);
+    }
+    const username = this.username;
+    const password = this.password;
+    if (username === undefined || password === undefined) {
+      return null;
+    }
+    return basicAuth(username, password);
+  }
+
+  /** Single-flight credential resolution: concurrent calls share one derivation. */
+  private async resolveAuthorization(): Promise<string | null> {
+    if (this.authInFlight === null) {
+      const inFlight = this.deriveAuthorization();
+      this.authInFlight = inFlight;
+      try {
+        return await inFlight;
+      } finally {
+        if (this.authInFlight === inFlight) {
+          this.authInFlight = null;
+        }
+      }
+    }
+    return this.authInFlight;
   }
 
   private async request<T>(
@@ -1078,12 +1153,13 @@ export class OrchidClient {
     const record = toQueryRecord(query);
     const filtered: QueryRecord = {};
     for (const [key, value] of Object.entries(record)) {
-      if (key in pathParams) {
+      if (key in pathParams || isForbiddenKey(key)) {
         continue;
       }
       filtered[key] = value;
     }
     const url = this.buildUrl(path, filtered);
+    const authorization = await this.resolveAuthorization();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1094,10 +1170,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          const headerName = assertSafeHeader(key, key);
+          headers.set(headerName, assertSafeHeader(key, value));
         }
-        if (this.username !== undefined && this.password !== undefined) {
-          headers.set("Authorization", basicAuth(this.username, this.password));
+        if (authorization !== null) {
+          headers.set("Authorization", authorization);
         }
         headers.set("Accept", "application/json");
 
@@ -1112,7 +1189,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1122,6 +1199,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(this.redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -1130,7 +1210,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

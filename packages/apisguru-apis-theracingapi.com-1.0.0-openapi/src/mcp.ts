@@ -1,5 +1,12 @@
+/*
+ * Patch note (redteam hardening): the MCP layer validates every tool input
+ * against a bounded payload guard and rejects prototype-polluting keys before
+ * Zod ever walks the object graph.
+ */
+
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions, type Json } from "./client";
+import { MAX_INPUT_DEPTH, MAX_INPUT_NODES, assertBoundedPayload, isForbiddenKey, measurePayload } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,10 +49,22 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-theracingapi.com-1.0.0-openapi";
 const SERVER_VERSION = "1.0.0";
+const MAX_ID_LENGTH = 128;
+const MAX_NAME_LENGTH = 128;
+const MAX_LIST_ITEMS = 50;
+const MAX_LIST_ITEM_LENGTH = 128;
 
-const stringList = z.array(z.string().min(1)).min(1);
-const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
-const idString = z.string().min(1);
+const stringList = z
+  .array(z.string().min(1).max(MAX_LIST_ITEM_LENGTH))
+  .min(1)
+  .max(MAX_LIST_ITEMS);
+const dateString = z.string().max(10).regex(/^\d{4}-\d{2}-\d{2}$/, "Expected YYYY-MM-DD");
+const idString = z
+  .string()
+  .min(1)
+  .max(MAX_ID_LENGTH)
+  .refine((value) => !value.includes("/") && !value.includes("\\"), "Path separators are not allowed");
+const nameString = z.string().min(1).max(MAX_NAME_LENGTH);
 
 const analysisShape = {
   start_date: dateString.optional(),
@@ -70,13 +89,13 @@ const analysisSchema = z.object(analysisShape).strict();
 const resultsSchema = z.object({ ...analysisShape, ...pageShape }).strict();
 
 const coursesSchema = z.object({ region_codes: stringList.optional() }).strict();
-const nameSchema = z.object({ name: z.string().min(1) }).strict();
+const nameSchema = z.object({ name: nameString }).strict();
 const emptySchema = z.object({}).strict();
 const meetIdSchema = z.object({ meet_id: idString }).strict();
 const raceIdSchema = z.object({ race_id: idString }).strict();
 const racecardSchema = z
   .object({
-    day: z.string().min(1).optional(),
+    day: z.string().max(32).min(1).optional(),
     region_codes: stringList.optional(),
     course_ids: stringList.optional(),
   })
@@ -130,6 +149,32 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Reject prototype-polluting keys anywhere in the input graph. */
+function assertNoForbiddenKeys(value: unknown): void {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+    } else if (current !== null && typeof current === "object") {
+      for (const key of Object.keys(current as Record<string, unknown>)) {
+        if (isForbiddenKey(key)) {
+          throw new Error(`Forbidden key in input: ${key}`);
+        }
+        stack.push((current as Record<string, unknown>)[key]);
+      }
+    }
+  }
+}
+
+/** Guard hostile payloads before Zod validation (bounded depth/size). */
+function guardInput(input: unknown): void {
+  assertBoundedPayload(input);
+  assertNoForbiddenKeys(input);
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
@@ -137,6 +182,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.output<Schema>;
   try {
+    guardInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -688,5 +734,8 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
+
+/** Hard limits enforced on every MCP tool input payload. */
+export const MCP_INPUT_LIMITS = { maxDepth: MAX_INPUT_DEPTH, maxNodes: MAX_INPUT_NODES } as const;
 
 export type { ClientOptions, Json };

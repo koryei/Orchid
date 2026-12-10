@@ -10,6 +10,7 @@ export {
   type Course,
   type CoursesPage,
   type CoursesQuery,
+  type Credentials,
   type Dam,
   type Damsire,
   type DateRangeQuery,
@@ -42,6 +43,7 @@ export {
 } from "./client";
 
 export {
+  MCP_INPUT_LIMITS,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
@@ -52,3 +54,16 @@ export {
   type McpToolDescriptor,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  FORBIDDEN_OBJECT_KEYS,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  assertBoundedPayload,
+  assertSafeHeader,
+  assertSameOrigin,
+  encodePathSegment,
+  isForbiddenKey,
+  measurePayload,
+  redactSecrets,
+} from "./security";
