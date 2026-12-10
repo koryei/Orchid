@@ -5,7 +5,18 @@
  * `AbortController`. Every operation of
  * `specs/valid/apisguru-apis-amazonaws.com-drs-2020-02-26-openapi.json` is
  * exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
+ *
+ * Transport hardening (retry budgets, `Retry-After` parsing, abort aware
+ * backoff and credential redaction) lives in `./transport` and is reused here
+ * so the retry semantics are identical everywhere.
  */
+import {
+  DEFAULT_RETRY_POLICY,
+  abortReason,
+  abortableSleep,
+  backoffDelay,
+  parseRetryAfter,
+} from "./transport";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -70,8 +81,20 @@ export class DrsApiError extends Error {
   }
 }
 
+/** Error thrown when a request exceeds `timeoutMs`. */
+export class DrsTimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "DrsTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://drs.${DEFAULT_REGION}.amazonaws.com`;
+export const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Map of tag key to tag value. */
 export type TagsMap = Record<string, string>;
@@ -536,22 +559,7 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "POST", path: "/UpdateReplicationConfigurationTemplate", operationId: "UpdateReplicationConfigurationTemplate" },
 ];
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
-
+/** Parses a response body: JSON when possible, `undefined` when empty. */
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -622,6 +630,22 @@ interface SendOptions {
   body?: JsonObject;
 }
 
+/** Outcome of a single HTTP attempt. */
+type AttemptOutcome =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: unknown; readonly retryAfterMs: number | null };
+
+/** Whether a failed attempt may be retried. */
+function isRetryable(error: unknown): boolean {
+  if (error instanceof DrsApiError) {
+    return DEFAULT_RETRY_POLICY.retryableStatuses.includes(error.status);
+  }
+  if (error instanceof DrsTimeoutError) {
+    return true;
+  }
+  return !(error instanceof Error && (error.name === "AbortError" || error.name === "DrsAbortError"));
+}
+
 /**
  * Client for AWS Elastic Disaster Recovery.
  *
@@ -647,8 +671,8 @@ export class DrsClient {
       ...config.headers,
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxRetries = Math.max(0, config.maxRetries ?? DEFAULT_RETRY_POLICY.maxRetries);
     this.signal = config.signal;
     this.signer = config.signer;
   }
@@ -656,6 +680,69 @@ export class DrsClient {
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string, pathParams?: Record<string, string>, query?: QueryOptions): string {
     return buildRequestUrl(this.baseUrl, path, pathParams, query);
+  }
+
+  /** Runs one HTTP attempt with its own timeout and abort wiring. */
+  private async attempt(
+    operationId: string,
+    method: string,
+    url: string,
+    payload: string | undefined,
+    options: RequestOptions | undefined,
+    external: AbortSignal | undefined
+  ): Promise<AttemptOutcome> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new DrsTimeoutError(this.timeoutMs));
+    }, this.timeoutMs);
+    const onAbort = (): void => {
+      controller.abort(external === undefined ? undefined : abortReason(external));
+    };
+    external?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const headerRecord: Record<string, string> = { ...this.defaultHeaders };
+      for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        headerRecord[key] = value;
+      }
+      if (this.signer !== undefined) {
+        const signed = await this.signer({ method, url, headers: headerRecord, body: payload });
+        for (const [key, value] of Object.entries(signed)) {
+          headerRecord[key] = value;
+        }
+      }
+      const response = await this.fetchImpl(url, {
+        method,
+        headers: new Headers(headerRecord),
+        body: payload,
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      const parsed = parseBody(text);
+      if (!response.ok) {
+        return {
+          ok: false,
+          error: new DrsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed),
+          retryAfterMs: parseRetryAfter(response.headers.get("Retry-After")),
+        };
+      }
+      if (text.length > 0 && typeof parsed === "string") {
+        return {
+          ok: false,
+          error: new DrsApiError(`Malformed JSON response for ${operationId}`, response.status, text),
+          retryAfterMs: null,
+        };
+      }
+      return { ok: true, value: parsed };
+    } catch (error) {
+      const reason: unknown = controller.signal.reason;
+      if (controller.signal.aborted && reason instanceof DrsTimeoutError) {
+        return { ok: false, error: reason, retryAfterMs: null };
+      }
+      return { ok: false, error, retryAfterMs: null };
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onAbort);
+    }
   }
 
   private async send<T>(
@@ -667,57 +754,27 @@ export class DrsClient {
   ): Promise<T> {
     const url = this.buildUrl(path, sendOptions?.pathParams, sendOptions?.query);
     const payload = sendOptions?.body === undefined ? undefined : JSON.stringify(sendOptions.body);
-    const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    const external: AbortSignal | undefined = options?.signal ?? this.signal;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
-      try {
-        const headerRecord: Record<string, string> = { ...this.defaultHeaders };
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headerRecord[key] = value;
-        }
-        if (this.signer !== undefined) {
-          const signed = await this.signer({ method, url, headers: headerRecord, body: payload });
-          for (const [key, value] of Object.entries(signed)) {
-            headerRecord[key] = value;
-          }
-        }
-        const response = await this.fetchImpl(url, {
-          method,
-          headers: new Headers(headerRecord),
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text);
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new DrsApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
-      } catch (error) {
-        lastError = error;
-        if (error instanceof DrsApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+    for (let attempt = 0; ; attempt += 1) {
+      if (external !== undefined && external.aborted) {
+        throw abortReason(external);
       }
+      const outcome = await this.attempt(operationId, method, url, payload, options, external);
+      if (outcome.ok) {
+        return outcome.value as T;
+      }
+      if (external !== undefined && external.aborted) {
+        throw abortReason(external);
+      }
+      if (attempt >= this.maxRetries || !isRetryable(outcome.error)) {
+        throw outcome.error;
+      }
+      await abortableSleep(
+        backoffDelay(attempt, DEFAULT_RETRY_POLICY, outcome.retryAfterMs),
+        external
+      );
     }
-    throw lastError;
   }
 
   /** Associates a Source Network with an existing CloudFormation stack. */

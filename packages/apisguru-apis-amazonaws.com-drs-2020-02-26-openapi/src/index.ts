@@ -1,8 +1,10 @@
 export {
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  DEFAULT_TIMEOUT_MS,
   DrsApiError,
   DrsClient,
+  DrsTimeoutError,
   SDK_ENDPOINTS,
   buildRequestUrl,
   createClient,
@@ -74,6 +76,24 @@ export type {
   UpdateReplicationConfigurationRequest,
   UpdateReplicationConfigurationTemplateRequest,
 } from "./client";
+
+export {
+  DEFAULT_RETRY_POLICY,
+  abortReason,
+  abortableSleep,
+  backoffDelay,
+  isRetryableStatus,
+  parseRetryAfter,
+  redactHeaders,
+  redactUrl,
+  withRetry,
+} from "./transport";
+
+export type { RetryContext, RetryOptions, RetryPolicy } from "./transport";
+
+export { SingleFlightTokenProvider } from "./auth";
+
+export type { OAuthToken, TokenProvider, TokenProviderOptions } from "./auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
