@@ -4,9 +4,11 @@
  * AWS credentials expire, so long-running migrations must refresh them. A
  * single in-flight refresh is shared by every concurrent caller: a burst of
  * parallel requests refreshes the token exactly once instead of stampeding the
- * identity endpoint.
+ * identity endpoint. A rejected refresh is never cached, so a poisoned promise
+ * cannot brick the manager for the rest of the process.
  */
 import type { Signer } from "./client";
+import { assertSafeHeader, redactSecrets } from "./security";
 
 /** Supplies the cached token and obtains fresh ones. */
 export interface TokenAuth {
@@ -34,6 +36,7 @@ export class TokenManager implements TokenProvider {
   private cached: string | undefined;
   private stale: boolean;
   private inFlight: Promise<string> | null = null;
+  private generation = 0;
 
   constructor(auth: TokenAuth) {
     this.auth = auth;
@@ -50,8 +53,15 @@ export class TokenManager implements TokenProvider {
     return this.refreshShared();
   }
 
-  /** Drops the cached token, for example after a `401 Unauthorized` response. */
+  /**
+   * Drops the cached token, for example after a `401 Unauthorized` response.
+   *
+   * Bumping the generation also covers the race where a refresh is already in
+   * flight: its result is discarded instead of resurrecting the token that was
+   * just invalidated, and the next caller refreshes again.
+   */
   invalidate(): void {
+    this.generation += 1;
     this.cached = undefined;
     this.stale = true;
   }
@@ -66,20 +76,21 @@ export class TokenManager implements TokenProvider {
     if (existing !== null) {
       return existing;
     }
+    const startedAt = this.generation;
+    // The rejection handler clears `inFlight` before the error propagates, so
+    // a failed refresh is retried by the next caller instead of being replayed.
     const pending = this.auth.refresh().then(
       (token: string) => {
-        this.cached = token;
-        this.stale = false;
-        if (this.inFlight === pending) {
-          this.inFlight = null;
+        this.inFlight = null;
+        if (this.generation === startedAt) {
+          this.cached = token;
+          this.stale = false;
         }
         return token;
       },
       (error: unknown) => {
-        if (this.inFlight === pending) {
-          this.inFlight = null;
-        }
-        throw error;
+        this.inFlight = null;
+        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
       }
     );
     this.inFlight = pending;
@@ -87,9 +98,16 @@ export class TokenManager implements TokenProvider {
   }
 }
 
-/** Builds the `Authorization` header for a bearer token. */
+/**
+ * Builds the `Authorization` header for a bearer token.
+ *
+ * The token is validated first: a token containing CR/LF would otherwise split
+ * the header and inject arbitrary headers into the request.
+ */
 export function bearerHeader(token: string): Record<string, string> {
-  return { Authorization: `Bearer ${token}` };
+  const value = `Bearer ${token}`;
+  assertSafeHeader("Authorization", value);
+  return { Authorization: value };
 }
 
 /**

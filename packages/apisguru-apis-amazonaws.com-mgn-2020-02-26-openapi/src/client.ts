@@ -6,6 +6,14 @@
  * `specs/valid/apisguru-apis-amazonaws.com-mgn-2020-02-26-openapi.json` is
  * exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
+import {
+  assertBoundedInput,
+  assertSafeBaseUrl,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redactError,
+  sanitizeHeaders,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -446,6 +454,7 @@ function fillPath(path: string, params: Record<string, string> | undefined): str
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
+    assertSafePathParam(key, value);
     return encodeURIComponent(value);
   });
   const relative = filled.startsWith("/") ? filled : `/${filled}`;
@@ -460,12 +469,16 @@ function appendQuery(url: URL, query: QueryOptions | undefined): void {
     return;
   }
   if (query.maxResults !== undefined) {
-    url.searchParams.set("maxResults", String(query.maxResults));
+    const maxResults = String(query.maxResults);
+    assertSafeQueryValue("maxResults", maxResults);
+    url.searchParams.set("maxResults", maxResults);
   }
   if (query.nextToken !== undefined && query.nextToken !== "") {
+    assertSafeQueryValue("nextToken", query.nextToken);
     url.searchParams.set("nextToken", query.nextToken);
   }
   for (const key of query.tagKeys ?? []) {
+    assertSafeQueryValue("tagKeys", key);
     url.searchParams.append("tagKeys", key);
   }
 }
@@ -480,10 +493,7 @@ export function buildRequestUrl(
   pathParams?: Record<string, string>,
   query?: QueryOptions
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = new URL(assertSafeBaseUrl(baseUrl));
   const relative = fillPath(path, pathParams);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin) {
@@ -502,9 +512,9 @@ interface SendOptions {
 /**
  * Client for AWS Application Migration Service.
  *
- * Transport concerns (origin locking, timeouts, abort signals and retry with
- * backoff) live in one place so every endpoint method stays a thin typed
- * wrapper.
+ * Transport concerns (origin locking, header validation, payload bounds,
+ * timeouts, abort signals and retry with backoff) live in one place so every
+ * endpoint method stays a thin typed wrapper.
  */
 export class MgnClient {
   private readonly baseUrl: string;
@@ -517,12 +527,12 @@ export class MgnClient {
 
   constructor(config: MgnClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://mgn.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? `https://mgn.${region}.amazonaws.com`);
+    this.defaultHeaders = sanitizeHeaders({
       "Content-Type": "application/json",
       Accept: "application/json",
       ...config.headers,
-    };
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -543,7 +553,11 @@ export class MgnClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, sendOptions?.pathParams, sendOptions?.query);
+    if (sendOptions?.body !== undefined) {
+      assertBoundedInput(sendOptions.body);
+    }
     const payload = sendOptions?.body === undefined ? undefined : JSON.stringify(sendOptions.body);
+    const requestHeaders = sanitizeHeaders(options?.headers);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -553,13 +567,10 @@ export class MgnClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headerRecord: Record<string, string> = { ...this.defaultHeaders };
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headerRecord[key] = value;
-        }
+        const headerRecord: Record<string, string> = { ...this.defaultHeaders, ...requestHeaders };
         if (this.signer !== undefined) {
           const signed = await this.signer({ method, url, headers: headerRecord, body: payload });
-          for (const [key, value] of Object.entries(signed)) {
+          for (const [key, value] of Object.entries(sanitizeHeaders(signed))) {
             headerRecord[key] = value;
           }
         }
@@ -588,13 +599,13 @@ export class MgnClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw redactError(lastError);
   }
 
   /** Archive application. */

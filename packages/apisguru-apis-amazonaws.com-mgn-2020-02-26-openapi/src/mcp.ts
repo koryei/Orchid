@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Inputs are size-bounded before validation so a hostile payload cannot turn
+ * schema validation into a denial of service.
  */
 import { z } from "zod";
 import {
@@ -19,6 +21,7 @@ import {
   type TagResourceRequest,
   type TerminateTargetInstancesRequest,
 } from "./client";
+import { assertBoundedInput, redactSecrets } from "./security";
 
 const accountIDSchema = z
   .string()
@@ -78,6 +81,7 @@ const arnSchema = z
 
 const tagsMapSchema = z
   .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= 50, { message: "at most 50 tags" })
   .describe("Map of tag key to tag value, at most 50 entries.");
 
 const nextTokenSchema = z
@@ -217,6 +221,22 @@ export function getSharedClient(): MgnClient {
   return sharedClient;
 }
 
+/**
+ * Validates raw tool input and turns any failure into a message that names the
+ * offending field but never echoes the supplied value back.
+ */
+function parseToolInput<S extends z.ZodTypeAny>(name: string, schema: S, input: unknown): z.output<S> {
+  assertBoundedInput(input);
+  const result = schema.safeParse(input);
+  if (result.success) {
+    return result.data;
+  }
+  const issue = result.error.issues[0];
+  const path = issue === undefined ? "" : issue.path.join(".");
+  const detail = issue === undefined ? "invalid input" : issue.message;
+  throw new Error(redactSecrets(`Invalid input for ${name}${path === "" ? "" : ` at ${path}`}: ${detail}`));
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -225,8 +245,8 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: async (input: unknown, client?: MgnClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as JsonObject;
-      return spec.run(client ?? getSharedClient(), parsed);
+      const parsed = parseToolInput(spec.name, spec.inputSchema, input);
+      return spec.run(client ?? getSharedClient(), parsed as unknown as JsonObject);
     },
   };
 }

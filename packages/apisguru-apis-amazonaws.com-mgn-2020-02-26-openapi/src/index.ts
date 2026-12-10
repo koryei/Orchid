@@ -60,6 +60,25 @@ export type {
   WaveID,
 } from "./client";
 
+export {
+  DANGEROUS_KEYS,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  assertBoundedInput,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redactError,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./security";
+
+export type { WalkLimits } from "./security";
+
 export { TokenManager, bearerHeader, bearerSigner, createTokenManager } from "./auth-exports";
 
 export type { TokenAuth, TokenProvider } from "./auth-exports";
