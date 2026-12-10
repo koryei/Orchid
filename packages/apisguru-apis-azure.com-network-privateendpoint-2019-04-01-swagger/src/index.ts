@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  PrivateEndpointsClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type AvailablePrivateEndpointType,
+  type AvailablePrivateEndpointTypesResult,
+  type AzureResource,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type PrivateEndpoint,
+  type PrivateEndpointListResult,
+  type PrivateEndpointProperties,
+  type PrivateLinkServiceConnection,
+  type PrivateLinkServiceConnectionProperties,
+  type PrivateLinkServiceConnectionState,
+  type QueryValue,
+  type RequestOptions,
+  type SubResource,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
