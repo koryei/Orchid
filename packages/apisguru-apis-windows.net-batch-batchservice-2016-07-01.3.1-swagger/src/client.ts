@@ -24,166 +24,106 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-const ENDPOINTS = [
-  { method: "GET", path: "/applications", operationId: "Application_List" },
-  { method: "GET", path: "/applications/{applicationId}", operationId: "Application_Get" },
-  { method: "GET", path: "/certificates", operationId: "Certificate_List" },
-  { method: "POST", path: "/certificates", operationId: "Certificate_Add" },
-  {
-    method: "GET",
-    path: "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})",
-    operationId: "Certificate_Get",
-  },
-  {
-    method: "DELETE",
-    path: "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})",
-    operationId: "Certificate_Delete",
-  },
-  {
-    method: "POST",
-    path: "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete",
-    operationId: "Certificate_CancelDeletion",
-  },
-  { method: "GET", path: "/jobs", operationId: "Job_List" },
-  { method: "POST", path: "/jobs", operationId: "Job_Add" },
-  { method: "GET", path: "/jobs/{jobId}", operationId: "Job_Get" },
-  { method: "PUT", path: "/jobs/{jobId}", operationId: "Job_Update" },
-  { method: "PATCH", path: "/jobs/{jobId}", operationId: "Job_Patch" },
-  { method: "DELETE", path: "/jobs/{jobId}", operationId: "Job_Delete" },
-  { method: "POST", path: "/jobs/{jobId}/addtaskcollection", operationId: "Task_AddCollection" },
-  { method: "POST", path: "/jobs/{jobId}/disable", operationId: "Job_Disable" },
-  { method: "POST", path: "/jobs/{jobId}/enable", operationId: "Job_Enable" },
-  {
-    method: "GET",
-    path: "/jobs/{jobId}/jobpreparationandreleasetaskstatus",
-    operationId: "Job_ListPreparationAndReleaseTaskStatus",
-  },
-  { method: "GET", path: "/jobs/{jobId}/tasks", operationId: "Task_List" },
-  { method: "POST", path: "/jobs/{jobId}/tasks", operationId: "Task_Add" },
-  { method: "GET", path: "/jobs/{jobId}/tasks/{taskId}", operationId: "Task_Get" },
-  { method: "PUT", path: "/jobs/{jobId}/tasks/{taskId}", operationId: "Task_Update" },
-  { method: "DELETE", path: "/jobs/{jobId}/tasks/{taskId}", operationId: "Task_Delete" },
-  { method: "GET", path: "/jobs/{jobId}/tasks/{taskId}/files", operationId: "File_ListFromTask" },
-  {
-    method: "GET",
-    path: "/jobs/{jobId}/tasks/{taskId}/files/{fileName}",
-    operationId: "File_GetFromTask",
-  },
-  {
-    method: "DELETE",
-    path: "/jobs/{jobId}/tasks/{taskId}/files/{fileName}",
-    operationId: "File_DeleteFromTask",
-  },
-  {
-    method: "HEAD",
-    path: "/jobs/{jobId}/tasks/{taskId}/files/{fileName}",
-    operationId: "File_GetNodeFilePropertiesFromTask",
-  },
-  { method: "POST", path: "/jobs/{jobId}/tasks/{taskId}/reactivate", operationId: "Task_Reactivate" },
-  { method: "GET", path: "/jobs/{jobId}/tasks/{taskId}/subtasksinfo", operationId: "Task_ListSubtasks" },
-  { method: "POST", path: "/jobs/{jobId}/tasks/{taskId}/terminate", operationId: "Task_Terminate" },
-  { method: "POST", path: "/jobs/{jobId}/terminate", operationId: "Job_Terminate" },
-  { method: "GET", path: "/jobschedules", operationId: "JobSchedule_List" },
-  { method: "POST", path: "/jobschedules", operationId: "JobSchedule_Add" },
-  { method: "GET", path: "/jobschedules/{jobScheduleId}", operationId: "JobSchedule_Get" },
-  { method: "PUT", path: "/jobschedules/{jobScheduleId}", operationId: "JobSchedule_Update" },
-  { method: "PATCH", path: "/jobschedules/{jobScheduleId}", operationId: "JobSchedule_Patch" },
-  { method: "DELETE", path: "/jobschedules/{jobScheduleId}", operationId: "JobSchedule_Delete" },
-  { method: "HEAD", path: "/jobschedules/{jobScheduleId}", operationId: "JobSchedule_Exists" },
-  { method: "POST", path: "/jobschedules/{jobScheduleId}/disable", operationId: "JobSchedule_Disable" },
-  { method: "POST", path: "/jobschedules/{jobScheduleId}/enable", operationId: "JobSchedule_Enable" },
-  { method: "GET", path: "/jobschedules/{jobScheduleId}/jobs", operationId: "Job_ListFromJobSchedule" },
-  {
-    method: "POST",
-    path: "/jobschedules/{jobScheduleId}/terminate",
-    operationId: "JobSchedule_Terminate",
-  },
-  { method: "GET", path: "/lifetimejobstats", operationId: "Job_GetAllJobsLifetimeStatistics" },
-  { method: "GET", path: "/lifetimepoolstats", operationId: "Pool_GetAllPoolsLifetimeStatistics" },
-  { method: "GET", path: "/nodeagentskus", operationId: "Account_ListNodeAgentSkus" },
-  { method: "GET", path: "/pools", operationId: "Pool_List" },
-  { method: "POST", path: "/pools", operationId: "Pool_Add" },
-  { method: "GET", path: "/pools/{poolId}", operationId: "Pool_Get" },
-  { method: "PATCH", path: "/pools/{poolId}", operationId: "Pool_Patch" },
-  { method: "DELETE", path: "/pools/{poolId}", operationId: "Pool_Delete" },
-  { method: "HEAD", path: "/pools/{poolId}", operationId: "Pool_Exists" },
-  { method: "POST", path: "/pools/{poolId}/disableautoscale", operationId: "Pool_DisableAutoScale" },
-  { method: "POST", path: "/pools/{poolId}/enableautoscale", operationId: "Pool_EnableAutoScale" },
-  { method: "POST", path: "/pools/{poolId}/evaluateautoscale", operationId: "Pool_EvaluateAutoScale" },
-  { method: "GET", path: "/pools/{poolId}/nodes", operationId: "ComputeNode_List" },
-  { method: "GET", path: "/pools/{poolId}/nodes/{nodeId}", operationId: "ComputeNode_Get" },
-  {
-    method: "POST",
-    path: "/pools/{poolId}/nodes/{nodeId}/disablescheduling",
-    operationId: "ComputeNode_DisableScheduling",
-  },
-  {
-    method: "POST",
-    path: "/pools/{poolId}/nodes/{nodeId}/enablescheduling",
-    operationId: "ComputeNode_EnableScheduling",
-  },
-  {
-    method: "GET",
-    path: "/pools/{poolId}/nodes/{nodeId}/files",
-    operationId: "File_ListFromComputeNode",
-  },
-  {
-    method: "GET",
-    path: "/pools/{poolId}/nodes/{nodeId}/files/{fileName}",
-    operationId: "File_GetFromComputeNode",
-  },
-  {
-    method: "DELETE",
-    path: "/pools/{poolId}/nodes/{nodeId}/files/{fileName}",
-    operationId: "File_DeleteFromComputeNode",
-  },
-  {
-    method: "HEAD",
-    path: "/pools/{poolId}/nodes/{nodeId}/files/{fileName}",
-    operationId: "File_GetNodeFilePropertiesFromComputeNode",
-  },
-  { method: "GET", path: "/pools/{poolId}/nodes/{nodeId}/rdp", operationId: "ComputeNode_GetRemoteDesktop" },
-  { method: "POST", path: "/pools/{poolId}/nodes/{nodeId}/reboot", operationId: "ComputeNode_Reboot" },
-  { method: "POST", path: "/pools/{poolId}/nodes/{nodeId}/reimage", operationId: "ComputeNode_Reimage" },
-  {
-    method: "GET",
-    path: "/pools/{poolId}/nodes/{nodeId}/remoteloginsettings",
-    operationId: "ComputeNode_GetRemoteLoginSettings",
-  },
-  { method: "POST", path: "/pools/{poolId}/nodes/{nodeId}/users", operationId: "ComputeNode_AddUser" },
-  {
-    method: "PUT",
-    path: "/pools/{poolId}/nodes/{nodeId}/users/{userName}",
-    operationId: "ComputeNode_UpdateUser",
-  },
-  {
-    method: "DELETE",
-    path: "/pools/{poolId}/nodes/{nodeId}/users/{userName}",
-    operationId: "ComputeNode_DeleteUser",
-  },
-  { method: "POST", path: "/pools/{poolId}/removenodes", operationId: "Pool_RemoveNodes" },
-  { method: "POST", path: "/pools/{poolId}/resize", operationId: "Pool_Resize" },
-  { method: "POST", path: "/pools/{poolId}/stopresize", operationId: "Pool_StopResize" },
-  { method: "POST", path: "/pools/{poolId}/updateproperties", operationId: "Pool_UpdateProperties" },
-  { method: "POST", path: "/pools/{poolId}/upgradeos", operationId: "Pool_UpgradeOS" },
-  { method: "GET", path: "/poolusagemetrics", operationId: "Pool_ListPoolUsageMetrics" },
-] as const;
+/**
+ * Compact table of every OpenAPI operation, one per line:
+ * `<method> <path> <operationId>`.
+ */
+const TABLE = `GET /applications Application_List
+GET /applications/{applicationId} Application_Get
+GET /certificates Certificate_List
+POST /certificates Certificate_Add
+GET /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint}) Certificate_Get
+DELETE /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint}) Certificate_Delete
+POST /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete Certificate_CancelDeletion
+GET /jobs Job_List
+POST /jobs Job_Add
+GET /jobs/{jobId} Job_Get
+PUT /jobs/{jobId} Job_Update
+PATCH /jobs/{jobId} Job_Patch
+DELETE /jobs/{jobId} Job_Delete
+POST /jobs/{jobId}/addtaskcollection Task_AddCollection
+POST /jobs/{jobId}/disable Job_Disable
+POST /jobs/{jobId}/enable Job_Enable
+GET /jobs/{jobId}/jobpreparationandreleasetaskstatus Job_ListPreparationAndReleaseTaskStatus
+GET /jobs/{jobId}/tasks Task_List
+POST /jobs/{jobId}/tasks Task_Add
+GET /jobs/{jobId}/tasks/{taskId} Task_Get
+PUT /jobs/{jobId}/tasks/{taskId} Task_Update
+DELETE /jobs/{jobId}/tasks/{taskId} Task_Delete
+GET /jobs/{jobId}/tasks/{taskId}/files File_ListFromTask
+GET /jobs/{jobId}/tasks/{taskId}/files/{fileName} File_GetFromTask
+DELETE /jobs/{jobId}/tasks/{taskId}/files/{fileName} File_DeleteFromTask
+HEAD /jobs/{jobId}/tasks/{taskId}/files/{fileName} File_GetNodeFilePropertiesFromTask
+POST /jobs/{jobId}/tasks/{taskId}/reactivate Task_Reactivate
+GET /jobs/{jobId}/tasks/{taskId}/subtasksinfo Task_ListSubtasks
+POST /jobs/{jobId}/tasks/{taskId}/terminate Task_Terminate
+POST /jobs/{jobId}/terminate Job_Terminate
+GET /jobschedules JobSchedule_List
+POST /jobschedules JobSchedule_Add
+GET /jobschedules/{jobScheduleId} JobSchedule_Get
+PUT /jobschedules/{jobScheduleId} JobSchedule_Update
+PATCH /jobschedules/{jobScheduleId} JobSchedule_Patch
+DELETE /jobschedules/{jobScheduleId} JobSchedule_Delete
+HEAD /jobschedules/{jobScheduleId} JobSchedule_Exists
+POST /jobschedules/{jobScheduleId}/disable JobSchedule_Disable
+POST /jobschedules/{jobScheduleId}/enable JobSchedule_Enable
+GET /jobschedules/{jobScheduleId}/jobs Job_ListFromJobSchedule
+POST /jobschedules/{jobScheduleId}/terminate JobSchedule_Terminate
+GET /lifetimejobstats Job_GetAllJobsLifetimeStatistics
+GET /lifetimepoolstats Pool_GetAllPoolsLifetimeStatistics
+GET /nodeagentskus Account_ListNodeAgentSkus
+GET /pools Pool_List
+POST /pools Pool_Add
+GET /pools/{poolId} Pool_Get
+PATCH /pools/{poolId} Pool_Patch
+DELETE /pools/{poolId} Pool_Delete
+HEAD /pools/{poolId} Pool_Exists
+POST /pools/{poolId}/disableautoscale Pool_DisableAutoScale
+POST /pools/{poolId}/enableautoscale Pool_EnableAutoScale
+POST /pools/{poolId}/evaluateautoscale Pool_EvaluateAutoScale
+GET /pools/{poolId}/nodes ComputeNode_List
+GET /pools/{poolId}/nodes/{nodeId} ComputeNode_Get
+POST /pools/{poolId}/nodes/{nodeId}/disablescheduling ComputeNode_DisableScheduling
+POST /pools/{poolId}/nodes/{nodeId}/enablescheduling ComputeNode_EnableScheduling
+GET /pools/{poolId}/nodes/{nodeId}/files File_ListFromComputeNode
+GET /pools/{poolId}/nodes/{nodeId}/files/{fileName} File_GetFromComputeNode
+DELETE /pools/{poolId}/nodes/{nodeId}/files/{fileName} File_DeleteFromComputeNode
+HEAD /pools/{poolId}/nodes/{nodeId}/files/{fileName} File_GetNodeFilePropertiesFromComputeNode
+GET /pools/{poolId}/nodes/{nodeId}/rdp ComputeNode_GetRemoteDesktop
+POST /pools/{poolId}/nodes/{nodeId}/reboot ComputeNode_Reboot
+POST /pools/{poolId}/nodes/{nodeId}/reimage ComputeNode_Reimage
+GET /pools/{poolId}/nodes/{nodeId}/remoteloginsettings ComputeNode_GetRemoteLoginSettings
+POST /pools/{poolId}/nodes/{nodeId}/users ComputeNode_AddUser
+PUT /pools/{poolId}/nodes/{nodeId}/users/{userName} ComputeNode_UpdateUser
+DELETE /pools/{poolId}/nodes/{nodeId}/users/{userName} ComputeNode_DeleteUser
+POST /pools/{poolId}/removenodes Pool_RemoveNodes
+POST /pools/{poolId}/resize Pool_Resize
+POST /pools/{poolId}/stopresize Pool_StopResize
+POST /pools/{poolId}/updateproperties Pool_UpdateProperties
+POST /pools/{poolId}/upgradeos Pool_UpgradeOS
+GET /poolusagemetrics Pool_ListPoolUsageMetrics`;
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS;
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.split("\n").map((line) => {
+  const [method, path, operationId] = line.split(" ");
+  return { method: method as HttpMethod, path: path ?? "", operationId: operationId ?? "" };
+});
 
 /** Every operation id supported by {@link BatchClient.invoke}. */
-export type OperationId = (typeof ENDPOINTS)[number]["operationId"];
+export type OperationId = string;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Query-string map used by {@link BatchClient.buildUrl}. */
+type QueryMap = Record<string, QueryValue>;
 
 /** Parameters shared by every SDK operation. */
 export interface RequestParams {
   /** Values substituted into `{placeholder}` segments of the path. */
   pathParams?: Readonly<Record<string, string | number>>;
   /** Query-string parameters; `undefined`, `null` and `""` are dropped. */
-  query?: Readonly<Record<string, QueryValue>>;
+  query?: Readonly<QueryMap>;
   /** Extra request headers; `undefined` values are dropped. */
   headers?: Readonly<Record<string, string | undefined>>;
   /** Request body, serialized as JSON when defined. */
@@ -286,10 +226,19 @@ export interface FileOptions extends CommonParams {
 
 const DEFAULT_BASE_URL = "https://batch.core.windows.net";
 const DEFAULT_API_VERSION = "2016-07-01.3.1";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([^{}]+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
+/** Project the OData clauses of a listing call onto their wire names. */
+function q(options: ListOptions): QueryMap {
+  return {
+    "$filter": options.filter,
+    "$select": options.select,
+    "$expand": options.expand,
+    maxresults: options.maxResults,
+  };
+}
+
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -302,12 +251,19 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function commonParts(params: CommonParams): {
-  query: Record<string, QueryValue>;
-  headers: Record<string, string | undefined>;
-} {
+interface RequestParts {
+  pathParams?: Record<string, string | number>;
+  query?: QueryMap;
+  headers?: Record<string, string | undefined>;
+  body?: unknown;
+}
+
+/** Merge the shared Batch parameters with per-operation request parts. */
+function buildRequest(params: CommonParams, parts: RequestParts = {}): RequestParams {
   return {
-    query: { timeout: params.timeout },
+    pathParams: parts.pathParams,
+    body: parts.body,
+    query: { timeout: params.timeout, ...parts.query },
     headers: {
       "client-request-id": params.clientRequestId,
       "return-client-request-id":
@@ -317,49 +273,26 @@ function commonParts(params: CommonParams): {
       "If-None-Match": params.ifNoneMatch,
       "If-Modified-Since": params.ifModifiedSince,
       "If-Unmodified-Since": params.ifUnmodifiedSince,
+      ...parts.headers,
     },
   };
 }
 
-function buildRequest(
-  common: CommonParams,
-  parts: {
-    pathParams?: Record<string, string | number>;
-    query?: Record<string, QueryValue>;
-    headers?: Record<string, string | undefined>;
-    body?: unknown;
-  } = {}
-): RequestParams {
-  const base = commonParts(common);
-  const request: RequestParams = {
-    query: { ...base.query, ...parts.query },
-    headers: { ...base.headers, ...parts.headers },
-  };
-  if (parts.pathParams !== undefined) request.pathParams = parts.pathParams;
-  if (parts.body !== undefined) request.body = parts.body;
-  return request;
-}
-
-function batchErrorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "code" in body) {
-    const code = (body as { code?: unknown }).code;
-    if (typeof code === "string") return code;
+/** Read a string member of an error payload, if present. */
+function member(body: unknown, key: string): string | undefined {
+  if (body !== null && typeof body === "object" && key in body) {
+    const value = (body as Record<string, unknown>)[key];
+    if (typeof value === "string") return value;
   }
   return undefined;
 }
 
-function batchErrorMessage(body: unknown, status: number): string {
-  if (body !== null && typeof body === "object" && "message" in body) {
-    const message = (body as { message?: unknown }).message;
-    if (typeof message === "string" && message.length > 0) {
-      return `HTTP ${status}: ${message}`;
-    }
-  }
-  return `HTTP ${status}`;
-}
-
 /**
  * Typed zero-dependency client for the Azure Batch service.
+ *
+ * Every typed method dispatches through {@link BatchClient.run} with the index
+ * of its operation in {@link SDK_ENDPOINTS}, so the endpoint table stays the
+ * single source of truth for method, path and operation id.
  *
  * @example
  * const client = new BatchClient({ accessToken: token });
@@ -368,21 +301,21 @@ function batchErrorMessage(body: unknown, status: number): string {
 export class BatchClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs ?? 30_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -395,7 +328,7 @@ export class BatchClient {
   buildUrl(
     path: string,
     pathParams?: Readonly<Record<string, string | number>>,
-    query?: Readonly<Record<string, QueryValue>>
+    query?: Readonly<QueryMap>
   ): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const resolved = path.replace(PATH_PARAM, (_match: string, key: string) => {
@@ -433,24 +366,24 @@ export class BatchClient {
   private async send(endpoint: EndpointSpec, params: RequestParams): Promise<JsonValue | undefined> {
     const url = this.buildUrl(endpoint.path, params.pathParams, params.query);
     const hasBody = params.body !== undefined;
-    let lastError: unknown = null;
+    const method = endpoint.method;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
       params.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, headerValue(value));
         }
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.accessToken}`));
+        if (this.token !== undefined) {
+          headers.set("Authorization", headerValue(`Bearer ${this.token}`));
         }
         for (const [key, value] of Object.entries(params.headers ?? {})) {
           if (value !== undefined) {
-            headers.set(key, sanitizeHeaderValue(value));
+            headers.set(key, headerValue(value));
           }
         }
         headers.set("Accept", "application/json");
@@ -458,20 +391,15 @@ export class BatchClient {
           headers.set("Content-Type", "application/json; odata=minimalmetadata");
         }
 
-        const init: RequestInit = {
-          method: endpoint.method,
-          headers,
-          signal: controller.signal,
-        };
+        const init: RequestInit = { method, headers, signal: controller.signal };
         if (hasBody) {
           init.body = JSON.stringify(params.body);
         }
 
         const response = await this.fetchFn(url, init);
-        const text = endpoint.method === "HEAD" ? "" : await response.text();
-        const isJson = (response.headers.get("Content-Type") ?? "").includes("json");
+        const text = method === "HEAD" ? "" : await response.text();
         let parsed: unknown = text.length === 0 ? undefined : text;
-        if (text.length > 0 && isJson) {
+        if (text.length > 0 && (response.headers.get("Content-Type") ?? "").includes("json")) {
           try {
             parsed = JSON.parse(text);
           } catch {
@@ -484,36 +412,30 @@ export class BatchClient {
         if (response.ok) {
           return parsed as JsonValue | undefined;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.retries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
+        const detail = member(parsed, "message");
         throw new ApiError(
-          batchErrorMessage(parsed, response.status),
+          detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`,
           response.status,
           parsed,
-          batchErrorCode(parsed)
+          member(parsed, "code")
         );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.retries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${endpoint.method} ${endpoint.path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -521,193 +443,147 @@ export class BatchClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delay * (attempt + 1);
+  }
+
+  /** Dispatch operation `index` of {@link SDK_ENDPOINTS} with shared params merged in. */
+  private run(index: number, options: CommonParams, parts: RequestParts = {}): Promise<JsonValue | undefined> {
+    return this.send(SDK_ENDPOINTS[index]!, buildRequest(options, parts));
+  }
+
+  /** Dispatch operation `index`, mapping positional path values onto the path template. */
+  private call(
+    index: number,
+    options: CommonParams,
+    pathArgs: readonly (string | number)[] = [],
+    parts: RequestParts = {}
+  ): Promise<JsonValue | undefined> {
+    const pathParams: Record<string, string | number> = {};
+    let position = 0;
+    for (const match of SDK_ENDPOINTS[index]!.path.matchAll(PATH_PARAM)) {
+      pathParams[match[1]!] = pathArgs[position]!;
+      position += 1;
+    }
+    return this.run(index, options, { ...parts, pathParams });
   }
 
   /** `GET /applications` — lists applications available on compute nodes. */
-  applicationList(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Application_List",
-      buildRequest(options, {
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  applicationList(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(0, o, { query: q(o) });
   }
 
   /** `GET /applications/{applicationId}` — gets one application. */
-  applicationGet(applicationId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Application_Get", buildRequest(options, { pathParams: { applicationId } }));
+  applicationGet(applicationId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(1, o, [applicationId]);
   }
 
   /** `GET /certificates` — lists certificates in the account. */
-  certificateList(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Certificate_List",
-      buildRequest(options, {
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  certificateList(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(2, o, { query: q(o) });
   }
 
   /** `POST /certificates` — adds a certificate to the account. */
-  certificateAdd(body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Certificate_Add", buildRequest(options, { body }));
+  certificateAdd(body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(3, o, { body });
   }
 
   /** `GET /certificates(thumbprintAlgorithm=...,thumbprint=...)` — gets a certificate. */
   certificateGet(
     thumbprintAlgorithm: string,
     thumbprint: string,
-    options: ItemOptions = {}
+    o: ItemOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Certificate_Get",
-      buildRequest(options, {
-        pathParams: { thumbprintAlgorithm, thumbprint },
-        query: { "$select": options.select, "$expand": options.expand },
-      })
-    );
+    return this.call(4, o, [thumbprintAlgorithm, thumbprint], {
+      query: { "$select": o.select, "$expand": o.expand },
+    });
   }
 
   /** `DELETE /certificates(...)` — deletes a certificate. */
   certificateDelete(
     thumbprintAlgorithm: string,
     thumbprint: string,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Certificate_Delete",
-      buildRequest(options, { pathParams: { thumbprintAlgorithm, thumbprint } })
-    );
+    return this.call(5, o, [thumbprintAlgorithm, thumbprint]);
   }
 
   /** `POST /certificates(...)/canceldelete` — cancels a failed deletion. */
   certificateCancelDeletion(
     thumbprintAlgorithm: string,
     thumbprint: string,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Certificate_CancelDeletion",
-      buildRequest(options, { pathParams: { thumbprintAlgorithm, thumbprint } })
-    );
+    return this.call(6, o, [thumbprintAlgorithm, thumbprint]);
   }
 
   /** `GET /jobs` — lists jobs. */
-  jobList(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Job_List",
-      buildRequest(options, {
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  jobList(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(7, o, { query: q(o) });
   }
 
   /** `POST /jobs` — adds a job. */
-  jobAdd(body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Add", buildRequest(options, { body }));
+  jobAdd(body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(8, o, { body });
   }
 
   /** `GET /jobs/{jobId}` — gets a job. */
-  jobGet(jobId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Job_Get",
-      buildRequest(options, {
-        pathParams: { jobId },
-        query: { "$select": options.select, "$expand": options.expand },
-      })
-    );
+  jobGet(jobId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(9, o, [jobId], { query: { "$select": o.select, "$expand": o.expand } });
   }
 
   /** `PUT /jobs/{jobId}` — fully replaces updatable job properties. */
-  jobUpdate(jobId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Update", buildRequest(options, { pathParams: { jobId }, body }));
+  jobUpdate(jobId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(10, o, [jobId], { body });
   }
 
   /** `PATCH /jobs/{jobId}` — partially updates job properties. */
-  jobPatch(jobId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Patch", buildRequest(options, { pathParams: { jobId }, body }));
+  jobPatch(jobId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(11, o, [jobId], { body });
   }
 
   /** `DELETE /jobs/{jobId}` — deletes a job and its tasks. */
-  jobDelete(jobId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Delete", buildRequest(options, { pathParams: { jobId } }));
+  jobDelete(jobId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(12, o, [jobId]);
   }
 
   /** `POST /jobs/{jobId}/addtaskcollection` — adds many tasks at once. */
-  taskAddCollection(jobId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Task_AddCollection", buildRequest(options, { pathParams: { jobId }, body }));
+  taskAddCollection(jobId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(13, o, [jobId], { body });
   }
 
   /** `POST /jobs/{jobId}/disable` — disables a job. */
-  jobDisable(jobId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Disable", buildRequest(options, { pathParams: { jobId }, body }));
+  jobDisable(jobId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(14, o, [jobId], { body });
   }
 
   /** `POST /jobs/{jobId}/enable` — enables a job. */
-  jobEnable(jobId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Enable", buildRequest(options, { pathParams: { jobId } }));
+  jobEnable(jobId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(15, o, [jobId]);
   }
 
   /** `GET /jobs/{jobId}/jobpreparationandreleasetaskstatus` — preparation/release task status. */
   jobListPreparationAndReleaseTaskStatus(
     jobId: string,
-    options: ListOptions = {}
+    o: ListOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Job_ListPreparationAndReleaseTaskStatus",
-      buildRequest(options, {
-        pathParams: { jobId },
-        query: { "$filter": options.filter, "$select": options.select, maxresults: options.maxResults },
-      })
-    );
+    return this.call(16, o, [jobId], {
+      query: { "$filter": o.filter, "$select": o.select, maxresults: o.maxResults },
+    });
   }
 
   /** `GET /jobs/{jobId}/tasks` — lists tasks of a job. */
-  taskList(jobId: string, options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Task_List",
-      buildRequest(options, {
-        pathParams: { jobId },
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  taskList(jobId: string, o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(17, o, [jobId], { query: q(o) });
   }
 
   /** `POST /jobs/{jobId}/tasks` — adds a task to a job. */
-  taskAdd(jobId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Task_Add", buildRequest(options, { pathParams: { jobId }, body }));
+  taskAdd(jobId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(18, o, [jobId], { body });
   }
 
   /** `GET /jobs/{jobId}/tasks/{taskId}` — gets a task. */
-  taskGet(jobId: string, taskId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Task_Get",
-      buildRequest(options, {
-        pathParams: { jobId, taskId },
-        query: { "$select": options.select, "$expand": options.expand },
-      })
-    );
+  taskGet(jobId: string, taskId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(19, o, [jobId, taskId], { query: { "$select": o.select, "$expand": o.expand } });
   }
 
   /** `PUT /jobs/{jobId}/tasks/{taskId}` — updates a task. */
@@ -715,25 +591,21 @@ export class BatchClient {
     jobId: string,
     taskId: string,
     body: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke("Task_Update", buildRequest(options, { pathParams: { jobId, taskId }, body }));
+    return this.call(20, o, [jobId, taskId], { body });
   }
 
   /** `DELETE /jobs/{jobId}/tasks/{taskId}` — deletes a task. */
-  taskDelete(jobId: string, taskId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Task_Delete", buildRequest(options, { pathParams: { jobId, taskId } }));
+  taskDelete(jobId: string, taskId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(21, o, [jobId, taskId]);
   }
 
   /** `GET /jobs/{jobId}/tasks/{taskId}/files` — lists a task's files. */
-  fileListFromTask(jobId: string, taskId: string, options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_ListFromTask",
-      buildRequest(options, {
-        pathParams: { jobId, taskId },
-        query: { "$filter": options.filter, maxresults: options.maxResults },
-      })
-    );
+  fileListFromTask(jobId: string, taskId: string, o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(22, o, [jobId, taskId], {
+      query: { "$filter": o.filter, maxresults: o.maxResults },
+    });
   }
 
   /** `GET /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — reads a task file. */
@@ -741,15 +613,9 @@ export class BatchClient {
     jobId: string,
     taskId: string,
     fileName: string,
-    options: FileOptions = {}
+    o: FileOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_GetFromTask",
-      buildRequest(options, {
-        pathParams: { jobId, taskId, fileName },
-        headers: { "ocp-range": options.ocpRange },
-      })
-    );
+    return this.call(23, o, [jobId, taskId, fileName], { headers: { "ocp-range": o.ocpRange } });
   }
 
   /** `DELETE /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — deletes a task file. */
@@ -757,15 +623,9 @@ export class BatchClient {
     jobId: string,
     taskId: string,
     fileName: string,
-    options: FileOptions = {}
+    o: FileOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_DeleteFromTask",
-      buildRequest(options, {
-        pathParams: { jobId, taskId, fileName },
-        query: { recursive: options.recursive },
-      })
-    );
+    return this.call(24, o, [jobId, taskId, fileName], { query: { recursive: o.recursive } });
   }
 
   /** `HEAD /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — task file properties. */
@@ -773,231 +633,166 @@ export class BatchClient {
     jobId: string,
     taskId: string,
     fileName: string,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_GetNodeFilePropertiesFromTask",
-      buildRequest(options, { pathParams: { jobId, taskId, fileName } })
-    );
+    return this.call(25, o, [jobId, taskId, fileName]);
   }
 
   /** `POST /jobs/{jobId}/tasks/{taskId}/reactivate` — reactivates a task. */
-  taskReactivate(jobId: string, taskId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Task_Reactivate", buildRequest(options, { pathParams: { jobId, taskId } }));
+  taskReactivate(jobId: string, taskId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(26, o, [jobId, taskId]);
   }
 
   /** `GET /jobs/{jobId}/tasks/{taskId}/subtasksinfo` — lists subtasks. */
-  taskListSubtasks(jobId: string, taskId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Task_ListSubtasks",
-      buildRequest(options, { pathParams: { jobId, taskId }, query: { "$select": options.select } })
-    );
+  taskListSubtasks(jobId: string, taskId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(27, o, [jobId, taskId], { query: { "$select": o.select } });
   }
 
   /** `POST /jobs/{jobId}/tasks/{taskId}/terminate` — terminates a task. */
-  taskTerminate(jobId: string, taskId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Task_Terminate", buildRequest(options, { pathParams: { jobId, taskId } }));
+  taskTerminate(jobId: string, taskId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(28, o, [jobId, taskId]);
   }
 
   /** `POST /jobs/{jobId}/terminate` — terminates a job. */
-  jobTerminate(jobId: string, body?: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_Terminate", buildRequest(options, { pathParams: { jobId }, body }));
+  jobTerminate(jobId: string, body?: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(29, o, [jobId], { body });
   }
 
   /** `GET /jobschedules` — lists job schedules. */
-  jobScheduleList(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "JobSchedule_List",
-      buildRequest(options, {
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  jobScheduleList(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(30, o, { query: q(o) });
   }
 
   /** `POST /jobschedules` — adds a job schedule. */
-  jobScheduleAdd(body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Add", buildRequest(options, { body }));
+  jobScheduleAdd(body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(31, o, { body });
   }
 
   /** `GET /jobschedules/{jobScheduleId}` — gets a job schedule. */
-  jobScheduleGet(jobScheduleId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "JobSchedule_Get",
-      buildRequest(options, {
-        pathParams: { jobScheduleId },
-        query: { "$select": options.select, "$expand": options.expand },
-      })
-    );
+  jobScheduleGet(jobScheduleId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(32, o, [jobScheduleId], {
+      query: { "$select": o.select, "$expand": o.expand },
+    });
   }
 
   /** `PUT /jobschedules/{jobScheduleId}` — replaces a job schedule. */
   jobScheduleUpdate(
     jobScheduleId: string,
     body: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Update", buildRequest(options, { pathParams: { jobScheduleId }, body }));
+    return this.call(33, o, [jobScheduleId], { body });
   }
 
   /** `PATCH /jobschedules/{jobScheduleId}` — patches a job schedule. */
   jobSchedulePatch(
     jobScheduleId: string,
     body: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Patch", buildRequest(options, { pathParams: { jobScheduleId }, body }));
+    return this.call(34, o, [jobScheduleId], { body });
   }
 
   /** `DELETE /jobschedules/{jobScheduleId}` — deletes a job schedule. */
-  jobScheduleDelete(jobScheduleId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Delete", buildRequest(options, { pathParams: { jobScheduleId } }));
+  jobScheduleDelete(jobScheduleId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(35, o, [jobScheduleId]);
   }
 
   /** `HEAD /jobschedules/{jobScheduleId}` — checks a job schedule exists. */
-  jobScheduleExists(jobScheduleId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Exists", buildRequest(options, { pathParams: { jobScheduleId } }));
+  jobScheduleExists(jobScheduleId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(36, o, [jobScheduleId]);
   }
 
   /** `POST /jobschedules/{jobScheduleId}/disable` — disables a job schedule. */
-  jobScheduleDisable(jobScheduleId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Disable", buildRequest(options, { pathParams: { jobScheduleId } }));
+  jobScheduleDisable(jobScheduleId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(37, o, [jobScheduleId]);
   }
 
   /** `POST /jobschedules/{jobScheduleId}/enable` — enables a job schedule. */
-  jobScheduleEnable(jobScheduleId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Enable", buildRequest(options, { pathParams: { jobScheduleId } }));
+  jobScheduleEnable(jobScheduleId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(38, o, [jobScheduleId]);
   }
 
   /** `GET /jobschedules/{jobScheduleId}/jobs` — lists jobs of a schedule. */
-  jobListFromJobSchedule(jobScheduleId: string, options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Job_ListFromJobSchedule",
-      buildRequest(options, {
-        pathParams: { jobScheduleId },
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  jobListFromJobSchedule(jobScheduleId: string, o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(39, o, [jobScheduleId], { query: q(o) });
   }
 
   /** `POST /jobschedules/{jobScheduleId}/terminate` — terminates a job schedule. */
-  jobScheduleTerminate(jobScheduleId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("JobSchedule_Terminate", buildRequest(options, { pathParams: { jobScheduleId } }));
+  jobScheduleTerminate(jobScheduleId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(40, o, [jobScheduleId]);
   }
 
   /** `GET /lifetimejobstats` — lifetime job statistics. */
-  jobGetAllLifetimeStatistics(options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Job_GetAllJobsLifetimeStatistics", buildRequest(options));
+  jobGetAllLifetimeStatistics(o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(41, o);
   }
 
   /** `GET /lifetimepoolstats` — lifetime pool statistics. */
-  poolGetAllLifetimeStatistics(options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_GetAllPoolsLifetimeStatistics", buildRequest(options));
+  poolGetAllLifetimeStatistics(o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(42, o);
   }
 
   /** `GET /nodeagentskus` — supported node agent SKUs. */
-  accountListNodeAgentSkus(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Account_ListNodeAgentSkus",
-      buildRequest(options, { query: { "$filter": options.filter, maxresults: options.maxResults } })
-    );
-  }
-
-  /** `GET /poolusagemetrics` — pool usage metrics. */
-  poolListPoolUsageMetrics(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Pool_ListPoolUsageMetrics",
-      buildRequest(options, { query: { "$filter": options.filter, maxresults: options.maxResults } })
-    );
+  accountListNodeAgentSkus(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(43, o, { query: { "$filter": o.filter, maxresults: o.maxResults } });
   }
 
   /** `GET /pools` — lists pools. */
-  poolList(options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Pool_List",
-      buildRequest(options, {
-        query: {
-          "$filter": options.filter,
-          "$select": options.select,
-          "$expand": options.expand,
-          maxresults: options.maxResults,
-        },
-      })
-    );
+  poolList(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(44, o, { query: q(o) });
   }
 
   /** `POST /pools` — adds a pool. */
-  poolAdd(body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_Add", buildRequest(options, { body }));
+  poolAdd(body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(45, o, { body });
   }
 
   /** `GET /pools/{poolId}` — gets a pool. */
-  poolGet(poolId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "Pool_Get",
-      buildRequest(options, {
-        pathParams: { poolId },
-        query: { "$select": options.select, "$expand": options.expand },
-      })
-    );
+  poolGet(poolId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(46, o, [poolId], { query: { "$select": o.select, "$expand": o.expand } });
   }
 
   /** `PATCH /pools/{poolId}` — patches pool properties. */
-  poolPatch(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_Patch", buildRequest(options, { pathParams: { poolId }, body }));
+  poolPatch(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(47, o, [poolId], { body });
   }
 
   /** `DELETE /pools/{poolId}` — deletes a pool. */
-  poolDelete(poolId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_Delete", buildRequest(options, { pathParams: { poolId } }));
+  poolDelete(poolId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(48, o, [poolId]);
   }
 
   /** `HEAD /pools/{poolId}` — checks a pool exists. */
-  poolExists(poolId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_Exists", buildRequest(options, { pathParams: { poolId } }));
+  poolExists(poolId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(49, o, [poolId]);
   }
 
   /** `POST /pools/{poolId}/disableautoscale` — disables autoscale. */
-  poolDisableAutoScale(poolId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_DisableAutoScale", buildRequest(options, { pathParams: { poolId } }));
+  poolDisableAutoScale(poolId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(50, o, [poolId]);
   }
 
   /** `POST /pools/{poolId}/enableautoscale` — enables autoscale. */
-  poolEnableAutoScale(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_EnableAutoScale", buildRequest(options, { pathParams: { poolId }, body }));
+  poolEnableAutoScale(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(51, o, [poolId], { body });
   }
 
   /** `POST /pools/{poolId}/evaluateautoscale` — evaluates an autoscale formula. */
-  poolEvaluateAutoScale(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_EvaluateAutoScale", buildRequest(options, { pathParams: { poolId }, body }));
+  poolEvaluateAutoScale(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(52, o, [poolId], { body });
   }
 
   /** `GET /pools/{poolId}/nodes` — lists compute nodes of a pool. */
-  computeNodeList(poolId: string, options: ListOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "ComputeNode_List",
-      buildRequest(options, {
-        pathParams: { poolId },
-        query: { "$filter": options.filter, "$select": options.select, maxresults: options.maxResults },
-      })
-    );
+  computeNodeList(poolId: string, o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(53, o, [poolId], {
+      query: { "$filter": o.filter, "$select": o.select, maxresults: o.maxResults },
+    });
   }
 
   /** `GET /pools/{poolId}/nodes/{nodeId}` — gets a compute node. */
-  computeNodeGet(poolId: string, nodeId: string, options: ItemOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "ComputeNode_Get",
-      buildRequest(options, { pathParams: { poolId, nodeId }, query: { "$select": options.select } })
-    );
+  computeNodeGet(poolId: string, nodeId: string, o: ItemOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(54, o, [poolId, nodeId], { query: { "$select": o.select } });
   }
 
   /** `POST /pools/{poolId}/nodes/{nodeId}/disablescheduling` — disables scheduling. */
@@ -1005,32 +800,29 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     body?: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "ComputeNode_DisableScheduling",
-      buildRequest(options, { pathParams: { poolId, nodeId }, body })
-    );
+    return this.call(55, o, [poolId, nodeId], { body });
   }
 
   /** `POST /pools/{poolId}/nodes/{nodeId}/enablescheduling` — enables scheduling. */
-  computeNodeEnableScheduling(poolId: string, nodeId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_EnableScheduling", buildRequest(options, { pathParams: { poolId, nodeId } }));
+  computeNodeEnableScheduling(
+    poolId: string,
+    nodeId: string,
+    o: CommonOptions = {}
+  ): Promise<JsonValue | undefined> {
+    return this.call(56, o, [poolId, nodeId]);
   }
 
   /** `GET /pools/{poolId}/nodes/{nodeId}/files` — lists files on a node. */
   fileListFromComputeNode(
     poolId: string,
     nodeId: string,
-    options: ListOptions & { recursive?: boolean } = {}
+    o: ListOptions & { recursive?: boolean } = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_ListFromComputeNode",
-      buildRequest(options, {
-        pathParams: { poolId, nodeId },
-        query: { "$filter": options.filter, recursive: options.recursive, maxresults: options.maxResults },
-      })
-    );
+    return this.call(57, o, [poolId, nodeId], {
+      query: { "$filter": o.filter, recursive: o.recursive, maxresults: o.maxResults },
+    });
   }
 
   /** `GET /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — reads a node file. */
@@ -1038,15 +830,9 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     fileName: string,
-    options: FileOptions = {}
+    o: FileOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_GetFromComputeNode",
-      buildRequest(options, {
-        pathParams: { poolId, nodeId, fileName },
-        headers: { "ocp-range": options.ocpRange },
-      })
-    );
+    return this.call(58, o, [poolId, nodeId, fileName], { headers: { "ocp-range": o.ocpRange } });
   }
 
   /** `DELETE /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — deletes a node file. */
@@ -1054,15 +840,9 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     fileName: string,
-    options: FileOptions = {}
+    o: FileOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_DeleteFromComputeNode",
-      buildRequest(options, {
-        pathParams: { poolId, nodeId, fileName },
-        query: { recursive: options.recursive },
-      })
-    );
+    return this.call(59, o, [poolId, nodeId, fileName], { query: { recursive: o.recursive } });
   }
 
   /** `HEAD /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — node file properties. */
@@ -1070,22 +850,23 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     fileName: string,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "File_GetNodeFilePropertiesFromComputeNode",
-      buildRequest(options, { pathParams: { poolId, nodeId, fileName } })
-    );
+    return this.call(60, o, [poolId, nodeId, fileName]);
   }
 
   /** `GET /pools/{poolId}/nodes/{nodeId}/rdp` — RDP file for a node. */
-  computeNodeGetRemoteDesktop(poolId: string, nodeId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_GetRemoteDesktop", buildRequest(options, { pathParams: { poolId, nodeId } }));
+  computeNodeGetRemoteDesktop(
+    poolId: string,
+    nodeId: string,
+    o: CommonOptions = {}
+  ): Promise<JsonValue | undefined> {
+    return this.call(61, o, [poolId, nodeId]);
   }
 
   /** `POST /pools/{poolId}/nodes/{nodeId}/reboot` — reboots a node. */
-  computeNodeReboot(poolId: string, nodeId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_Reboot", buildRequest(options, { pathParams: { poolId, nodeId } }));
+  computeNodeReboot(poolId: string, nodeId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(62, o, [poolId, nodeId]);
   }
 
   /** `POST /pools/{poolId}/nodes/{nodeId}/reimage` — reimages a node. */
@@ -1093,19 +874,28 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     body?: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_Reimage", buildRequest(options, { pathParams: { poolId, nodeId }, body }));
+    return this.call(63, o, [poolId, nodeId], { body });
   }
 
   /** `GET /pools/{poolId}/nodes/{nodeId}/remoteloginsettings` — remote login settings. */
-  computeNodeGetRemoteLoginSettings(poolId: string, nodeId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_GetRemoteLoginSettings", buildRequest(options, { pathParams: { poolId, nodeId } }));
+  computeNodeGetRemoteLoginSettings(
+    poolId: string,
+    nodeId: string,
+    o: CommonOptions = {}
+  ): Promise<JsonValue | undefined> {
+    return this.call(64, o, [poolId, nodeId]);
   }
 
   /** `POST /pools/{poolId}/nodes/{nodeId}/users` — adds a user to a node. */
-  computeNodeAddUser(poolId: string, nodeId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_AddUser", buildRequest(options, { pathParams: { poolId, nodeId }, body }));
+  computeNodeAddUser(
+    poolId: string,
+    nodeId: string,
+    body: JsonValue,
+    o: CommonOptions = {}
+  ): Promise<JsonValue | undefined> {
+    return this.call(65, o, [poolId, nodeId], { body });
   }
 
   /** `PUT /pools/{poolId}/nodes/{nodeId}/users/{userName}` — updates a node user. */
@@ -1114,12 +904,9 @@ export class BatchClient {
     nodeId: string,
     userName: string,
     body: JsonValue,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke(
-      "ComputeNode_UpdateUser",
-      buildRequest(options, { pathParams: { poolId, nodeId, userName }, body })
-    );
+    return this.call(66, o, [poolId, nodeId, userName], { body });
   }
 
   /** `DELETE /pools/{poolId}/nodes/{nodeId}/users/{userName}` — deletes a node user. */
@@ -1127,34 +914,39 @@ export class BatchClient {
     poolId: string,
     nodeId: string,
     userName: string,
-    options: CommonOptions = {}
+    o: CommonOptions = {}
   ): Promise<JsonValue | undefined> {
-    return this.invoke("ComputeNode_DeleteUser", buildRequest(options, { pathParams: { poolId, nodeId, userName } }));
+    return this.call(67, o, [poolId, nodeId, userName]);
   }
 
   /** `POST /pools/{poolId}/removenodes` — removes nodes from a pool. */
-  poolRemoveNodes(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_RemoveNodes", buildRequest(options, { pathParams: { poolId }, body }));
+  poolRemoveNodes(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(68, o, [poolId], { body });
   }
 
   /** `POST /pools/{poolId}/resize` — resizes a pool. */
-  poolResize(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_Resize", buildRequest(options, { pathParams: { poolId }, body }));
+  poolResize(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(69, o, [poolId], { body });
   }
 
   /** `POST /pools/{poolId}/stopresize` — stops a pool resize. */
-  poolStopResize(poolId: string, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_StopResize", buildRequest(options, { pathParams: { poolId } }));
+  poolStopResize(poolId: string, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(70, o, [poolId]);
   }
 
   /** `POST /pools/{poolId}/updateproperties` — updates pool properties. */
-  poolUpdateProperties(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_UpdateProperties", buildRequest(options, { pathParams: { poolId }, body }));
+  poolUpdateProperties(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(71, o, [poolId], { body });
   }
 
   /** `POST /pools/{poolId}/upgradeos` — upgrades the pool OS version. */
-  poolUpgradeOS(poolId: string, body: JsonValue, options: CommonOptions = {}): Promise<JsonValue | undefined> {
-    return this.invoke("Pool_UpgradeOS", buildRequest(options, { pathParams: { poolId }, body }));
+  poolUpgradeOS(poolId: string, body: JsonValue, o: CommonOptions = {}): Promise<JsonValue | undefined> {
+    return this.call(72, o, [poolId], { body });
+  }
+
+  /** `GET /poolusagemetrics` — pool usage metrics. */
+  poolListPoolUsageMetrics(o: ListOptions = {}): Promise<JsonValue | undefined> {
+    return this.run(73, o, { query: { "$filter": o.filter, maxresults: o.maxResults } });
   }
 }
 
