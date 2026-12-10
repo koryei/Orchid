@@ -18,6 +18,7 @@ export {
   type ListResponse,
   type LoginResponse,
   type MessageResponse,
+  type OrchidOperations,
   type PathParams,
   type Query,
   type QueryValue,
