@@ -21,7 +21,7 @@ fresh = max(0, prompt - cached)
 total_toks = prompt + out
 shadow = (fresh * 0.10 + cached * 0.01 + out * 0.50) / 1e6
 cache_pct = (cached / prompt * 100.0) if prompt else 0.0
-print("=== universal-mcp-factory | Live Token & Shadow-Cost Receipt ===")
+print("=== Orchid | Live Token & Shadow-Cost Receipt ===")
 print(f"Settled requests : {reqs:,}")
 print(f"Total tokens     : {total_toks:,} ({total_toks/1e9:.4f} B / {total_toks/1e12:.6f} T)")
 print(f"  Fresh input    : {fresh:,}  (@ $0.10/1M = ${fresh*0.10/1e6:,.4f})")

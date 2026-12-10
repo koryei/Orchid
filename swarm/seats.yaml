@@ -1,4 +1,4 @@
-# Atrui roster for universal-mcp-factory (15 SubQ keys, 45 total slots)
+# Atrui roster for Orchid (15 SubQ keys, 45 total slots)
 #
 # - priority: 1 on all 15 accounts -> least-recently-picked round-robin rotation.
 # - max_concurrent: 3 per key -> 45 slots total (fits 39 workers + 1 orchestrator

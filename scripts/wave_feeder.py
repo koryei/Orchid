@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-wave_feeder.py — Continuous background queue feeder for universal-mcp-factory.
+wave_feeder.py — Continuous background queue feeder for Orchid.
 
 Watches swarm/TASKS.jsonl and automatically appends Wave 1–3 build tickets and
 "Delusional Self-Optimization" Escalation waves whenever pending (todo) tasks
