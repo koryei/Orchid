@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Raw tool input is hardened (depth, size, prototype keys) before it ever
+ * reaches a Zod schema, so hostile payloads can not exhaust the process.
  */
 import { z } from "zod";
 import {
@@ -76,14 +78,23 @@ import {
   type UpdateTrustRequest,
   type VerifyTrustRequest,
 } from "./client";
+import { hardenPayload, redactSecrets } from "./security";
+
+/** Tool names are plain operation identifiers; anything else is rejected. */
+const TOOL_NAME = /^[A-Z][A-Za-z0-9]{0,63}$/;
+
+/** Limits applied to untrusted MCP tool input before schema validation. */
+const MCP_INPUT_LIMITS = { maxDepth: 16, maxNodes: 20_000, maxStringLength: 1_000_000 };
 
 const directoryIdSchema = z
   .string()
+  .max(64)
   .regex(/^d-[0-9a-f]{10}$/)
   .describe("Identifier of a directory, e.g. d-9267633c56.");
 
 const resourceIdSchema = z
   .string()
+  .max(64)
   .regex(/^[d]-[0-9a-f]{10}$/)
   .describe("Identifier of the directory used as a tagged resource, e.g. d-9267633c56.");
 
@@ -95,48 +106,62 @@ const regionNameSchema = z
 
 const nextTokenSchema = z
   .string()
+  .max(2048)
   .describe("Opaque pagination token returned by a previous call.");
 
 const limitSchema = z
   .number()
+  .finite()
   .int()
   .min(0)
   .describe("Maximum number of items to return. Zero means the operation maximum.");
 
 const pageLimitSchema = z
   .number()
+  .finite()
   .int()
   .min(1)
   .max(50)
   .describe("Maximum number of items to return on one page (1-50).");
 
 const tagsSchema = z
-  .array(z.object({ Key: z.string(), Value: z.string() }))
+  .array(z.object({ Key: z.string().max(128), Value: z.string().max(256) }).strict())
+  .max(50)
   .describe("Tags to assign to the directory.");
 
-const tagKeysSchema = z.array(z.string()).describe("Tag keys to remove from the directory.");
+const tagKeysSchema = z
+  .array(z.string().max(128))
+  .max(50)
+  .describe("Tag keys to remove from the directory.");
 
-const dnsIpAddrsSchema = z.array(z.string()).describe("IP addresses of DNS servers.");
+const dnsIpAddrsSchema = z
+  .array(z.string().max(45))
+  .max(6)
+  .describe("IP addresses of DNS servers.");
 
-const vpcIdSchema = z.string().describe("Identifier of the VPC, e.g. vpc-1a2b3c4d.");
+const vpcIdSchema = z.string().max(64).describe("Identifier of the VPC, e.g. vpc-1a2b3c4d.");
 
 const subnetIdsSchema = z
-  .array(z.string())
+  .array(z.string().max(64))
   .min(2)
+  .max(12)
   .describe("Identifiers of the subnets for the directory servers.");
 
 const directoryVpcSettingsSchema = z
   .object({ VpcId: vpcIdSchema, SubnetIds: subnetIdsSchema })
+  .strict()
   .describe("VPC settings of a directory.");
 
 const radiusSettingsSchema = z
   .object({
     RadiusServers: z
       .array(z.string().min(1).max(256))
+      .max(6)
       .optional()
       .describe("Fully qualified domain names or IP addresses of the RADIUS server endpoints."),
     RadiusPort: z
       .number()
+      .finite()
       .int()
       .min(1025)
       .max(65535)
@@ -144,6 +169,7 @@ const radiusSettingsSchema = z
       .describe("Port the RADIUS server uses for communications."),
     RadiusTimeout: z
       .number()
+      .finite()
       .int()
       .min(1)
       .max(20)
@@ -151,6 +177,7 @@ const radiusSettingsSchema = z
       .describe("Seconds to wait for the RADIUS server to respond."),
     RadiusRetries: z
       .number()
+      .finite()
       .int()
       .min(0)
       .max(10)
@@ -169,10 +196,12 @@ const radiusSettingsSchema = z
     DisplayLabel: z.string().min(1).max(64).optional().describe("Display label of the RADIUS server."),
     UseSameUsername: z.boolean().optional().describe("Whether the same user name is used."),
   })
+  .strict()
   .describe("RADIUS server configuration.");
 
 const settingsSchema = z
-  .array(z.object({ Name: z.string(), Value: z.string() }))
+  .array(z.object({ Name: z.string().max(256), Value: z.string().max(1024) }).strict())
+  .max(20)
   .describe("Directory settings to update.");
 
 /** Context handed to every MCP tool handler. */
@@ -217,7 +246,8 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: DsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const hardened = hardenPayload(input, MCP_INPUT_LIMITS);
+      const parsed = spec.inputSchema.parse(hardened) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },
@@ -249,7 +279,12 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
       IpRoutes: z
-        .array(z.object({ CidrIp: z.string().optional(), Description: z.string().optional() }))
+        .array(
+          z
+            .object({ CidrIp: z.string().max(64).optional(), Description: z.string().max(256).optional() })
+            .strict()
+        )
+        .max(50)
         .describe("IP address blocks, in CIDR format, of the traffic to route."),
       UpdateSecurityGroupForDirectoryControllers: z
         .boolean()
@@ -285,7 +320,10 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("CancelSchemaExtension"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      SchemaExtensionId: z.string().describe("Identifier of the schema extension to cancel."),
+      SchemaExtensionId: z
+        .string()
+        .max(256)
+        .describe("Identifier of the schema extension to cancel."),
     }),
     handler: (input, client) => client.cancelSchemaExtension(input as CancelSchemaExtensionRequest),
   }),
@@ -295,8 +333,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("ConnectDirectory"),
     inputSchema: z.object({
-      Name: z.string().describe("Fully qualified name of your self-managed directory."),
-      ShortName: z.string().optional().describe("NetBIOS name of your self-managed directory."),
+      Name: z.string().max(1024).describe("Fully qualified name of your self-managed directory."),
+      ShortName: z.string().max(64).optional().describe("NetBIOS name of your self-managed directory."),
       Password: z.string().min(1).max(128).describe("Password of the self-managed user account."),
       Description: z.string().max(128).optional().describe("Description for the directory."),
       Size: z.enum(["Small", "Large"]).describe("Size of the directory."),
@@ -305,8 +343,12 @@ export const MCP_TOOLS: McpTool[] = [
           VpcId: vpcIdSchema,
           SubnetIds: subnetIdsSchema,
           CustomerDnsIps: dnsIpAddrsSchema,
-          CustomerUserName: z.string().describe("User name of an account in your self-managed directory."),
+          CustomerUserName: z
+            .string()
+            .max(64)
+            .describe("User name of an account in your self-managed directory."),
         })
+        .strict()
         .describe("Additional information for the AD Connector."),
       Tags: tagsSchema.optional(),
     }),
@@ -347,7 +389,8 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("Distinguished name of the organizational unit for the computer account."),
       ComputerAttributes: z
-        .array(z.object({ Name: z.string(), Value: z.string() }))
+        .array(z.object({ Name: z.string().max(256), Value: z.string().max(1024) }).strict())
+        .max(50)
         .optional()
         .describe("LDAP attributes to apply to the computer account."),
     }),
@@ -375,8 +418,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("CreateDirectory"),
     inputSchema: z.object({
-      Name: z.string().describe("Fully qualified name for the directory, e.g. corp.example.com."),
-      ShortName: z.string().optional().describe("NetBIOS name of the directory, e.g. CORP."),
+      Name: z.string().max(1024).describe("Fully qualified name for the directory, e.g. corp.example.com."),
+      ShortName: z.string().max(64).optional().describe("NetBIOS name of the directory, e.g. CORP."),
       Password: z
         .string()
         .min(8)
@@ -410,8 +453,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("CreateMicrosoftAD"),
     inputSchema: z.object({
-      Name: z.string().describe("Fully qualified domain name, e.g. corp.example.com."),
-      ShortName: z.string().optional().describe("NetBIOS name for your domain, e.g. CORP."),
+      Name: z.string().max(1024).describe("Fully qualified domain name, e.g. corp.example.com."),
+      ShortName: z.string().max(64).optional().describe("NetBIOS name for your domain, e.g. CORP."),
       Password: z.string().min(8).max(64).describe("Password for the default administrative user."),
       Description: z.string().max(128).optional().describe("Description for the directory."),
       VpcSettings: directoryVpcSettingsSchema,
@@ -483,7 +526,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteSnapshot"),
     inputSchema: z.object({
-      SnapshotId: z.string().describe("Identifier of the directory snapshot to delete."),
+      SnapshotId: z.string().max(64).describe("Identifier of the directory snapshot to delete."),
     }),
     handler: (input, client) => client.deleteSnapshot(input as DeleteSnapshotRequest),
   }),
@@ -493,7 +536,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DeleteTrust"),
     inputSchema: z.object({
-      TrustId: z.string().describe("Identifier of the trust relationship to delete."),
+      TrustId: z.string().max(64).describe("Identifier of the trust relationship to delete."),
       DeleteAssociatedConditionalForwarder: z
         .boolean()
         .optional()
@@ -508,7 +551,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DeregisterCertificate"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      CertificateId: z.string().describe("Identifier of the certificate."),
+      CertificateId: z.string().max(64).describe("Identifier of the certificate."),
     }),
     handler: (input, client) => client.deregisterCertificate(input as DeregisterCertificateRequest),
   }),
@@ -530,7 +573,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeCertificate"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      CertificateId: z.string().describe("Identifier of the certificate."),
+      CertificateId: z.string().max(64).describe("Identifier of the certificate."),
     }),
     handler: (input, client) => client.describeCertificate(input as DescribeCertificateRequest),
   }),
@@ -557,7 +600,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeConditionalForwarders"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      RemoteDomainNames: z.array(z.string()).optional(),
+      RemoteDomainNames: z.array(z.string().max(1024)).max(5).optional(),
     }),
     handler: (input, client) =>
       client.describeConditionalForwarders(input as DescribeConditionalForwardersRequest),
@@ -568,7 +611,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("DescribeDirectories"),
     inputSchema: z.object({
-      DirectoryIds: z.array(directoryIdSchema).optional(),
+      DirectoryIds: z.array(directoryIdSchema).max(100).optional(),
       NextToken: nextTokenSchema.optional(),
       Limit: limitSchema.optional(),
     }),
@@ -581,7 +624,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeDomainControllers"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      DomainControllerIds: z.array(z.string()).optional(),
+      DomainControllerIds: z.array(z.string().max(64)).max(100).optional(),
       NextToken: nextTokenSchema.optional(),
       Limit: limitSchema.optional(),
     }),
@@ -595,7 +638,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeEventTopics"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema.optional(),
-      TopicNames: z.array(z.string()).optional(),
+      TopicNames: z.array(z.string().max(256)).max(5).optional(),
     }),
     handler: (input, client) => client.describeEventTopics(input as DescribeEventTopicsRequest),
   }),
@@ -646,7 +689,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeSharedDirectories"),
     inputSchema: z.object({
       OwnerDirectoryId: directoryIdSchema,
-      SharedDirectoryIds: z.array(directoryIdSchema).optional(),
+      SharedDirectoryIds: z.array(directoryIdSchema).max(100).optional(),
       NextToken: nextTokenSchema.optional(),
       Limit: limitSchema.optional(),
     }),
@@ -660,7 +703,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeSnapshots"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema.optional(),
-      SnapshotIds: z.array(z.string()).optional(),
+      SnapshotIds: z.array(z.string().max(64)).max(100).optional(),
       NextToken: nextTokenSchema.optional(),
       Limit: limitSchema.optional(),
     }),
@@ -673,7 +716,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DescribeTrusts"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema.optional(),
-      TrustIds: z.array(z.string()).optional(),
+      TrustIds: z.array(z.string().max(64)).max(100).optional(),
       NextToken: nextTokenSchema.optional(),
       Limit: limitSchema.optional(),
     }),
@@ -728,7 +771,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("DisableSso"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      UserName: z.string().optional().describe("Alternate account user name for AD Connector."),
+      UserName: z.string().max(64).optional().describe("Alternate account user name for AD Connector."),
       Password: z.string().min(1).max(128).optional().describe("Password of the alternate account."),
     }),
     handler: (input, client) => client.disableSso(input as DisableSsoRequest),
@@ -768,7 +811,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("EnableSso"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      UserName: z.string().optional().describe("Alternate account user name for AD Connector."),
+      UserName: z.string().max(64).optional().describe("Alternate account user name for AD Connector."),
       Password: z.string().min(1).max(128).optional().describe("Password of the alternate account."),
     }),
     handler: (input, client) => client.enableSso(input as EnableSsoRequest),
@@ -860,6 +903,7 @@ export const MCP_TOOLS: McpTool[] = [
       Type: z.enum(["ClientCertAuth", "ClientLDAPS"]).optional(),
       ClientCertAuthSettings: z
         .object({ OCSPUrl: z.string().min(1).max(1024).optional() })
+        .strict()
         .optional()
         .describe("Client certificate authentication settings."),
     }),
@@ -892,7 +936,7 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("RemoveIpRoutes"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      CidrIps: z.array(z.string()).describe("IP address blocks to remove."),
+      CidrIps: z.array(z.string().max(64)).max(50).describe("IP address blocks to remove."),
     }),
     handler: (input, client) => client.removeIpRoutes(input as RemoveIpRoutesRequest),
   }),
@@ -919,7 +963,11 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("ResetUserPassword"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      UserName: z.string().min(1).max(64).describe("User name of the user whose password is reset."),
+      UserName: z
+        .string()
+        .min(1)
+        .max(64)
+        .describe("User name of the user whose password is reset."),
       NewPassword: z.string().min(1).max(127).describe("New password for the user."),
     }),
     handler: (input, client) => client.resetUserPassword(input as ResetUserPasswordRequest),
@@ -929,7 +977,9 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Restores a directory using an existing directory snapshot.",
     method: "POST",
     path: targetPath("RestoreFromSnapshot"),
-    inputSchema: z.object({ SnapshotId: z.string().describe("Identifier of the snapshot.") }),
+    inputSchema: z.object({
+      SnapshotId: z.string().max(64).describe("Identifier of the snapshot."),
+    }),
     handler: (input, client) => client.restoreFromSnapshot(input as RestoreFromSnapshotRequest),
   }),
   defineTool({
@@ -941,7 +991,8 @@ export const MCP_TOOLS: McpTool[] = [
       DirectoryId: directoryIdSchema,
       ShareNotes: z.string().max(1024).optional().describe("Notes sent to the directory consumer."),
       ShareTarget: z
-        .object({ Id: z.string().describe("Account identifier."), Type: z.enum(["ACCOUNT"]) })
+        .object({ Id: z.string().max(12).describe("Account identifier."), Type: z.enum(["ACCOUNT"]) })
+        .strict()
         .describe("Directory consumer account."),
       ShareMethod: z.enum(["ORGANIZATIONS", "HANDSHAKE"]).describe("Method used to share."),
     }),
@@ -970,7 +1021,8 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
       UnshareTarget: z
-        .object({ Id: z.string().describe("Account identifier."), Type: z.enum(["ACCOUNT"]) })
+        .object({ Id: z.string().max(12).describe("Account identifier."), Type: z.enum(["ACCOUNT"]) })
+        .strict()
         .describe("Directory consumer account."),
     }),
     handler: (input, client) => client.unshareDirectory(input as UnshareDirectoryRequest),
@@ -998,6 +1050,7 @@ export const MCP_TOOLS: McpTool[] = [
       UpdateType: z.enum(["OS"]).describe("Type of update to perform."),
       OSUpdateSettings: z
         .object({ OSVersion: z.enum(["SERVER_2012", "SERVER_2019"]).optional() })
+        .strict()
         .optional()
         .describe("OS update settings."),
       CreateSnapshotBeforeUpdate: z
@@ -1014,7 +1067,12 @@ export const MCP_TOOLS: McpTool[] = [
     path: targetPath("UpdateNumberOfDomainControllers"),
     inputSchema: z.object({
       DirectoryId: directoryIdSchema,
-      DesiredNumber: z.number().int().min(2).describe("Desired number of domain controllers."),
+      DesiredNumber: z
+        .number()
+        .finite()
+        .int()
+        .min(2)
+        .describe("Desired number of domain controllers."),
     }),
     handler: (input, client) =>
       client.updateNumberOfDomainControllers(input as UpdateNumberOfDomainControllersRequest),
@@ -1041,7 +1099,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("UpdateTrust"),
     inputSchema: z.object({
-      TrustId: z.string().describe("Identifier of the trust relationship."),
+      TrustId: z.string().max(64).describe("Identifier of the trust relationship."),
       SelectiveAuth: z.enum(["Enabled", "Disabled"]).optional().describe("Selective authentication."),
     }),
     handler: (input, client) => client.updateTrust(input as UpdateTrustRequest),
@@ -1052,7 +1110,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: targetPath("VerifyTrust"),
     inputSchema: z.object({
-      TrustId: z.string().describe("Identifier of the trust relationship to verify."),
+      TrustId: z.string().max(64).describe("Identifier of the trust relationship to verify."),
     }),
     handler: (input, client) => client.verifyTrust(input as VerifyTrustRequest),
   }),
@@ -1060,6 +1118,9 @@ export const MCP_TOOLS: McpTool[] = [
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
+  if (!TOOL_NAME.test(name)) {
+    return undefined;
+  }
   return MCP_TOOLS.find((tool) => tool.name === name);
 }
 
@@ -1071,7 +1132,8 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    const safeName = redactSecrets(String(name)).slice(0, 64);
+    throw new Error(`Unknown MCP tool: ${safeName}`);
   }
   return tool.handler(input, client);
 }

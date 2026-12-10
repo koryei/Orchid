@@ -1,12 +1,5 @@
-/**
- * Zero-dependency TypeScript SDK for AWS Directory Service (2015-04-16).
- *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
- * is a POST to the service root with an `X-Amz-Target` header naming the
- * operation and a JSON body.
- */
 import { appendQuery } from "./query";
+import { UnsafeInputError, assertSafeHeader, hardenPayload, redactSecrets } from "./security";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -45,7 +38,7 @@ export class DsApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "DsApiError";
     this.status = status;
     this.body = body;
@@ -1566,7 +1559,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * Client for AWS Directory Service.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place so each endpoint method stays a thin, typed wrapper. Every request is
+ * origin-locked, every header is validated against CRLF injection, and every
+ * payload is hardened against prototype pollution before it is serialized.
  */
 export class DsClient {
   private readonly baseUrl: string;
@@ -1579,11 +1574,15 @@ export class DsClient {
   constructor(config: DsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://ds.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    const headers: Record<string, string> = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
     };
+    for (const [key, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(key, value);
+      headers[key] = value;
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -1608,7 +1607,8 @@ export class DsClient {
   ): Promise<T> {
     const path = appendQuery(this.operationPath(operationId), query ?? {});
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const safeBody = body === undefined ? undefined : hardenPayload(body);
+    const payload = safeBody === undefined ? undefined : JSON.stringify(safeBody);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1626,6 +1626,7 @@ export class DsClient {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -1650,7 +1651,11 @@ export class DsClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof DsApiError || external?.aborted === true) {
+        if (
+          error instanceof DsApiError ||
+          error instanceof UnsafeInputError ||
+          external?.aborted === true
+        ) {
           throw error;
         }
         if (attempt < this.maxRetries) {

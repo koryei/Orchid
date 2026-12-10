@@ -10,6 +10,16 @@ export {
 } from "./client";
 
 export { appendQuery } from "./query";
+export {
+  SingleFlightTokenProvider,
+  UnsafeInputError,
+  assertSafeHeader,
+  assertSafePathSegment,
+  hardenPayload,
+  isSafePath,
+  redactSecrets,
+} from "./security";
+export type { PayloadLimits, TokenProvider } from "./security";
 export { resolveSameOrigin } from "./url";
 
 export type {
