@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-googleapis.com-cloudtasks-v2beta2-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Google Cloud Tasks API (v2beta2).",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
