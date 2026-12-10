@@ -5,7 +5,8 @@
  *
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation declared by the OpenAPI document is
- * available both as a typed method and through {@link SDK_ENDPOINTS}.
+ * described once in the compact `ROUTES` table and exposed through
+ * {@link SDK_ENDPOINTS} and one typed method per operation.
  */
 import { appendQuery, pathSegment, resolveSameOrigin, type QueryValue } from "./url";
 
@@ -55,6 +56,8 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://greengrass.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRY_BASE_DELAY_MS = 50;
+const RETRY_MAX_DELAY_MS = 2000;
 
 /** Map of tag keys to tag values. */
 export type TagMap = Record<string, string>;
@@ -671,114 +674,54 @@ export interface ResolveComponentCandidatesResponse {
   resolvedComponentVersions?: ResolvedComponentVersion[];
 }
 
+/** One operation: `[method, path, query keys, body keys]`. */
+type RouteSpec = readonly [string, string, string?, string?];
+
+/**
+ * Compact route table: the only place an operation is described.
+ *
+ * - `path` may carry a documentation-only `#fragment` that never goes on the wire
+ * - query/body keys are space separated; `"*"` forwards the whole parameter object
+ */
+const ROUTES = {
+  AssociateServiceRoleToAccount: ["PUT", "/greengrass/servicerole", undefined, "*"],
+  DisassociateServiceRoleFromAccount: ["DELETE", "/greengrass/servicerole"],
+  GetServiceRoleForAccount: ["GET", "/greengrass/servicerole"],
+  BatchAssociateClientDeviceWithCoreDevice: ["POST", "/greengrass/v2/coreDevices/{coreDeviceThingName}/associateClientDevices", undefined, "entries"],
+  BatchDisassociateClientDeviceFromCoreDevice: ["POST", "/greengrass/v2/coreDevices/{coreDeviceThingName}/disassociateClientDevices", undefined, "entries"],
+  CancelDeployment: ["POST", "/greengrass/v2/deployments/{deploymentId}/cancel"],
+  CreateComponentVersion: ["POST", "/greengrass/v2/createComponentVersion", undefined, "*"],
+  CreateDeployment: ["POST", "/greengrass/v2/deployments", undefined, "*"],
+  ListDeployments: ["GET", "/greengrass/v2/deployments", "targetArn historyFilter parentTargetArn maxResults nextToken"],
+  DeleteComponent: ["DELETE", "/greengrass/v2/components/{arn}"],
+  GetComponent: ["GET", "/greengrass/v2/components/{arn}", "recipeOutputFormat"],
+  DeleteCoreDevice: ["DELETE", "/greengrass/v2/coreDevices/{coreDeviceThingName}"],
+  GetCoreDevice: ["GET", "/greengrass/v2/coreDevices/{coreDeviceThingName}"],
+  DeleteDeployment: ["DELETE", "/greengrass/v2/deployments/{deploymentId}"],
+  GetDeployment: ["GET", "/greengrass/v2/deployments/{deploymentId}"],
+  DescribeComponent: ["GET", "/greengrass/v2/components/{arn}/metadata"],
+  GetComponentVersionArtifact: ["GET", "/greengrass/v2/components/{arn}/artifacts/{artifactName}"],
+  GetConnectivityInfo: ["GET", "/greengrass/things/{thingName}/connectivityInfo"],
+  UpdateConnectivityInfo: ["PUT", "/greengrass/things/{thingName}/connectivityInfo", undefined, "ConnectivityInfo"],
+  ListClientDevicesAssociatedWithCoreDevice: ["GET", "/greengrass/v2/coreDevices/{coreDeviceThingName}/associatedClientDevices", "maxResults nextToken"],
+  ListComponentVersions: ["GET", "/greengrass/v2/components/{arn}/versions", "maxResults nextToken"],
+  ListComponents: ["GET", "/greengrass/v2/components", "scope maxResults nextToken"],
+  ListCoreDevices: ["GET", "/greengrass/v2/coreDevices", "thingGroupArn status maxResults nextToken"],
+  ListEffectiveDeployments: ["GET", "/greengrass/v2/coreDevices/{coreDeviceThingName}/effectiveDeployments", "maxResults nextToken"],
+  ListInstalledComponents: ["GET", "/greengrass/v2/coreDevices/{coreDeviceThingName}/installedComponents", "maxResults nextToken topologyFilter"],
+  ListTagsForResource: ["GET", "/tags/{resourceArn}"],
+  TagResource: ["POST", "/tags/{resourceArn}", undefined, "tags"],
+  ResolveComponentCandidates: ["POST", "/greengrass/v2/resolveComponentCandidates", undefined, "*"],
+  UntagResource: ["DELETE", "/tags/{resourceArn}#tagKeys", "tagKeys"],
+} satisfies Record<string, RouteSpec>;
+
+/** Name of one operation, as declared by the OpenAPI document. */
+export type OperationName = keyof typeof ROUTES;
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "PUT", path: "/greengrass/servicerole", operationId: "AssociateServiceRoleToAccount" },
-  {
-    method: "DELETE",
-    path: "/greengrass/servicerole",
-    operationId: "DisassociateServiceRoleFromAccount",
-  },
-  { method: "GET", path: "/greengrass/servicerole", operationId: "GetServiceRoleForAccount" },
-  {
-    method: "POST",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}/associateClientDevices",
-    operationId: "BatchAssociateClientDeviceWithCoreDevice",
-  },
-  {
-    method: "POST",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}/disassociateClientDevices",
-    operationId: "BatchDisassociateClientDeviceFromCoreDevice",
-  },
-  {
-    method: "POST",
-    path: "/greengrass/v2/deployments/{deploymentId}/cancel",
-    operationId: "CancelDeployment",
-  },
-  {
-    method: "POST",
-    path: "/greengrass/v2/createComponentVersion",
-    operationId: "CreateComponentVersion",
-  },
-  { method: "POST", path: "/greengrass/v2/deployments", operationId: "CreateDeployment" },
-  { method: "GET", path: "/greengrass/v2/deployments", operationId: "ListDeployments" },
-  {
-    method: "DELETE",
-    path: "/greengrass/v2/components/{arn}",
-    operationId: "DeleteComponent",
-  },
-  { method: "GET", path: "/greengrass/v2/components/{arn}", operationId: "GetComponent" },
-  {
-    method: "DELETE",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}",
-    operationId: "DeleteCoreDevice",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}",
-    operationId: "GetCoreDevice",
-  },
-  {
-    method: "DELETE",
-    path: "/greengrass/v2/deployments/{deploymentId}",
-    operationId: "DeleteDeployment",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/deployments/{deploymentId}",
-    operationId: "GetDeployment",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/components/{arn}/metadata",
-    operationId: "DescribeComponent",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/components/{arn}/artifacts/{artifactName}",
-    operationId: "GetComponentVersionArtifact",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/things/{thingName}/connectivityInfo",
-    operationId: "GetConnectivityInfo",
-  },
-  {
-    method: "PUT",
-    path: "/greengrass/things/{thingName}/connectivityInfo",
-    operationId: "UpdateConnectivityInfo",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}/associatedClientDevices",
-    operationId: "ListClientDevicesAssociatedWithCoreDevice",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/components/{arn}/versions",
-    operationId: "ListComponentVersions",
-  },
-  { method: "GET", path: "/greengrass/v2/components", operationId: "ListComponents" },
-  { method: "GET", path: "/greengrass/v2/coreDevices", operationId: "ListCoreDevices" },
-  {
-    method: "GET",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}/effectiveDeployments",
-    operationId: "ListEffectiveDeployments",
-  },
-  {
-    method: "GET",
-    path: "/greengrass/v2/coreDevices/{coreDeviceThingName}/installedComponents",
-    operationId: "ListInstalledComponents",
-  },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "POST",
-    path: "/greengrass/v2/resolveComponentCandidates",
-    operationId: "ResolveComponentCandidates",
-  },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-] as const;
+export const SDK_ENDPOINTS: EndpointSpec[] = Object.entries(ROUTES).map(
+  ([operationId, [method, path]]): EndpointSpec => ({ method, path, operationId })
+);
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
@@ -807,22 +750,33 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+    return Math.min(seconds * 1000, RETRY_MAX_DELAY_MS);
   }
-  return baseDelayMs * (attempt + 1);
+  return RETRY_BASE_DELAY_MS * (attempt + 1);
 }
 
-function fillPath(template: string, values: Record<string, string>): string {
-  const withoutFragment = template.split("#")[0] ?? template;
-  return withoutFragment.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+/** Copies the defined entries of `keys` (space separated) out of `values`. */
+function pick(values: Record<string, unknown>, keys: string | undefined): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const key of keys === undefined ? [] : keys.split(" ")) {
+    if (values[key] !== undefined) {
+      picked[key] = values[key];
+    }
+  }
+  return picked;
+}
+
+/** Expands `{name}` placeholders, dropping any documentation-only fragment. */
+function fillPath(template: string, values: Record<string, unknown>): string {
+  return (template.split("#")[0] ?? template).replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = values[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return pathSegment(value);
+    return pathSegment(String(value));
   });
 }
 
@@ -830,7 +784,8 @@ function fillPath(template: string, values: Record<string, string>): string {
  * Client for the AWS IoT Greengrass V2 API.
  *
  * Transport concerns (timeouts, abort signals, retries with backoff) live in a
- * single helper so each endpoint method stays a thin, typed wrapper.
+ * single helper; every operation is one entry of `ROUTES` dispatched through
+ * {@link GreengrassV2Client.request}.
  */
 export class GreengrassV2Client {
   private readonly baseUrl: string;
@@ -861,17 +816,28 @@ export class GreengrassV2Client {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
+  /** Dispatches one operation of `ROUTES` and decodes its JSON response. */
+  request<T = JsonObject>(name: OperationName, params?: unknown, options?: RequestOptions): Promise<T> {
+    const [method, path, queryKeys, bodyKeys] = ROUTES[name];
+    const values = (params ?? {}) as Record<string, unknown>;
+    return this.send(name, fillPath(path, values), method, {
+      query: pick(values, queryKeys) as Record<string, QueryValue>,
+      body: bodyKeys === "*" ? params : bodyKeys === undefined ? undefined : pick(values, bodyKeys),
+      headers: options?.headers,
+      signal: options?.signal,
+    }) as Promise<T>;
+  }
+
   /** Performs one raw request against an endpoint path. */
-  async send<T>(
+  async send(
     operationId: string,
     path: string,
     method: string,
     init: CallInit = {}
-  ): Promise<T> {
+  ): Promise<JsonObject> {
     const url = this.buildUrl(appendQuery(path, init.query ?? {}));
     const external = init.signal ?? this.signal;
-    const hasBody = init.body !== undefined;
-    const payload = hasBody ? JSON.stringify(init.body) : undefined;
+    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -893,13 +859,12 @@ export class GreengrassV2Client {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new GreengrassV2ApiError(
@@ -913,7 +878,7 @@ export class GreengrassV2Client {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         throw error;
@@ -924,436 +889,49 @@ export class GreengrassV2Client {
     }
     throw lastError;
   }
+}
 
-  private call<T>(
-    operationId: string,
-    method: string,
-    template: string,
-    pathValues: Record<string, string>,
-    init: CallInit = {}
-  ): Promise<T> {
-    return this.send<T>(operationId, fillPath(template, pathValues), method, init);
-  }
+/** One typed signature per operation, merged into the compact dispatcher. */
+export interface GreengrassV2Client {
+  associateServiceRoleToAccount(body: AssociateServiceRoleToAccountRequest, options?: RequestOptions): Promise<AssociateServiceRoleToAccountResponse>;
+  disassociateServiceRoleFromAccount(options?: RequestOptions): Promise<DisassociateServiceRoleFromAccountResponse>;
+  getServiceRoleForAccount(options?: RequestOptions): Promise<GetServiceRoleForAccountResponse>;
+  batchAssociateClientDeviceWithCoreDevice(params: BatchAssociateClientDeviceWithCoreDeviceRequest, options?: RequestOptions): Promise<BatchAssociateClientDeviceWithCoreDeviceResponse>;
+  batchDisassociateClientDeviceFromCoreDevice(params: BatchDisassociateClientDeviceFromCoreDeviceRequest, options?: RequestOptions): Promise<BatchDisassociateClientDeviceFromCoreDeviceResponse>;
+  cancelDeployment(params: CancelDeploymentRequest, options?: RequestOptions): Promise<CancelDeploymentResponse>;
+  createComponentVersion(body: CreateComponentVersionRequest, options?: RequestOptions): Promise<CreateComponentVersionResponse>;
+  createDeployment(body: CreateDeploymentRequest, options?: RequestOptions): Promise<CreateDeploymentResponse>;
+  listDeployments(params?: ListDeploymentsRequest, options?: RequestOptions): Promise<ListDeploymentsResponse>;
+  deleteComponent(params: DeleteComponentRequest, options?: RequestOptions): Promise<JsonObject>;
+  getComponent(params: GetComponentRequest, options?: RequestOptions): Promise<GetComponentResponse>;
+  deleteCoreDevice(params: DeleteCoreDeviceRequest, options?: RequestOptions): Promise<JsonObject>;
+  getCoreDevice(params: GetCoreDeviceRequest, options?: RequestOptions): Promise<GetCoreDeviceResponse>;
+  deleteDeployment(params: DeleteDeploymentRequest, options?: RequestOptions): Promise<JsonObject>;
+  getDeployment(params: GetDeploymentRequest, options?: RequestOptions): Promise<GetDeploymentResponse>;
+  describeComponent(params: DescribeComponentRequest, options?: RequestOptions): Promise<DescribeComponentResponse>;
+  getComponentVersionArtifact(params: GetComponentVersionArtifactRequest, options?: RequestOptions): Promise<GetComponentVersionArtifactResponse>;
+  getConnectivityInfo(params: GetConnectivityInfoRequest, options?: RequestOptions): Promise<GetConnectivityInfoResponse>;
+  updateConnectivityInfo(params: UpdateConnectivityInfoRequest, options?: RequestOptions): Promise<UpdateConnectivityInfoResponse>;
+  listClientDevicesAssociatedWithCoreDevice(params: ListClientDevicesAssociatedWithCoreDeviceRequest, options?: RequestOptions): Promise<ListClientDevicesAssociatedWithCoreDeviceResponse>;
+  listComponentVersions(params: ListComponentVersionsRequest, options?: RequestOptions): Promise<ListComponentVersionsResponse>;
+  listComponents(params?: ListComponentsRequest, options?: RequestOptions): Promise<ListComponentsResponse>;
+  listCoreDevices(params?: ListCoreDevicesRequest, options?: RequestOptions): Promise<ListCoreDevicesResponse>;
+  listEffectiveDeployments(params: ListEffectiveDeploymentsRequest, options?: RequestOptions): Promise<ListEffectiveDeploymentsResponse>;
+  listInstalledComponents(params: ListInstalledComponentsRequest, options?: RequestOptions): Promise<ListInstalledComponentsResponse>;
+  listTagsForResource(params: ListTagsForResourceRequest, options?: RequestOptions): Promise<ListTagsForResourceResponse>;
+  tagResource(params: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse>;
+  resolveComponentCandidates(body: ResolveComponentCandidatesRequest, options?: RequestOptions): Promise<ResolveComponentCandidatesResponse>;
+  untagResource(params: UntagResourceRequest, options?: RequestOptions): Promise<UntagResourceResponse>;
+}
 
-  /** Associates a Greengrass service role with the account in this Region. */
-  associateServiceRoleToAccount(
-    body: AssociateServiceRoleToAccountRequest,
-    options?: RequestOptions
-  ): Promise<AssociateServiceRoleToAccountResponse> {
-    return this.call("AssociateServiceRoleToAccount", "PUT", "/greengrass/servicerole", {}, {
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Disassociates the Greengrass service role from the account in this Region. */
-  disassociateServiceRoleFromAccount(
-    options?: RequestOptions
-  ): Promise<DisassociateServiceRoleFromAccountResponse> {
-    return this.call(
-      "DisassociateServiceRoleFromAccount",
-      "DELETE",
-      "/greengrass/servicerole",
-      {},
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Gets the service role associated with Greengrass for this account. */
-  getServiceRoleForAccount(options?: RequestOptions): Promise<GetServiceRoleForAccountResponse> {
-    return this.call("GetServiceRoleForAccount", "GET", "/greengrass/servicerole", {}, {
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Associates client devices with a core device for cloud discovery. */
-  batchAssociateClientDeviceWithCoreDevice(
-    params: BatchAssociateClientDeviceWithCoreDeviceRequest,
-    options?: RequestOptions
-  ): Promise<BatchAssociateClientDeviceWithCoreDeviceResponse> {
-    return this.call(
-      "BatchAssociateClientDeviceWithCoreDevice",
-      "POST",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}/associateClientDevices",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      { body: { entries: params.entries }, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Disassociates client devices from a core device. */
-  batchDisassociateClientDeviceFromCoreDevice(
-    params: BatchDisassociateClientDeviceFromCoreDeviceRequest,
-    options?: RequestOptions
-  ): Promise<BatchDisassociateClientDeviceFromCoreDeviceResponse> {
-    return this.call(
-      "BatchDisassociateClientDeviceFromCoreDevice",
-      "POST",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}/disassociateClientDevices",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      { body: { entries: params.entries }, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Cancels a deployment that devices have not yet received. */
-  cancelDeployment(
-    params: CancelDeploymentRequest,
-    options?: RequestOptions
-  ): Promise<CancelDeploymentResponse> {
-    return this.call(
-      "CancelDeployment",
-      "POST",
-      "/greengrass/v2/deployments/{deploymentId}/cancel",
-      { deploymentId: params.deploymentId },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Creates a component version from a recipe or a Lambda function. */
-  createComponentVersion(
-    body: CreateComponentVersionRequest,
-    options?: RequestOptions
-  ): Promise<CreateComponentVersionResponse> {
-    return this.call(
-      "CreateComponentVersion",
-      "POST",
-      "/greengrass/v2/createComponentVersion",
-      {},
-      { body, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Creates or replaces the continuous deployment of a target. */
-  createDeployment(
-    body: CreateDeploymentRequest,
-    options?: RequestOptions
-  ): Promise<CreateDeploymentResponse> {
-    return this.call("CreateDeployment", "POST", "/greengrass/v2/deployments", {}, {
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Retrieves a paginated list of deployments. */
-  listDeployments(
-    params: ListDeploymentsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListDeploymentsResponse> {
-    return this.call("ListDeployments", "GET", "/greengrass/v2/deployments", {}, {
-      query: {
-        targetArn: params.targetArn,
-        historyFilter: params.historyFilter,
-        parentTargetArn: params.parentTargetArn,
-        maxResults: params.maxResults,
-        nextToken: params.nextToken,
-      },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Deletes a component version and its artifacts. */
-  deleteComponent(
-    params: DeleteComponentRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DeleteComponent", "DELETE", "/greengrass/v2/components/{arn}", {
-      arn: params.arn,
-    }, { headers: options?.headers, signal: options?.signal });
-  }
-
-  /** Gets the recipe of a component version. */
-  getComponent(
-    params: GetComponentRequest,
-    options?: RequestOptions
-  ): Promise<GetComponentResponse> {
-    return this.call("GetComponent", "GET", "/greengrass/v2/components/{arn}", {
-      arn: params.arn,
-    }, {
-      query: { recipeOutputFormat: params.recipeOutputFormat },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Removes a core device from the list of core devices. */
-  deleteCoreDevice(
-    params: DeleteCoreDeviceRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call(
-      "DeleteCoreDevice",
-      "DELETE",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Retrieves metadata for a core device. */
-  getCoreDevice(
-    params: GetCoreDeviceRequest,
-    options?: RequestOptions
-  ): Promise<GetCoreDeviceResponse> {
-    return this.call(
-      "GetCoreDevice",
-      "GET",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Deletes a deployment. */
-  deleteDeployment(
-    params: DeleteDeploymentRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call(
-      "DeleteDeployment",
-      "DELETE",
-      "/greengrass/v2/deployments/{deploymentId}",
-      { deploymentId: params.deploymentId },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Gets a deployment. */
-  getDeployment(
-    params: GetDeploymentRequest,
-    options?: RequestOptions
-  ): Promise<GetDeploymentResponse> {
-    return this.call(
-      "GetDeployment",
-      "GET",
-      "/greengrass/v2/deployments/{deploymentId}",
-      { deploymentId: params.deploymentId },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Retrieves metadata for a component version. */
-  describeComponent(
-    params: DescribeComponentRequest,
-    options?: RequestOptions
-  ): Promise<DescribeComponentResponse> {
-    return this.call(
-      "DescribeComponent",
-      "GET",
-      "/greengrass/v2/components/{arn}/metadata",
-      { arn: params.arn },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Gets a pre-signed URL to download a component artifact. */
-  getComponentVersionArtifact(
-    params: GetComponentVersionArtifactRequest,
-    options?: RequestOptions
-  ): Promise<GetComponentVersionArtifactResponse> {
-    return this.call(
-      "GetComponentVersionArtifact",
-      "GET",
-      "/greengrass/v2/components/{arn}/artifacts/{artifactName}",
-      { arn: params.arn, artifactName: params.artifactName },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Retrieves connectivity information for a core device. */
-  getConnectivityInfo(
-    params: GetConnectivityInfoRequest,
-    options?: RequestOptions
-  ): Promise<GetConnectivityInfoResponse> {
-    return this.call(
-      "GetConnectivityInfo",
-      "GET",
-      "/greengrass/things/{thingName}/connectivityInfo",
-      { thingName: params.thingName },
-      { headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Updates connectivity information for a core device. */
-  updateConnectivityInfo(
-    params: UpdateConnectivityInfoRequest,
-    options?: RequestOptions
-  ): Promise<UpdateConnectivityInfoResponse> {
-    return this.call(
-      "UpdateConnectivityInfo",
-      "PUT",
-      "/greengrass/things/{thingName}/connectivityInfo",
-      { thingName: params.thingName },
-      {
-        body: { ConnectivityInfo: params.ConnectivityInfo },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
-  /** Lists client devices associated with a core device. */
-  listClientDevicesAssociatedWithCoreDevice(
-    params: ListClientDevicesAssociatedWithCoreDeviceRequest,
-    options?: RequestOptions
-  ): Promise<ListClientDevicesAssociatedWithCoreDeviceResponse> {
-    return this.call(
-      "ListClientDevicesAssociatedWithCoreDevice",
-      "GET",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}/associatedClientDevices",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      {
-        query: { maxResults: params.maxResults, nextToken: params.nextToken },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
-  /** Lists all versions of a component. */
-  listComponentVersions(
-    params: ListComponentVersionsRequest,
-    options?: RequestOptions
-  ): Promise<ListComponentVersionsResponse> {
-    return this.call(
-      "ListComponentVersions",
-      "GET",
-      "/greengrass/v2/components/{arn}/versions",
-      { arn: params.arn },
-      {
-        query: { maxResults: params.maxResults, nextToken: params.nextToken },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
-  /** Lists component summaries. */
-  listComponents(
-    params: ListComponentsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListComponentsResponse> {
-    return this.call("ListComponents", "GET", "/greengrass/v2/components", {}, {
-      query: {
-        scope: params.scope,
-        maxResults: params.maxResults,
-        nextToken: params.nextToken,
-      },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Lists core devices. */
-  listCoreDevices(
-    params: ListCoreDevicesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListCoreDevicesResponse> {
-    return this.call("ListCoreDevices", "GET", "/greengrass/v2/coreDevices", {}, {
-      query: {
-        thingGroupArn: params.thingGroupArn,
-        status: params.status,
-        maxResults: params.maxResults,
-        nextToken: params.nextToken,
-      },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Lists deployment jobs sent to a core device. */
-  listEffectiveDeployments(
-    params: ListEffectiveDeploymentsRequest,
-    options?: RequestOptions
-  ): Promise<ListEffectiveDeploymentsResponse> {
-    return this.call(
-      "ListEffectiveDeployments",
-      "GET",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}/effectiveDeployments",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      {
-        query: { maxResults: params.maxResults, nextToken: params.nextToken },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
-  /** Lists the components installed on a core device. */
-  listInstalledComponents(
-    params: ListInstalledComponentsRequest,
-    options?: RequestOptions
-  ): Promise<ListInstalledComponentsResponse> {
-    return this.call(
-      "ListInstalledComponents",
-      "GET",
-      "/greengrass/v2/coreDevices/{coreDeviceThingName}/installedComponents",
-      { coreDeviceThingName: params.coreDeviceThingName },
-      {
-        query: {
-          maxResults: params.maxResults,
-          nextToken: params.nextToken,
-          topologyFilter: params.topologyFilter,
-        },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
-  /** Lists the tags of a Greengrass resource. */
-  listTagsForResource(
-    params: ListTagsForResourceRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    return this.call("ListTagsForResource", "GET", "/tags/{resourceArn}", {
-      resourceArn: params.resourceArn,
-    }, { headers: options?.headers, signal: options?.signal });
-  }
-
-  /** Adds tags to a Greengrass resource. */
-  tagResource(
-    params: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<TagResourceResponse> {
-    return this.call("TagResource", "POST", "/tags/{resourceArn}", {
-      resourceArn: params.resourceArn,
-    }, {
-      body: { tags: params.tags },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
-  /** Resolves the components that meet the requirements of a deployment. */
-  resolveComponentCandidates(
-    body: ResolveComponentCandidatesRequest,
-    options?: RequestOptions
-  ): Promise<ResolveComponentCandidatesResponse> {
-    return this.call(
-      "ResolveComponentCandidates",
-      "POST",
-      "/greengrass/v2/resolveComponentCandidates",
-      {},
-      { body, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
-  /** Removes tags from a Greengrass resource. */
-  untagResource(
-    params: UntagResourceRequest,
-    options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.call("UntagResource", "DELETE", "/tags/{resourceArn}", {
-      resourceArn: params.resourceArn,
-    }, {
-      query: { tagKeys: params.tagKeys },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
+for (const operation of Object.keys(ROUTES) as OperationName[]) {
+  Object.defineProperty(GreengrassV2Client.prototype, operation.charAt(0).toLowerCase() + operation.slice(1), {
+    value(this: GreengrassV2Client, params?: unknown, options?: RequestOptions): Promise<unknown> {
+      return this.request(operation, params, options);
+    },
+    writable: true,
+    configurable: true,
+  });
 }
 
 /** Creates a client with the given configuration. */
