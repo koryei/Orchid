@@ -1,0 +1,31 @@
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  SqlClient,
+  buildPath,
+  createClient,
+  sanitizePathParam,
+  type ArmResource,
+  type ClientOptions,
+  type DatabaseExpandOptions,
+  type DatabaseScope,
+  type ExtensionListResult,
+  type ExtensionNameOptions,
+  type ExtensionResource,
+  type ExtensionScope,
+  type RetryOptions,
+  type SdkEndpoint,
+  type TransparentDataEncryptionConfiguration,
+  type TransparentDataEncryptionListResult,
+  type TransparentDataEncryptionProperties,
+} from "./client.js";
+
+export {
+  ExtensionsGetInput,
+  ExtensionsListByDatabaseInput,
+  MCP_TOOLS,
+  TransparentDataEncryptionConfigurationsListByDatabaseInput,
+  createTools,
+  findTool,
+  type McpTool,
+} from "./mcp.js";
