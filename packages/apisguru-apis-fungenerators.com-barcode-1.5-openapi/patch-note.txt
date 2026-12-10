@@ -1,0 +1,12 @@
+apisguru-apis-fungenerators.com-barcode-1.5-openapi
+
+Zero-dependency TypeScript SDK + semantic MCP server for the Fun Generators
+Barcode API (4/4 OpenAPI operations, 100% parity).
+
+API root: https://api.fungenerators.com
+Auth: X-Fungenerators-Api-Secret header (OpenAPI apiKey security scheme)
+
+  POST /barcode/decode        decodeBarcode   -> decode_barcode
+  GET  /barcode/decode/types  getDecodeTypes  -> get_decode_types
+  GET  /barcode/encode        encodeBarcode   -> encode_barcode
+  GET  /barcode/encode/types  getEncodeTypes  -> get_encode_types
