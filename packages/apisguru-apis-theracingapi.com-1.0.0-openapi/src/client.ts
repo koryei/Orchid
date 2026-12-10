@@ -5,6 +5,10 @@
  * Only Web Standards are used at runtime: `fetch`, `URL`, `Headers` and
  * `AbortController`. Authentication is HTTP Basic, as described by the
  * OpenAPI document's `HTTPBasic` security scheme.
+ *
+ * Bundle optimisation: the 51 operations live in one compact path table plus
+ * their short operation names; each OpenAPI `operationId` is reconstructed
+ * exactly (`<name>_<path>_get`) instead of being embedded as a long literal.
  */
 
 import { assertSafeHeader, assertSameOrigin, encodePathSegment, isForbiddenKey, redactSecrets } from "./security";
@@ -16,196 +20,130 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document (51 GET operations). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/courses", operationId: "list_courses_v1_courses_get" },
-  { method: "GET", path: "/v1/courses/regions", operationId: "list_regions_v1_courses_regions_get" },
-  { method: "GET", path: "/v1/dams/search", operationId: "search_dams_v1_dams_search_get" },
-  {
-    method: "GET",
-    path: "/v1/dams/{dam_id}/analysis/classes",
-    operationId: "dam_class_analysis_v1_dams__dam_id__analysis_classes_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/dams/{dam_id}/analysis/distances",
-    operationId: "dam_distance_analysis_v1_dams__dam_id__analysis_distances_get",
-  },
-  { method: "GET", path: "/v1/dams/{dam_id}/results", operationId: "dam_results_v1_dams__dam_id__results_get" },
-  { method: "GET", path: "/v1/damsires/search", operationId: "search_damsires_v1_damsires_search_get" },
-  {
-    method: "GET",
-    path: "/v1/damsires/{damsire_id}/analysis/classes",
-    operationId: "damsire_class_analysis_v1_damsires__damsire_id__analysis_classes_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/damsires/{damsire_id}/analysis/distances",
-    operationId: "damsire_distance_analysis_v1_damsires__damsire_id__analysis_distances_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/damsires/{damsire_id}/results",
-    operationId: "damsire_results_v1_damsires__damsire_id__results_get",
-  },
-  { method: "GET", path: "/v1/horses/search", operationId: "search_horses_v1_horses_search_get" },
-  {
-    method: "GET",
-    path: "/v1/horses/{horse_id}/analysis/distance-times",
-    operationId: "horse_distance_time_analysis_v1_horses__horse_id__analysis_distance_times_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/horses/{horse_id}/results",
-    operationId: "horse_results_v1_horses__horse_id__results_get",
-  },
-  { method: "GET", path: "/v1/jockeys/search", operationId: "search_jockeys_v1_jockeys_search_get" },
-  {
-    method: "GET",
-    path: "/v1/jockeys/{jockey_id}/analysis/courses",
-    operationId: "jockey_course_analysis_v1_jockeys__jockey_id__analysis_courses_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/jockeys/{jockey_id}/analysis/distances",
-    operationId: "jockey_distance_analysis_v1_jockeys__jockey_id__analysis_distances_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/jockeys/{jockey_id}/analysis/owners",
-    operationId: "jockey_owner_analysis_v1_jockeys__jockey_id__analysis_owners_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/jockeys/{jockey_id}/analysis/trainers",
-    operationId: "jockey_trainer_analysis_v1_jockeys__jockey_id__analysis_trainers_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/jockeys/{jockey_id}/results",
-    operationId: "jockey_results_v1_jockeys__jockey_id__results_get",
-  },
-  { method: "GET", path: "/v1/north-america/meets", operationId: "list_meets_v1_north_america_meets_get" },
-  {
-    method: "GET",
-    path: "/v1/north-america/meets/{meet_id}/entries",
-    operationId: "meet_entries_v1_north_america_meets__meet_id__entries_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/north-america/meets/{meet_id}/results",
-    operationId: "meet_results_v1_north_america_meets__meet_id__results_get",
-  },
-  { method: "GET", path: "/v1/owners/search", operationId: "search_owners_v1_owners_search_get" },
-  {
-    method: "GET",
-    path: "/v1/owners/{owner_id}/analysis/courses",
-    operationId: "owner_course_analysis_v1_owners__owner_id__analysis_courses_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/owners/{owner_id}/analysis/distances",
-    operationId: "owner_distance_analysis_v1_owners__owner_id__analysis_distances_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/owners/{owner_id}/analysis/jockeys",
-    operationId: "owner_jockey_analysis_v1_owners__owner_id__analysis_jockeys_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/owners/{owner_id}/analysis/trainers",
-    operationId: "owner_trainer_analysis_v1_owners__owner_id__analysis_trainers_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/owners/{owner_id}/results",
-    operationId: "owner_results_v1_owners__owner_id__results_get",
-  },
-  { method: "GET", path: "/v1/racecards/basic", operationId: "list_racecards_basic_v1_racecards_basic_get" },
-  {
-    method: "GET",
-    path: "/v1/racecards/big-races",
-    operationId: "list_racecards_big_races_v1_racecards_big_races_get",
-  },
-  { method: "GET", path: "/v1/racecards/free", operationId: "list_racecards_free_v1_racecards_free_get" },
-  { method: "GET", path: "/v1/racecards/pro", operationId: "list_racecards_pro_v1_racecards_pro_get" },
-  {
-    method: "GET",
-    path: "/v1/racecards/standard",
-    operationId: "list_racecards_standard_v1_racecards_standard_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/racecards/summaries",
-    operationId: "list_racecard_summaries_v1_racecards_summaries_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/racecards/{horse_id}/results",
-    operationId: "list_racecard_horse_results_v1_racecards__horse_id__results_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/racecards/{race_id}/pro",
-    operationId: "race_pro_v1_racecards__race_id__pro_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/racecards/{race_id}/standard",
-    operationId: "race_standard_v1_racecards__race_id__standard_get",
-  },
-  { method: "GET", path: "/v1/results", operationId: "list_results_v1_results_get" },
-  { method: "GET", path: "/v1/results/today", operationId: "list_todays_results_v1_results_today_get" },
-  { method: "GET", path: "/v1/results/{race_id}", operationId: "result_v1_results__race_id__get" },
-  { method: "GET", path: "/v1/sires/search", operationId: "search_sires_v1_sires_search_get" },
-  {
-    method: "GET",
-    path: "/v1/sires/{sire_id}/analysis/classes",
-    operationId: "sire_class_analysis_v1_sires__sire_id__analysis_classes_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/sires/{sire_id}/analysis/distances",
-    operationId: "sire_distance_analysis_v1_sires__sire_id__analysis_distances_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/sires/{sire_id}/results",
-    operationId: "sire_results_v1_sires__sire_id__results_get",
-  },
-  { method: "GET", path: "/v1/trainers/search", operationId: "search_trainers_v1_trainers_search_get" },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/analysis/courses",
-    operationId: "trainer_course_analysis_v1_trainers__trainer_id__analysis_courses_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/analysis/distances",
-    operationId: "trainer_distance_analysis_v1_trainers__trainer_id__analysis_distances_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/analysis/horse-age",
-    operationId: "trainer_horse_age_analysis_v1_trainers__trainer_id__analysis_horse_age_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/analysis/jockeys",
-    operationId: "trainer_jockey_analysis_v1_trainers__trainer_id__analysis_jockeys_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/analysis/owners",
-    operationId: "trainer_owner_analysis_v1_trainers__trainer_id__analysis_owners_get",
-  },
-  {
-    method: "GET",
-    path: "/v1/trainers/{trainer_id}/results",
-    operationId: "trainer_results_v1_trainers__trainer_id__results_get",
-  },
+const METHOD = "GET";
+
+/** Every path defined in the OpenAPI document, in document order. */
+const PATHS: readonly string[] = [
+  "/v1/courses",
+  "/v1/courses/regions",
+  "/v1/dams/search",
+  "/v1/dams/{dam_id}/analysis/classes",
+  "/v1/dams/{dam_id}/analysis/distances",
+  "/v1/dams/{dam_id}/results",
+  "/v1/damsires/search",
+  "/v1/damsires/{damsire_id}/analysis/classes",
+  "/v1/damsires/{damsire_id}/analysis/distances",
+  "/v1/damsires/{damsire_id}/results",
+  "/v1/horses/search",
+  "/v1/horses/{horse_id}/analysis/distance-times",
+  "/v1/horses/{horse_id}/results",
+  "/v1/jockeys/search",
+  "/v1/jockeys/{jockey_id}/analysis/courses",
+  "/v1/jockeys/{jockey_id}/analysis/distances",
+  "/v1/jockeys/{jockey_id}/analysis/owners",
+  "/v1/jockeys/{jockey_id}/analysis/trainers",
+  "/v1/jockeys/{jockey_id}/results",
+  "/v1/north-america/meets",
+  "/v1/north-america/meets/{meet_id}/entries",
+  "/v1/north-america/meets/{meet_id}/results",
+  "/v1/owners/search",
+  "/v1/owners/{owner_id}/analysis/courses",
+  "/v1/owners/{owner_id}/analysis/distances",
+  "/v1/owners/{owner_id}/analysis/jockeys",
+  "/v1/owners/{owner_id}/analysis/trainers",
+  "/v1/owners/{owner_id}/results",
+  "/v1/racecards/basic",
+  "/v1/racecards/big-races",
+  "/v1/racecards/free",
+  "/v1/racecards/pro",
+  "/v1/racecards/standard",
+  "/v1/racecards/summaries",
+  "/v1/racecards/{horse_id}/results",
+  "/v1/racecards/{race_id}/pro",
+  "/v1/racecards/{race_id}/standard",
+  "/v1/results",
+  "/v1/results/today",
+  "/v1/results/{race_id}",
+  "/v1/sires/search",
+  "/v1/sires/{sire_id}/analysis/classes",
+  "/v1/sires/{sire_id}/analysis/distances",
+  "/v1/sires/{sire_id}/results",
+  "/v1/trainers/search",
+  "/v1/trainers/{trainer_id}/analysis/courses",
+  "/v1/trainers/{trainer_id}/analysis/distances",
+  "/v1/trainers/{trainer_id}/analysis/horse-age",
+  "/v1/trainers/{trainer_id}/analysis/jockeys",
+  "/v1/trainers/{trainer_id}/analysis/owners",
+  "/v1/trainers/{trainer_id}/results",
 ];
+
+/** Short operation names, aligned index-for-index with {@link PATHS}. */
+const NAMES: readonly string[] = [
+  "list_courses",
+  "list_regions",
+  "search_dams",
+  "dam_class_analysis",
+  "dam_distance_analysis",
+  "dam_results",
+  "search_damsires",
+  "damsire_class_analysis",
+  "damsire_distance_analysis",
+  "damsire_results",
+  "search_horses",
+  "horse_distance_time_analysis",
+  "horse_results",
+  "search_jockeys",
+  "jockey_course_analysis",
+  "jockey_distance_analysis",
+  "jockey_owner_analysis",
+  "jockey_trainer_analysis",
+  "jockey_results",
+  "list_meets",
+  "meet_entries",
+  "meet_results",
+  "search_owners",
+  "owner_course_analysis",
+  "owner_distance_analysis",
+  "owner_jockey_analysis",
+  "owner_trainer_analysis",
+  "owner_results",
+  "list_racecards_basic",
+  "list_racecards_big_races",
+  "list_racecards_free",
+  "list_racecards_pro",
+  "list_racecards_standard",
+  "list_racecard_summaries",
+  "list_racecard_horse_results",
+  "race_pro",
+  "race_standard",
+  "list_results",
+  "list_todays_results",
+  "result",
+  "search_sires",
+  "sire_class_analysis",
+  "sire_distance_analysis",
+  "sire_results",
+  "search_trainers",
+  "trainer_course_analysis",
+  "trainer_distance_analysis",
+  "trainer_horse_age_analysis",
+  "trainer_jockey_analysis",
+  "trainer_owner_analysis",
+  "trainer_results",
+];
+
+/** Rebuild the OpenAPI `operationId`: `<name>_<path with separators>_get`. */
+function operationIdOf(index: number): string {
+  const path = PATHS[index] as string;
+  return `${NAMES[index] as string}_${path.slice(1).replace(/[^a-z0-9]+/gi, "_")}_get`;
+}
+
+/** 100% of the operations defined in the OpenAPI document (51 GET operations). */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = PATHS.map((path, index) => ({
+  method: METHOD,
+  path,
+  operationId: operationIdOf(index),
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -472,15 +410,12 @@ export interface TodayResultsQuery extends PageQuery {
 export interface MeetsQuery extends DateRangeQuery, PageQuery {}
 
 const DEFAULT_BASE_URL = "https://api.theracingapi.com/";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
+const PATH_PARAM = /\{(\w+)\}/;
 
 function basicAuth(username: string, password: string): string {
   const bytes = new TextEncoder().encode(`${username}:${password}`);
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
-  return `Basic ${btoa(binary)}`;
+  return `Basic ${btoa(String.fromCharCode(...bytes))}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -501,43 +436,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-function appendParam(url: URL, key: string, value: QueryValue | readonly string[]): void {
-  if (isForbiddenKey(key)) {
-    return;
-  }
-  if (value === undefined || value === null || value === "") {
-    return;
-  }
-  if (typeof value === "string") {
-    url.searchParams.append(key, value);
-    return;
-  }
-  if (typeof value === "object") {
-    for (const item of value) {
-      url.searchParams.append(key, item);
-    }
-    return;
-  }
-  url.searchParams.set(key, String(value));
-}
-
-/** Normalize a typed query object into a {@link QueryRecord} without losing keys. */
-function toQueryRecord(query: object): QueryRecord {
-  const record: QueryRecord = {};
-  for (const key of Object.keys(query)) {
-    if (isForbiddenKey(key)) {
-      continue;
-    }
-    const value: unknown = (query as Record<string, unknown>)[key];
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      record[key] = value;
-    } else if (Array.isArray(value)) {
-      record[key] = value.filter((item): item is string => typeof item === "string");
-    }
-  }
-  return record;
 }
 
 /**
@@ -587,39 +485,43 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: QueryRecord = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     assertSameOrigin(url, this.origin);
     for (const [key, value] of Object.entries(query)) {
-      appendParam(url, key, value);
+      if (isForbiddenKey(key) || value === undefined || value === null || value === "") {
+        continue;
+      }
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          url.searchParams.append(key, item);
+        }
+      } else if (typeof value === "string") {
+        url.searchParams.append(key, value);
+      } else {
+        url.searchParams.set(key, String(value));
+      }
     }
     return url;
   }
 
   /** `GET /v1/courses` — list courses (FREE PLAN). */
   listCourses(query: CoursesQuery = {}, options: RequestOptions = {}): Promise<CoursesPage> {
-    return this.request<CoursesPage>("GET", "/v1/courses", {}, query, options);
+    return this.send<CoursesPage>(0, {}, query, options);
   }
 
   /** `GET /v1/courses/regions` — list regions (FREE PLAN). */
   listRegions(options: RequestOptions = {}): Promise<readonly Region[]> {
-    return this.request<readonly Region[]>("GET", "/v1/courses/regions", {}, {}, options);
+    return this.send<readonly Region[]>(1, {}, {}, options);
   }
 
   /** `GET /v1/dams/search` — search dams by name (STANDARD PLAN). */
   searchDams(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Dam>> {
-    return this.request<SearchResults<Dam>>("GET", "/v1/dams/search", {}, query, options);
+    return this.send<SearchResults<Dam>>(2, {}, query, options);
   }
 
   /** `GET /v1/dams/{dam_id}/analysis/classes` — offspring class statistics for a dam. */
   damClassAnalysis(damId: string, query: AnalysisQuery = {}, options: RequestOptions = {}): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/dams/{dam_id}/analysis/classes",
-      { dam_id: damId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(3, damId, query, options);
   }
 
   /** `GET /v1/dams/{dam_id}/analysis/distances` — offspring distance statistics for a dam. */
@@ -628,23 +530,17 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/dams/{dam_id}/analysis/distances",
-      { dam_id: damId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(4, damId, query, options);
   }
 
   /** `GET /v1/dams/{dam_id}/results` — historic results for dam offspring (PRO PLAN). */
   damResults(damId: string, query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/dams/{dam_id}/results", { dam_id: damId }, query, options);
+    return this.one<ResultsPage>(5, damId, query, options);
   }
 
   /** `GET /v1/damsires/search` — search damsires by name (STANDARD PLAN). */
   searchDamsires(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Damsire>> {
-    return this.request<SearchResults<Damsire>>("GET", "/v1/damsires/search", {}, query, options);
+    return this.send<SearchResults<Damsire>>(6, {}, query, options);
   }
 
   /** `GET /v1/damsires/{damsire_id}/analysis/classes` — grandoffspring class statistics. */
@@ -653,13 +549,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/damsires/{damsire_id}/analysis/classes",
-      { damsire_id: damsireId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(7, damsireId, query, options);
   }
 
   /** `GET /v1/damsires/{damsire_id}/analysis/distances` — grandoffspring distance statistics. */
@@ -668,13 +558,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/damsires/{damsire_id}/analysis/distances",
-      { damsire_id: damsireId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(8, damsireId, query, options);
   }
 
   /** `GET /v1/damsires/{damsire_id}/results` — grandoffspring results (PRO PLAN). */
@@ -683,18 +567,12 @@ export class OrchidClient {
     query: ResultsQuery = {},
     options: RequestOptions = {}
   ): Promise<ResultsPage> {
-    return this.request<ResultsPage>(
-      "GET",
-      "/v1/damsires/{damsire_id}/results",
-      { damsire_id: damsireId },
-      query,
-      options
-    );
+    return this.one<ResultsPage>(9, damsireId, query, options);
   }
 
   /** `GET /v1/horses/search` — search horses by name (STANDARD PLAN). */
   searchHorses(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Horse>> {
-    return this.request<SearchResults<Horse>>("GET", "/v1/horses/search", {}, query, options);
+    return this.send<SearchResults<Horse>>(10, {}, query, options);
   }
 
   /** `GET /v1/horses/{horse_id}/analysis/distance-times` — distance statistics with times and going. */
@@ -703,23 +581,17 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/horses/{horse_id}/analysis/distance-times",
-      { horse_id: horseId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(11, horseId, query, options);
   }
 
   /** `GET /v1/horses/{horse_id}/results` — full historic results for a horse (PRO PLAN). */
   horseResults(horseId: string, query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/horses/{horse_id}/results", { horse_id: horseId }, query, options);
+    return this.one<ResultsPage>(12, horseId, query, options);
   }
 
   /** `GET /v1/jockeys/search` — search jockeys by name (STANDARD PLAN). */
   searchJockeys(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Jockey>> {
-    return this.request<SearchResults<Jockey>>("GET", "/v1/jockeys/search", {}, query, options);
+    return this.send<SearchResults<Jockey>>(13, {}, query, options);
   }
 
   /** `GET /v1/jockeys/{jockey_id}/analysis/courses` — course statistics for a jockey. */
@@ -728,13 +600,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/jockeys/{jockey_id}/analysis/courses",
-      { jockey_id: jockeyId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(14, jockeyId, query, options);
   }
 
   /** `GET /v1/jockeys/{jockey_id}/analysis/distances` — distance statistics for a jockey. */
@@ -743,13 +609,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/jockeys/{jockey_id}/analysis/distances",
-      { jockey_id: jockeyId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(15, jockeyId, query, options);
   }
 
   /** `GET /v1/jockeys/{jockey_id}/analysis/owners` — owner statistics for a jockey. */
@@ -758,13 +618,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/jockeys/{jockey_id}/analysis/owners",
-      { jockey_id: jockeyId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(16, jockeyId, query, options);
   }
 
   /** `GET /v1/jockeys/{jockey_id}/analysis/trainers` — trainer statistics for a jockey. */
@@ -773,38 +627,32 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/jockeys/{jockey_id}/analysis/trainers",
-      { jockey_id: jockeyId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(17, jockeyId, query, options);
   }
 
   /** `GET /v1/jockeys/{jockey_id}/results` — full historic results for a jockey (PRO PLAN). */
   jockeyResults(jockeyId: string, query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/jockeys/{jockey_id}/results", { jockey_id: jockeyId }, query, options);
+    return this.one<ResultsPage>(18, jockeyId, query, options);
   }
 
   /** `GET /v1/north-america/meets` — North American race meets (STANDARD PLAN). */
   listMeets(query: MeetsQuery = {}, options: RequestOptions = {}): Promise<MeetsResponse> {
-    return this.request<MeetsResponse>("GET", "/v1/north-america/meets", {}, query, options);
+    return this.send<MeetsResponse>(19, {}, query, options);
   }
 
   /** `GET /v1/north-america/meets/{meet_id}/entries` — entries for a meet. */
   meetEntries(meetId: string, options: RequestOptions = {}): Promise<Json> {
-    return this.request<Json>("GET", "/v1/north-america/meets/{meet_id}/entries", { meet_id: meetId }, {}, options);
+    return this.one<Json>(20, meetId, {}, options);
   }
 
   /** `GET /v1/north-america/meets/{meet_id}/results` — results for a meet. */
   meetResults(meetId: string, options: RequestOptions = {}): Promise<Json> {
-    return this.request<Json>("GET", "/v1/north-america/meets/{meet_id}/results", { meet_id: meetId }, {}, options);
+    return this.one<Json>(21, meetId, {}, options);
   }
 
   /** `GET /v1/owners/search` — search owners by name (STANDARD PLAN). */
   searchOwners(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Owner>> {
-    return this.request<SearchResults<Owner>>("GET", "/v1/owners/search", {}, query, options);
+    return this.send<SearchResults<Owner>>(22, {}, query, options);
   }
 
   /** `GET /v1/owners/{owner_id}/analysis/courses` — course statistics for an owner. */
@@ -813,13 +661,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/owners/{owner_id}/analysis/courses",
-      { owner_id: ownerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(23, ownerId, query, options);
   }
 
   /** `GET /v1/owners/{owner_id}/analysis/distances` — distance statistics for an owner. */
@@ -828,13 +670,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/owners/{owner_id}/analysis/distances",
-      { owner_id: ownerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(24, ownerId, query, options);
   }
 
   /** `GET /v1/owners/{owner_id}/analysis/jockeys` — jockey statistics for an owner. */
@@ -843,13 +679,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/owners/{owner_id}/analysis/jockeys",
-      { owner_id: ownerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(25, ownerId, query, options);
   }
 
   /** `GET /v1/owners/{owner_id}/analysis/trainers` — trainer statistics for an owner. */
@@ -858,43 +688,37 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/owners/{owner_id}/analysis/trainers",
-      { owner_id: ownerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(26, ownerId, query, options);
   }
 
   /** `GET /v1/owners/{owner_id}/results` — full historic results for an owner (PRO PLAN). */
   ownerResults(ownerId: string, query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/owners/{owner_id}/results", { owner_id: ownerId }, query, options);
+    return this.one<ResultsPage>(27, ownerId, query, options);
   }
 
   /** `GET /v1/racecards/basic` — today/tomorrow advanced racecards (BASIC PLAN). */
   listRacecardsBasic(query: RacecardQuery = {}, options: RequestOptions = {}): Promise<RacecardsResponse> {
-    return this.request<RacecardsResponse>("GET", "/v1/racecards/basic", {}, query, options);
+    return this.send<RacecardsResponse>(28, {}, query, options);
   }
 
   /** `GET /v1/racecards/big-races` — future big-race racecards (STANDARD PLAN). */
   listRacecardsBigRaces(query: BigRacesQuery = {}, options: RequestOptions = {}): Promise<RacecardsResponse> {
-    return this.request<RacecardsResponse>("GET", "/v1/racecards/big-races", {}, query, options);
+    return this.send<RacecardsResponse>(29, {}, query, options);
   }
 
   /** `GET /v1/racecards/free` — today/tomorrow basic racecards (FREE PLAN). */
   listRacecardsFree(query: RacecardQuery = {}, options: RequestOptions = {}): Promise<RacecardsResponse> {
-    return this.request<RacecardsResponse>("GET", "/v1/racecards/free", {}, query, options);
+    return this.send<RacecardsResponse>(30, {}, query, options);
   }
 
   /** `GET /v1/racecards/pro` — past and future advanced racecards (PRO PLAN). */
   listRacecardsPro(query: RacecardDateQuery = {}, options: RequestOptions = {}): Promise<RacecardsResponse> {
-    return this.request<RacecardsResponse>("GET", "/v1/racecards/pro", {}, query, options);
+    return this.send<RacecardsResponse>(31, {}, query, options);
   }
 
   /** `GET /v1/racecards/standard` — today/tomorrow advanced racecards (STANDARD PLAN). */
   listRacecardsStandard(query: RacecardQuery = {}, options: RequestOptions = {}): Promise<RacecardsResponse> {
-    return this.request<RacecardsResponse>("GET", "/v1/racecards/standard", {}, query, options);
+    return this.send<RacecardsResponse>(32, {}, query, options);
   }
 
   /** `GET /v1/racecards/summaries` — racecard summaries for a date (BASIC PLAN). */
@@ -902,7 +726,7 @@ export class OrchidClient {
     query: RacecardDateQuery = {},
     options: RequestOptions = {}
   ): Promise<RacecardsSummaryResponse> {
-    return this.request<RacecardsSummaryResponse>("GET", "/v1/racecards/summaries", {}, query, options);
+    return this.send<RacecardsSummaryResponse>(33, {}, query, options);
   }
 
   /** `GET /v1/racecards/{horse_id}/results` — historic results for a racecard horse (BASIC PLAN). */
@@ -911,43 +735,37 @@ export class OrchidClient {
     query: ResultsQuery = {},
     options: RequestOptions = {}
   ): Promise<ResultsPage> {
-    return this.request<ResultsPage>(
-      "GET",
-      "/v1/racecards/{horse_id}/results",
-      { horse_id: horseId },
-      query,
-      options
-    );
+    return this.one<ResultsPage>(34, horseId, query, options);
   }
 
   /** `GET /v1/racecards/{race_id}/pro` — any past or future race (PRO PLAN). */
   racePro(raceId: string, options: RequestOptions = {}): Promise<Json> {
-    return this.request<Json>("GET", "/v1/racecards/{race_id}/pro", { race_id: raceId }, {}, options);
+    return this.one<Json>(35, raceId, {}, options);
   }
 
   /** `GET /v1/racecards/{race_id}/standard` — a today/tomorrow or big race (STANDARD PLAN). */
   raceStandard(raceId: string, options: RequestOptions = {}): Promise<Json> {
-    return this.request<Json>("GET", "/v1/racecards/{race_id}/standard", { race_id: raceId }, {}, options);
+    return this.one<Json>(36, raceId, {}, options);
   }
 
   /** `GET /v1/results` — all historic results (STANDARD PLAN). */
   listResults(query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/results", {}, query, options);
+    return this.send<ResultsPage>(37, {}, query, options);
   }
 
   /** `GET /v1/results/today` — today's results (BASIC PLAN). */
   listTodaysResults(query: TodayResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/results/today", {}, query, options);
+    return this.send<ResultsPage>(38, {}, query, options);
   }
 
   /** `GET /v1/results/{race_id}` — a single result by race id (STANDARD PLAN). */
   getResult(raceId: string, options: RequestOptions = {}): Promise<RaceResult> {
-    return this.request<RaceResult>("GET", "/v1/results/{race_id}", { race_id: raceId }, {}, options);
+    return this.one<RaceResult>(39, raceId, {}, options);
   }
 
   /** `GET /v1/sires/search` — search sires by name (STANDARD PLAN). */
   searchSires(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Sire>> {
-    return this.request<SearchResults<Sire>>("GET", "/v1/sires/search", {}, query, options);
+    return this.send<SearchResults<Sire>>(40, {}, query, options);
   }
 
   /** `GET /v1/sires/{sire_id}/analysis/classes` — offspring class statistics for a sire. */
@@ -956,13 +774,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/sires/{sire_id}/analysis/classes",
-      { sire_id: sireId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(41, sireId, query, options);
   }
 
   /** `GET /v1/sires/{sire_id}/analysis/distances` — offspring distance statistics for a sire. */
@@ -971,23 +783,17 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/sires/{sire_id}/analysis/distances",
-      { sire_id: sireId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(42, sireId, query, options);
   }
 
   /** `GET /v1/sires/{sire_id}/results` — offspring results for a sire (PRO PLAN). */
   sireResults(sireId: string, query: ResultsQuery = {}, options: RequestOptions = {}): Promise<ResultsPage> {
-    return this.request<ResultsPage>("GET", "/v1/sires/{sire_id}/results", { sire_id: sireId }, query, options);
+    return this.one<ResultsPage>(43, sireId, query, options);
   }
 
   /** `GET /v1/trainers/search` — search trainers by name (STANDARD PLAN). */
   searchTrainers(query: NameQuery, options: RequestOptions = {}): Promise<SearchResults<Trainer>> {
-    return this.request<SearchResults<Trainer>>("GET", "/v1/trainers/search", {}, query, options);
+    return this.send<SearchResults<Trainer>>(44, {}, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/analysis/courses` — course statistics for a trainer. */
@@ -996,13 +802,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/trainers/{trainer_id}/analysis/courses",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(45, trainerId, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/analysis/distances` — distance statistics for a trainer. */
@@ -1011,13 +811,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/trainers/{trainer_id}/analysis/distances",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(46, trainerId, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/analysis/horse-age` — horse age statistics for a trainer. */
@@ -1026,13 +820,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/trainers/{trainer_id}/analysis/horse-age",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(47, trainerId, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/analysis/jockeys` — jockey statistics for a trainer. */
@@ -1041,13 +829,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/trainers/{trainer_id}/analysis/jockeys",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(48, trainerId, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/analysis/owners` — owner statistics for a trainer. */
@@ -1056,13 +838,7 @@ export class OrchidClient {
     query: AnalysisQuery = {},
     options: RequestOptions = {}
   ): Promise<AnalysisResponse> {
-    return this.request<AnalysisResponse>(
-      "GET",
-      "/v1/trainers/{trainer_id}/analysis/owners",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<AnalysisResponse>(49, trainerId, query, options);
   }
 
   /** `GET /v1/trainers/{trainer_id}/results` — full historic results for a trainer (PRO PLAN). */
@@ -1071,13 +847,13 @@ export class OrchidClient {
     query: ResultsQuery = {},
     options: RequestOptions = {}
   ): Promise<ResultsPage> {
-    return this.request<ResultsPage>(
-      "GET",
-      "/v1/trainers/{trainer_id}/results",
-      { trainer_id: trainerId },
-      query,
-      options
-    );
+    return this.one<ResultsPage>(50, trainerId, query, options);
+  }
+
+  /** Single path-parameter call: the parameter name comes from the template itself. */
+  private one<T>(index: number, value: string, query: object, options: RequestOptions): Promise<T> {
+    const param = PATH_PARAM.exec(PATHS[index] as string)?.[1];
+    return this.send<T>(index, param === undefined ? {} : { [param]: value }, query, options);
   }
 
   private resolvePath(template: string, params: Record<string, string>): string {
@@ -1142,27 +918,28 @@ export class OrchidClient {
     return this.authInFlight;
   }
 
-  private async request<T>(
-    method: string,
-    template: string,
+  private async send<T>(
+    index: number,
     pathParams: Record<string, string>,
     query: object,
     options: RequestOptions
   ): Promise<T> {
-    const path = this.resolvePath(template, pathParams);
-    const record = toQueryRecord(query);
+    const path = this.resolvePath(PATHS[index] as string, pathParams);
     const filtered: QueryRecord = {};
-    for (const [key, value] of Object.entries(record)) {
+    for (const [key, value] of Object.entries(query)) {
       if (key in pathParams || isForbiddenKey(key)) {
         continue;
       }
-      filtered[key] = value;
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        filtered[key] = value;
+      } else if (Array.isArray(value)) {
+        filtered[key] = value.filter((item): item is string => typeof item === "string");
+      }
     }
     const url = this.buildUrl(path, filtered);
     const authorization = await this.resolveAuthorization();
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1170,57 +947,38 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          const headerName = assertSafeHeader(key, key);
-          headers.set(headerName, assertSafeHeader(key, value));
+          headers.set(assertSafeHeader(key, key), assertSafeHeader(key, value));
         }
         if (authorization !== null) {
           headers.set("Authorization", authorization);
         }
         headers.set("Accept", "application/json");
 
-        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method: METHOD, headers, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${METHOD} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error instanceof Error ? new Error(this.redact(error.message)) : error;
         }
-        if (error instanceof Error) {
-          throw new Error(this.redact(error.message));
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(this.redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
