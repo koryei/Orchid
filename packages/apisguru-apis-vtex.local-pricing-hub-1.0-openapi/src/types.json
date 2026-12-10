@@ -1,0 +1,22 @@
+{
+  "$comment": "Canonical example payloads from the Pricing Hub OpenAPI document.",
+  "getPricesRequest": {
+    "items": [
+      {
+        "index": 0,
+        "skuId": "13",
+        "quantity": 1,
+        "brandId": "2000000",
+        "sellerId": "1",
+        "priceTableIds": ["1"],
+        "categoriesIds": ["1"]
+      }
+    ],
+    "salesChannel": "1",
+    "email": "customer@email.com"
+  },
+  "configExternalPriceSourceRequest": {
+    "active": true,
+    "appName": "apiexamples_app_name"
+  }
+}
