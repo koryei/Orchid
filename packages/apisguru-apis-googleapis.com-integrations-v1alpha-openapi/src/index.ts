@@ -7,6 +7,8 @@ export {
   type EndpointSpec,
   type FetchLike,
   type JsonObject,
+  type ParamValue,
+  type Params,
   type QueryValue,
   type RequestOptions,
 } from "./client";

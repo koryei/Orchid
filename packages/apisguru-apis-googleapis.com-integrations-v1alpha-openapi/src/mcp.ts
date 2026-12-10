@@ -43,31 +43,12 @@ const common = {
   fields: z.string().optional().describe("Selector specifying which fields to include in a partial response"),
   key: z.string().min(1).optional().describe("API key"),
   oauthToken: z.string().min(1).optional().describe("OAuth 2.0 token for the current user"),
-  prettyPrint: z.boolean().optional().describe("Return response with indentations and line breaks"),
+  prettyPrint: z.boolean().optional().describe("Return response with indentation and line breaks"),
   quotaUser: z.string().max(40).optional().describe("Quota user identifier"),
   uploadProtocol: z.string().optional().describe("Upload protocol for media"),
   uploadType: z.string().optional().describe("Legacy upload protocol for media"),
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format"),
 };
-
-const commonSchema = z.object(common).strict();
-type CommonInput = z.infer<typeof commonSchema>;
-
-function commonArgs(input: CommonInput): CommonInput {
-  return {
-    accessToken: input.accessToken,
-    alt: input.alt,
-    callback: input.callback,
-    fields: input.fields,
-    key: input.key,
-    oauthToken: input.oauthToken,
-    prettyPrint: input.prettyPrint,
-    quotaUser: input.quotaUser,
-    uploadProtocol: input.uploadProtocol,
-    uploadType: input.uploadType,
-    xgafv: input.xgafv,
-  };
-}
 
 const nameParam = { name: z.string().min(1).describe("Resource name") };
 const parentParam = { parent: z.string().min(1).describe("Parent resource name") };
@@ -81,7 +62,10 @@ const generateTokenSchema = z
   .object({
     code: z.string().optional().describe("The auth code for the given request"),
     gcpProjectId: z.string().optional().describe("The gcp project id of the request"),
-    product: z.enum(["UNSPECIFIED_PRODUCT", "IP", "APIGEE", "SECURITY"]).optional().describe("Which product sends the request"),
+    product: z
+      .enum(["UNSPECIFIED_PRODUCT", "IP", "APIGEE", "SECURITY"])
+      .optional()
+      .describe("Which product sends the request"),
     redirectUri: z.string().optional().describe("Redirect uri of the auth code request"),
     state: z.string().optional().describe("The auth config id for the given request"),
     ...common,
@@ -95,7 +79,9 @@ const takeoverEditLockSchema = z
     integrationVersion: z
       .string()
       .min(1)
-      .describe("Required. The version to take over edit lock. Format: projects/{project}/locations/{location}/integrations/{integration}/versions/{version}"),
+      .describe(
+        "Required. The version to take over edit lock. Format: projects/{project}/locations/{location}/integrations/{integration}/versions/{version}"
+      ),
     ...bodyParam,
   })
   .strict();
@@ -119,7 +105,9 @@ const cancelExecutionSchema = z
     name: z
       .string()
       .min(1)
-      .describe("Required. The execution resource name. Format: projects/{gcp_project_id}/locations/{location}/products/{product}/integrations/{integration_id}/executions/{execution_id}"),
+      .describe(
+        "Required. The execution resource name. Format: projects/{gcp_project_id}/locations/{location}/products/{product}/integrations/{integration_id}/executions/{execution_id}"
+      ),
     ...bodyParam,
   })
   .strict();
@@ -127,7 +115,10 @@ const cancelExecutionSchema = z
 const downloadVersionSchema = z
   .object({
     ...nameParam,
-    fileFormat: z.enum(["FILE_FORMAT_UNSPECIFIED", "JSON", "YAML"]).optional().describe("File format for download request"),
+    fileFormat: z
+      .enum(["FILE_FORMAT_UNSPECIFIED", "JSON", "YAML"])
+      .optional()
+      .describe("File format for download request"),
     ...common,
   })
   .strict();
@@ -144,7 +135,9 @@ const executeEventSchema = z
     name: z
       .string()
       .min(1)
-      .describe("Required. The integration resource name. Format: projects/{gcp_project_id}/locations/{location}/integrations/{integration_id}"),
+      .describe(
+        "Required. The integration resource name. Format: projects/{gcp_project_id}/locations/{location}/integrations/{integration_id}"
+      ),
     ...bodyParam,
   })
   .strict();
@@ -330,7 +323,10 @@ const templateVersionCreateSchema = z
   .object({
     ...parentParam,
     ...bodyParam,
-    newIntegration: z.boolean().optional().describe("Whether a draft version is created for a brand new integration"),
+    newIntegration: z
+      .boolean()
+      .optional()
+      .describe("Whether a draft version is created for a brand new integration"),
     ...common,
   })
   .strict();
@@ -397,15 +393,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/callback:generateToken",
       operationId: "integrations.callback.generateToken",
       inputSchema: generateTokenSchema,
-      call: (c, i) =>
-        c.integrationsCallbackGenerateToken({
-          ...commonArgs(i),
-          code: i.code,
-          gcpProjectId: i.gcpProjectId,
-          product: i.product,
-          redirectUri: i.redirectUri,
-          state: i.state,
-        }),
+      call: (c, i) => c.integrationsCallbackGenerateToken(i),
     }),
     tool(client, {
       name: "integrations_connectorPlatformRegions_enumerate",
@@ -414,7 +402,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/connectorPlatformRegions:enumerate",
       operationId: "integrations.connectorPlatformRegions.enumerate",
       inputSchema: connectorRegionsSchema,
-      call: (c, i) => c.integrationsConnectorPlatformRegionsEnumerate({ ...commonArgs(i) }),
+      call: (c, i) => c.integrationsConnectorPlatformRegionsEnumerate(i),
     }),
     tool(client, {
       name: "integrations_versions_takeoverEditLock",
@@ -424,11 +412,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{integrationVersion}:takeoverEditLock",
       operationId: "integrations.projects.locations.products.integrations.versions.takeoverEditLock",
       inputSchema: takeoverEditLockSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsVersionsTakeoverEditLock({
-          integrationVersion: i.integrationVersion,
-          body: i.body,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsTakeoverEditLock(i),
     }),
     tool(client, {
       name: "integrations_sfdcChannels_delete",
@@ -437,7 +421,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}",
       operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.delete",
       inputSchema: sfdcChannelDeleteSchema,
-      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsDelete({ ...commonArgs(i), name: i.name }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsDelete(i),
     }),
     tool(client, {
       name: "integrations_sfdcChannels_get",
@@ -446,7 +430,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}",
       operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.get",
       inputSchema: sfdcChannelGetSchema,
-      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsGet({ ...commonArgs(i), name: i.name }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsGet(i),
     }),
     tool(client, {
       name: "integrations_sfdcChannels_patch",
@@ -455,15 +439,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}",
       operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.patch",
       inputSchema: sfdcChannelPatchSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsPatch({
-          ...commonArgs(i),
-          name: i.name,
-          body: i.body,
-          updateMask: i.updateMask,
-          clientCertificatePassphrase: i.clientCertificatePassphrase,
-          clientCertificateSslCertificate: i.clientCertificateSslCertificate,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsPatch(i),
     }),
     tool(client, {
       name: "integrations_executions_cancel",
@@ -472,7 +448,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:cancel",
       operationId: "integrations.projects.locations.products.integrations.executions.cancel",
       inputSchema: cancelExecutionSchema,
-      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsCancel({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsCancel(i),
     }),
     tool(client, {
       name: "integrations_versions_download",
@@ -481,12 +457,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:download",
       operationId: "integrations.projects.locations.products.integrations.versions.download",
       inputSchema: downloadVersionSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsVersionsDownload({
-          ...commonArgs(i),
-          name: i.name,
-          fileFormat: i.fileFormat,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsDownload(i),
     }),
     tool(client, {
       name: "integrations_execute",
@@ -495,7 +466,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:execute",
       operationId: "integrations.projects.locations.products.integrations.execute",
       inputSchema: executeIntegrationSchema,
-      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecute({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecute(i),
     }),
     tool(client, {
       name: "integrations_executeEvent",
@@ -505,7 +476,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:executeEvent",
       operationId: "integrations.projects.locations.integrations.executeEvent",
       inputSchema: executeEventSchema,
-      call: (c, i) => c.integrationsProjectsLocationsIntegrationsExecuteEvent({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsIntegrationsExecuteEvent(i),
     }),
     tool(client, {
       name: "integrations_suspensions_lift",
@@ -514,8 +485,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:lift",
       operationId: "integrations.projects.locations.products.integrations.executions.suspensions.lift",
       inputSchema: liftSuspensionSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsLift({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsLift(i),
     }),
     tool(client, {
       name: "integrations_versions_publish",
@@ -524,8 +494,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:publish",
       operationId: "integrations.projects.locations.products.integrations.versions.publish",
       inputSchema: publishVersionSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsVersionsPublish({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsPublish(i),
     }),
     tool(client, {
       name: "integrations_suspensions_resolve",
@@ -534,8 +503,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:resolve",
       operationId: "integrations.projects.locations.products.integrations.executions.suspensions.resolve",
       inputSchema: resolveSuspensionSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsResolve({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsResolve(i),
     }),
     tool(client, {
       name: "integrations_schedule",
@@ -544,7 +512,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:schedule",
       operationId: "integrations.projects.locations.products.integrations.schedule",
       inputSchema: scheduleIntegrationSchema,
-      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsSchedule({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsSchedule(i),
     }),
     tool(client, {
       name: "integrations_versions_unpublish",
@@ -553,8 +521,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{name}:unpublish",
       operationId: "integrations.projects.locations.products.integrations.versions.unpublish",
       inputSchema: unpublishVersionSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsVersionsUnpublish({ name: i.name, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsUnpublish(i),
     }),
     tool(client, {
       name: "integrations_appsScriptProjects_create",
@@ -563,7 +530,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/appsScriptProjects",
       operationId: "integrations.projects.locations.appsScriptProjects.create",
       inputSchema: appsScriptCreateSchema,
-      call: (c, i) => c.integrationsProjectsLocationsAppsScriptProjectsCreate({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsAppsScriptProjectsCreate(i),
     }),
     tool(client, {
       name: "integrations_appsScriptProjects_link",
@@ -572,7 +539,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/appsScriptProjects:link",
       operationId: "integrations.projects.locations.appsScriptProjects.link",
       inputSchema: appsScriptLinkSchema,
-      call: (c, i) => c.integrationsProjectsLocationsAppsScriptProjectsLink({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsAppsScriptProjectsLink(i),
     }),
     tool(client, {
       name: "integrations_authConfigs_list",
@@ -581,15 +548,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/authConfigs",
       operationId: "integrations.projects.locations.products.authConfigs.list",
       inputSchema: authConfigListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsAuthConfigsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-          readMask: i.readMask,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsAuthConfigsList(i),
     }),
     tool(client, {
       name: "integrations_authConfigs_create",
@@ -598,15 +557,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/authConfigs",
       operationId: "integrations.projects.locations.products.authConfigs.create",
       inputSchema: authConfigCreateSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsAuthConfigsCreate({
-          ...commonArgs(i),
-          parent: i.parent,
-          body: i.body,
-          clientCertificateEncryptedPrivateKey: i.clientCertificateEncryptedPrivateKey,
-          clientCertificatePassphrase: i.clientCertificatePassphrase,
-          clientCertificateSslCertificate: i.clientCertificateSslCertificate,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsAuthConfigsCreate(i),
     }),
     tool(client, {
       name: "integrations_certificates_list",
@@ -615,15 +566,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/certificates",
       operationId: "integrations.projects.locations.products.certificates.list",
       inputSchema: certificateListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsCertificatesList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-          readMask: i.readMask,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsCertificatesList(i),
     }),
     tool(client, {
       name: "integrations_certificates_create",
@@ -632,7 +575,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/certificates",
       operationId: "integrations.projects.locations.products.certificates.create",
       inputSchema: certificateCreateSchema,
-      call: (c, i) => c.integrationsProjectsLocationsProductsCertificatesCreate({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsCertificatesCreate(i),
     }),
     tool(client, {
       name: "integrations_connections_list",
@@ -641,15 +584,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/connections",
       operationId: "integrations.projects.locations.connections.list",
       inputSchema: connectionListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsConnectionsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          orderBy: i.orderBy,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsConnectionsList(i),
     }),
     tool(client, {
       name: "integrations_executions_list",
@@ -658,30 +593,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/executions",
       operationId: "integrations.projects.locations.products.integrations.executions.list",
       inputSchema: executionListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsExecutionsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          filterParamsCustomFilter: i.filterParamsCustomFilter,
-          filterParamsEndTime: i.filterParamsEndTime,
-          filterParamsEventStatuses: i.filterParamsEventStatuses,
-          filterParamsExecutionId: i.filterParamsExecutionId,
-          filterParamsParameterKey: i.filterParamsParameterKey,
-          filterParamsParameterPairKey: i.filterParamsParameterPairKey,
-          filterParamsParameterPairValue: i.filterParamsParameterPairValue,
-          filterParamsParameterType: i.filterParamsParameterType,
-          filterParamsParameterValue: i.filterParamsParameterValue,
-          filterParamsStartTime: i.filterParamsStartTime,
-          filterParamsTaskStatuses: i.filterParamsTaskStatuses,
-          filterParamsWorkflowName: i.filterParamsWorkflowName,
-          orderBy: i.orderBy,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-          readMask: i.readMask,
-          refreshAcl: i.refreshAcl,
-          truncateParams: i.truncateParams,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsList(i),
     }),
     tool(client, {
       name: "integrations_list",
@@ -690,15 +602,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/integrations",
       operationId: "integrations.projects.locations.products.integrations.list",
       inputSchema: integrationListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          orderBy: i.orderBy,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsList(i),
     }),
     tool(client, {
       name: "integrations_runtimeActionSchemas_list",
@@ -707,14 +611,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/runtimeActionSchemas",
       operationId: "integrations.projects.locations.connections.runtimeActionSchemas.list",
       inputSchema: runtimeActionSchemaListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsConnectionsRuntimeActionSchemasList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsConnectionsRuntimeActionSchemasList(i),
     }),
     tool(client, {
       name: "integrations_runtimeEntitySchemas_list",
@@ -723,14 +620,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/runtimeEntitySchemas",
       operationId: "integrations.projects.locations.connections.runtimeEntitySchemas.list",
       inputSchema: runtimeEntitySchemaListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsConnectionsRuntimeEntitySchemasList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsConnectionsRuntimeEntitySchemasList(i),
     }),
     tool(client, {
       name: "integrations_sfdcChannels_list",
@@ -739,15 +629,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/sfdcChannels",
       operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.list",
       inputSchema: sfdcChannelListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-          readMask: i.readMask,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsList(i),
     }),
     tool(client, {
       name: "integrations_sfdcChannels_create",
@@ -756,7 +638,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/sfdcChannels",
       operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.create",
       inputSchema: sfdcChannelCreateSchema,
-      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsCreate({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesSfdcChannelsCreate(i),
     }),
     tool(client, {
       name: "integrations_sfdcInstances_list",
@@ -765,15 +647,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/sfdcInstances",
       operationId: "integrations.projects.locations.sfdcInstances.list",
       inputSchema: sfdcInstanceListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsSfdcInstancesList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-          readMask: i.readMask,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesList(i),
     }),
     tool(client, {
       name: "integrations_sfdcInstances_create",
@@ -782,7 +656,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/sfdcInstances",
       operationId: "integrations.projects.locations.sfdcInstances.create",
       inputSchema: sfdcInstanceCreateSchema,
-      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesCreate({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsSfdcInstancesCreate(i),
     }),
     tool(client, {
       name: "integrations_suspensions_list",
@@ -791,15 +665,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/suspensions",
       operationId: "integrations.projects.locations.products.integrations.executions.suspensions.list",
       inputSchema: suspensionListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          orderBy: i.orderBy,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsList(i),
     }),
     tool(client, {
       name: "integrations_templateVersions_list",
@@ -808,14 +674,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/versions",
       operationId: "integrations.projects.locations.products.integrationtemplates.versions.list",
       inputSchema: templateVersionListSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationtemplatesVersionsList({
-          ...commonArgs(i),
-          parent: i.parent,
-          filter: i.filter,
-          pageSize: i.pageSize,
-          pageToken: i.pageToken,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationtemplatesVersionsList(i),
     }),
     tool(client, {
       name: "integrations_templateVersions_create",
@@ -824,13 +683,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/versions",
       operationId: "integrations.projects.locations.products.integrationtemplates.versions.create",
       inputSchema: templateVersionCreateSchema,
-      call: (c, i) =>
-        c.integrationsProjectsLocationsProductsIntegrationtemplatesVersionsCreate({
-          ...commonArgs(i),
-          parent: i.parent,
-          body: i.body,
-          newIntegration: i.newIntegration,
-        }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationtemplatesVersionsCreate(i),
     }),
     tool(client, {
       name: "integrations_versions_upload",
@@ -839,7 +692,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/v1alpha/{parent}/versions:upload",
       operationId: "integrations.projects.locations.products.integrations.versions.upload",
       inputSchema: uploadVersionSchema,
-      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsUpload({ parent: i.parent, body: i.body }),
+      call: (c, i) => c.integrationsProjectsLocationsProductsIntegrationsVersionsUpload(i),
     }),
   ];
 }

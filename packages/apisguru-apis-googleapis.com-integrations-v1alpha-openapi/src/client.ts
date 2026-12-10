@@ -2,7 +2,9 @@
  * Zero-dependency TypeScript SDK for the Application Integration API
  * (`apisguru-apis-googleapis.com-integrations-v1alpha-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is dispatched from one compact route table, so the minified
+ * gzipped bundle stays far below the 15 KB budget.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,176 +14,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1alpha/callback:generateToken", operationId: "integrations.callback.generateToken" },
-  {
-    method: "GET",
-    path: "/v1alpha/connectorPlatformRegions:enumerate",
-    operationId: "integrations.connectorPlatformRegions.enumerate",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{integrationVersion}:takeoverEditLock",
-    operationId: "integrations.projects.locations.products.integrations.versions.takeoverEditLock",
-  },
-  {
-    method: "DELETE",
-    path: "/v1alpha/{name}",
-    operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{name}",
-    operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.get",
-  },
-  {
-    method: "PATCH",
-    path: "/v1alpha/{name}",
-    operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.patch",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:cancel",
-    operationId: "integrations.projects.locations.products.integrations.executions.cancel",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{name}:download",
-    operationId: "integrations.projects.locations.products.integrations.versions.download",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:execute",
-    operationId: "integrations.projects.locations.products.integrations.execute",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:executeEvent",
-    operationId: "integrations.projects.locations.integrations.executeEvent",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:lift",
-    operationId: "integrations.projects.locations.products.integrations.executions.suspensions.lift",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:publish",
-    operationId: "integrations.projects.locations.products.integrations.versions.publish",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:resolve",
-    operationId: "integrations.projects.locations.products.integrations.executions.suspensions.resolve",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:schedule",
-    operationId: "integrations.projects.locations.products.integrations.schedule",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:unpublish",
-    operationId: "integrations.projects.locations.products.integrations.versions.unpublish",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/appsScriptProjects",
-    operationId: "integrations.projects.locations.appsScriptProjects.create",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/appsScriptProjects:link",
-    operationId: "integrations.projects.locations.appsScriptProjects.link",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/authConfigs",
-    operationId: "integrations.projects.locations.products.authConfigs.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/authConfigs",
-    operationId: "integrations.projects.locations.products.authConfigs.create",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/certificates",
-    operationId: "integrations.projects.locations.products.certificates.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/certificates",
-    operationId: "integrations.projects.locations.products.certificates.create",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/connections",
-    operationId: "integrations.projects.locations.connections.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/executions",
-    operationId: "integrations.projects.locations.products.integrations.executions.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/integrations",
-    operationId: "integrations.projects.locations.products.integrations.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/runtimeActionSchemas",
-    operationId: "integrations.projects.locations.connections.runtimeActionSchemas.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/runtimeEntitySchemas",
-    operationId: "integrations.projects.locations.connections.runtimeEntitySchemas.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/sfdcChannels",
-    operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/sfdcChannels",
-    operationId: "integrations.projects.locations.sfdcInstances.sfdcChannels.create",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/sfdcInstances",
-    operationId: "integrations.projects.locations.sfdcInstances.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/sfdcInstances",
-    operationId: "integrations.projects.locations.sfdcInstances.create",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/suspensions",
-    operationId: "integrations.projects.locations.products.integrations.executions.suspensions.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/versions",
-    operationId: "integrations.projects.locations.products.integrationtemplates.versions.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/versions",
-    operationId: "integrations.projects.locations.products.integrationtemplates.versions.create",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/versions:upload",
-    operationId: "integrations.projects.locations.products.integrations.versions.upload",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -190,6 +22,12 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Arbitrary JSON payload returned by the API. */
 export type JsonObject = Record<string, unknown>;
+
+/** Value accepted as a request parameter. */
+export type ParamValue = QueryValue | readonly string[] | JsonObject;
+
+/** Parameters of one SDK call: query fields, path parameters and an optional `body`. */
+export type Params = Record<string, ParamValue | undefined>;
 
 /** Per-call options. */
 export interface RequestOptions {
@@ -229,8 +67,171 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
+/** `[method, path, operationId, extra query fields]`; no fourth entry means no query string. */
+type Op = readonly [method: string, path: string, operationId: string, query?: string];
+
+/** Query fields shared by every Google API operation. */
+const COMMON = "access_token,alt,callback,fields,key,oauth_token,prettyPrint,quotaUser,upload_protocol,uploadType,$.xgafv";
+
+/** Query fields whose SDK parameter name is not a plain camel-case conversion. */
+const ALIAS: Record<string, string> = {
+  access_token: "accessToken",
+  oauth_token: "oauthToken",
+  upload_protocol: "uploadProtocol",
+  "$.xgafv": "xgafv",
+};
+
+const OPS: readonly Op[] = [
+  [
+    "GET",
+    "/v1alpha/callback:generateToken",
+    "integrations.callback.generateToken",
+    "code,gcpProjectId,product,redirectUri,state",
+  ],
+  ["GET", "/v1alpha/connectorPlatformRegions:enumerate", "integrations.connectorPlatformRegions.enumerate", ""],
+  [
+    "POST",
+    "/v1alpha/{integrationVersion}:takeoverEditLock",
+    "integrations.projects.locations.products.integrations.versions.takeoverEditLock",
+  ],
+  ["DELETE", "/v1alpha/{name}", "integrations.projects.locations.sfdcInstances.sfdcChannels.delete", ""],
+  ["GET", "/v1alpha/{name}", "integrations.projects.locations.sfdcInstances.sfdcChannels.get", ""],
+  [
+    "PATCH",
+    "/v1alpha/{name}",
+    "integrations.projects.locations.sfdcInstances.sfdcChannels.patch",
+    "updateMask,clientCertificate.passphrase,clientCertificate.sslCertificate",
+  ],
+  ["POST", "/v1alpha/{name}:cancel", "integrations.projects.locations.products.integrations.executions.cancel"],
+  [
+    "GET",
+    "/v1alpha/{name}:download",
+    "integrations.projects.locations.products.integrations.versions.download",
+    "fileFormat",
+  ],
+  ["POST", "/v1alpha/{name}:execute", "integrations.projects.locations.products.integrations.execute"],
+  ["POST", "/v1alpha/{name}:executeEvent", "integrations.projects.locations.integrations.executeEvent"],
+  [
+    "POST",
+    "/v1alpha/{name}:lift",
+    "integrations.projects.locations.products.integrations.executions.suspensions.lift",
+  ],
+  ["POST", "/v1alpha/{name}:publish", "integrations.projects.locations.products.integrations.versions.publish"],
+  [
+    "POST",
+    "/v1alpha/{name}:resolve",
+    "integrations.projects.locations.products.integrations.executions.suspensions.resolve",
+  ],
+  ["POST", "/v1alpha/{name}:schedule", "integrations.projects.locations.products.integrations.schedule"],
+  [
+    "POST",
+    "/v1alpha/{name}:unpublish",
+    "integrations.projects.locations.products.integrations.versions.unpublish",
+  ],
+  ["POST", "/v1alpha/{parent}/appsScriptProjects", "integrations.projects.locations.appsScriptProjects.create"],
+  ["POST", "/v1alpha/{parent}/appsScriptProjects:link", "integrations.projects.locations.appsScriptProjects.link"],
+  [
+    "GET",
+    "/v1alpha/{parent}/authConfigs",
+    "integrations.projects.locations.products.authConfigs.list",
+    "filter,pageSize,pageToken,readMask",
+  ],
+  [
+    "POST",
+    "/v1alpha/{parent}/authConfigs",
+    "integrations.projects.locations.products.authConfigs.create",
+    "clientCertificate.encryptedPrivateKey,clientCertificate.passphrase,clientCertificate.sslCertificate",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/certificates",
+    "integrations.projects.locations.products.certificates.list",
+    "filter,pageSize,pageToken,readMask",
+  ],
+  ["POST", "/v1alpha/{parent}/certificates", "integrations.projects.locations.products.certificates.create"],
+  [
+    "GET",
+    "/v1alpha/{parent}/connections",
+    "integrations.projects.locations.connections.list",
+    "filter,orderBy,pageSize,pageToken",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/executions",
+    "integrations.projects.locations.products.integrations.executions.list",
+    "filter,filterParams.customFilter,filterParams.endTime,filterParams.eventStatuses,filterParams.executionId,filterParams.parameterKey,filterParams.parameterPairKey,filterParams.parameterPairValue,filterParams.parameterType,filterParams.parameterValue,filterParams.startTime,filterParams.taskStatuses,filterParams.workflowName,orderBy,pageSize,pageToken,readMask,refreshAcl,truncateParams",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/integrations",
+    "integrations.projects.locations.products.integrations.list",
+    "filter,orderBy,pageSize,pageToken",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/runtimeActionSchemas",
+    "integrations.projects.locations.connections.runtimeActionSchemas.list",
+    "filter,pageSize,pageToken",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/runtimeEntitySchemas",
+    "integrations.projects.locations.connections.runtimeEntitySchemas.list",
+    "filter,pageSize,pageToken",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/sfdcChannels",
+    "integrations.projects.locations.sfdcInstances.sfdcChannels.list",
+    "filter,pageSize,pageToken,readMask",
+  ],
+  ["POST", "/v1alpha/{parent}/sfdcChannels", "integrations.projects.locations.sfdcInstances.sfdcChannels.create"],
+  [
+    "GET",
+    "/v1alpha/{parent}/sfdcInstances",
+    "integrations.projects.locations.sfdcInstances.list",
+    "filter,pageSize,pageToken,readMask",
+  ],
+  ["POST", "/v1alpha/{parent}/sfdcInstances", "integrations.projects.locations.sfdcInstances.create"],
+  [
+    "GET",
+    "/v1alpha/{parent}/suspensions",
+    "integrations.projects.locations.products.integrations.executions.suspensions.list",
+    "filter,orderBy,pageSize,pageToken",
+  ],
+  [
+    "GET",
+    "/v1alpha/{parent}/versions",
+    "integrations.projects.locations.products.integrationtemplates.versions.list",
+    "filter,pageSize,pageToken",
+  ],
+  [
+    "POST",
+    "/v1alpha/{parent}/versions",
+    "integrations.projects.locations.products.integrationtemplates.versions.create",
+    "newIntegration",
+  ],
+  [
+    "POST",
+    "/v1alpha/{parent}/versions:upload",
+    "integrations.projects.locations.products.integrations.versions.upload",
+  ],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 const DEFAULT_BASE_URL = "https://integrations.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
+
+/** Map an API query field name (`filterParams.endTime`) to its SDK parameter name. */
+function paramKey(name: string): string {
+  return ALIAS[name] ?? name.replace(/\.(.)/g, (_match, char: string) => char.toUpperCase());
+}
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -244,7 +245,7 @@ function sanitizeHeaderValue(value: string): string {
  * hierarchies (`projects/p/locations/l/...`), so each segment is validated
  * individually and traversal segments are rejected.
  */
-function sanitizePathParam(value: string | number | boolean): string {
+function sanitizePathParam(value: ParamValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
@@ -327,1088 +328,306 @@ export class OrchidClient {
   }
 
   /** `GET /v1alpha/callback:generateToken` */
-  async integrationsCallbackGenerateToken(
-    params: {
-      code?: QueryValue;
-      gcpProjectId?: QueryValue;
-      product?: QueryValue;
-      redirectUri?: QueryValue;
-      state?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/callback:generateToken",
-      {
-        code: params.code,
-        gcpProjectId: params.gcpProjectId,
-        product: params.product,
-        redirectUri: params.redirectUri,
-        state: params.state,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options
-    );
+  integrationsCallbackGenerateToken(params: Params = {}, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.call(0, params, options);
   }
 
   /** `GET /v1alpha/connectorPlatformRegions:enumerate` */
-  async integrationsConnectorPlatformRegionsEnumerate(
-    params: {
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    } = {},
+  integrationsConnectorPlatformRegionsEnumerate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/connectorPlatformRegions:enumerate",
-      {
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options
-    );
+    return this.call(1, params, options);
   }
 
   /** `POST /v1alpha/{integrationVersion}:takeoverEditLock` */
-  async integrationsProjectsLocationsProductsIntegrationsVersionsTakeoverEditLock(
-    params: { integrationVersion: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsVersionsTakeoverEditLock(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{integrationVersion}:takeoverEditLock",
-      {},
-      options,
-      { integrationVersion: params.integrationVersion },
-      params.body
-    );
+    return this.call(2, params, options);
   }
 
   /** `DELETE /v1alpha/{name}` */
-  async integrationsProjectsLocationsSfdcInstancesSfdcChannelsDelete(
-    params: {
-      name: string;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsSfdcInstancesSfdcChannelsDelete(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/v1alpha/{name}",
-      {
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { name: params.name }
-    );
+    return this.call(3, params, options);
   }
 
   /** `GET /v1alpha/{name}` */
-  async integrationsProjectsLocationsSfdcInstancesSfdcChannelsGet(
-    params: {
-      name: string;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsSfdcInstancesSfdcChannelsGet(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{name}",
-      {
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { name: params.name }
-    );
+    return this.call(4, params, options);
   }
 
   /** `PATCH /v1alpha/{name}` */
-  async integrationsProjectsLocationsSfdcInstancesSfdcChannelsPatch(
-    params: {
-      name: string;
-      body?: JsonObject;
-      updateMask?: QueryValue;
-      clientCertificatePassphrase?: QueryValue;
-      clientCertificateSslCertificate?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsSfdcInstancesSfdcChannelsPatch(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PATCH",
-      "/v1alpha/{name}",
-      {
-        updateMask: params.updateMask,
-        "clientCertificate.passphrase": params.clientCertificatePassphrase,
-        "clientCertificate.sslCertificate": params.clientCertificateSslCertificate,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { name: params.name },
-      params.body
-    );
+    return this.call(5, params, options);
   }
 
   /** `POST /v1alpha/{name}:cancel` */
-  async integrationsProjectsLocationsProductsIntegrationsExecutionsCancel(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsExecutionsCancel(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:cancel", {}, options, { name: params.name }, params.body);
+    return this.call(6, params, options);
   }
 
   /** `GET /v1alpha/{name}:download` */
-  async integrationsProjectsLocationsProductsIntegrationsVersionsDownload(
-    params: {
-      name: string;
-      fileFormat?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationsVersionsDownload(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{name}:download",
-      {
-        fileFormat: params.fileFormat,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { name: params.name }
-    );
+    return this.call(7, params, options);
   }
 
   /** `POST /v1alpha/{name}:execute` */
-  async integrationsProjectsLocationsProductsIntegrationsExecute(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsExecute(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:execute", {}, options, { name: params.name }, params.body);
+    return this.call(8, params, options);
   }
 
   /** `POST /v1alpha/{name}:executeEvent` */
-  async integrationsProjectsLocationsIntegrationsExecuteEvent(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsIntegrationsExecuteEvent(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{name}:executeEvent",
-      {},
-      options,
-      { name: params.name },
-      params.body
-    );
+    return this.call(9, params, options);
   }
 
   /** `POST /v1alpha/{name}:lift` */
-  async integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsLift(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsLift(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:lift", {}, options, { name: params.name }, params.body);
+    return this.call(10, params, options);
   }
 
   /** `POST /v1alpha/{name}:publish` */
-  async integrationsProjectsLocationsProductsIntegrationsVersionsPublish(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsVersionsPublish(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:publish", {}, options, { name: params.name }, params.body);
+    return this.call(11, params, options);
   }
 
   /** `POST /v1alpha/{name}:resolve` */
-  async integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsResolve(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsResolve(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:resolve", {}, options, { name: params.name }, params.body);
+    return this.call(12, params, options);
   }
 
   /** `POST /v1alpha/{name}:schedule` */
-  async integrationsProjectsLocationsProductsIntegrationsSchedule(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsSchedule(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/v1alpha/{name}:schedule", {}, options, { name: params.name }, params.body);
+    return this.call(13, params, options);
   }
 
   /** `POST /v1alpha/{name}:unpublish` */
-  async integrationsProjectsLocationsProductsIntegrationsVersionsUnpublish(
-    params: { name: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsVersionsUnpublish(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{name}:unpublish",
-      {},
-      options,
-      { name: params.name },
-      params.body
-    );
+    return this.call(14, params, options);
   }
 
   /** `POST /v1alpha/{parent}/appsScriptProjects` */
-  async integrationsProjectsLocationsAppsScriptProjectsCreate(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsAppsScriptProjectsCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/appsScriptProjects",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(15, params, options);
   }
 
   /** `POST /v1alpha/{parent}/appsScriptProjects:link` */
-  async integrationsProjectsLocationsAppsScriptProjectsLink(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsAppsScriptProjectsLink(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/appsScriptProjects:link",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(16, params, options);
   }
 
   /** `GET /v1alpha/{parent}/authConfigs` */
-  async integrationsProjectsLocationsProductsAuthConfigsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      readMask?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsAuthConfigsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/authConfigs",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        readMask: params.readMask,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(17, params, options);
   }
 
   /** `POST /v1alpha/{parent}/authConfigs` */
-  async integrationsProjectsLocationsProductsAuthConfigsCreate(
-    params: {
-      parent: string;
-      body?: JsonObject;
-      clientCertificateEncryptedPrivateKey?: QueryValue;
-      clientCertificatePassphrase?: QueryValue;
-      clientCertificateSslCertificate?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsAuthConfigsCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/authConfigs",
-      {
-        "clientCertificate.encryptedPrivateKey": params.clientCertificateEncryptedPrivateKey,
-        "clientCertificate.passphrase": params.clientCertificatePassphrase,
-        "clientCertificate.sslCertificate": params.clientCertificateSslCertificate,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(18, params, options);
   }
 
   /** `GET /v1alpha/{parent}/certificates` */
-  async integrationsProjectsLocationsProductsCertificatesList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      readMask?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsCertificatesList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/certificates",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        readMask: params.readMask,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(19, params, options);
   }
 
   /** `POST /v1alpha/{parent}/certificates` */
-  async integrationsProjectsLocationsProductsCertificatesCreate(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsCertificatesCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/certificates",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(20, params, options);
   }
 
   /** `GET /v1alpha/{parent}/connections` */
-  async integrationsProjectsLocationsConnectionsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      orderBy?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsConnectionsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/connections",
-      {
-        filter: params.filter,
-        orderBy: params.orderBy,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(21, params, options);
   }
 
   /** `GET /v1alpha/{parent}/executions` */
-  async integrationsProjectsLocationsProductsIntegrationsExecutionsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      filterParamsCustomFilter?: QueryValue;
-      filterParamsEndTime?: QueryValue;
-      filterParamsEventStatuses?: readonly string[];
-      filterParamsExecutionId?: QueryValue;
-      filterParamsParameterKey?: QueryValue;
-      filterParamsParameterPairKey?: QueryValue;
-      filterParamsParameterPairValue?: QueryValue;
-      filterParamsParameterType?: QueryValue;
-      filterParamsParameterValue?: QueryValue;
-      filterParamsStartTime?: QueryValue;
-      filterParamsTaskStatuses?: readonly string[];
-      filterParamsWorkflowName?: QueryValue;
-      orderBy?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      readMask?: QueryValue;
-      refreshAcl?: QueryValue;
-      truncateParams?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationsExecutionsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/executions",
-      {
-        filter: params.filter,
-        "filterParams.customFilter": params.filterParamsCustomFilter,
-        "filterParams.endTime": params.filterParamsEndTime,
-        "filterParams.eventStatuses": params.filterParamsEventStatuses?.join(","),
-        "filterParams.executionId": params.filterParamsExecutionId,
-        "filterParams.parameterKey": params.filterParamsParameterKey,
-        "filterParams.parameterPairKey": params.filterParamsParameterPairKey,
-        "filterParams.parameterPairValue": params.filterParamsParameterPairValue,
-        "filterParams.parameterType": params.filterParamsParameterType,
-        "filterParams.parameterValue": params.filterParamsParameterValue,
-        "filterParams.startTime": params.filterParamsStartTime,
-        "filterParams.taskStatuses": params.filterParamsTaskStatuses?.join(","),
-        "filterParams.workflowName": params.filterParamsWorkflowName,
-        orderBy: params.orderBy,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        readMask: params.readMask,
-        refreshAcl: params.refreshAcl,
-        truncateParams: params.truncateParams,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(22, params, options);
   }
 
   /** `GET /v1alpha/{parent}/integrations` */
-  async integrationsProjectsLocationsProductsIntegrationsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      orderBy?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/integrations",
-      {
-        filter: params.filter,
-        orderBy: params.orderBy,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(23, params, options);
   }
 
   /** `GET /v1alpha/{parent}/runtimeActionSchemas` */
-  async integrationsProjectsLocationsConnectionsRuntimeActionSchemasList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsConnectionsRuntimeActionSchemasList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/runtimeActionSchemas",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(24, params, options);
   }
 
   /** `GET /v1alpha/{parent}/runtimeEntitySchemas` */
-  async integrationsProjectsLocationsConnectionsRuntimeEntitySchemasList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsConnectionsRuntimeEntitySchemasList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/runtimeEntitySchemas",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(25, params, options);
   }
 
   /** `GET /v1alpha/{parent}/sfdcChannels` */
-  async integrationsProjectsLocationsSfdcInstancesSfdcChannelsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      readMask?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsSfdcInstancesSfdcChannelsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/sfdcChannels",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        readMask: params.readMask,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(26, params, options);
   }
 
   /** `POST /v1alpha/{parent}/sfdcChannels` */
-  async integrationsProjectsLocationsSfdcInstancesSfdcChannelsCreate(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsSfdcInstancesSfdcChannelsCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/sfdcChannels",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(27, params, options);
   }
 
   /** `GET /v1alpha/{parent}/sfdcInstances` */
-  async integrationsProjectsLocationsSfdcInstancesList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      readMask?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsSfdcInstancesList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/sfdcInstances",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        readMask: params.readMask,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(28, params, options);
   }
 
   /** `POST /v1alpha/{parent}/sfdcInstances` */
-  async integrationsProjectsLocationsSfdcInstancesCreate(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsSfdcInstancesCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/sfdcInstances",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(29, params, options);
   }
 
   /** `GET /v1alpha/{parent}/suspensions` */
-  async integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      orderBy?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationsExecutionsSuspensionsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/suspensions",
-      {
-        filter: params.filter,
-        orderBy: params.orderBy,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(30, params, options);
   }
 
   /** `GET /v1alpha/{parent}/versions` */
-  async integrationsProjectsLocationsProductsIntegrationtemplatesVersionsList(
-    params: {
-      parent: string;
-      filter?: QueryValue;
-      pageSize?: QueryValue;
-      pageToken?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationtemplatesVersionsList(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/v1alpha/{parent}/versions",
-      {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent }
-    );
+    return this.call(31, params, options);
   }
 
   /** `POST /v1alpha/{parent}/versions` */
-  async integrationsProjectsLocationsProductsIntegrationtemplatesVersionsCreate(
-    params: {
-      parent: string;
-      body?: JsonObject;
-      newIntegration?: QueryValue;
-      accessToken?: QueryValue;
-      alt?: QueryValue;
-      callback?: QueryValue;
-      fields?: QueryValue;
-      key?: QueryValue;
-      oauthToken?: QueryValue;
-      prettyPrint?: QueryValue;
-      quotaUser?: QueryValue;
-      uploadProtocol?: QueryValue;
-      uploadType?: QueryValue;
-      xgafv?: QueryValue;
-    },
+  integrationsProjectsLocationsProductsIntegrationtemplatesVersionsCreate(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/versions",
-      {
-        newIntegration: params.newIntegration,
-        access_token: params.accessToken,
-        alt: params.alt,
-        callback: params.callback,
-        fields: params.fields,
-        key: params.key ?? this.apiKey,
-        oauth_token: params.oauthToken,
-        prettyPrint: params.prettyPrint,
-        quotaUser: params.quotaUser,
-        upload_protocol: params.uploadProtocol,
-        uploadType: params.uploadType,
-        "$.xgafv": params.xgafv,
-      },
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(32, params, options);
   }
 
   /** `POST /v1alpha/{parent}/versions:upload` */
-  async integrationsProjectsLocationsProductsIntegrationsVersionsUpload(
-    params: { parent: string; body?: JsonObject },
+  integrationsProjectsLocationsProductsIntegrationsVersionsUpload(
+    params: Params = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/v1alpha/{parent}/versions:upload",
-      {},
-      options,
-      { parent: params.parent },
-      params.body
-    );
+    return this.call(33, params, options);
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    options: RequestOptions,
-    pathParams?: Record<string, string | number | boolean>,
-    body?: unknown
-  ): Promise<T> {
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams?.[key];
+  /** Table-driven dispatch shared by every endpoint method. */
+  private call(index: number, params: Params, options: RequestOptions): Promise<JsonObject> {
+    const op = OPS[index];
+    if (!op) {
+      throw new Error(`Unknown operation: ${index}`);
+    }
+    const [method, path, , spec] = op;
+    const query: Record<string, QueryValue> = {};
+    for (const name of spec === undefined ? [] : `${COMMON},${spec}`.split(",").filter(Boolean)) {
+      const key = paramKey(name);
+      const value = params[key];
+      const resolved = name === "key" && (value === undefined || value === null) ? this.apiKey : value;
+      query[name] = Array.isArray(resolved) ? resolved.join(",") : (resolved as QueryValue);
+    }
+    const resolvedPath = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
-    const url = this.buildUrl(resolved, query);
-    let lastError: unknown = null;
+    return this.send(method, resolvedPath, this.buildUrl(resolvedPath, query), params["body"], options);
+  }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+  private async send(
+    method: string,
+    path: string,
+    url: URL,
+    body: ParamValue | undefined,
+    options: RequestOptions
+  ): Promise<JsonObject> {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1438,33 +657,23 @@ export class OrchidClient {
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (attempt < this.maxRetries && RETRYABLE.includes(response.status)) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
