@@ -12,151 +12,63 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Data Lake Analytics Catalog OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/catalog/usql/databases", operationId: "Catalog_ListDatabases" },
-  { method: "GET", path: "/catalog/usql/databases/{databaseName}", operationId: "Catalog_GetDatabase" },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/assemblies",
-    operationId: "Catalog_ListAssemblies",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/assemblies/{assemblyName}",
-    operationId: "Catalog_GetAssembly",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/credentials",
-    operationId: "Catalog_ListCredentials",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/credentials/{credentialName}",
-    operationId: "Catalog_GetCredential",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/externaldatasources",
-    operationId: "Catalog_ListExternalDataSources",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/externaldatasources/{externalDataSourceName}",
-    operationId: "Catalog_GetExternalDataSource",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas",
-    operationId: "Catalog_ListSchemas",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}",
-    operationId: "Catalog_GetSchema",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures",
-    operationId: "Catalog_ListProcedures",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures/{procedureName}",
-    operationId: "Catalog_GetProcedure",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables",
-    operationId: "Catalog_ListTables",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}",
-    operationId: "Catalog_GetTable",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions",
-    operationId: "Catalog_ListTablePartitions",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions/{partitionName}",
-    operationId: "Catalog_GetTablePartition",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics",
-    operationId: "Catalog_ListTableStatistics",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics/{statisticsName}",
-    operationId: "Catalog_GetTableStatistic",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes",
-    operationId: "Catalog_ListTableTypes",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes/{tableTypeName}",
-    operationId: "Catalog_GetTableType",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions",
-    operationId: "Catalog_ListTableValuedFunctions",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions/{tableValuedFunctionName}",
-    operationId: "Catalog_GetTableValuedFunction",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/types",
-    operationId: "Catalog_ListTypes",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/views",
-    operationId: "Catalog_ListViews",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/views/{viewName}",
-    operationId: "Catalog_GetView",
-  },
-  {
-    method: "DELETE",
-    path: "/catalog/usql/databases/{databaseName}/secrets",
-    operationId: "Catalog_DeleteAllSecrets",
-  },
-  {
-    method: "DELETE",
-    path: "/catalog/usql/databases/{databaseName}/secrets/{secretName}",
-    operationId: "Catalog_DeleteSecret",
-  },
-  {
-    method: "GET",
-    path: "/catalog/usql/databases/{databaseName}/secrets/{secretName}",
-    operationId: "Catalog_GetSecret",
-  },
-  {
-    method: "PATCH",
-    path: "/catalog/usql/databases/{databaseName}/secrets/{secretName}",
-    operationId: "Catalog_UpdateSecret",
-  },
-  {
-    method: "PUT",
-    path: "/catalog/usql/databases/{databaseName}/secrets/{secretName}",
-    operationId: "Catalog_CreateSecret",
-  },
+const D = "/catalog/usql/databases";
+const DN = `${D}/{databaseName}`;
+const SC = `${DN}/schemas`;
+const SN = `${SC}/{schemaName}`;
+const TN = `${SN}/tables/{tableName}`;
+const SEC = `${DN}/secrets/{secretName}`;
+const ASM = `${DN}/assemblies`;
+const CRED = `${DN}/credentials`;
+const EXT = `${DN}/externaldatasources`;
+const PROC = `${SN}/procedures`;
+const TABLES = `${SN}/tables`;
+const PART = `${TN}/partitions`;
+const STAT = `${TN}/statistics`;
+const TTYPE = `${SN}/tabletypes`;
+const TVF = `${SN}/tablevaluedfunctions`;
+const VIEWS = `${SN}/views`;
+const GET = "GET";
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  [GET, D, "Catalog_ListDatabases"],
+  [GET, DN, "Catalog_GetDatabase"],
+  [GET, ASM, "Catalog_ListAssemblies"],
+  [GET, `${ASM}/{assemblyName}`, "Catalog_GetAssembly"],
+  [GET, CRED, "Catalog_ListCredentials"],
+  [GET, `${CRED}/{credentialName}`, "Catalog_GetCredential"],
+  [GET, EXT, "Catalog_ListExternalDataSources"],
+  [GET, `${EXT}/{externalDataSourceName}`, "Catalog_GetExternalDataSource"],
+  [GET, SC, "Catalog_ListSchemas"],
+  [GET, SN, "Catalog_GetSchema"],
+  [GET, PROC, "Catalog_ListProcedures"],
+  [GET, `${PROC}/{procedureName}`, "Catalog_GetProcedure"],
+  [GET, TABLES, "Catalog_ListTables"],
+  [GET, TN, "Catalog_GetTable"],
+  [GET, PART, "Catalog_ListTablePartitions"],
+  [GET, `${PART}/{partitionName}`, "Catalog_GetTablePartition"],
+  [GET, STAT, "Catalog_ListTableStatistics"],
+  [GET, `${STAT}/{statisticsName}`, "Catalog_GetTableStatistic"],
+  [GET, TTYPE, "Catalog_ListTableTypes"],
+  [GET, `${TTYPE}/{tableTypeName}`, "Catalog_GetTableType"],
+  [GET, TVF, "Catalog_ListTableValuedFunctions"],
+  [GET, `${TVF}/{tableValuedFunctionName}`, "Catalog_GetTableValuedFunction"],
+  [GET, `${SN}/types`, "Catalog_ListTypes"],
+  [GET, VIEWS, "Catalog_ListViews"],
+  [GET, `${VIEWS}/{viewName}`, "Catalog_GetView"],
+  ["DELETE", `${DN}/secrets`, "Catalog_DeleteAllSecrets"],
+  ["DELETE", SEC, "Catalog_DeleteSecret"],
+  [GET, SEC, "Catalog_GetSecret"],
+  ["PATCH", SEC, "Catalog_UpdateSecret"],
+  ["PUT", SEC, "Catalog_CreateSecret"],
 ];
+
+/** 100% of the operations defined in the Data Lake Analytics Catalog OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** A Data Lake Analytics catalog item. */
 export interface CatalogItem {
@@ -483,30 +395,12 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_DNS_SUFFIX = "azuredatalakeanalytics.net";
-const DEFAULT_API_VERSION = "2015-10-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const SUFFIX = "azuredatalakeanalytics.net";
+const VERSION = "2015-10-01-preview";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+/** Path parameter values, in template order. */
+type Values = readonly (string | undefined)[];
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -514,37 +408,36 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
+function header(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
   }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
+  return value;
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
+function fill(template: string, values: Values): string {
+  let index = 0;
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[index++];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    if (value === "." || value === "..") {
+      throw new Error("Path traversal segment rejected");
+    }
+    return encodeURIComponent(value);
   });
 }
 
-function toQuery(params: ListParams | undefined): Record<string, QueryValue> {
+function toQuery(params: ListParams = {}): Record<string, QueryValue> {
   return {
-    "$filter": params?.filter,
-    "$top": params?.top,
-    "$skip": params?.skip,
-    "$expand": params?.expand,
-    "$select": params?.select,
-    "$orderby": params?.orderby,
-    "$count": params?.count,
+    "$filter": params.filter,
+    "$top": params.top,
+    "$skip": params.skip,
+    "$expand": params.expand,
+    "$select": params.select,
+    "$orderby": params.orderby,
+    "$count": params.count,
   };
 }
 
@@ -582,10 +475,8 @@ export class CatalogClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl =
       options.baseUrl ??
-      (options.accountName === undefined
-        ? `https://${DEFAULT_DNS_SUFFIX}`
-        : `https://${options.accountName}.${DEFAULT_DNS_SUFFIX}`);
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+      (options.accountName === undefined ? `https://${SUFFIX}` : `https://${options.accountName}.${SUFFIX}`);
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -596,10 +487,9 @@ export class CatalogClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
@@ -615,17 +505,12 @@ export class CatalogClient {
 
   /** `GET /catalog/usql/databases` - list the databases in the catalog. */
   listDatabases(params: ListParams = {}, options: RequestOptions = {}): Promise<USqlDatabaseList> {
-    return this.send<USqlDatabaseList>("GET", "/catalog/usql/databases", {
-      query: toQuery(params),
-      signal: options.signal,
-    });
+    return this.read<USqlDatabaseList>(D, [], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}` - get one database. */
   getDatabase(databaseName: string, options: RequestOptions = {}): Promise<USqlDatabase> {
-    return this.send<USqlDatabase>("GET", fillPath("/catalog/usql/databases/{databaseName}", { databaseName }), {
-      signal: options.signal,
-    });
+    return this.read<USqlDatabase>(DN, [databaseName], undefined, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/assemblies` - list assemblies. */
@@ -634,8 +519,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlAssemblyList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/assemblies", { databaseName });
-    return this.send<USqlAssemblyList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlAssemblyList>(ASM, [databaseName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/assemblies/{assemblyName}` - get one assembly. */
@@ -644,11 +528,7 @@ export class CatalogClient {
     assemblyName: string,
     options: RequestOptions = {}
   ): Promise<USqlAssembly> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/assemblies/{assemblyName}", {
-      databaseName,
-      assemblyName,
-    });
-    return this.send<USqlAssembly>("GET", path, { signal: options.signal });
+    return this.read<USqlAssembly>(`${ASM}/{assemblyName}`, [databaseName, assemblyName], undefined, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/credentials` - list credentials. */
@@ -657,8 +537,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlCredentialList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/credentials", { databaseName });
-    return this.send<USqlCredentialList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlCredentialList>(CRED, [databaseName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/credentials/{credentialName}` - get one credential. */
@@ -667,11 +546,12 @@ export class CatalogClient {
     credentialName: string,
     options: RequestOptions = {}
   ): Promise<USqlCredential> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/credentials/{credentialName}", {
-      databaseName,
-      credentialName,
-    });
-    return this.send<USqlCredential>("GET", path, { signal: options.signal });
+    return this.read<USqlCredential>(
+      `${CRED}/{credentialName}`,
+      [databaseName, credentialName],
+      undefined,
+      options.signal
+    );
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/externaldatasources` - list external data sources. */
@@ -680,11 +560,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlExternalDataSourceList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/externaldatasources", { databaseName });
-    return this.send<USqlExternalDataSourceList>("GET", path, {
-      query: toQuery(params),
-      signal: options.signal,
-    });
+    return this.read<USqlExternalDataSourceList>(EXT, [databaseName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/externaldatasources/{externalDataSourceName}`. */
@@ -693,11 +569,12 @@ export class CatalogClient {
     externalDataSourceName: string,
     options: RequestOptions = {}
   ): Promise<USqlExternalDataSource> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/externaldatasources/{externalDataSourceName}",
-      { databaseName, externalDataSourceName }
+    return this.read<USqlExternalDataSource>(
+      `${EXT}/{externalDataSourceName}`,
+      [databaseName, externalDataSourceName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlExternalDataSource>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas` - list schemas. */
@@ -706,17 +583,12 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlSchemaList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas", { databaseName });
-    return this.send<USqlSchemaList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlSchemaList>(SC, [databaseName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}` - get one schema. */
   getSchema(databaseName: string, schemaName: string, options: RequestOptions = {}): Promise<USqlSchema> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlSchema>("GET", path, { signal: options.signal });
+    return this.read<USqlSchema>(SN, [databaseName, schemaName], undefined, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures`. */
@@ -726,11 +598,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlProcedureList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlProcedureList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlProcedureList>(PROC, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures/{procedureName}`. */
@@ -740,11 +608,12 @@ export class CatalogClient {
     procedureName: string,
     options: RequestOptions = {}
   ): Promise<USqlProcedure> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/procedures/{procedureName}",
-      { databaseName, schemaName, procedureName }
+    return this.read<USqlProcedure>(
+      `${PROC}/{procedureName}`,
+      [databaseName, schemaName, procedureName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlProcedure>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables`. */
@@ -754,11 +623,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlTableList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlTableList>(TABLES, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}`. */
@@ -768,11 +633,7 @@ export class CatalogClient {
     tableName: string,
     options: RequestOptions = {}
   ): Promise<USqlTable> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}",
-      { databaseName, schemaName, tableName }
-    );
-    return this.send<USqlTable>("GET", path, { signal: options.signal });
+    return this.read<USqlTable>(TN, [databaseName, schemaName, tableName], undefined, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions`. */
@@ -783,14 +644,12 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTablePartitionList> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions",
-      { databaseName, schemaName, tableName }
+    return this.read<USqlTablePartitionList>(
+      PART,
+      [databaseName, schemaName, tableName],
+      params,
+      options.signal
     );
-    return this.send<USqlTablePartitionList>("GET", path, {
-      query: toQuery(params),
-      signal: options.signal,
-    });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions/{partitionName}`. */
@@ -801,11 +660,12 @@ export class CatalogClient {
     partitionName: string,
     options: RequestOptions = {}
   ): Promise<USqlTablePartition> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/partitions/{partitionName}",
-      { databaseName, schemaName, tableName, partitionName }
+    return this.read<USqlTablePartition>(
+      `${PART}/{partitionName}`,
+      [databaseName, schemaName, tableName, partitionName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlTablePartition>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics`. */
@@ -816,14 +676,12 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableStatisticsList> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics",
-      { databaseName, schemaName, tableName }
+    return this.read<USqlTableStatisticsList>(
+      STAT,
+      [databaseName, schemaName, tableName],
+      params,
+      options.signal
     );
-    return this.send<USqlTableStatisticsList>("GET", path, {
-      query: toQuery(params),
-      signal: options.signal,
-    });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics/{statisticsName}`. */
@@ -834,11 +692,12 @@ export class CatalogClient {
     statisticsName: string,
     options: RequestOptions = {}
   ): Promise<USqlTableStatistics> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tables/{tableName}/statistics/{statisticsName}",
-      { databaseName, schemaName, tableName, statisticsName }
+    return this.read<USqlTableStatistics>(
+      `${STAT}/{statisticsName}`,
+      [databaseName, schemaName, tableName, statisticsName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlTableStatistics>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes`. */
@@ -848,14 +707,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableTypeList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlTableTypeList>("GET", path, {
-      query: toQuery(params),
-      signal: options.signal,
-    });
+    return this.read<USqlTableTypeList>(TTYPE, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes/{tableTypeName}`. */
@@ -865,11 +717,12 @@ export class CatalogClient {
     tableTypeName: string,
     options: RequestOptions = {}
   ): Promise<USqlTableType> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tabletypes/{tableTypeName}",
-      { databaseName, schemaName, tableTypeName }
+    return this.read<USqlTableType>(
+      `${TTYPE}/{tableTypeName}`,
+      [databaseName, schemaName, tableTypeName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlTableType>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions`. */
@@ -879,14 +732,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTableValuedFunctionList> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions",
-      { databaseName, schemaName }
-    );
-    return this.send<USqlTableValuedFunctionList>("GET", path, {
-      query: toQuery(params),
-      signal: options.signal,
-    });
+    return this.read<USqlTableValuedFunctionList>(TVF, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions/{tableValuedFunctionName}`. */
@@ -896,11 +742,12 @@ export class CatalogClient {
     tableValuedFunctionName: string,
     options: RequestOptions = {}
   ): Promise<USqlTableValuedFunction> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/tablevaluedfunctions/{tableValuedFunctionName}",
-      { databaseName, schemaName, tableValuedFunctionName }
+    return this.read<USqlTableValuedFunction>(
+      `${TVF}/{tableValuedFunctionName}`,
+      [databaseName, schemaName, tableValuedFunctionName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlTableValuedFunction>("GET", path, { signal: options.signal });
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/types`. */
@@ -910,11 +757,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlTypeList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}/types", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlTypeList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlTypeList>(`${SN}/types`, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/views`. */
@@ -924,11 +767,7 @@ export class CatalogClient {
     params: ListParams = {},
     options: RequestOptions = {}
   ): Promise<USqlViewList> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/schemas/{schemaName}/views", {
-      databaseName,
-      schemaName,
-    });
-    return this.send<USqlViewList>("GET", path, { query: toQuery(params), signal: options.signal });
+    return this.read<USqlViewList>(VIEWS, [databaseName, schemaName], params, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/schemas/{schemaName}/views/{viewName}`. */
@@ -938,35 +777,27 @@ export class CatalogClient {
     viewName: string,
     options: RequestOptions = {}
   ): Promise<USqlView> {
-    const path = fillPath(
-      "/catalog/usql/databases/{databaseName}/schemas/{schemaName}/views/{viewName}",
-      { databaseName, schemaName, viewName }
+    return this.read<USqlView>(
+      `${VIEWS}/{viewName}`,
+      [databaseName, schemaName, viewName],
+      undefined,
+      options.signal
     );
-    return this.send<USqlView>("GET", path, { signal: options.signal });
   }
 
   /** `DELETE /catalog/usql/databases/{databaseName}/secrets` - delete every secret in a database. */
   async deleteAllSecrets(databaseName: string, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/secrets", { databaseName });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.write<unknown>("DELETE", `${DN}/secrets`, [databaseName], undefined, options.signal);
   }
 
   /** `DELETE /catalog/usql/databases/{databaseName}/secrets/{secretName}` - delete one secret. */
   async deleteSecret(databaseName: string, secretName: string, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/secrets/{secretName}", {
-      databaseName,
-      secretName,
-    });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.write<unknown>("DELETE", SEC, [databaseName, secretName], undefined, options.signal);
   }
 
   /** `GET /catalog/usql/databases/{databaseName}/secrets/{secretName}` - get one secret. */
   getSecret(databaseName: string, secretName: string, options: RequestOptions = {}): Promise<USqlSecret> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/secrets/{secretName}", {
-      databaseName,
-      secretName,
-    });
-    return this.send<USqlSecret>("GET", path, { signal: options.signal });
+    return this.read<USqlSecret>(SEC, [databaseName, secretName], undefined, options.signal);
   }
 
   /** `PATCH /catalog/usql/databases/{databaseName}/secrets/{secretName}` - modify a secret. */
@@ -976,11 +807,7 @@ export class CatalogClient {
     body: CatalogSecretParameters,
     options: RequestOptions = {}
   ): Promise<USqlSecret> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/secrets/{secretName}", {
-      databaseName,
-      secretName,
-    });
-    return this.send<USqlSecret>("PATCH", path, { body, signal: options.signal });
+    return this.write<USqlSecret>("PATCH", SEC, [databaseName, secretName], body, options.signal);
   }
 
   /** `PUT /catalog/usql/databases/{databaseName}/secrets/{secretName}` - create a secret. */
@@ -990,86 +817,79 @@ export class CatalogClient {
     body: CatalogSecretParameters,
     options: RequestOptions = {}
   ): Promise<USqlSecret> {
-    const path = fillPath("/catalog/usql/databases/{databaseName}/secrets/{secretName}", {
-      databaseName,
-      secretName,
-    });
-    return this.send<USqlSecret>("PUT", path, { body, signal: options.signal });
+    return this.write<USqlSecret>("PUT", SEC, [databaseName, secretName], body, options.signal);
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
+  private read<T>(
+    template: string,
+    values: Values,
+    params?: ListParams,
+    signal?: AbortSignal
+  ): Promise<T> {
+    return this.send<T>(GET, template, values, params === undefined ? undefined : toQuery(params), undefined, signal);
   }
 
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
+  private write<T>(
+    method: string,
+    template: string,
+    values: Values,
+    body?: unknown,
+    signal?: AbortSignal
+  ): Promise<T> {
+    return this.send<T>(method, template, values, undefined, body, signal);
+  }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+  private async send<T>(
+    method: string,
+    template: string,
+    values: Values,
+    query?: Record<string, QueryValue>,
+    body?: unknown,
+    signal?: AbortSignal
+  ): Promise<T> {
+    const path = fill(template, values);
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, header(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${header(this.token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? 0) * 1000;
+          await sleep(retryAfter > 0 ? Math.min(retryAfter, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
