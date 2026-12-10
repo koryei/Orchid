@@ -13,61 +13,44 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/categories", operationId: "fetchAllCategories" },
-  { method: "GET", path: "/categories/{category_id}", operationId: "fetchOneCategory" },
-  { method: "GET", path: "/channels", operationId: "fetchAllChannels" },
-  { method: "GET", path: "/channels/{channel_id}", operationId: "fetchOneChannel" },
-  { method: "GET", path: "/events", operationId: "fetchAllEvents" },
-  { method: "GET", path: "/events/{event_id}", operationId: "fetchOneEvent" },
-  { method: "GET", path: "/events/{event_id}/capacities", operationId: "fetchAllEventsCapacities" },
-  {
-    method: "GET",
-    path: "/events/{event_id}/capacities/{capacity_id}",
-    operationId: "fetchOneEventCapacity",
-  },
-  { method: "GET", path: "/events/{event_id}/categories", operationId: "fetchAllEventsCategories" },
-  {
-    method: "GET",
-    path: "/events/{event_id}/categories/{category_id}",
-    operationId: "fetchOneEventCategory",
-  },
-  { method: "GET", path: "/events/{event_id}/channels", operationId: "fetchAllEventsChannels" },
-  {
-    method: "GET",
-    path: "/events/{event_id}/channels/{channel_id}",
-    operationId: "fetchOneEventChannel",
-  },
-  { method: "GET", path: "/events/{event_id}/promotions", operationId: "fetchAllEventsPromotions" },
-  { method: "GET", path: "/events/{event_id}/ticket-counts", operationId: "fetchAllTicketCounts" },
-  {
-    method: "GET",
-    path: "/events/{event_id}/ticket-counts/detailed",
-    operationId: "fetchAllDetailedTicketCounts",
-  },
-  {
-    method: "GET",
-    path: "/events/{event_id}/ticket-counts/detailed/{ticket_count_id}",
-    operationId: "fetchOneDetailedTicketCount",
-  },
-  {
-    method: "GET",
-    path: "/events/{event_id}/ticket-counts/{ticket_count_id}",
-    operationId: "fetchOneTicketCount",
-  },
-  { method: "GET", path: "/price-ranges", operationId: "fetchAllPriceRanges" },
-  { method: "GET", path: "/price-ranges/{price_range_id}", operationId: "fetchOnePriceRange" },
-  { method: "GET", path: "/promotions", operationId: "fetchAllPromotions" },
-  { method: "GET", path: "/promotions/{promotion_id}", operationId: "fetchOnePromotion" },
-  { method: "GET", path: "/series", operationId: "fetchAllSeries" },
-  { method: "GET", path: "/series/{series_id}", operationId: "fetchOneSeries" },
-  { method: "GET", path: "/series/{series_id}/events", operationId: "fetchAllSeriesEvents" },
-  { method: "GET", path: "/series/{series_id}/promotions", operationId: "fetchAllSeriesPromotions" },
-  { method: "GET", path: "/venues", operationId: "fetchAllVenues" },
-  { method: "GET", path: "/venues/{venue_id}", operationId: "fetchOneVenue" },
-  { method: "GET", path: "/venues/{venue_id}/events", operationId: "fetchAllVenuesEvents" },
+/** Path template plus operation id of every operation (all are `GET`). */
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["/categories", "fetchAllCategories"],
+  ["/categories/{category_id}", "fetchOneCategory"],
+  ["/channels", "fetchAllChannels"],
+  ["/channels/{channel_id}", "fetchOneChannel"],
+  ["/events", "fetchAllEvents"],
+  ["/events/{event_id}", "fetchOneEvent"],
+  ["/events/{event_id}/capacities", "fetchAllEventsCapacities"],
+  ["/events/{event_id}/capacities/{capacity_id}", "fetchOneEventCapacity"],
+  ["/events/{event_id}/categories", "fetchAllEventsCategories"],
+  ["/events/{event_id}/categories/{category_id}", "fetchOneEventCategory"],
+  ["/events/{event_id}/channels", "fetchAllEventsChannels"],
+  ["/events/{event_id}/channels/{channel_id}", "fetchOneEventChannel"],
+  ["/events/{event_id}/promotions", "fetchAllEventsPromotions"],
+  ["/events/{event_id}/ticket-counts", "fetchAllTicketCounts"],
+  ["/events/{event_id}/ticket-counts/detailed", "fetchAllDetailedTicketCounts"],
+  ["/events/{event_id}/ticket-counts/detailed/{ticket_count_id}", "fetchOneDetailedTicketCount"],
+  ["/events/{event_id}/ticket-counts/{ticket_count_id}", "fetchOneTicketCount"],
+  ["/price-ranges", "fetchAllPriceRanges"],
+  ["/price-ranges/{price_range_id}", "fetchOnePriceRange"],
+  ["/promotions", "fetchAllPromotions"],
+  ["/promotions/{promotion_id}", "fetchOnePromotion"],
+  ["/series", "fetchAllSeries"],
+  ["/series/{series_id}", "fetchOneSeries"],
+  ["/series/{series_id}/events", "fetchAllSeriesEvents"],
+  ["/series/{series_id}/promotions", "fetchAllSeriesPromotions"],
+  ["/venues", "fetchAllVenues"],
+  ["/venues/{venue_id}", "fetchOneVenue"],
+  ["/venues/{venue_id}/events", "fetchAllVenuesEvents"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
 
 /** Languages accepted by the `Accept-Language` header. */
 export type AcceptLanguage = "de" | "en" | "fr";
@@ -475,28 +458,22 @@ export interface EventChannel {
 }
 
 const DEFAULT_BASE_URL = "https://demo.pims.io/api";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const PATH_PARAM = /\{([^}]+)\}/g;
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const PLACEHOLDER = /\{([^}]+)\}/g;
+const META_KEYS: ReadonlySet<string> = new Set(["signal", "acceptLanguage"]);
 
 /** Substitute `{name}` placeholders in a path template. */
 export function fillPath(
   template: string,
   values: Readonly<Record<string, string | number>> = {}
 ): string {
-  return template.replace(PATH_PARAM, (_match: string, name: string) => {
+  return template.replace(PLACEHOLDER, (_match: string, name: string) => {
     const value = values[name];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
     return encodeURIComponent(String(value));
   });
-}
-
-function sanitizeHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -537,30 +514,18 @@ function basicAuth(username: string, password: string): string {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly username: string | undefined;
-  private readonly password: string;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly acceptLanguage: AcceptLanguage | undefined;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly options: ClientOptions;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
+    this.options = options;
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.username = options.username;
-    this.password = options.password ?? "";
-    this.headers = options.headers ?? {};
-    this.acceptLanguage = options.acceptLanguage;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build an absolute URL for a known endpoint path, guarding against SSRF. */
   buildUrl(template: string, params: RequestParams = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/$/, "");
     const relative = fillPath(template.startsWith("/") ? template : `/${template}`, params.path);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -584,21 +549,29 @@ export class OrchidClient {
     params: RequestParams = {}
   ): Promise<T> {
     const url = this.buildUrl(template, params);
-    const language = params.acceptLanguage ?? this.acceptLanguage;
+    const language = params.acceptLanguage ?? this.options.acceptLanguage;
+    const maxRetries = this.options.maxRetries ?? 2;
+    const baseDelay = this.options.baseDelayMs ?? 50;
     let attempt = 0;
 
     for (;;) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.options.timeoutMs ?? 15_000);
       const forwardAbort = (): void => controller.abort();
       params.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeader(value));
+        for (const [key, value] of Object.entries(this.options.headers ?? {})) {
+          if (/[\r\n]/.test(value)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
+          headers.set(key, value);
         }
-        if (this.username !== undefined) {
-          headers.set("Authorization", basicAuth(this.username, this.password));
+        if (this.options.username !== undefined) {
+          headers.set(
+            "Authorization",
+            basicAuth(this.options.username, this.options.password ?? "")
+          );
         }
         if (language !== undefined) {
           headers.set("Accept-Language", language);
@@ -606,24 +579,32 @@ export class OrchidClient {
         headers.set("Accept", "application/hal+json, application/json");
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < maxRetries) {
           attempt += 1;
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : baseDelay * attempt
+          );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${template}`,
+          response.status,
+          parsed
+        );
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError || attempt >= maxRetries) {
           throw error;
         }
         attempt += 1;
-        await sleep(this.baseDelayMs * attempt);
+        await sleep(baseDelay * attempt);
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forwardAbort);
@@ -631,437 +612,213 @@ export class OrchidClient {
     }
   }
 
-  // --- Categories ---------------------------------------------------------
+  /** Route one call: path placeholders from the template, everything else as query. */
+  private call<T>(index: number, params: object = {}): Promise<T> {
+    const endpoint = SDK_ENDPOINTS[index] as EndpointSpec;
+    const names = [...endpoint.path.matchAll(PLACEHOLDER)].map((match) => match[1]);
+    const path: Record<string, string | number> = {};
+    const query: Record<string, QueryValue> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (META_KEYS.has(key)) continue;
+      if (names.includes(key)) {
+        path[key] = value as string | number;
+      } else {
+        query[key] = value as QueryValue;
+      }
+    }
+    const meta = params as { acceptLanguage?: AcceptLanguage; signal?: AbortSignal };
+    return this.request<T>(endpoint.method, endpoint.path, {
+      path,
+      query,
+      acceptLanguage: meta.acceptLanguage,
+      signal: meta.signal,
+    });
+  }
 
   /** `GET /categories` — find all categories. */
-  async fetchAllCategories(params: CategoriesParams = {}): Promise<Category[]> {
-    return this.request<Category[]>("GET", "/categories", {
-      query: {
-        label: params.label,
-        show_ignored: params.show_ignored,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllCategories(params: CategoriesParams = {}): Promise<Category[]> {
+    return this.call(0, params);
   }
 
   /** `GET /categories/{category_id}` — get one category by ID. */
-  async fetchOneCategory(
+  fetchOneCategory(
     params: { category_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Category> {
-    return this.request<Category>("GET", "/categories/{category_id}", {
-      path: { category_id: params.category_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(1, params);
   }
 
-  // --- Channels -----------------------------------------------------------
-
   /** `GET /channels` — find all channels. */
-  async fetchAllChannels(params: ChannelsParams = {}): Promise<Channel[]> {
-    return this.request<Channel[]>("GET", "/channels", {
-      query: {
-        label: params.label,
-        show_ignored: params.show_ignored,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllChannels(params: ChannelsParams = {}): Promise<Channel[]> {
+    return this.call(2, params);
   }
 
   /** `GET /channels/{channel_id}` — get one channel by ID. */
-  async fetchOneChannel(
+  fetchOneChannel(
     params: { channel_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Channel> {
-    return this.request<Channel>("GET", "/channels/{channel_id}", {
-      path: { channel_id: params.channel_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(3, params);
   }
 
-  // --- Events -------------------------------------------------------------
-
   /** `GET /events` — find all events. */
-  async fetchAllEvents(params: EventsParams = {}): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/events", {
-      query: {
-        label: params.label,
-        from_datetime: params.from_datetime,
-        to_datetime: params.to_datetime,
-        city: params.city,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllEvents(params: EventsParams = {}): Promise<Event[]> {
+    return this.call(4, params);
   }
 
   /** `GET /events/{event_id}` — get one event by ID. */
-  async fetchOneEvent(
+  fetchOneEvent(
     params: { event_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Event> {
-    return this.request<Event>("GET", "/events/{event_id}", {
-      path: { event_id: params.event_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(5, params);
   }
 
-  // --- Capacities ---------------------------------------------------------
-
   /** `GET /events/{event_id}/capacities` — find all capacities for one event. */
-  async fetchAllEventsCapacities(
+  fetchAllEventsCapacities(
     params: { event_id: number; show_ignored?: boolean; sort?: CapacitySort } & ListParams
   ): Promise<EventCapacity[]> {
-    return this.request<EventCapacity[]>("GET", "/events/{event_id}/capacities", {
-      path: { event_id: params.event_id },
-      query: {
-        show_ignored: params.show_ignored,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      signal: params.signal,
-    });
+    return this.call(6, params);
   }
 
   /** `GET /events/{event_id}/capacities/{capacity_id}` — get one capacity by ID. */
-  async fetchOneEventCapacity(params: {
+  fetchOneEventCapacity(params: {
     event_id: number;
     capacity_id: number;
     show_ignored?: boolean;
     signal?: AbortSignal;
   }): Promise<EventCapacity> {
-    return this.request<EventCapacity>("GET", "/events/{event_id}/capacities/{capacity_id}", {
-      path: { event_id: params.event_id, capacity_id: params.capacity_id },
-      query: { show_ignored: params.show_ignored },
-      signal: params.signal,
-    });
+    return this.call(7, params);
   }
 
-  // --- Event categories ---------------------------------------------------
-
   /** `GET /events/{event_id}/categories` — find all categories for one event. */
-  async fetchAllEventsCategories(
+  fetchAllEventsCategories(
     params: { event_id: number; show_ignored?: boolean } & ListParams
   ): Promise<EventCategory[]> {
-    return this.request<EventCategory[]>("GET", "/events/{event_id}/categories", {
-      path: { event_id: params.event_id },
-      query: { show_ignored: params.show_ignored, page_size: params.page_size },
-      signal: params.signal,
-    });
+    return this.call(8, params);
   }
 
   /** `GET /events/{event_id}/categories/{category_id}` — get one event category. */
-  async fetchOneEventCategory(params: {
+  fetchOneEventCategory(params: {
     event_id: number;
     category_id: number;
     show_ignored?: boolean;
     signal?: AbortSignal;
   }): Promise<EventCategory> {
-    return this.request<EventCategory>("GET", "/events/{event_id}/categories/{category_id}", {
-      path: { event_id: params.event_id, category_id: params.category_id },
-      query: { show_ignored: params.show_ignored },
-      signal: params.signal,
-    });
+    return this.call(9, params);
   }
 
-  // --- Event channels -----------------------------------------------------
-
   /** `GET /events/{event_id}/channels` — find all channels for one event. */
-  async fetchAllEventsChannels(
+  fetchAllEventsChannels(
     params: { event_id: number; show_ignored?: boolean } & ListParams
   ): Promise<EventChannel[]> {
-    return this.request<EventChannel[]>("GET", "/events/{event_id}/channels", {
-      path: { event_id: params.event_id },
-      query: { show_ignored: params.show_ignored, page_size: params.page_size },
-      signal: params.signal,
-    });
+    return this.call(10, params);
   }
 
   /** `GET /events/{event_id}/channels/{channel_id}` — get one event channel. */
-  async fetchOneEventChannel(params: {
+  fetchOneEventChannel(params: {
     event_id: number;
     channel_id: number;
     signal?: AbortSignal;
   }): Promise<EventChannel> {
-    return this.request<EventChannel>("GET", "/events/{event_id}/channels/{channel_id}", {
-      path: { event_id: params.event_id, channel_id: params.channel_id },
-      signal: params.signal,
-    });
+    return this.call(11, params);
   }
-
-  // --- Event promotions ---------------------------------------------------
 
   /** `GET /events/{event_id}/promotions` — find all promotions for one event. */
-  async fetchAllEventsPromotions(params: PromotionsParams & { event_id: number }): Promise<Promotion[]> {
-    return this.request<Promotion[]>("GET", "/events/{event_id}/promotions", {
-      path: { event_id: params.event_id },
-      query: {
-        label: params.label,
-        from_date: params.from_date,
-        to_date: params.to_date,
-        type: params.type,
-        family: params.family,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllEventsPromotions(params: PromotionsParams & { event_id: number }): Promise<Promotion[]> {
+    return this.call(12, params);
   }
 
-  // --- Ticket counts ------------------------------------------------------
-
   /** `GET /events/{event_id}/ticket-counts` — find all ticket counts for one event. */
-  async fetchAllTicketCounts(params: TicketCountsParams & { event_id: number }): Promise<TicketCount[]> {
-    return this.request<TicketCount[]>("GET", "/events/{event_id}/ticket-counts", {
-      path: { event_id: params.event_id },
-      query: {
-        from_date: params.from_date,
-        to_date: params.to_date,
-        show_ignored: params.show_ignored,
-        show_not_approved: params.show_not_approved,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      signal: params.signal,
-    });
+  fetchAllTicketCounts(params: TicketCountsParams & { event_id: number }): Promise<TicketCount[]> {
+    return this.call(13, params);
   }
 
   /** `GET /events/{event_id}/ticket-counts/detailed` — detailed ticket counts. */
-  async fetchAllDetailedTicketCounts(
+  fetchAllDetailedTicketCounts(
     params: TicketCountsParams & { event_id: number }
   ): Promise<DetailedTicketCount[]> {
-    return this.request<DetailedTicketCount[]>(
-      "GET",
-      "/events/{event_id}/ticket-counts/detailed",
-      {
-        path: { event_id: params.event_id },
-        query: {
-          from_date: params.from_date,
-          to_date: params.to_date,
-          show_ignored: params.show_ignored,
-          show_not_approved: params.show_not_approved,
-          sort: params.sort,
-          page_size: params.page_size,
-        },
-        signal: params.signal,
-      }
-    );
+    return this.call(14, params);
   }
 
   /** `GET /events/{event_id}/ticket-counts/detailed/{ticket_count_id}`. */
-  async fetchOneDetailedTicketCount(params: {
+  fetchOneDetailedTicketCount(params: {
     event_id: number;
     ticket_count_id: number;
     show_ignored?: boolean;
     signal?: AbortSignal;
   }): Promise<DetailedTicketCount> {
-    return this.request<DetailedTicketCount>(
-      "GET",
-      "/events/{event_id}/ticket-counts/detailed/{ticket_count_id}",
-      {
-        path: { event_id: params.event_id, ticket_count_id: params.ticket_count_id },
-        query: { show_ignored: params.show_ignored },
-        signal: params.signal,
-      }
-    );
+    return this.call(15, params);
   }
 
   /** `GET /events/{event_id}/ticket-counts/{ticket_count_id}`. */
-  async fetchOneTicketCount(params: {
+  fetchOneTicketCount(params: {
     event_id: number;
     ticket_count_id: number;
     show_ignored?: boolean;
     signal?: AbortSignal;
   }): Promise<TicketCount> {
-    return this.request<TicketCount>("GET", "/events/{event_id}/ticket-counts/{ticket_count_id}", {
-      path: { event_id: params.event_id, ticket_count_id: params.ticket_count_id },
-      query: { show_ignored: params.show_ignored },
-      signal: params.signal,
-    });
+    return this.call(16, params);
   }
 
-  // --- Price ranges -------------------------------------------------------
-
   /** `GET /price-ranges` — find all price ranges. */
-  async fetchAllPriceRanges(params: PriceRangesParams = {}): Promise<PriceRange[]> {
-    return this.request<PriceRange[]>("GET", "/price-ranges", {
-      query: {
-        label: params.label,
-        show_ignored: params.show_ignored,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllPriceRanges(params: PriceRangesParams = {}): Promise<PriceRange[]> {
+    return this.call(17, params);
   }
 
   /** `GET /price-ranges/{price_range_id}` — get one price range by ID. */
-  async fetchOnePriceRange(
+  fetchOnePriceRange(
     params: { price_range_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<PriceRange> {
-    return this.request<PriceRange>("GET", "/price-ranges/{price_range_id}", {
-      path: { price_range_id: params.price_range_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(18, params);
   }
 
-  // --- Promotions ---------------------------------------------------------
-
   /** `GET /promotions` — find all promotions. */
-  async fetchAllPromotions(params: PromotionsParams = {}): Promise<Promotion[]> {
-    return this.request<Promotion[]>("GET", "/promotions", {
-      query: {
-        label: params.label,
-        from_date: params.from_date,
-        to_date: params.to_date,
-        type: params.type,
-        family: params.family,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllPromotions(params: PromotionsParams = {}): Promise<Promotion[]> {
+    return this.call(19, params);
   }
 
   /** `GET /promotions/{promotion_id}` — get one promotion by ID. */
-  async fetchOnePromotion(
+  fetchOnePromotion(
     params: { promotion_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Promotion> {
-    return this.request<Promotion>("GET", "/promotions/{promotion_id}", {
-      path: { promotion_id: params.promotion_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(20, params);
   }
 
-  // --- Series -------------------------------------------------------------
-
   /** `GET /series` — find all series. */
-  async fetchAllSeries(params: SeriesParams = {}): Promise<Series[]> {
-    return this.request<Series[]>("GET", "/series", {
-      query: {
-        label: params.label,
-        from_date: params.from_date,
-        to_date: params.to_date,
-        type: params.type,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllSeries(params: SeriesParams = {}): Promise<Series[]> {
+    return this.call(21, params);
   }
 
   /** `GET /series/{series_id}` — get one series by ID. */
-  async fetchOneSeries(
+  fetchOneSeries(
     params: { series_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Series> {
-    return this.request<Series>("GET", "/series/{series_id}", {
-      path: { series_id: params.series_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(22, params);
   }
 
   /** `GET /series/{series_id}/events` — find all events for one series. */
-  async fetchAllSeriesEvents(params: EventsParams & { series_id: number }): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/series/{series_id}/events", {
-      path: { series_id: params.series_id },
-      query: {
-        from_datetime: params.from_datetime,
-        to_datetime: params.to_datetime,
-        city: params.city,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllSeriesEvents(params: EventsParams & { series_id: number }): Promise<Event[]> {
+    return this.call(23, params);
   }
 
   /** `GET /series/{series_id}/promotions` — find all promotions for one series. */
-  async fetchAllSeriesPromotions(
-    params: PromotionsParams & { series_id: number }
-  ): Promise<Promotion[]> {
-    return this.request<Promotion[]>("GET", "/series/{series_id}/promotions", {
-      path: { series_id: params.series_id },
-      query: {
-        label: params.label,
-        from_date: params.from_date,
-        to_date: params.to_date,
-        type: params.type,
-        family: params.family,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllSeriesPromotions(params: PromotionsParams & { series_id: number }): Promise<Promotion[]> {
+    return this.call(24, params);
   }
 
-  // --- Venues -------------------------------------------------------------
-
   /** `GET /venues` — find all venues. */
-  async fetchAllVenues(params: VenuesParams = {}): Promise<Venue[]> {
-    return this.request<Venue[]>("GET", "/venues", {
-      query: {
-        label: params.label,
-        city: params.city,
-        country_code: params.country_code,
-        type: params.type,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+  fetchAllVenues(params: VenuesParams = {}): Promise<Venue[]> {
+    return this.call(25, params);
   }
 
   /** `GET /venues/{venue_id}` — get one venue by ID. */
-  async fetchOneVenue(
+  fetchOneVenue(
     params: { venue_id: number } & Pick<ListParams, "acceptLanguage" | "signal">
   ): Promise<Venue> {
-    return this.request<Venue>("GET", "/venues/{venue_id}", {
-      path: { venue_id: params.venue_id },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
+    return this.call(26, params);
   }
 
   /** `GET /venues/{venue_id}/events` — find all events for one venue. */
-  async fetchAllVenuesEvents(params: EventsParams & { venue_id: number }): Promise<Event[]> {
-    return this.request<Event[]>("GET", "/venues/{venue_id}/events", {
-      path: { venue_id: params.venue_id },
-      query: {
-        from_datetime: params.from_datetime,
-        to_datetime: params.to_datetime,
-        city: params.city,
-        sort: params.sort,
-        page_size: params.page_size,
-      },
-      acceptLanguage: params.acceptLanguage,
-      signal: params.signal,
-    });
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * attempt;
+  fetchAllVenuesEvents(params: EventsParams & { venue_id: number }): Promise<Event[]> {
+    return this.call(27, params);
   }
 }
 
