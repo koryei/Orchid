@@ -1,0 +1,1 @@
+feat(apisguru-apis-apisetu.gov.in-csc-3.0.0-openapi): add zero-dependency SDK and MCP server
