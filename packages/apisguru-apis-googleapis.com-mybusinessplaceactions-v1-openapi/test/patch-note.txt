@@ -1,0 +1,9 @@
+sdk-mcp milestone for apisguru-apis-googleapis.com-mybusinessplaceactions-v1-openapi
+
+- src/client.ts: zero-dependency SDK over fetch/URL/Headers/AbortController with
+  SDK_ENDPOINTS covering 100% of the 6 OpenAPI operations, retry/backoff,
+  abort forwarding, SSRF path-escape guards and CRLF header sanitisation.
+- src/mcp.ts: semantic MCP server exporting MCP_TOOLS with strict Zod schemas
+  and executable handlers for all 6 operations.
+- src/index.ts: re-exports client, types and MCP server.
+- test/fixtures.ts + test/sdk.test.ts: stateful mock HTTP suite (18 tests).
