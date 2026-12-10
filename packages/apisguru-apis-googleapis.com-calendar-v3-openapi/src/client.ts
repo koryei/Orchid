@@ -13,47 +13,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/calendars", operationId: "calendarsInsert" },
-  { method: "DELETE", path: "/calendars/{calendarId}", operationId: "calendarsDelete" },
-  { method: "GET", path: "/calendars/{calendarId}", operationId: "calendarsGet" },
-  { method: "PATCH", path: "/calendars/{calendarId}", operationId: "calendarsPatch" },
-  { method: "PUT", path: "/calendars/{calendarId}", operationId: "calendarsUpdate" },
-  { method: "GET", path: "/calendars/{calendarId}/acl", operationId: "aclList" },
-  { method: "POST", path: "/calendars/{calendarId}/acl", operationId: "aclInsert" },
-  { method: "POST", path: "/calendars/{calendarId}/acl/watch", operationId: "aclWatch" },
-  { method: "DELETE", path: "/calendars/{calendarId}/acl/{ruleId}", operationId: "aclDelete" },
-  { method: "GET", path: "/calendars/{calendarId}/acl/{ruleId}", operationId: "aclGet" },
-  { method: "PATCH", path: "/calendars/{calendarId}/acl/{ruleId}", operationId: "aclPatch" },
-  { method: "PUT", path: "/calendars/{calendarId}/acl/{ruleId}", operationId: "aclUpdate" },
-  { method: "POST", path: "/calendars/{calendarId}/clear", operationId: "calendarsClear" },
-  { method: "GET", path: "/calendars/{calendarId}/events", operationId: "eventsList" },
-  { method: "POST", path: "/calendars/{calendarId}/events", operationId: "eventsInsert" },
-  { method: "POST", path: "/calendars/{calendarId}/events/import", operationId: "eventsImport" },
-  { method: "POST", path: "/calendars/{calendarId}/events/quickAdd", operationId: "eventsQuickAdd" },
-  { method: "POST", path: "/calendars/{calendarId}/events/watch", operationId: "eventsWatch" },
-  { method: "DELETE", path: "/calendars/{calendarId}/events/{eventId}", operationId: "eventsDelete" },
-  { method: "GET", path: "/calendars/{calendarId}/events/{eventId}", operationId: "eventsGet" },
-  { method: "PATCH", path: "/calendars/{calendarId}/events/{eventId}", operationId: "eventsPatch" },
-  { method: "PUT", path: "/calendars/{calendarId}/events/{eventId}", operationId: "eventsUpdate" },
-  { method: "GET", path: "/calendars/{calendarId}/events/{eventId}/instances", operationId: "eventsInstances" },
-  { method: "POST", path: "/calendars/{calendarId}/events/{eventId}/move", operationId: "eventsMove" },
-  { method: "POST", path: "/channels/stop", operationId: "channelsStop" },
-  { method: "GET", path: "/colors", operationId: "colorsGet" },
-  { method: "POST", path: "/freeBusy", operationId: "freebusyQuery" },
-  { method: "GET", path: "/users/me/calendarList", operationId: "calendarListList" },
-  { method: "POST", path: "/users/me/calendarList", operationId: "calendarListInsert" },
-  { method: "POST", path: "/users/me/calendarList/watch", operationId: "calendarListWatch" },
-  { method: "DELETE", path: "/users/me/calendarList/{calendarId}", operationId: "calendarListDelete" },
-  { method: "GET", path: "/users/me/calendarList/{calendarId}", operationId: "calendarListGet" },
-  { method: "PATCH", path: "/users/me/calendarList/{calendarId}", operationId: "calendarListPatch" },
-  { method: "PUT", path: "/users/me/calendarList/{calendarId}", operationId: "calendarListUpdate" },
-  { method: "GET", path: "/users/me/settings", operationId: "settingsList" },
-  { method: "POST", path: "/users/me/settings/watch", operationId: "settingsWatch" },
-  { method: "GET", path: "/users/me/settings/{setting}", operationId: "settingsGet" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -558,7 +517,112 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://www.googleapis.com/calendar/v3";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+/** Query parameters accepted by every operation. */
+const COMMON = "alt fields key oauth_token prettyPrint quotaUser userIp";
+const SEND = "sendNotifications sendUpdates";
+const ACL_LIST = "maxResults pageToken showDeleted syncToken";
+const CALENDAR_LIST = "maxResults minAccessRole pageToken showDeleted showHidden syncToken";
+const SETTINGS_LIST = "maxResults pageToken syncToken";
+const EVENT_LIST =
+  "alwaysIncludeEmail eventTypes iCalUID maxAttendees maxResults orderBy pageToken privateExtendedProperty q sharedExtendedProperty showDeleted showHiddenInvitations singleEvents syncToken timeMax timeMin timeZone updatedMin";
+const EVENT_MUTATION =
+  "alwaysIncludeEmail conferenceDataVersion maxAttendees sendNotifications sendUpdates supportsAttachments";
+
+/**
+ * Static description of one OpenAPI operation.
+ *
+ * `m` is the HTTP method, `p` the path template (its `{name}` placeholders also
+ * define the path parameter order), `q` the space separated extra query
+ * parameters beyond {@link COMMON} and `b` whether a request body is accepted.
+ */
+interface RouteDef {
+  readonly m: string;
+  readonly p: string;
+  readonly q?: string;
+  readonly b?: boolean;
+}
+
+/**
+ * Single source of truth for the API surface: one entry per OpenAPI operation,
+ * in document order. {@link SDK_ENDPOINTS} and every typed method below derive
+ * from it, so endpoint parity cannot drift.
+ */
+const R = {
+  calendarsInsert: { m: "POST", p: "/calendars", b: true },
+  calendarsDelete: { m: "DELETE", p: "/calendars/{calendarId}" },
+  calendarsGet: { m: "GET", p: "/calendars/{calendarId}" },
+  calendarsPatch: { m: "PATCH", p: "/calendars/{calendarId}", b: true },
+  calendarsUpdate: { m: "PUT", p: "/calendars/{calendarId}", b: true },
+  aclList: { m: "GET", p: "/calendars/{calendarId}/acl", q: ACL_LIST },
+  aclInsert: { m: "POST", p: "/calendars/{calendarId}/acl", q: "sendNotifications", b: true },
+  aclWatch: { m: "POST", p: "/calendars/{calendarId}/acl/watch", q: ACL_LIST, b: true },
+  aclDelete: { m: "DELETE", p: "/calendars/{calendarId}/acl/{ruleId}" },
+  aclGet: { m: "GET", p: "/calendars/{calendarId}/acl/{ruleId}" },
+  aclPatch: { m: "PATCH", p: "/calendars/{calendarId}/acl/{ruleId}", q: "sendNotifications", b: true },
+  aclUpdate: { m: "PUT", p: "/calendars/{calendarId}/acl/{ruleId}", q: "sendNotifications", b: true },
+  calendarsClear: { m: "POST", p: "/calendars/{calendarId}/clear" },
+  eventsList: { m: "GET", p: "/calendars/{calendarId}/events", q: EVENT_LIST },
+  eventsInsert: {
+    m: "POST",
+    p: "/calendars/{calendarId}/events",
+    q: "conferenceDataVersion maxAttendees sendNotifications sendUpdates supportsAttachments",
+    b: true,
+  },
+  eventsImport: {
+    m: "POST",
+    p: "/calendars/{calendarId}/events/import",
+    q: "conferenceDataVersion supportsAttachments",
+    b: true,
+  },
+  eventsQuickAdd: {
+    m: "POST",
+    p: "/calendars/{calendarId}/events/quickAdd",
+    q: "text sendNotifications sendUpdates",
+  },
+  eventsWatch: { m: "POST", p: "/calendars/{calendarId}/events/watch", q: EVENT_LIST, b: true },
+  eventsDelete: { m: "DELETE", p: "/calendars/{calendarId}/events/{eventId}", q: SEND },
+  eventsGet: {
+    m: "GET",
+    p: "/calendars/{calendarId}/events/{eventId}",
+    q: "alwaysIncludeEmail maxAttendees timeZone",
+  },
+  eventsPatch: { m: "PATCH", p: "/calendars/{calendarId}/events/{eventId}", q: EVENT_MUTATION, b: true },
+  eventsUpdate: { m: "PUT", p: "/calendars/{calendarId}/events/{eventId}", q: EVENT_MUTATION, b: true },
+  eventsInstances: {
+    m: "GET",
+    p: "/calendars/{calendarId}/events/{eventId}/instances",
+    q: "alwaysIncludeEmail maxAttendees maxResults originalStart pageToken showDeleted timeMax timeMin timeZone",
+  },
+  eventsMove: {
+    m: "POST",
+    p: "/calendars/{calendarId}/events/{eventId}/move",
+    q: `destination ${SEND}`,
+  },
+  channelsStop: { m: "POST", p: "/channels/stop", b: true },
+  colorsGet: { m: "GET", p: "/colors" },
+  freebusyQuery: { m: "POST", p: "/freeBusy", b: true },
+  calendarListList: { m: "GET", p: "/users/me/calendarList", q: CALENDAR_LIST },
+  calendarListInsert: { m: "POST", p: "/users/me/calendarList", q: "colorRgbFormat", b: true },
+  calendarListWatch: { m: "POST", p: "/users/me/calendarList/watch", q: CALENDAR_LIST, b: true },
+  calendarListDelete: { m: "DELETE", p: "/users/me/calendarList/{calendarId}" },
+  calendarListGet: { m: "GET", p: "/users/me/calendarList/{calendarId}" },
+  calendarListPatch: { m: "PATCH", p: "/users/me/calendarList/{calendarId}", q: "colorRgbFormat", b: true },
+  calendarListUpdate: { m: "PUT", p: "/users/me/calendarList/{calendarId}", q: "colorRgbFormat", b: true },
+  settingsList: { m: "GET", p: "/users/me/settings", q: SETTINGS_LIST },
+  settingsWatch: { m: "POST", p: "/users/me/settings/watch", q: SETTINGS_LIST, b: true },
+  settingsGet: { m: "GET", p: "/users/me/settings/{setting}" },
+};
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(R).map(([operationId, route]) => ({
+  method: route.m,
+  path: route.p,
+  operationId,
+}));
+
+const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 
 function sanitizeHeaderName(name: string): string {
   if (name.length === 0 || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
@@ -599,9 +663,10 @@ function parseBody(text: string, ok: boolean): unknown {
   return parsed;
 }
 
-function fillPath(path: string, values: Record<string, string>): string {
-  return path.replace(/\{([A-Za-z0-9_]+)\}/g, (_match: string, name: string): string => {
-    const value = values[name];
+function fillPath(path: string, values: readonly string[]): string {
+  let index = 0;
+  return path.replace(PATH_PARAM, (_match: string, name: string): string => {
+    const value = values[index++];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
@@ -638,64 +703,19 @@ function appendQuery(url: URL, query: Record<string, QueryValue>): void {
   }
 }
 
-function commonQuery(params: CommonParams): Record<string, QueryValue> {
-  return {
-    alt: params.alt,
-    fields: params.fields,
-    key: params.key,
-    oauth_token: params.oauthToken,
-    prettyPrint: params.prettyPrint,
-    quotaUser: params.quotaUser,
-    userIp: params.userIp,
-  };
-}
-
-/** Query parameters shared by the event list/watch operations. */
-function eventsListQuery(params: EventsListParams): Record<string, QueryValue> {
-  return {
-    ...commonQuery(params),
-    alwaysIncludeEmail: params.alwaysIncludeEmail,
-    eventTypes: params.eventTypes,
-    iCalUID: params.iCalUID,
-    maxAttendees: params.maxAttendees,
-    maxResults: params.maxResults,
-    orderBy: params.orderBy,
-    pageToken: params.pageToken,
-    privateExtendedProperty: params.privateExtendedProperty,
-    q: params.q,
-    sharedExtendedProperty: params.sharedExtendedProperty,
-    showDeleted: params.showDeleted,
-    showHiddenInvitations: params.showHiddenInvitations,
-    singleEvents: params.singleEvents,
-    syncToken: params.syncToken,
-    timeMax: params.timeMax,
-    timeMin: params.timeMin,
-    timeZone: params.timeZone,
-    updatedMin: params.updatedMin,
-  };
-}
-
-/** Query parameters shared by the calendar list list/watch operations. */
-function calendarListQuery(params: CalendarListListParams): Record<string, QueryValue> {
-  return {
-    ...commonQuery(params),
-    maxResults: params.maxResults,
-    minAccessRole: params.minAccessRole,
-    pageToken: params.pageToken,
-    showDeleted: params.showDeleted,
-    showHidden: params.showHidden,
-    syncToken: params.syncToken,
-  };
-}
-
-/** Query parameters shared by the settings list/watch operations. */
-function settingsQuery(params: SettingsListParams): Record<string, QueryValue> {
-  return {
-    ...commonQuery(params),
-    maxResults: params.maxResults,
-    pageToken: params.pageToken,
-    syncToken: params.syncToken,
-  };
+/** Build the query object of one call from the common and route specific keys. */
+function queryOf(params: Record<string, unknown>, extra: string | undefined): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = {};
+  for (const name of `${COMMON} ${extra ?? ""}`.split(" ")) {
+    if (name.length === 0) {
+      continue;
+    }
+    const value = params[name === "oauth_token" ? "oauthToken" : name] as QueryValue;
+    if (value !== undefined) {
+      query[name] = value;
+    }
+  }
+  return query;
 }
 
 /**
@@ -742,17 +762,17 @@ export class CalendarClient {
 
   /** `POST /calendars` — creates a secondary calendar. */
   calendarsInsert(body: Calendar, params: CommonParams = {}, options: RequestOptions = {}): Promise<Calendar> {
-    return this.call<Calendar>("POST", "/calendars", {}, commonQuery(params), body, options);
+    return this.invoke<Calendar>(R.calendarsInsert, body, params, options);
   }
 
   /** `DELETE /calendars/{calendarId}` — deletes a secondary calendar. */
   calendarsDelete(calendarId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("DELETE", "/calendars/{calendarId}", { calendarId }, commonQuery(params), undefined, options);
+    return this.invoke<void>(R.calendarsDelete, calendarId, params, options);
   }
 
   /** `GET /calendars/{calendarId}` — returns metadata for a calendar. */
   calendarsGet(calendarId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<Calendar> {
-    return this.call<Calendar>("GET", "/calendars/{calendarId}", { calendarId }, commonQuery(params), undefined, options);
+    return this.invoke<Calendar>(R.calendarsGet, calendarId, params, options);
   }
 
   /** `PATCH /calendars/{calendarId}` — updates a calendar using patch semantics. */
@@ -762,7 +782,7 @@ export class CalendarClient {
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<Calendar> {
-    return this.call<Calendar>("PATCH", "/calendars/{calendarId}", { calendarId }, commonQuery(params), body, options);
+    return this.invoke<Calendar>(R.calendarsPatch, calendarId, body, params, options);
   }
 
   /** `PUT /calendars/{calendarId}` — updates a calendar. */
@@ -772,31 +792,17 @@ export class CalendarClient {
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<Calendar> {
-    return this.call<Calendar>("PUT", "/calendars/{calendarId}", { calendarId }, commonQuery(params), body, options);
+    return this.invoke<Calendar>(R.calendarsUpdate, calendarId, body, params, options);
   }
 
   /** `POST /calendars/{calendarId}/clear` — clears a primary calendar. */
   calendarsClear(calendarId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
-      "POST",
-      "/calendars/{calendarId}/clear",
-      { calendarId },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<void>(R.calendarsClear, calendarId, params, options);
   }
 
   /** `GET /calendars/{calendarId}/acl` — lists the ACL rules of a calendar. */
   aclList(calendarId: string, params: AclListParams = {}, options: RequestOptions = {}): Promise<Acl> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      maxResults: params.maxResults,
-      pageToken: params.pageToken,
-      showDeleted: params.showDeleted,
-      syncToken: params.syncToken,
-    };
-    return this.call<Acl>("GET", "/calendars/{calendarId}/acl", { calendarId }, query, undefined, options);
+    return this.invoke<Acl>(R.aclList, calendarId, params, options);
   }
 
   /** `POST /calendars/{calendarId}/acl` — creates an ACL rule. */
@@ -806,47 +812,22 @@ export class CalendarClient {
     params: AclInsertParams = {},
     options: RequestOptions = {}
   ): Promise<AclRule> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      sendNotifications: params.sendNotifications,
-    };
-    return this.call<AclRule>("POST", "/calendars/{calendarId}/acl", { calendarId }, query, body, options);
+    return this.invoke<AclRule>(R.aclInsert, calendarId, body, params, options);
   }
 
   /** `POST /calendars/{calendarId}/acl/watch` — watches ACL resources. */
   aclWatch(calendarId: string, body: Channel, params: AclListParams = {}, options: RequestOptions = {}): Promise<Channel> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      maxResults: params.maxResults,
-      pageToken: params.pageToken,
-      showDeleted: params.showDeleted,
-      syncToken: params.syncToken,
-    };
-    return this.call<Channel>("POST", "/calendars/{calendarId}/acl/watch", { calendarId }, query, body, options);
+    return this.invoke<Channel>(R.aclWatch, calendarId, body, params, options);
   }
 
   /** `DELETE /calendars/{calendarId}/acl/{ruleId}` — deletes an ACL rule. */
   aclDelete(calendarId: string, ruleId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
-      "DELETE",
-      "/calendars/{calendarId}/acl/{ruleId}",
-      { calendarId, ruleId },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<void>(R.aclDelete, calendarId, ruleId, params, options);
   }
 
   /** `GET /calendars/{calendarId}/acl/{ruleId}` — returns an ACL rule. */
   aclGet(calendarId: string, ruleId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<AclRule> {
-    return this.call<AclRule>(
-      "GET",
-      "/calendars/{calendarId}/acl/{ruleId}",
-      { calendarId, ruleId },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<AclRule>(R.aclGet, calendarId, ruleId, params, options);
   }
 
   /** `PATCH /calendars/{calendarId}/acl/{ruleId}` — updates an ACL rule using patch semantics. */
@@ -857,18 +838,7 @@ export class CalendarClient {
     params: AclRuleParams = {},
     options: RequestOptions = {}
   ): Promise<AclRule> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      sendNotifications: params.sendNotifications,
-    };
-    return this.call<AclRule>(
-      "PATCH",
-      "/calendars/{calendarId}/acl/{ruleId}",
-      { calendarId, ruleId },
-      query,
-      body,
-      options
-    );
+    return this.invoke<AclRule>(R.aclPatch, calendarId, ruleId, body, params, options);
   }
 
   /** `PUT /calendars/{calendarId}/acl/{ruleId}` — updates an ACL rule. */
@@ -879,30 +849,12 @@ export class CalendarClient {
     params: AclRuleParams = {},
     options: RequestOptions = {}
   ): Promise<AclRule> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      sendNotifications: params.sendNotifications,
-    };
-    return this.call<AclRule>(
-      "PUT",
-      "/calendars/{calendarId}/acl/{ruleId}",
-      { calendarId, ruleId },
-      query,
-      body,
-      options
-    );
+    return this.invoke<AclRule>(R.aclUpdate, calendarId, ruleId, body, params, options);
   }
 
   /** `GET /calendars/{calendarId}/events` — returns events on a calendar. */
   eventsList(calendarId: string, params: EventsListParams = {}, options: RequestOptions = {}): Promise<Events> {
-    return this.call<Events>(
-      "GET",
-      "/calendars/{calendarId}/events",
-      { calendarId },
-      eventsListQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<Events>(R.eventsList, calendarId, params, options);
   }
 
   /** `POST /calendars/{calendarId}/events` — creates an event. */
@@ -912,15 +864,7 @@ export class CalendarClient {
     params: EventsInsertParams = {},
     options: RequestOptions = {}
   ): Promise<Event> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      conferenceDataVersion: params.conferenceDataVersion,
-      maxAttendees: params.maxAttendees,
-      sendNotifications: params.sendNotifications,
-      sendUpdates: params.sendUpdates,
-      supportsAttachments: params.supportsAttachments,
-    };
-    return this.call<Event>("POST", "/calendars/{calendarId}/events", { calendarId }, query, body, options);
+    return this.invoke<Event>(R.eventsInsert, calendarId, body, params, options);
   }
 
   /** `POST /calendars/{calendarId}/events/import` — imports an event. */
@@ -930,30 +874,12 @@ export class CalendarClient {
     params: EventsImportParams = {},
     options: RequestOptions = {}
   ): Promise<Event> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      conferenceDataVersion: params.conferenceDataVersion,
-      supportsAttachments: params.supportsAttachments,
-    };
-    return this.call<Event>("POST", "/calendars/{calendarId}/events/import", { calendarId }, query, body, options);
+    return this.invoke<Event>(R.eventsImport, calendarId, body, params, options);
   }
 
   /** `POST /calendars/{calendarId}/events/quickAdd` — creates an event from a text string. */
   eventsQuickAdd(calendarId: string, params: EventsQuickAddParams, options: RequestOptions = {}): Promise<Event> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      text: params.text,
-      sendNotifications: params.sendNotifications,
-      sendUpdates: params.sendUpdates,
-    };
-    return this.call<Event>(
-      "POST",
-      "/calendars/{calendarId}/events/quickAdd",
-      { calendarId },
-      query,
-      undefined,
-      options
-    );
+    return this.invoke<Event>(R.eventsQuickAdd, calendarId, params, options);
   }
 
   /** `POST /calendars/{calendarId}/events/watch` — watches Events resources. */
@@ -963,14 +889,7 @@ export class CalendarClient {
     params: EventsListParams = {},
     options: RequestOptions = {}
   ): Promise<Channel> {
-    return this.call<Channel>(
-      "POST",
-      "/calendars/{calendarId}/events/watch",
-      { calendarId },
-      eventsListQuery(params),
-      body,
-      options
-    );
+    return this.invoke<Channel>(R.eventsWatch, calendarId, body, params, options);
   }
 
   /** `DELETE /calendars/{calendarId}/events/{eventId}` — deletes an event. */
@@ -980,19 +899,7 @@ export class CalendarClient {
     params: EventsDeleteParams = {},
     options: RequestOptions = {}
   ): Promise<void> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      sendNotifications: params.sendNotifications,
-      sendUpdates: params.sendUpdates,
-    };
-    return this.call<void>(
-      "DELETE",
-      "/calendars/{calendarId}/events/{eventId}",
-      { calendarId, eventId },
-      query,
-      undefined,
-      options
-    );
+    return this.invoke<void>(R.eventsDelete, calendarId, eventId, params, options);
   }
 
   /** `GET /calendars/{calendarId}/events/{eventId}` — returns an event. */
@@ -1002,20 +909,7 @@ export class CalendarClient {
     params: EventsGetParams = {},
     options: RequestOptions = {}
   ): Promise<Event> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      alwaysIncludeEmail: params.alwaysIncludeEmail,
-      maxAttendees: params.maxAttendees,
-      timeZone: params.timeZone,
-    };
-    return this.call<Event>(
-      "GET",
-      "/calendars/{calendarId}/events/{eventId}",
-      { calendarId, eventId },
-      query,
-      undefined,
-      options
-    );
+    return this.invoke<Event>(R.eventsGet, calendarId, eventId, params, options);
   }
 
   /** `PATCH /calendars/{calendarId}/events/{eventId}` — updates an event using patch semantics. */
@@ -1026,14 +920,7 @@ export class CalendarClient {
     params: EventsMutationParams = {},
     options: RequestOptions = {}
   ): Promise<Event> {
-    return this.call<Event>(
-      "PATCH",
-      "/calendars/{calendarId}/events/{eventId}",
-      { calendarId, eventId },
-      this.eventsMutationQuery(params),
-      body,
-      options
-    );
+    return this.invoke<Event>(R.eventsPatch, calendarId, eventId, body, params, options);
   }
 
   /** `PUT /calendars/{calendarId}/events/{eventId}` — updates an event. */
@@ -1044,14 +931,7 @@ export class CalendarClient {
     params: EventsMutationParams = {},
     options: RequestOptions = {}
   ): Promise<Event> {
-    return this.call<Event>(
-      "PUT",
-      "/calendars/{calendarId}/events/{eventId}",
-      { calendarId, eventId },
-      this.eventsMutationQuery(params),
-      body,
-      options
-    );
+    return this.invoke<Event>(R.eventsUpdate, calendarId, eventId, body, params, options);
   }
 
   /** `GET /calendars/{calendarId}/events/{eventId}/instances` — returns recurring event instances. */
@@ -1061,26 +941,7 @@ export class CalendarClient {
     params: EventsInstancesParams = {},
     options: RequestOptions = {}
   ): Promise<Events> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      alwaysIncludeEmail: params.alwaysIncludeEmail,
-      maxAttendees: params.maxAttendees,
-      maxResults: params.maxResults,
-      originalStart: params.originalStart,
-      pageToken: params.pageToken,
-      showDeleted: params.showDeleted,
-      timeMax: params.timeMax,
-      timeMin: params.timeMin,
-      timeZone: params.timeZone,
-    };
-    return this.call<Events>(
-      "GET",
-      "/calendars/{calendarId}/events/{eventId}/instances",
-      { calendarId, eventId },
-      query,
-      undefined,
-      options
-    );
+    return this.invoke<Events>(R.eventsInstances, calendarId, eventId, params, options);
   }
 
   /** `POST /calendars/{calendarId}/events/{eventId}/move` — moves an event to another calendar. */
@@ -1090,30 +951,17 @@ export class CalendarClient {
     params: EventsMoveParams,
     options: RequestOptions = {}
   ): Promise<Event> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      destination: params.destination,
-      sendNotifications: params.sendNotifications,
-      sendUpdates: params.sendUpdates,
-    };
-    return this.call<Event>(
-      "POST",
-      "/calendars/{calendarId}/events/{eventId}/move",
-      { calendarId, eventId },
-      query,
-      undefined,
-      options
-    );
+    return this.invoke<Event>(R.eventsMove, calendarId, eventId, params, options);
   }
 
   /** `POST /channels/stop` — stops watching resources through a channel. */
   channelsStop(body: Channel, params: CommonParams = {}, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("POST", "/channels/stop", {}, commonQuery(params), body, options);
+    return this.invoke<void>(R.channelsStop, body, params, options);
   }
 
   /** `GET /colors` — returns the colour definitions for calendars and events. */
   colorsGet(params: CommonParams = {}, options: RequestOptions = {}): Promise<Colors> {
-    return this.call<Colors>("GET", "/colors", {}, commonQuery(params), undefined, options);
+    return this.invoke<Colors>(R.colorsGet, params, options);
   }
 
   /** `POST /freeBusy` — returns free/busy information for a set of calendars. */
@@ -1122,12 +970,12 @@ export class CalendarClient {
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<FreeBusyResponse> {
-    return this.call<FreeBusyResponse>("POST", "/freeBusy", {}, commonQuery(params), body, options);
+    return this.invoke<FreeBusyResponse>(R.freebusyQuery, body, params, options);
   }
 
   /** `GET /users/me/calendarList` — returns the calendars on the user's calendar list. */
   calendarListList(params: CalendarListListParams = {}, options: RequestOptions = {}): Promise<CalendarList> {
-    return this.call<CalendarList>("GET", "/users/me/calendarList", {}, calendarListQuery(params), undefined, options);
+    return this.invoke<CalendarList>(R.calendarListList, params, options);
   }
 
   /** `POST /users/me/calendarList` — inserts an existing calendar into the user's calendar list. */
@@ -1136,11 +984,7 @@ export class CalendarClient {
     params: CalendarListEntryParams = {},
     options: RequestOptions = {}
   ): Promise<CalendarListEntry> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      colorRgbFormat: params.colorRgbFormat,
-    };
-    return this.call<CalendarListEntry>("POST", "/users/me/calendarList", {}, query, body, options);
+    return this.invoke<CalendarListEntry>(R.calendarListInsert, body, params, options);
   }
 
   /** `POST /users/me/calendarList/watch` — watches CalendarList resources. */
@@ -1149,26 +993,12 @@ export class CalendarClient {
     params: CalendarListListParams = {},
     options: RequestOptions = {}
   ): Promise<Channel> {
-    return this.call<Channel>(
-      "POST",
-      "/users/me/calendarList/watch",
-      {},
-      calendarListQuery(params),
-      body,
-      options
-    );
+    return this.invoke<Channel>(R.calendarListWatch, body, params, options);
   }
 
   /** `DELETE /users/me/calendarList/{calendarId}` — removes a calendar from the user's calendar list. */
   calendarListDelete(calendarId: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
-      "DELETE",
-      "/users/me/calendarList/{calendarId}",
-      { calendarId },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<void>(R.calendarListDelete, calendarId, params, options);
   }
 
   /** `GET /users/me/calendarList/{calendarId}` — returns a calendar from the user's calendar list. */
@@ -1177,14 +1007,7 @@ export class CalendarClient {
     params: CommonParams = {},
     options: RequestOptions = {}
   ): Promise<CalendarListEntry> {
-    return this.call<CalendarListEntry>(
-      "GET",
-      "/users/me/calendarList/{calendarId}",
-      { calendarId },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<CalendarListEntry>(R.calendarListGet, calendarId, params, options);
   }
 
   /** `PATCH /users/me/calendarList/{calendarId}` — updates a calendar list entry using patch semantics. */
@@ -1194,18 +1017,7 @@ export class CalendarClient {
     params: CalendarListEntryParams = {},
     options: RequestOptions = {}
   ): Promise<CalendarListEntry> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      colorRgbFormat: params.colorRgbFormat,
-    };
-    return this.call<CalendarListEntry>(
-      "PATCH",
-      "/users/me/calendarList/{calendarId}",
-      { calendarId },
-      query,
-      body,
-      options
-    );
+    return this.invoke<CalendarListEntry>(R.calendarListPatch, calendarId, body, params, options);
   }
 
   /** `PUT /users/me/calendarList/{calendarId}` — updates a calendar list entry. */
@@ -1215,52 +1027,38 @@ export class CalendarClient {
     params: CalendarListEntryParams = {},
     options: RequestOptions = {}
   ): Promise<CalendarListEntry> {
-    const query: Record<string, QueryValue> = {
-      ...commonQuery(params),
-      colorRgbFormat: params.colorRgbFormat,
-    };
-    return this.call<CalendarListEntry>(
-      "PUT",
-      "/users/me/calendarList/{calendarId}",
-      { calendarId },
-      query,
-      body,
-      options
-    );
+    return this.invoke<CalendarListEntry>(R.calendarListUpdate, calendarId, body, params, options);
   }
 
   /** `GET /users/me/settings` — returns all user settings for the authenticated user. */
   settingsList(params: SettingsListParams = {}, options: RequestOptions = {}): Promise<Settings> {
-    return this.call<Settings>("GET", "/users/me/settings", {}, settingsQuery(params), undefined, options);
+    return this.invoke<Settings>(R.settingsList, params, options);
   }
 
   /** `POST /users/me/settings/watch` — watches Settings resources. */
   settingsWatch(body: Channel, params: SettingsListParams = {}, options: RequestOptions = {}): Promise<Channel> {
-    return this.call<Channel>("POST", "/users/me/settings/watch", {}, settingsQuery(params), body, options);
+    return this.invoke<Channel>(R.settingsWatch, body, params, options);
   }
 
   /** `GET /users/me/settings/{setting}` — returns a single user setting. */
   settingsGet(setting: string, params: CommonParams = {}, options: RequestOptions = {}): Promise<Setting> {
-    return this.call<Setting>(
-      "GET",
-      "/users/me/settings/{setting}",
-      { setting },
-      commonQuery(params),
-      undefined,
-      options
-    );
+    return this.invoke<Setting>(R.settingsGet, setting, params, options);
   }
 
-  private eventsMutationQuery(params: EventsMutationParams): Record<string, QueryValue> {
-    return {
-      ...commonQuery(params),
-      alwaysIncludeEmail: params.alwaysIncludeEmail,
-      conferenceDataVersion: params.conferenceDataVersion,
-      maxAttendees: params.maxAttendees,
-      sendNotifications: params.sendNotifications,
-      sendUpdates: params.sendUpdates,
-      supportsAttachments: params.supportsAttachments,
-    };
+  /**
+   * Positional dispatch of a route: path parameters first (in template order),
+   * then the optional request body, then the query parameters and options.
+   */
+  private invoke<T>(route: RouteDef, ...args: unknown[]): Promise<T> {
+    let index = 0;
+    const pathParams: string[] = [];
+    for (let count = route.p.match(PATH_PARAM)?.length ?? 0; count > 0; count -= 1) {
+      pathParams.push(args[index++] as string);
+    }
+    const body = route.b ? args[index++] : undefined;
+    const params = (args[index] ?? {}) as Record<string, unknown>;
+    const options = (args[index + 1] ?? {}) as RequestOptions;
+    return this.call<T>(route.m, route.p, pathParams, queryOf(params, route.q), body, options);
   }
 
   /**
@@ -1272,13 +1070,21 @@ export class CalendarClient {
   async call<T>(
     method: string,
     path: string,
-    pathParams: Record<string, string> = {},
+    pathParams: readonly string[] = [],
     query: Record<string, QueryValue> = {},
     body?: unknown,
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(fillPath(path, pathParams), query);
     const payload = body === undefined ? undefined : JSON.stringify(stripUnsafeKeys(body));
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1287,26 +1093,21 @@ export class CalendarClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = payload;
-        }
-
+        const init: RequestInit = { method, headers, signal: controller.signal, body: payload };
         const response = await this.fetchFn(url, init);
-        const text = await readLimitedBody(response, DEFAULT_MAX_RESPONSE_BYTES);
+        const text = await readLimitedBody(response, MAX_RESPONSE_BYTES);
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(retryAfter) && retryAfter > 0
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1330,14 +1131,6 @@ export class CalendarClient {
       throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
