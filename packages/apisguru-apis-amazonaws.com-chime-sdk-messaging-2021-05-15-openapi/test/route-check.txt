@@ -1,0 +1,22 @@
+# Operations that accept a JSON request body, one operation id per line.
+# Consumed by test/routes.test.ts so each wrapper is called with the exact
+# argument shape its OpenAPI operation declares. `#` starts a comment.
+AssociateChannelFlow
+BatchCreateChannelMembership
+ChannelFlowCallback
+CreateChannel
+CreateChannelBan
+CreateChannelFlow
+CreateChannelMembership
+CreateChannelModerator
+UpdateChannel
+UpdateChannelFlow
+UpdateChannelMessage
+PutMessagingStreamingConfigurations
+PutChannelMembershipPreferences
+SendChannelMessage
+PutChannelExpirationSettings
+RedactChannelMessage
+SearchChannels
+TagResource
+UntagResource
