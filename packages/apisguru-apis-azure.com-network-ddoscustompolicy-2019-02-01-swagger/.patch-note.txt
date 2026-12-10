@@ -1,0 +1,8 @@
+Wave 1 (sdk-mcp) deliverable for apisguru-apis-azure.com-network-ddoscustompolicy-2019-02-01-swagger.
+
+- SDK: src/client.ts (zero runtime deps, 4 endpoints, 1608 B gzipped)
+- MCP: src/mcp.ts (4 semantic tools with strict Zod schemas)
+- Tests: test/sdk.test.ts (18 passing tests)
+
+Verified with:
+node scripts/verify_milestone.mjs --pkg apisguru-apis-azure.com-network-ddoscustompolicy-2019-02-01-swagger --milestone sdk-mcp --spec specs/valid/apisguru-apis-azure.com-network-ddoscustompolicy-2019-02-01-swagger.json
