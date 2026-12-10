@@ -47,23 +47,94 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-servicefabricmesh-2018-09-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The customer subscription identifier.");
-const resourceGroupName = z.string().min(1).describe("Azure resource group name.");
-const applicationResourceName = z.string().min(1).describe("The identity of the application.");
-const serviceResourceName = z.string().min(1).describe("The identity of the service.");
-const replicaName = z.string().min(1).describe("Service Fabric replica name.");
-const codePackageName = z.string().min(1).describe("The name of the code package of the service.");
-const gatewayResourceName = z.string().min(1).describe("The identity of the gateway.");
-const networkResourceName = z.string().min(1).describe("The identity of the network.");
-const secretResourceName = z.string().min(1).describe("The name of the secret resource.");
-const secretValueResourceName = z
+/** Maximum accepted length of any identifier or free-form string input. */
+const MAX_STRING_LENGTH = 512;
+/** Maximum accepted depth of a JSON body value. */
+const MAX_BODY_DEPTH = 16;
+/** Maximum accepted number of keys in a body record. */
+const MAX_BODY_KEYS = 256;
+
+/** Keys that could pollute an object prototype when parsed blindly. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** True when `value` (or anything nested inside it) carries a polluting key. */
+function containsUnsafeKey(value: unknown, depth = 0): boolean {
+  if (depth > 64 || value === null || typeof value !== "object") {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => containsUnsafeKey(item, depth + 1));
+  }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      return true;
+    }
+    if (containsUnsafeKey((value as Record<string, unknown>)[key], depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Decode a value up to three times; true when any decoding reveals a path
+ * separator, a traversal segment or a control character.
+ */
+function isUnsafeIdentifier(value: string): boolean {
+  let decoded = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  return (
+    decoded === "." ||
+    decoded === ".." ||
+    /[\\/]/.test(decoded) ||
+    /[\u0000-\u001f\u007f]/.test(decoded)
+  );
+}
+
+/**
+ * Identifier schema: bounded length, no control characters, no path separators
+ * and no traversal segments (including encoded ones). This blocks traversal
+ * (`../`, `%2e%2e`, encoded slashes), CRLF header injection and oversized
+ * payloads at the schema boundary before any request is built.
+ */
+const identifier = z
   .string()
   .min(1)
-  .describe("The name of the secret resource value, typically the version identifier.");
-const volumeResourceName = z.string().min(1).describe("The identity of the volume.");
+  .max(MAX_STRING_LENGTH)
+  .refine(
+    (value) => !isUnsafeIdentifier(value),
+    "Unsafe identifier: path separators, traversal segments and control characters are rejected"
+  );
+
+const subscriptionId = identifier.describe("The customer subscription identifier.");
+const resourceGroupName = identifier.describe("Azure resource group name.");
+const applicationResourceName = identifier.describe("The identity of the application.");
+const serviceResourceName = identifier.describe("The identity of the service.");
+const replicaName = identifier.describe("Service Fabric replica name.");
+const codePackageName = identifier.describe("The name of the code package of the service.");
+const gatewayResourceName = identifier.describe("The identity of the gateway.");
+const networkResourceName = identifier.describe("The identity of the network.");
+const secretResourceName = identifier.describe("The name of the secret resource.");
+const secretValueResourceName = identifier.describe(
+  "The name of the secret resource value, typically the version identifier."
+);
+const volumeResourceName = identifier.describe("The identity of the volume.");
 const tail = z
   .number()
   .int()
+  .min(0)
+  .max(100_000)
   .optional()
   .describe("Number of lines to show from the end of the logs. Default is 100.");
 
@@ -81,6 +152,30 @@ const secretValueScope = {
   secretValueResourceName,
 } as const;
 
+/** JSON value schema factory bounded by nesting depth. */
+function jsonValueAt(depth: number): z.ZodType<unknown> {
+  const scalar = z.union([z.string().max(MAX_STRING_LENGTH), z.number().finite(), z.boolean(), z.null()]);
+  if (depth <= 0) {
+    return scalar;
+  }
+  const nestedValue = jsonValueAt(depth - 1);
+  return z.union([
+    scalar,
+    z.array(nestedValue).max(MAX_BODY_KEYS),
+    z.record(z.string().max(MAX_STRING_LENGTH), nestedValue).refine(
+      (record) => Object.keys(record).length <= MAX_BODY_KEYS,
+      "Too many keys"
+    ),
+  ]);
+}
+
+/** JSON value schema with bounded depth and bounded key counts. */
+const jsonValue: z.ZodType<unknown> = jsonValueAt(MAX_BODY_DEPTH);
+
+const tagRecord = z
+  .record(z.string().max(128), z.string().max(MAX_STRING_LENGTH))
+  .refine((record) => Object.keys(record).length <= MAX_BODY_KEYS, "Too many tags");
+
 /**
  * Strict request-body schema for a tracked Azure resource.
  *
@@ -90,9 +185,12 @@ const secretValueScope = {
 function resourceBody<T>(description: string): z.ZodType<T> {
   const schema = z
     .object({
-      location: z.string().min(1).describe("The geo-location where the resource lives."),
-      properties: z.record(z.unknown()).describe("Resource specific properties payload."),
-      tags: z.record(z.string()).optional().describe("Resource tags."),
+      location: z.string().min(1).max(MAX_STRING_LENGTH).describe("The geo-location where the resource lives."),
+      properties: z
+        .record(z.string().max(MAX_STRING_LENGTH), jsonValue)
+        .refine((record) => Object.keys(record).length <= MAX_BODY_KEYS, "Too many properties")
+        .describe("Resource specific properties payload."),
+      tags: tagRecord.optional().describe("Resource tags."),
     })
     .strict()
     .describe(description);
@@ -109,15 +207,16 @@ function findEndpoint(operationId: string): EndpointSpec {
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: JSON.stringify(data ?? null) }] };
 }
 
+/** Error result that never echoes credentials or request headers. */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
+  const safeMessage = message.replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]");
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -127,6 +226,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (containsUnsafeKey(input)) {
+    return errorResult(new Error("Unsafe key: prototype-polluting keys are rejected"));
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -381,7 +483,7 @@ export function createMcpServer(client: ServiceFabricMeshClient): McpServer {
     callTool: async (name, input) => {
       const entry = tools.find((candidate) => candidate.name === name);
       if (!entry) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return entry.handler(input);
     },

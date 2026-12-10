@@ -4,6 +4,11 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and
  * `AbortController`. No runtime npm dependencies.
+ *
+ * Security posture: request origin is pinned to the configured base URL,
+ * path/query parameters are validated against traversal and injection,
+ * payloads are de-polluted and depth/size limited, header values reject CRLF,
+ * and bearer tokens are never echoed into error messages.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -351,6 +356,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * OAuth2 token source. When supplied, concurrent requests share a single
+   * in-flight refresh (single-flight mutex), so a token refresh race can never
+   * fire the provider more than once at a time.
+   */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -393,17 +404,47 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-09-01-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
+/** Keys that could pollute an object prototype when merged blindly. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Maximum accepted path-parameter length (defensive DoS bound). */
+const MAX_PATH_PARAM_LENGTH = 512;
+/** Maximum accepted request payload depth. */
+const MAX_PAYLOAD_DEPTH = 24;
+/** Maximum accepted request payload size in bytes. */
+const MAX_PAYLOAD_BYTES = 1_048_576;
+
 /** Raw response returned by the internal transport. */
 interface RawResult {
   readonly status: number;
   readonly data: unknown;
 }
 
+/** Reject control characters and CRLF sequences inside any header value. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Reject methods that could smuggle a second request line. */
+function sanitizeMethod(method: string): string {
+  if (!/^[A-Z]+$/.test(method)) {
+    throw new Error(`Invalid HTTP method: ${method.replace(/[\r\n]/g, "")}`);
+  }
+  return method;
+}
+
+/** Replace every occurrence of a secret with a redaction marker. */
+function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let output = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length > 0) {
+      output = output.split(secret).join("[REDACTED]");
+    }
+  }
+  return output;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -423,6 +464,38 @@ function pathParamNames(template: string): readonly string[] {
   return names;
 }
 
+/**
+ * Reject traversal, encoded separators, control characters and oversized
+ * values in a path parameter. The value is decoded up to three times so that
+ * `%252e%252e` style double encoding cannot slip through.
+ */
+function assertSafePathValue(key: string, value: string): void {
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  let decoded = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  const unsafe =
+    decoded === "." ||
+    decoded === ".." ||
+    /[\/\\]/.test(decoded) ||
+    /[\u0000-\u001f\u007f]/.test(decoded);
+  if (unsafe) {
+    throw new Error(`Unsafe path parameter: ${key}`);
+  }
+}
+
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
   let path = template;
   for (const key of pathParamNames(template)) {
@@ -430,12 +503,40 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
-      throw new Error(`Unsafe path parameter: ${key}`);
-    }
+    assertSafePathValue(key, value);
     path = path.split(`{${key}}`).join(encodeURIComponent(value));
   }
   return path;
+}
+
+/**
+ * Deep-copy a payload while dropping prototype-polluting keys and enforcing a
+ * maximum nesting depth, so a hostile body cannot poison `Object.prototype`
+ * or exhaust the stack.
+ */
+function sanitizePayload(value: unknown, depth = 0): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizePayload(item, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const output: Record<string, unknown> = {};
+    for (const [key, inner] of Object.entries(value)) {
+      if (UNSAFE_KEYS.has(key)) {
+        continue;
+      }
+      output[key] = sanitizePayload(inner, depth + 1);
+    }
+    return output;
+  }
+  return value;
+}
+
+/** Parse JSON while dropping prototype-polluting keys from the result. */
+function parseJson(text: string): unknown {
+  return JSON.parse(text, (key: string, value: unknown) => (UNSAFE_KEYS.has(key) ? undefined : value));
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -443,13 +544,27 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return parseJson(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+}
+
+function encodePayload(body: unknown): string | undefined {
+  if (body === undefined) {
+    return undefined;
+  }
+  const text = JSON.stringify(sanitizePayload(body));
+  if (text === undefined) {
+    return undefined;
+  }
+  if (new TextEncoder().encode(text).length > MAX_PAYLOAD_BYTES) {
+    throw new Error("Payload too large");
+  }
+  return text;
 }
 
 /**
@@ -463,16 +578,20 @@ export class ServiceFabricMeshClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
+  private cachedToken: string | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -482,17 +601,28 @@ export class ServiceFabricMeshClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = new URL(this.baseUrl);
+    let base: URL;
+    try {
+      base = new URL(this.baseUrl);
+    } catch {
+      throw new Error("Invalid base URL");
+    }
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Base URL must not embed credentials");
     }
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (UNSAFE_KEYS.has(key)) {
+        continue;
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -503,7 +633,7 @@ export class ServiceFabricMeshClient {
   /** Execute any OpenAPI operation by method and path template. */
   async request<T>(method: string, pathTemplate: string, params: RequestParams = {}): Promise<T> {
     const path = fillPath(pathTemplate, params.pathParams ?? {});
-    const result = await this.sendRaw(method, path, params);
+    const result = await this.sendRaw(sanitizeMethod(method.toUpperCase()), path, params);
     return result.data as T;
   }
 
@@ -984,9 +1114,31 @@ export class ServiceFabricMeshClient {
     });
   }
 
+  /**
+   * Resolve the bearer token, collapsing concurrent callers onto one in-flight
+   * refresh so an OAuth refresh race cannot fan out into N provider calls.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = this.tokenProvider().finally(() => {
+        this.pendingToken = null;
+      });
+    }
+    const token = await this.pendingToken;
+    this.cachedToken = token;
+    return token;
+  }
+
   private async sendRaw(method: string, path: string, params: RequestParams): Promise<RawResult> {
     const url = this.buildUrl(path, { ...params.query, "api-version": this.apiVersion });
-    const bodyText = params.body === undefined ? undefined : JSON.stringify(params.body);
+    const bodyText = encodePayload(params.body);
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -995,16 +1147,22 @@ export class ServiceFabricMeshClient {
       const forwardAbort = (): void => controller.abort();
       params.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        if (params.signal?.aborted === true) {
+          throw new Error("aborted");
+        }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (UNSAFE_KEYS.has(key.toLowerCase())) {
+            continue;
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -1029,11 +1187,15 @@ export class ServiceFabricMeshClient {
           throw error;
         }
         lastError = error;
+        if (controller.signal.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`Request failed: ${method} ${path}: ${redactSecrets(message, [token, this.token])}`);
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forwardAbort);
@@ -1041,7 +1203,7 @@ export class ServiceFabricMeshClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, [token, this.token]));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
