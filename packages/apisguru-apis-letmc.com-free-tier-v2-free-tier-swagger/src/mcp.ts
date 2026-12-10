@@ -60,9 +60,10 @@ function dateField(description: string): z.ZodString {
   return z.string().min(1).max(MAX_DATE_LENGTH).describe(description);
 }
 
+/** Serialise a tool payload; an empty (204) body is rendered as `null`. */
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text: redactSecrets(text) }] };
+  const serialised = data === undefined ? "null" : typeof data === "string" ? data : JSON.stringify(data);
+  return { content: [{ type: "text", text: redactSecrets(serialised) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -82,8 +83,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    assertSafePayload(input);
-    parsed = schema.parse(input);
+    const candidate = input === undefined ? {} : input;
+    assertSafePayload(candidate);
+    parsed = schema.parse(candidate);
   } catch (error) {
     return errorResult(error);
   }

@@ -509,12 +509,21 @@ export class ApiError extends Error {
   }
 }
 
+/** Raised when the injected API key provider fails; never retried. */
+class ApiKeyRefreshError extends Error {
+  constructor() {
+    super("API key refresh failed");
+    this.name = "ApiKeyRefreshError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://live-api.letmc.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_PATH_PARAM_LENGTH = 512;
 const MAX_DECODE_DEPTH = 3;
 const MAX_PAYLOAD_DEPTH = 16;
 const MAX_PAYLOAD_NODES = 5_000;
+const MAX_RETRY_DELAY_MS = 2_000;
 
 /** Parameter names that could pollute object prototypes. */
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -619,21 +628,41 @@ export function assertSafePayload(value: unknown, maxDepth = MAX_PAYLOAD_DEPTH, 
   walk(value, 0);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Sleep that rejects as soon as the caller's signal aborts. */
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+    if (status >= 200 && status < 300) {
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
@@ -691,6 +720,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
   private cachedApiKey: string | undefined;
   private apiKeyRefresh: Promise<string> | null = null;
+  private apiKeyGeneration = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -753,6 +783,7 @@ export class OrchidClient {
 
   /** Discard the cached lazily-refreshed API key. */
   invalidateApiKey(): void {
+    this.apiKeyGeneration += 1;
     this.cachedApiKey = undefined;
     this.apiKeyRefresh = null;
   }
@@ -1287,7 +1318,8 @@ export class OrchidClient {
 
   /**
    * Resolve the API key, sharing one in-flight refresh between concurrent
-   * callers so a token refresh race can never fire the provider twice.
+   * callers so a token refresh race can never fire the provider twice. A
+   * refresh that was invalidated mid-flight can never repopulate the cache.
    */
   private async resolveApiKey(): Promise<string | undefined> {
     if (this.apiKey !== undefined) {
@@ -1296,19 +1328,25 @@ export class OrchidClient {
     if (this.cachedApiKey !== undefined) {
       return this.cachedApiKey;
     }
-    if (this.apiKeyProvider === undefined) {
+    const provider = this.apiKeyProvider;
+    if (provider === undefined) {
       return undefined;
     }
     if (this.apiKeyRefresh === null) {
-      this.apiKeyRefresh = this.apiKeyProvider().then(
+      const generation = this.apiKeyGeneration;
+      this.apiKeyRefresh = provider().then(
         (key) => {
-          this.cachedApiKey = key;
-          this.apiKeyRefresh = null;
+          if (generation === this.apiKeyGeneration) {
+            this.cachedApiKey = key;
+            this.apiKeyRefresh = null;
+          }
           return key;
         },
         () => {
-          this.apiKeyRefresh = null;
-          throw new Error("API key refresh failed");
+          if (generation === this.apiKeyGeneration) {
+            this.apiKeyRefresh = null;
+          }
+          throw new ApiKeyRefreshError();
         }
       );
     }
@@ -1342,6 +1380,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1350,23 +1391,26 @@ export class OrchidClient {
         const headers = this.buildHeaders(await this.resolveApiKey());
         const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(text, response.status);
 
         if (response.ok) {
           return safeResponseBody(parsed) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await delay(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof ApiKeyRefreshError) {
           throw error;
+        }
+        if (options.signal?.aborted) {
+          throw abortError();
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await delay(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw error;
@@ -1383,9 +1427,16 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    if (header !== null) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+      }
+      const retryAt = Date.parse(header);
+      if (Number.isFinite(retryAt)) {
+        return Math.min(Math.max(retryAt - Date.now(), 0), MAX_RETRY_DELAY_MS);
+      }
     }
     return this.baseDelayMs * (attempt + 1);
   }
