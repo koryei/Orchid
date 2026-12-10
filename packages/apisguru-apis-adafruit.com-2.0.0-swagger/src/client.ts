@@ -328,6 +328,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to a `Retry-After` driven backoff (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -391,7 +393,7 @@ export function fillPath(template: string, params: PathParams = {}): string {
 }
 
 function parseBody(text: string, ok: boolean, raw: boolean): unknown {
-  if (raw || text.length === 0) {
+  if (raw || text.trim().length === 0) {
     return text;
   }
   try {
@@ -419,6 +421,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -429,6 +432,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -1030,7 +1034,11 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      call.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (call.signal?.aborted === true) {
+        controller.abort();
+      } else {
+        call.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1087,7 +1095,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxRetryAfterMs);
     }
     return this.baseDelayMs * (attempt + 1);
   }
