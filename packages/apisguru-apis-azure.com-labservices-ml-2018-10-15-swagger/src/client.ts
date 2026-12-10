@@ -12,280 +12,83 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.LabServices/operations", operationId: "ProviderOperations_List" },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/getEnvironment",
-    operationId: "GlobalUsers_GetEnvironment",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/getOperationBatchStatus",
-    operationId: "GlobalUsers_GetOperationBatchStatus",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/getOperationStatus",
-    operationId: "GlobalUsers_GetOperationStatus",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/getPersonalPreferences",
-    operationId: "GlobalUsers_GetPersonalPreferences",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/listEnvironments",
-    operationId: "GlobalUsers_ListEnvironments",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/listLabs",
-    operationId: "GlobalUsers_ListLabs",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/register",
-    operationId: "GlobalUsers_Register",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/resetPassword",
-    operationId: "GlobalUsers_ResetPassword",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/startEnvironment",
-    operationId: "GlobalUsers_StartEnvironment",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.LabServices/users/{userName}/stopEnvironment",
-    operationId: "GlobalUsers_StopEnvironment",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.LabServices/labaccounts",
-    operationId: "LabAccounts_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.LabServices/locations/{locationName}/operations/{operationName}",
-    operationId: "Operations_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts",
-    operationId: "LabAccounts_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}",
-    operationId: "LabAccounts_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}",
-    operationId: "LabAccounts_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}",
-    operationId: "LabAccounts_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}",
-    operationId: "LabAccounts_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/createLab",
-    operationId: "LabAccounts_CreateLab",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/galleryimages",
-    operationId: "GalleryImages_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/galleryimages/{galleryImageName}",
-    operationId: "GalleryImages_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/galleryimages/{galleryImageName}",
-    operationId: "GalleryImages_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/galleryimages/{galleryImageName}",
-    operationId: "GalleryImages_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/galleryimages/{galleryImageName}",
-    operationId: "GalleryImages_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/getRegionalAvailability",
-    operationId: "LabAccounts_GetRegionalAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs",
-    operationId: "Labs_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}",
-    operationId: "Labs_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}",
-    operationId: "Labs_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}",
-    operationId: "Labs_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}",
-    operationId: "Labs_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/addUsers",
-    operationId: "Labs_AddUsers",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings",
-    operationId: "EnvironmentSettings_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}",
-    operationId: "EnvironmentSettings_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}",
-    operationId: "EnvironmentSettings_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}",
-    operationId: "EnvironmentSettings_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}",
-    operationId: "EnvironmentSettings_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/claimAny",
-    operationId: "EnvironmentSettings_ClaimAny",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments",
-    operationId: "Environments_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}",
-    operationId: "Environments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}",
-    operationId: "Environments_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}",
-    operationId: "Environments_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}",
-    operationId: "Environments_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}/claim",
-    operationId: "Environments_Claim",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}/resetPassword",
-    operationId: "Environments_ResetPassword",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}/start",
-    operationId: "Environments_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/environments/{environmentName}/stop",
-    operationId: "Environments_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/publish",
-    operationId: "EnvironmentSettings_Publish",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/start",
-    operationId: "EnvironmentSettings_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/environmentsettings/{environmentSettingName}/stop",
-    operationId: "EnvironmentSettings_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/register",
-    operationId: "Labs_Register",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/users",
-    operationId: "Users_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/users/{userName}",
-    operationId: "Users_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/users/{userName}",
-    operationId: "Users_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/users/{userName}",
-    operationId: "Users_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}/labs/{labName}/users/{userName}",
-    operationId: "Users_CreateOrUpdate",
-  },
+const SVC = "/providers/Microsoft.LabServices";
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const OPS = `${SVC}/operations`;
+const ACC = `${RG}${SVC}/labaccounts/{labAccountName}`;
+const LAB = `${ACC}/labs/{labName}`;
+const SET = `${LAB}/environmentsettings/{environmentSettingName}`;
+const ENV = `${SET}/environments/{environmentName}`;
+const GAL = `${ACC}/galleryimages/{galleryImageName}`;
+const USERS = `${LAB}/users`;
+const USR = `${USERS}/{userName}`;
+const GU = `${SVC}/users/{userName}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", OPS, "ProviderOperations_List"],
+  ["POST", `${GU}/getEnvironment`, "GlobalUsers_GetEnvironment"],
+  ["POST", `${GU}/getOperationBatchStatus`, "GlobalUsers_GetOperationBatchStatus"],
+  ["POST", `${GU}/getOperationStatus`, "GlobalUsers_GetOperationStatus"],
+  ["POST", `${GU}/getPersonalPreferences`, "GlobalUsers_GetPersonalPreferences"],
+  ["POST", `${GU}/listEnvironments`, "GlobalUsers_ListEnvironments"],
+  ["POST", `${GU}/listLabs`, "GlobalUsers_ListLabs"],
+  ["POST", `${GU}/register`, "GlobalUsers_Register"],
+  ["POST", `${GU}/resetPassword`, "GlobalUsers_ResetPassword"],
+  ["POST", `${GU}/startEnvironment`, "GlobalUsers_StartEnvironment"],
+  ["POST", `${GU}/stopEnvironment`, "GlobalUsers_StopEnvironment"],
+  ["GET", `${SUB}${SVC}/labaccounts`, "LabAccounts_ListBySubscription"],
+  ["GET", `${SUB}${SVC}/locations/{locationName}/operations/{operationName}`, "Operations_Get"],
+  ["GET", `${RG}${SVC}/labaccounts`, "LabAccounts_ListByResourceGroup"],
+  ["DELETE", ACC, "LabAccounts_Delete"],
+  ["GET", ACC, "LabAccounts_Get"],
+  ["PATCH", ACC, "LabAccounts_Update"],
+  ["PUT", ACC, "LabAccounts_CreateOrUpdate"],
+  ["POST", `${ACC}/createLab`, "LabAccounts_CreateLab"],
+  ["GET", `${ACC}/galleryimages`, "GalleryImages_List"],
+  ["DELETE", GAL, "GalleryImages_Delete"],
+  ["GET", GAL, "GalleryImages_Get"],
+  ["PATCH", GAL, "GalleryImages_Update"],
+  ["PUT", GAL, "GalleryImages_CreateOrUpdate"],
+  ["POST", `${ACC}/getRegionalAvailability`, "LabAccounts_GetRegionalAvailability"],
+  ["GET", `${ACC}/labs`, "Labs_List"],
+  ["DELETE", LAB, "Labs_Delete"],
+  ["GET", LAB, "Labs_Get"],
+  ["PATCH", LAB, "Labs_Update"],
+  ["PUT", LAB, "Labs_CreateOrUpdate"],
+  ["POST", `${LAB}/addUsers`, "Labs_AddUsers"],
+  ["GET", `${LAB}/environmentsettings`, "EnvironmentSettings_List"],
+  ["DELETE", SET, "EnvironmentSettings_Delete"],
+  ["GET", SET, "EnvironmentSettings_Get"],
+  ["PATCH", SET, "EnvironmentSettings_Update"],
+  ["PUT", SET, "EnvironmentSettings_CreateOrUpdate"],
+  ["POST", `${SET}/claimAny`, "EnvironmentSettings_ClaimAny"],
+  ["GET", `${SET}/environments`, "Environments_List"],
+  ["DELETE", ENV, "Environments_Delete"],
+  ["GET", ENV, "Environments_Get"],
+  ["PATCH", ENV, "Environments_Update"],
+  ["PUT", ENV, "Environments_CreateOrUpdate"],
+  ["POST", `${ENV}/claim`, "Environments_Claim"],
+  ["POST", `${ENV}/resetPassword`, "Environments_ResetPassword"],
+  ["POST", `${ENV}/start`, "Environments_Start"],
+  ["POST", `${ENV}/stop`, "Environments_Stop"],
+  ["POST", `${SET}/publish`, "EnvironmentSettings_Publish"],
+  ["POST", `${SET}/start`, "EnvironmentSettings_Start"],
+  ["POST", `${SET}/stop`, "EnvironmentSettings_Stop"],
+  ["POST", `${LAB}/register`, "Labs_Register"],
+  ["GET", USERS, "Users_List"],
+  ["DELETE", USR, "Users_Delete"],
+  ["GET", USR, "Users_Get"],
+  ["PATCH", USR, "Users_Update"],
+  ["PUT", USR, "Users_CreateOrUpdate"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -599,16 +402,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-10-15";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-const GLOBAL_USER = "/providers/Microsoft.LabServices/users/{userName}";
-const LAB_ACCOUNT =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts/{labAccountName}";
-const LAB = `${LAB_ACCOUNT}/labs/{labName}`;
-const ENV_SETTING = `${LAB}/environmentsettings/{environmentSettingName}`;
-const ENV = `${ENV_SETTING}/environments/{environmentName}`;
-const GALLERY = `${LAB_ACCOUNT}/galleryimages/{galleryImageName}`;
-const LAB_USERS = `${LAB}/users`;
-const LAB_USER = `${LAB_USERS}/{userName}`;
-
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -642,44 +435,6 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     }
     return text;
   }
-}
-
-function definedQuery(query: Record<string, QueryValue>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") {
-      out[key] = String(value);
-    }
-  }
-  return out;
-}
-
-function listQuery(query: ListQuery): Record<string, QueryValue> {
-  return { $expand: query.$expand, $filter: query.$filter, $top: query.$top, $orderby: query.$orderby };
-}
-
-function accountPath(params: LabAccountParams): Record<string, PathValue> {
-  return {
-    subscriptionId: params.subscriptionId,
-    resourceGroupName: params.resourceGroupName,
-    labAccountName: params.labAccountName,
-  };
-}
-
-function labPath(params: LabParams): Record<string, PathValue> {
-  return { ...accountPath(params), labName: params.labName };
-}
-
-function settingPath(params: EnvironmentSettingParams): Record<string, PathValue> {
-  return { ...labPath(params), environmentSettingName: params.environmentSettingName };
-}
-
-function environmentPath(params: EnvironmentParams): Record<string, PathValue> {
-  return { ...settingPath(params), environmentName: params.environmentName };
-}
-
-function galleryPath(params: GalleryImageParams): Record<string, PathValue> {
-  return { ...accountPath(params), galleryImageName: params.galleryImageName };
 }
 
 /**
@@ -733,21 +488,17 @@ export class OrchidClient {
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(definedQuery(query))) {
-      url.searchParams.set(key, value);
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
     }
     return url;
   }
 
   /** `GET /providers/Microsoft.LabServices/operations` — list REST API operations. */
   async providerOperationsList(options: RequestOptions = {}): Promise<ProviderOperationResult> {
-    return this.request<ProviderOperationResult>(
-      "GET",
-      "/providers/Microsoft.LabServices/operations",
-      {},
-      {},
-      options
-    );
+    return this.request<ProviderOperationResult>("GET", OPS, {}, {}, options);
   }
 
   /** `POST .../users/{userName}/getEnvironment` — get the virtual machine details. */
@@ -759,9 +510,9 @@ export class OrchidClient {
   ): Promise<GetEnvironmentResponse> {
     return this.request<GetEnvironmentResponse>(
       "POST",
-      `${GLOBAL_USER}/getEnvironment`,
+      `${GU}/getEnvironment`,
       { userName },
-      { $expand: query.$expand },
+      query,
       options,
       body
     );
@@ -775,7 +526,7 @@ export class OrchidClient {
   ): Promise<OperationBatchStatusResponse> {
     return this.request<OperationBatchStatusResponse>(
       "POST",
-      `${GLOBAL_USER}/getOperationBatchStatus`,
+      `${GU}/getOperationBatchStatus`,
       { userName },
       {},
       options,
@@ -791,7 +542,7 @@ export class OrchidClient {
   ): Promise<OperationStatusResponse> {
     return this.request<OperationStatusResponse>(
       "POST",
-      `${GLOBAL_USER}/getOperationStatus`,
+      `${GU}/getOperationStatus`,
       { userName },
       {},
       options,
@@ -807,7 +558,7 @@ export class OrchidClient {
   ): Promise<GetPersonalPreferencesResponse> {
     return this.request<GetPersonalPreferencesResponse>(
       "POST",
-      `${GLOBAL_USER}/getPersonalPreferences`,
+      `${GU}/getPersonalPreferences`,
       { userName },
       {},
       options,
@@ -823,7 +574,7 @@ export class OrchidClient {
   ): Promise<ListEnvironmentsResponse> {
     return this.request<ListEnvironmentsResponse>(
       "POST",
-      `${GLOBAL_USER}/listEnvironments`,
+      `${GU}/listEnvironments`,
       { userName },
       {},
       options,
@@ -833,7 +584,7 @@ export class OrchidClient {
 
   /** `POST .../users/{userName}/listLabs` — list labs for the user. */
   async globalUsersListLabs(userName: string, options: RequestOptions = {}): Promise<ListLabsResponse> {
-    return this.request<ListLabsResponse>("POST", `${GLOBAL_USER}/listLabs`, { userName }, {}, options);
+    return this.request<ListLabsResponse>("POST", `${GU}/listLabs`, { userName }, {}, options);
   }
 
   /** `POST .../users/{userName}/register` — register a user to a managed lab. */
@@ -842,7 +593,7 @@ export class OrchidClient {
     body: RegisterPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${GLOBAL_USER}/register`, { userName }, {}, options, body);
+    return this.request<void>("POST", `${GU}/register`, { userName }, {}, options, body);
   }
 
   /** `POST .../users/{userName}/resetPassword` — reset the user password on an environment. */
@@ -851,7 +602,7 @@ export class OrchidClient {
     body: ResetPasswordPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${GLOBAL_USER}/resetPassword`, { userName }, {}, options, body);
+    return this.request<void>("POST", `${GU}/resetPassword`, { userName }, {}, options, body);
   }
 
   /** `POST .../users/{userName}/startEnvironment` — start all resources of an environment. */
@@ -860,7 +611,7 @@ export class OrchidClient {
     body: EnvironmentOperationsPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${GLOBAL_USER}/startEnvironment`, { userName }, {}, options, body);
+    return this.request<void>("POST", `${GU}/startEnvironment`, { userName }, {}, options, body);
   }
 
   /** `POST .../users/{userName}/stopEnvironment` — stop all resources of an environment. */
@@ -869,7 +620,7 @@ export class OrchidClient {
     body: EnvironmentOperationsPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${GLOBAL_USER}/stopEnvironment`, { userName }, {}, options, body);
+    return this.request<void>("POST", `${GU}/stopEnvironment`, { userName }, {}, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.LabServices/labaccounts`. */
@@ -880,9 +631,9 @@ export class OrchidClient {
   ): Promise<PageOf<LabAccount>> {
     return this.request<PageOf<LabAccount>>(
       "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.LabServices/labaccounts",
+      `${SUB}${SVC}/labaccounts`,
       { subscriptionId },
-      listQuery(query),
+      query,
       options
     );
   }
@@ -893,13 +644,7 @@ export class OrchidClient {
     query: ListQuery = {},
     options: RequestOptions = {}
   ): Promise<PageOf<LabAccount>> {
-    return this.request<PageOf<LabAccount>>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.LabServices/labaccounts",
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      listQuery(query),
-      options
-    );
+    return this.request<PageOf<LabAccount>>("GET", `${RG}${SVC}/labaccounts`, params, query, options);
   }
 
   /** `GET .../locations/{locationName}/operations/{operationName}` — get operation. */
@@ -911,7 +656,7 @@ export class OrchidClient {
   ): Promise<OperationResult> {
     return this.request<OperationResult>(
       "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.LabServices/locations/{locationName}/operations/{operationName}",
+      `${SUB}${SVC}/locations/{locationName}/operations/{operationName}`,
       { subscriptionId, locationName, operationName },
       {},
       options
@@ -924,7 +669,7 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<LabAccount> {
-    return this.request<LabAccount>("GET", LAB_ACCOUNT, accountPath(params), { $expand: query.$expand }, options);
+    return this.request<LabAccount>("GET", ACC, params, query, options);
   }
 
   /** `PUT .../labaccounts/{labAccountName}` — create or replace a lab account. */
@@ -933,7 +678,7 @@ export class OrchidClient {
     body: LabAccount,
     options: RequestOptions = {}
   ): Promise<LabAccount> {
-    return this.request<LabAccount>("PUT", LAB_ACCOUNT, accountPath(params), {}, options, body);
+    return this.request<LabAccount>("PUT", ACC, params, {}, options, body);
   }
 
   /** `PATCH .../labaccounts/{labAccountName}` — modify lab account properties. */
@@ -942,12 +687,12 @@ export class OrchidClient {
     body: LabAccount,
     options: RequestOptions = {}
   ): Promise<LabAccount> {
-    return this.request<LabAccount>("PATCH", LAB_ACCOUNT, accountPath(params), {}, options, body);
+    return this.request<LabAccount>("PATCH", ACC, params, {}, options, body);
   }
 
   /** `DELETE .../labaccounts/{labAccountName}` — delete a lab account. */
   async labAccountsDelete(params: LabAccountParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", LAB_ACCOUNT, accountPath(params), {}, options);
+    return this.request<void>("DELETE", ACC, params, {}, options);
   }
 
   /** `POST .../labaccounts/{labAccountName}/createLab` — create a lab in a lab account. */
@@ -956,7 +701,7 @@ export class OrchidClient {
     body: CreateLabProperties,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${LAB_ACCOUNT}/createLab`, accountPath(params), {}, options, body);
+    return this.request<void>("POST", `${ACC}/createLab`, params, {}, options, body);
   }
 
   /** `POST .../labaccounts/{labAccountName}/getRegionalAvailability`. */
@@ -966,8 +711,8 @@ export class OrchidClient {
   ): Promise<GetRegionalAvailabilityResponse> {
     return this.request<GetRegionalAvailabilityResponse>(
       "POST",
-      `${LAB_ACCOUNT}/getRegionalAvailability`,
-      accountPath(params),
+      `${ACC}/getRegionalAvailability`,
+      params,
       {},
       options
     );
@@ -979,13 +724,7 @@ export class OrchidClient {
     query: ListQuery = {},
     options: RequestOptions = {}
   ): Promise<PageOf<GalleryImage>> {
-    return this.request<PageOf<GalleryImage>>(
-      "GET",
-      `${LAB_ACCOUNT}/galleryimages`,
-      accountPath(params),
-      listQuery(query),
-      options
-    );
+    return this.request<PageOf<GalleryImage>>("GET", `${ACC}/galleryimages`, params, query, options);
   }
 
   /** `GET .../galleryimages/{galleryImageName}` — get a gallery image. */
@@ -994,7 +733,7 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("GET", GALLERY, galleryPath(params), { $expand: query.$expand }, options);
+    return this.request<GalleryImage>("GET", GAL, params, query, options);
   }
 
   /** `PUT .../galleryimages/{galleryImageName}` — create or replace a gallery image. */
@@ -1003,7 +742,7 @@ export class OrchidClient {
     body: GalleryImage,
     options: RequestOptions = {}
   ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PUT", GALLERY, galleryPath(params), {}, options, body);
+    return this.request<GalleryImage>("PUT", GAL, params, {}, options, body);
   }
 
   /** `PATCH .../galleryimages/{galleryImageName}` — modify gallery image properties. */
@@ -1012,12 +751,12 @@ export class OrchidClient {
     body: GalleryImage,
     options: RequestOptions = {}
   ): Promise<GalleryImage> {
-    return this.request<GalleryImage>("PATCH", GALLERY, galleryPath(params), {}, options, body);
+    return this.request<GalleryImage>("PATCH", GAL, params, {}, options, body);
   }
 
   /** `DELETE .../galleryimages/{galleryImageName}` — delete a gallery image. */
   async galleryImagesDelete(params: GalleryImageParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", GALLERY, galleryPath(params), {}, options);
+    return this.request<void>("DELETE", GAL, params, {}, options);
   }
 
   /** `GET .../labaccounts/{labAccountName}/labs` — list labs in a lab account. */
@@ -1026,7 +765,7 @@ export class OrchidClient {
     query: ListQuery = {},
     options: RequestOptions = {}
   ): Promise<PageOf<Lab>> {
-    return this.request<PageOf<Lab>>("GET", `${LAB_ACCOUNT}/labs`, accountPath(params), listQuery(query), options);
+    return this.request<PageOf<Lab>>("GET", `${ACC}/labs`, params, query, options);
   }
 
   /** `GET .../labs/{labName}` — get lab. */
@@ -1035,32 +774,32 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<Lab> {
-    return this.request<Lab>("GET", LAB, labPath(params), { $expand: query.$expand }, options);
+    return this.request<Lab>("GET", LAB, params, query, options);
   }
 
   /** `PUT .../labs/{labName}` — create or replace a lab. */
   async labsCreateOrUpdate(params: LabParams, body: Lab, options: RequestOptions = {}): Promise<Lab> {
-    return this.request<Lab>("PUT", LAB, labPath(params), {}, options, body);
+    return this.request<Lab>("PUT", LAB, params, {}, options, body);
   }
 
   /** `PATCH .../labs/{labName}` — modify lab properties. */
   async labsUpdate(params: LabParams, body: Lab, options: RequestOptions = {}): Promise<Lab> {
-    return this.request<Lab>("PATCH", LAB, labPath(params), {}, options, body);
+    return this.request<Lab>("PATCH", LAB, params, {}, options, body);
   }
 
   /** `DELETE .../labs/{labName}` — delete a lab. */
   async labsDelete(params: LabParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", LAB, labPath(params), {}, options);
+    return this.request<void>("DELETE", LAB, params, {}, options);
   }
 
   /** `POST .../labs/{labName}/addUsers` — add users to a lab. */
   async labsAddUsers(params: LabParams, body: AddUsersPayload, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${LAB}/addUsers`, labPath(params), {}, options, body);
+    return this.request<void>("POST", `${LAB}/addUsers`, params, {}, options, body);
   }
 
   /** `POST .../labs/{labName}/register` — register to a managed lab. */
   async labsRegister(params: LabParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${LAB}/register`, labPath(params), {}, options);
+    return this.request<void>("POST", `${LAB}/register`, params, {}, options);
   }
 
   /** `GET .../labs/{labName}/environmentsettings` — list environment settings. */
@@ -1072,8 +811,8 @@ export class OrchidClient {
     return this.request<PageOf<EnvironmentSetting>>(
       "GET",
       `${LAB}/environmentsettings`,
-      labPath(params),
-      listQuery(query),
+      params,
+      query,
       options
     );
   }
@@ -1084,13 +823,7 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>(
-      "GET",
-      ENV_SETTING,
-      settingPath(params),
-      { $expand: query.$expand },
-      options
-    );
+    return this.request<EnvironmentSetting>("GET", SET, params, query, options);
   }
 
   /** `PUT .../environmentsettings/{environmentSettingName}` — create or replace a setting. */
@@ -1099,7 +832,7 @@ export class OrchidClient {
     body: EnvironmentSetting,
     options: RequestOptions = {}
   ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>("PUT", ENV_SETTING, settingPath(params), {}, options, body);
+    return this.request<EnvironmentSetting>("PUT", SET, params, {}, options, body);
   }
 
   /** `PATCH .../environmentsettings/{environmentSettingName}` — modify a setting. */
@@ -1108,17 +841,17 @@ export class OrchidClient {
     body: EnvironmentSetting,
     options: RequestOptions = {}
   ): Promise<EnvironmentSetting> {
-    return this.request<EnvironmentSetting>("PATCH", ENV_SETTING, settingPath(params), {}, options, body);
+    return this.request<EnvironmentSetting>("PATCH", SET, params, {}, options, body);
   }
 
   /** `DELETE .../environmentsettings/{environmentSettingName}` — delete a setting. */
   async environmentSettingsDelete(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", ENV_SETTING, settingPath(params), {}, options);
+    return this.request<void>("DELETE", SET, params, {}, options);
   }
 
   /** `POST .../environmentsettings/{environmentSettingName}/claimAny` — claim any environment. */
   async environmentSettingsClaimAny(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV_SETTING}/claimAny`, settingPath(params), {}, options);
+    return this.request<void>("POST", `${SET}/claimAny`, params, {}, options);
   }
 
   /** `POST .../environmentsettings/{environmentSettingName}/publish` — publish a setting. */
@@ -1127,17 +860,17 @@ export class OrchidClient {
     body: PublishPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${ENV_SETTING}/publish`, settingPath(params), {}, options, body);
+    return this.request<void>("POST", `${SET}/publish`, params, {}, options, body);
   }
 
   /** `POST .../environmentsettings/{environmentSettingName}/start` — start a template. */
   async environmentSettingsStart(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV_SETTING}/start`, settingPath(params), {}, options);
+    return this.request<void>("POST", `${SET}/start`, params, {}, options);
   }
 
   /** `POST .../environmentsettings/{environmentSettingName}/stop` — stop a template. */
   async environmentSettingsStop(params: EnvironmentSettingParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV_SETTING}/stop`, settingPath(params), {}, options);
+    return this.request<void>("POST", `${SET}/stop`, params, {}, options);
   }
 
   /** `GET .../environmentsettings/{environmentSettingName}/environments` — list environments. */
@@ -1146,13 +879,7 @@ export class OrchidClient {
     query: ListQuery = {},
     options: RequestOptions = {}
   ): Promise<PageOf<Environment>> {
-    return this.request<PageOf<Environment>>(
-      "GET",
-      `${ENV_SETTING}/environments`,
-      settingPath(params),
-      listQuery(query),
-      options
-    );
+    return this.request<PageOf<Environment>>("GET", `${SET}/environments`, params, query, options);
   }
 
   /** `GET .../environments/{environmentName}` — get environment. */
@@ -1161,7 +888,7 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<Environment> {
-    return this.request<Environment>("GET", ENV, environmentPath(params), { $expand: query.$expand }, options);
+    return this.request<Environment>("GET", ENV, params, query, options);
   }
 
   /** `PUT .../environments/{environmentName}` — create or replace an environment. */
@@ -1170,7 +897,7 @@ export class OrchidClient {
     body: Environment,
     options: RequestOptions = {}
   ): Promise<Environment> {
-    return this.request<Environment>("PUT", ENV, environmentPath(params), {}, options, body);
+    return this.request<Environment>("PUT", ENV, params, {}, options, body);
   }
 
   /** `PATCH .../environments/{environmentName}` — modify environment properties. */
@@ -1179,17 +906,17 @@ export class OrchidClient {
     body: Environment,
     options: RequestOptions = {}
   ): Promise<Environment> {
-    return this.request<Environment>("PATCH", ENV, environmentPath(params), {}, options, body);
+    return this.request<Environment>("PATCH", ENV, params, {}, options, body);
   }
 
   /** `DELETE .../environments/{environmentName}` — delete an environment. */
   async environmentsDelete(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", ENV, environmentPath(params), {}, options);
+    return this.request<void>("DELETE", ENV, params, {}, options);
   }
 
   /** `POST .../environments/{environmentName}/claim` — claim an environment. */
   async environmentsClaim(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/claim`, environmentPath(params), {}, options);
+    return this.request<void>("POST", `${ENV}/claim`, params, {}, options);
   }
 
   /** `POST .../environments/{environmentName}/resetPassword` — reset the environment password. */
@@ -1198,17 +925,17 @@ export class OrchidClient {
     body: ResetPasswordPayload,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${ENV}/resetPassword`, environmentPath(params), {}, options, body);
+    return this.request<void>("POST", `${ENV}/resetPassword`, params, {}, options, body);
   }
 
   /** `POST .../environments/{environmentName}/start` — start an environment. */
   async environmentsStart(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/start`, environmentPath(params), {}, options);
+    return this.request<void>("POST", `${ENV}/start`, params, {}, options);
   }
 
   /** `POST .../environments/{environmentName}/stop` — stop an environment. */
   async environmentsStop(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${ENV}/stop`, environmentPath(params), {}, options);
+    return this.request<void>("POST", `${ENV}/stop`, params, {}, options);
   }
 
   /** `GET .../labs/{labName}/users` — list users in a lab. */
@@ -1217,7 +944,7 @@ export class OrchidClient {
     query: ListQuery = {},
     options: RequestOptions = {}
   ): Promise<PageOf<LabUser>> {
-    return this.request<PageOf<LabUser>>("GET", LAB_USERS, labPath(params), listQuery(query), options);
+    return this.request<PageOf<LabUser>>("GET", USERS, params, query, options);
   }
 
   /** `GET .../labs/{labName}/users/{userName}` — get user. */
@@ -1226,13 +953,7 @@ export class OrchidClient {
     query: { $expand?: string } = {},
     options: RequestOptions = {}
   ): Promise<LabUser> {
-    return this.request<LabUser>(
-      "GET",
-      LAB_USER,
-      { ...labPath(params), userName: params.userName },
-      { $expand: query.$expand },
-      options
-    );
+    return this.request<LabUser>("GET", USR, params, query, options);
   }
 
   /** `PUT .../labs/{labName}/users/{userName}` — create or replace a user. */
@@ -1241,31 +962,17 @@ export class OrchidClient {
     body: LabUser,
     options: RequestOptions = {}
   ): Promise<LabUser> {
-    return this.request<LabUser>(
-      "PUT",
-      LAB_USER,
-      { ...labPath(params), userName: params.userName },
-      {},
-      options,
-      body
-    );
+    return this.request<LabUser>("PUT", USR, params, {}, options, body);
   }
 
   /** `PATCH .../labs/{labName}/users/{userName}` — modify user properties. */
   async usersUpdate(params: LabUserParams, body: LabUser, options: RequestOptions = {}): Promise<LabUser> {
-    return this.request<LabUser>(
-      "PATCH",
-      LAB_USER,
-      { ...labPath(params), userName: params.userName },
-      {},
-      options,
-      body
-    );
+    return this.request<LabUser>("PATCH", USR, params, {}, options, body);
   }
 
   /** `DELETE .../labs/{labName}/users/{userName}` — delete a user. */
   async usersDelete(params: LabUserParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", LAB_USER, { ...labPath(params), userName: params.userName }, {}, options);
+    return this.request<void>("DELETE", USR, params, {}, options);
   }
 
   private async resolveToken(): Promise<string | undefined> {
@@ -1278,13 +985,13 @@ export class OrchidClient {
   private async request<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
+    pathParams: object,
+    query: object,
     options: RequestOptions,
     body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      ...query,
+    const url = this.buildUrl(pathTemplate, pathParams as Record<string, PathValue>, {
+      ...(query as Record<string, QueryValue>),
       "api-version": options.apiVersion ?? this.apiVersion,
     });
     let lastError: unknown = null;
