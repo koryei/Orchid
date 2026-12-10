@@ -1,0 +1,70 @@
+/**
+ * Public entry point for the Custom Vision Training SDK and MCP server.
+ */
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  TrainingClient,
+  buildUrl,
+  createClient,
+} from "./client.js";
+
+export type {
+  BoundingBox,
+  ClientConfig,
+  CreateProjectParams,
+  Domain,
+  EndpointSpec,
+  Export,
+  FetchLike,
+  HttpMethod,
+  Image,
+  ImageCreateResult,
+  ImageCreateSummary,
+  ImageFileCreateBatch,
+  ImageFileCreateEntry,
+  ImageIdCreateBatch,
+  ImageIdCreateEntry,
+  ImagePerformance,
+  ImagePrediction,
+  ImageRegion,
+  ImageRegionCreateBatch,
+  ImageRegionCreateEntry,
+  ImageRegionCreateResult,
+  ImageRegionCreateSummary,
+  ImageRegionProposal,
+  ImageTag,
+  ImageTagCreateBatch,
+  ImageTagCreateEntry,
+  ImageTagCreateSummary,
+  ImageUrl,
+  ImageUrlCreateBatch,
+  ImageUrlCreateEntry,
+  Iteration,
+  IterationImageQuery,
+  IterationPerformance,
+  Json,
+  Prediction,
+  PredictionQueryResult,
+  PredictionQueryTag,
+  PredictionQueryToken,
+  Project,
+  ProjectSettings,
+  QueryParams,
+  QueryValue,
+  Region,
+  RegionProposal,
+  RequestOptions,
+  StoredImagePrediction,
+  Tag,
+  TagPerformance,
+} from "./client.js";
+
+export {
+  MCP_TOOLS,
+  callTool,
+  createToolContext,
+  listTools,
+} from "./mcp.js";
+
+export type { McpTool, McpToolContext } from "./mcp.js";
