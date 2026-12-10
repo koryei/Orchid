@@ -1,0 +1,8 @@
+{
+  "name": "apisguru-apis-ote-godaddy.com-shoppers-1.0.0-openapi",
+  "baseUrl": "https://api.ote-godaddy.com",
+  "auth": "sso-key (Authorization header from API key + secret)",
+  "sourceSpec": "https://developer.godaddy.com/swagger/swagger_shoppers.json",
+  "endpoints": 6,
+  "notes": "OTE (test) environment host; production is https://api.godaddy.com."
+}
