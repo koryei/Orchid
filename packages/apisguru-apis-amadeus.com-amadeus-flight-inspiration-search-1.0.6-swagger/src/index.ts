@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  FlightInspirationSearchClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type CurrencyDictionary,
+  type Defaults,
+  type Dictionaries,
+  type ErrorPayload,
+  type FlightDestination,
+  type FlightDestinationLinks,
+  type FlightDestinations,
+  type FlightDestinationsParams,
+  type Issue,
+  type IssueSource,
+  type Links,
+  type LocationDictionary,
+  type LocationValue,
+  type Meta,
+  type Price,
+  type RetryOptions,
+  type SdkEndpoint,
+  type ViewBy,
+} from "./client.js";
+
+export {
+  FlightDestinationsInput,
+  MCP_TOOLS,
+  createFlightDestinationsTool,
+  findTool,
+  type McpTool,
+} from "./mcp.js";
