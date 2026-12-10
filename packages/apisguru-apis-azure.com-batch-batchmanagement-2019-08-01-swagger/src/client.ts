@@ -12,181 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Batch/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts",
-    operationId: "BatchAccount_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-    operationId: "Location_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas",
-    operationId: "Location_GetQuotas",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-    operationId: "BatchAccount_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}",
-    operationId: "BatchAccount_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications",
-    operationId: "Application_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}",
-    operationId: "Application_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions",
-    operationId: "ApplicationPackage_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}",
-    operationId: "ApplicationPackage_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/applications/{applicationName}/versions/{versionName}/activate",
-    operationId: "ApplicationPackage_Activate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates",
-    operationId: "Certificate_ListByBatchAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}",
-    operationId: "Certificate_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/certificates/{certificateName}/cancelDelete",
-    operationId: "Certificate_CancelDeletion",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/listKeys",
-    operationId: "BatchAccount_GetKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools",
-    operationId: "Pool_ListByBatchAccount",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}",
-    operationId: "Pool_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/disableAutoScale",
-    operationId: "Pool_DisableAutoScale",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/pools/{poolName}/stopResize",
-    operationId: "Pool_StopResize",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/regenerateKeys",
-    operationId: "BatchAccount_RegenerateKey",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}/syncAutoStorageKeys",
-    operationId: "BatchAccount_SynchronizeAutoStorageKeys",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -891,9 +716,81 @@ export class ApiError extends Error {
   }
 }
 
+const RP = "/providers/Microsoft.Batch";
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const ACCT = `${RG}${RP}/batchAccounts`;
+const ACCOUNT = `${ACCT}/{accountName}`;
+const APP = `${ACCOUNT}/applications/{applicationName}`;
+const PKG = `${APP}/versions/{versionName}`;
+const CERT = `${ACCOUNT}/certificates/{certificateName}`;
+const POOL = `${ACCOUNT}/pools/{poolName}`;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  { method: "GET", path: `${RP}/operations`, operationId: "Operations_List" },
+  { method: "GET", path: `${SUB}${RP}/batchAccounts`, operationId: "BatchAccount_List" },
+  {
+    method: "POST",
+    path: `${SUB}${RP}/locations/{locationName}/checkNameAvailability`,
+    operationId: "Location_CheckNameAvailability",
+  },
+  {
+    method: "GET",
+    path: `${SUB}${RP}/locations/{locationName}/quotas`,
+    operationId: "Location_GetQuotas",
+  },
+  { method: "GET", path: ACCT, operationId: "BatchAccount_ListByResourceGroup" },
+  { method: "DELETE", path: ACCOUNT, operationId: "BatchAccount_Delete" },
+  { method: "GET", path: ACCOUNT, operationId: "BatchAccount_Get" },
+  { method: "PATCH", path: ACCOUNT, operationId: "BatchAccount_Update" },
+  { method: "PUT", path: ACCOUNT, operationId: "BatchAccount_Create" },
+  { method: "GET", path: `${ACCOUNT}/applications`, operationId: "Application_List" },
+  { method: "DELETE", path: APP, operationId: "Application_Delete" },
+  { method: "GET", path: APP, operationId: "Application_Get" },
+  { method: "PATCH", path: APP, operationId: "Application_Update" },
+  { method: "PUT", path: APP, operationId: "Application_Create" },
+  { method: "GET", path: `${APP}/versions`, operationId: "ApplicationPackage_List" },
+  { method: "DELETE", path: PKG, operationId: "ApplicationPackage_Delete" },
+  { method: "GET", path: PKG, operationId: "ApplicationPackage_Get" },
+  { method: "PUT", path: PKG, operationId: "ApplicationPackage_Create" },
+  { method: "POST", path: `${PKG}/activate`, operationId: "ApplicationPackage_Activate" },
+  { method: "GET", path: `${ACCOUNT}/certificates`, operationId: "Certificate_ListByBatchAccount" },
+  { method: "DELETE", path: CERT, operationId: "Certificate_Delete" },
+  { method: "GET", path: CERT, operationId: "Certificate_Get" },
+  { method: "PATCH", path: CERT, operationId: "Certificate_Update" },
+  { method: "PUT", path: CERT, operationId: "Certificate_Create" },
+  { method: "POST", path: `${CERT}/cancelDelete`, operationId: "Certificate_CancelDeletion" },
+  { method: "POST", path: `${ACCOUNT}/listKeys`, operationId: "BatchAccount_GetKeys" },
+  { method: "GET", path: `${ACCOUNT}/pools`, operationId: "Pool_ListByBatchAccount" },
+  { method: "DELETE", path: POOL, operationId: "Pool_Delete" },
+  { method: "GET", path: POOL, operationId: "Pool_Get" },
+  { method: "PATCH", path: POOL, operationId: "Pool_Update" },
+  { method: "PUT", path: POOL, operationId: "Pool_Create" },
+  { method: "POST", path: `${POOL}/disableAutoScale`, operationId: "Pool_DisableAutoScale" },
+  { method: "POST", path: `${POOL}/stopResize`, operationId: "Pool_StopResize" },
+  { method: "POST", path: `${ACCOUNT}/regenerateKeys`, operationId: "BatchAccount_RegenerateKey" },
+  {
+    method: "POST",
+    path: `${ACCOUNT}/syncAutoStorageKeys`,
+    operationId: "BatchAccount_SynchronizeAutoStorageKeys",
+  },
+];
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
+
+/** Fields the dispatcher understands on top of the path parameters. */
+interface RequestParams {
+  apiVersion?: string;
+  maxresults?: number;
+  select?: string;
+  filter?: string;
+  ifMatch?: string;
+  ifNoneMatch?: string;
+  body?: unknown;
+}
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -909,11 +806,16 @@ function encodeSegment(value: string, label: string): string {
   return encodeURIComponent(value);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+/** Expand `{name}` placeholders of a route template from the parameter object. */
+function fillPath(template: string, params: object): string {
+  const values = params as Record<string, string | undefined>;
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => encodeSegment(values[key] ?? "", key));
+}
+
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -976,22 +878,14 @@ export class OrchidClient {
     return url;
   }
 
-  // ---------------------------------------------------------------------------
-  // Operations & locations
-  // ---------------------------------------------------------------------------
+  // Operations & locations ----------------------------------------------------
 
   /** `GET /providers/Microsoft.Batch/operations` — list available Batch RP operations. */
   async operationsList(
     params: OperationsListParams = {},
     options: RequestOptions = {}
   ): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.Batch/operations",
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<OperationListResult>("GET", `${RP}/operations`, params, options);
   }
 
   /** `POST .../locations/{locationName}/checkNameAvailability` — check a Batch account name. */
@@ -1001,43 +895,25 @@ export class OrchidClient {
   ): Promise<CheckNameAvailabilityResult> {
     return this.request<CheckNameAvailabilityResult>(
       "POST",
-      this.locationPath(params, "checkNameAvailability"),
-      this.versionQuery(params.apiVersion),
-      params.body,
+      `${SUB}${RP}/locations/{locationName}/checkNameAvailability`,
+      params,
       options
     );
   }
 
   /** `GET .../locations/{locationName}/quotas` — Batch service quotas for the location. */
-  async locationGetQuotas(
-    params: LocationParams,
-    options: RequestOptions = {}
-  ): Promise<BatchLocationQuota> {
-    return this.request<BatchLocationQuota>(
-      "GET",
-      this.locationPath(params, "quotas"),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+  async locationGetQuotas(params: LocationParams, options: RequestOptions = {}): Promise<BatchLocationQuota> {
+    return this.request<BatchLocationQuota>("GET", `${SUB}${RP}/locations/{locationName}/quotas`, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Batch accounts
-  // ---------------------------------------------------------------------------
+  // Batch accounts ------------------------------------------------------------
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts`. */
   async batchAccountList(
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<BatchAccountListResult> {
-    return this.request<BatchAccountListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Batch/batchAccounts`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<BatchAccountListResult>("GET", `${SUB}${RP}/batchAccounts`, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts`. */
@@ -1045,24 +921,12 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<BatchAccountListResult> {
-    return this.request<BatchAccountListResult>(
-      "GET",
-      this.groupPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<BatchAccountListResult>("GET", ACCT, params, options);
   }
 
   /** `GET .../batchAccounts/{accountName}` — get one Batch account. */
   async batchAccountGet(params: AccountParams, options: RequestOptions = {}): Promise<BatchAccount> {
-    return this.request<BatchAccount>(
-      "GET",
-      this.accountPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<BatchAccount>("GET", ACCOUNT, params, options);
   }
 
   /** `PUT .../batchAccounts/{accountName}` — create a Batch account. */
@@ -1070,13 +934,7 @@ export class OrchidClient {
     params: AccountParams & { body: BatchAccountCreateParameters },
     options: RequestOptions = {}
   ): Promise<BatchAccount> {
-    return this.request<BatchAccount>(
-      "PUT",
-      this.accountPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<BatchAccount>("PUT", ACCOUNT, params, options);
   }
 
   /** `PATCH .../batchAccounts/{accountName}` — update a Batch account. */
@@ -1084,35 +942,17 @@ export class OrchidClient {
     params: AccountParams & { body: BatchAccountUpdateParameters },
     options: RequestOptions = {}
   ): Promise<BatchAccount> {
-    return this.request<BatchAccount>(
-      "PATCH",
-      this.accountPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<BatchAccount>("PATCH", ACCOUNT, params, options);
   }
 
   /** `DELETE .../batchAccounts/{accountName}` — delete a Batch account. */
   async batchAccountDelete(params: AccountParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.accountPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("DELETE", ACCOUNT, params, options);
   }
 
   /** `POST .../batchAccounts/{accountName}/listKeys` — get the account keys. */
   async batchAccountGetKeys(params: AccountParams, options: RequestOptions = {}): Promise<BatchAccountKeys> {
-    return this.request<BatchAccountKeys>(
-      "POST",
-      `${this.accountPath(params)}/listKeys`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<BatchAccountKeys>("POST", `${ACCOUNT}/listKeys`, params, options);
   }
 
   /** `POST .../batchAccounts/{accountName}/regenerateKeys` — regenerate an account key. */
@@ -1120,13 +960,7 @@ export class OrchidClient {
     params: AccountParams & { body: BatchAccountRegenerateKeyParameters },
     options: RequestOptions = {}
   ): Promise<BatchAccountKeys> {
-    return this.request<BatchAccountKeys>(
-      "POST",
-      `${this.accountPath(params)}/regenerateKeys`,
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<BatchAccountKeys>("POST", `${ACCOUNT}/regenerateKeys`, params, options);
   }
 
   /** `POST .../batchAccounts/{accountName}/syncAutoStorageKeys` — sync auto-storage keys. */
@@ -1134,42 +968,22 @@ export class OrchidClient {
     params: AccountParams,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.accountPath(params)}/syncAutoStorageKeys`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("POST", `${ACCOUNT}/syncAutoStorageKeys`, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Applications
-  // ---------------------------------------------------------------------------
+  // Applications --------------------------------------------------------------
 
   /** `GET .../batchAccounts/{accountName}/applications` — list applications. */
   async applicationList(
     params: AccountParams & { maxresults?: number },
     options: RequestOptions = {}
   ): Promise<ListApplicationsResult> {
-    return this.request<ListApplicationsResult>(
-      "GET",
-      `${this.accountPath(params)}/applications`,
-      this.versionQuery(params.apiVersion, { maxresults: params.maxresults }),
-      undefined,
-      options
-    );
+    return this.request<ListApplicationsResult>("GET", `${ACCOUNT}/applications`, params, options);
   }
 
   /** `GET .../applications/{applicationName}` — get an application. */
   async applicationGet(params: ApplicationParams, options: RequestOptions = {}): Promise<Application> {
-    return this.request<Application>(
-      "GET",
-      this.applicationPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Application>("GET", APP, params, options);
   }
 
   /** `PUT .../applications/{applicationName}` — add an application. */
@@ -1177,13 +991,7 @@ export class OrchidClient {
     params: ApplicationParams & { body?: Application },
     options: RequestOptions = {}
   ): Promise<Application> {
-    return this.request<Application>(
-      "PUT",
-      this.applicationPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<Application>("PUT", APP, params, options);
   }
 
   /** `PATCH .../applications/{applicationName}` — update application settings. */
@@ -1191,42 +999,22 @@ export class OrchidClient {
     params: ApplicationParams & { body: Application },
     options: RequestOptions = {}
   ): Promise<Application> {
-    return this.request<Application>(
-      "PATCH",
-      this.applicationPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<Application>("PATCH", APP, params, options);
   }
 
   /** `DELETE .../applications/{applicationName}` — delete an application. */
   async applicationDelete(params: ApplicationParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.applicationPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("DELETE", APP, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Application packages
-  // ---------------------------------------------------------------------------
+  // Application packages ------------------------------------------------------
 
   /** `GET .../applications/{applicationName}/versions` — list application packages. */
   async applicationPackageList(
     params: ApplicationParams & { maxresults?: number },
     options: RequestOptions = {}
   ): Promise<ListApplicationPackagesResult> {
-    return this.request<ListApplicationPackagesResult>(
-      "GET",
-      `${this.applicationPath(params)}/versions`,
-      this.versionQuery(params.apiVersion, { maxresults: params.maxresults }),
-      undefined,
-      options
-    );
+    return this.request<ListApplicationPackagesResult>("GET", `${APP}/versions`, params, options);
   }
 
   /** `GET .../versions/{versionName}` — get an application package. */
@@ -1234,13 +1022,7 @@ export class OrchidClient {
     params: ApplicationPackageParams,
     options: RequestOptions = {}
   ): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>(
-      "GET",
-      this.packagePath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<ApplicationPackage>("GET", PKG, params, options);
   }
 
   /** `PUT .../versions/{versionName}` — create an application package record. */
@@ -1248,13 +1030,7 @@ export class OrchidClient {
     params: ApplicationPackageParams & { body?: ApplicationPackage },
     options: RequestOptions = {}
   ): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>(
-      "PUT",
-      this.packagePath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<ApplicationPackage>("PUT", PKG, params, options);
   }
 
   /** `DELETE .../versions/{versionName}` — delete an application package record. */
@@ -1262,13 +1038,7 @@ export class OrchidClient {
     params: ApplicationPackageParams,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.packagePath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("DELETE", PKG, params, options);
   }
 
   /** `POST .../versions/{versionName}/activate` — activate an application package. */
@@ -1276,46 +1046,22 @@ export class OrchidClient {
     params: ApplicationPackageParams & { body: ActivateApplicationPackageParameters },
     options: RequestOptions = {}
   ): Promise<ApplicationPackage> {
-    return this.request<ApplicationPackage>(
-      "POST",
-      `${this.packagePath(params)}/activate`,
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options
-    );
+    return this.request<ApplicationPackage>("POST", `${PKG}/activate`, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Certificates
-  // ---------------------------------------------------------------------------
+  // Certificates --------------------------------------------------------------
 
   /** `GET .../batchAccounts/{accountName}/certificates` — list certificates. */
   async certificateListByBatchAccount(
     params: AccountParams & ListParams,
     options: RequestOptions = {}
   ): Promise<ListCertificatesResult> {
-    return this.request<ListCertificatesResult>(
-      "GET",
-      `${this.accountPath(params)}/certificates`,
-      this.versionQuery(params.apiVersion, {
-        maxresults: params.maxresults,
-        "$select": params.select,
-        "$filter": params.filter,
-      }),
-      undefined,
-      options
-    );
+    return this.request<ListCertificatesResult>("GET", `${ACCOUNT}/certificates`, params, options);
   }
 
   /** `GET .../certificates/{certificateName}` — get a certificate. */
   async certificateGet(params: CertificateParams, options: RequestOptions = {}): Promise<Certificate> {
-    return this.request<Certificate>(
-      "GET",
-      this.certificatePath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Certificate>("GET", CERT, params, options);
   }
 
   /** `PUT .../certificates/{certificateName}` — create a certificate. */
@@ -1323,14 +1069,7 @@ export class OrchidClient {
     params: CertificateParams & { body: CertificateCreateOrUpdateParameters },
     options: RequestOptions = {}
   ): Promise<Certificate> {
-    return this.request<Certificate>(
-      "PUT",
-      this.certificatePath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options,
-      this.entityHeaders(params)
-    );
+    return this.request<Certificate>("PUT", CERT, params, options);
   }
 
   /** `PATCH .../certificates/{certificateName}` — update a certificate. */
@@ -1338,25 +1077,12 @@ export class OrchidClient {
     params: CertificateParams & { body: CertificateCreateOrUpdateParameters },
     options: RequestOptions = {}
   ): Promise<Certificate> {
-    return this.request<Certificate>(
-      "PATCH",
-      this.certificatePath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options,
-      this.entityHeaders(params)
-    );
+    return this.request<Certificate>("PATCH", CERT, params, options);
   }
 
   /** `DELETE .../certificates/{certificateName}` — delete a certificate. */
   async certificateDelete(params: CertificateParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.certificatePath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("DELETE", CERT, params, options);
   }
 
   /** `POST .../certificates/{certificateName}/cancelDelete` — cancel a failed deletion. */
@@ -1364,172 +1090,70 @@ export class OrchidClient {
     params: CertificateParams,
     options: RequestOptions = {}
   ): Promise<Certificate> {
-    return this.request<Certificate>(
-      "POST",
-      `${this.certificatePath(params)}/cancelDelete`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Certificate>("POST", `${CERT}/cancelDelete`, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Pools
-  // ---------------------------------------------------------------------------
+  // Pools ---------------------------------------------------------------------
 
   /** `GET .../batchAccounts/{accountName}/pools` — list pools. */
   async poolListByBatchAccount(
     params: AccountParams & ListParams,
     options: RequestOptions = {}
   ): Promise<ListPoolsResult> {
-    return this.request<ListPoolsResult>(
-      "GET",
-      `${this.accountPath(params)}/pools`,
-      this.versionQuery(params.apiVersion, {
-        maxresults: params.maxresults,
-        "$select": params.select,
-        "$filter": params.filter,
-      }),
-      undefined,
-      options
-    );
+    return this.request<ListPoolsResult>("GET", `${ACCOUNT}/pools`, params, options);
   }
 
   /** `GET .../pools/{poolName}` — get a pool. */
   async poolGet(params: PoolParams, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>(
-      "GET",
-      this.poolPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Pool>("GET", POOL, params, options);
   }
 
   /** `PUT .../pools/{poolName}` — create a pool. */
   async poolCreate(params: PoolParams & { body: Pool }, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>(
-      "PUT",
-      this.poolPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options,
-      this.entityHeaders(params)
-    );
+    return this.request<Pool>("PUT", POOL, params, options);
   }
 
   /** `PATCH .../pools/{poolName}` — update a pool. */
   async poolUpdate(params: PoolParams & { body: Pool }, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>(
-      "PATCH",
-      this.poolPath(params),
-      this.versionQuery(params.apiVersion),
-      params.body,
-      options,
-      this.entityHeaders(params)
-    );
+    return this.request<Pool>("PATCH", POOL, params, options);
   }
 
   /** `DELETE .../pools/{poolName}` — delete a pool. */
   async poolDelete(params: PoolParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.poolPath(params),
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<void>("DELETE", POOL, params, options);
   }
 
   /** `POST .../pools/{poolName}/disableAutoScale` — disable automatic scaling. */
   async poolDisableAutoScale(params: PoolParams, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>(
-      "POST",
-      `${this.poolPath(params)}/disableAutoScale`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Pool>("POST", `${POOL}/disableAutoScale`, params, options);
   }
 
   /** `POST .../pools/{poolName}/stopResize` — stop an ongoing resize operation. */
   async poolStopResize(params: PoolParams, options: RequestOptions = {}): Promise<Pool> {
-    return this.request<Pool>(
-      "POST",
-      `${this.poolPath(params)}/stopResize`,
-      this.versionQuery(params.apiVersion),
-      undefined,
-      options
-    );
+    return this.request<Pool>("POST", `${POOL}/stopResize`, params, options);
   }
 
-  // ---------------------------------------------------------------------------
-  // Path builders
-  // ---------------------------------------------------------------------------
+  // Transport -----------------------------------------------------------------
 
-  private locationPath(params: LocationParams, suffix: string): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/providers/Microsoft.Batch/locations/${encodeSegment(params.locationName, "locationName")}/${suffix}`
-    );
-  }
-
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.Batch/batchAccounts"
-    );
-  }
-
-  private accountPath(params: AccountParams): string {
-    return `${this.groupPath(params)}/${encodeSegment(params.accountName, "accountName")}`;
-  }
-
-  private applicationPath(params: ApplicationParams): string {
-    return `${this.accountPath(params)}/applications/${encodeSegment(params.applicationName, "applicationName")}`;
-  }
-
-  private packagePath(params: ApplicationPackageParams): string {
-    return `${this.applicationPath(params)}/versions/${encodeSegment(params.versionName, "versionName")}`;
-  }
-
-  private certificatePath(params: CertificateParams): string {
-    return `${this.accountPath(params)}/certificates/${encodeSegment(params.certificateName, "certificateName")}`;
-  }
-
-  private poolPath(params: PoolParams): string {
-    return `${this.accountPath(params)}/pools/${encodeSegment(params.poolName, "poolName")}`;
-  }
-
-  private versionQuery(apiVersion?: string, extra?: Record<string, QueryValue>): Record<string, QueryValue> {
-    return { "api-version": apiVersion ?? this.apiVersion, ...extra };
-  }
-
-  private entityHeaders(params: AccountParams): Record<string, string> {
-    const headers: Record<string, string> = {};
-    if (params.ifMatch !== undefined) {
-      headers["If-Match"] = params.ifMatch;
-    }
-    if (params.ifNoneMatch !== undefined) {
-      headers["If-None-Match"] = params.ifNoneMatch;
-    }
-    return headers;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Transport
-  // ---------------------------------------------------------------------------
-
+  /** Expand the route template, then perform the request with retries. */
   private async request<T>(
     method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions,
-    extraHeaders: Record<string, string> = {}
+    template: string,
+    params: RequestParams,
+    options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, query);
+    const path = fillPath(template, params);
+    const url = this.buildUrl(path, {
+      "api-version": params.apiVersion ?? this.apiVersion,
+      maxresults: params.maxresults,
+      "$select": params.select,
+      "$filter": params.filter,
+    });
+    const extraHeaders: Record<string, string | undefined> = {
+      "If-Match": params.ifMatch,
+      "If-None-Match": params.ifNoneMatch,
+    };
+    const body = params.body;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1539,11 +1163,10 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
+          if (value !== undefined) {
+            headers.set(key, sanitizeHeaderValue(value));
+          }
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
@@ -1556,13 +1179,12 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
