@@ -1,0 +1,51 @@
+export {
+  AzureFirewallApiError,
+  AzureFirewallClient,
+  DEFAULT_API_VERSION,
+  DEFAULT_BASE_URL,
+  SDK_ENDPOINTS,
+  createClient,
+  getEndpoint,
+} from "./client";
+
+export type {
+  ApiVersionOptions,
+  AzureFirewall,
+  AzureFirewallApplicationRule,
+  AzureFirewallApplicationRuleCollection,
+  AzureFirewallApplicationRuleCollectionPropertiesFormat,
+  AzureFirewallApplicationRuleProtocol,
+  AzureFirewallApplicationRuleProtocolType,
+  AzureFirewallClientConfig,
+  AzureFirewallIPConfiguration,
+  AzureFirewallIPConfigurationPropertiesFormat,
+  AzureFirewallListResult,
+  AzureFirewallNatRCAction,
+  AzureFirewallNatRCActionType,
+  AzureFirewallNatRule,
+  AzureFirewallNatRuleCollection,
+  AzureFirewallNatRuleCollectionProperties,
+  AzureFirewallNetworkRule,
+  AzureFirewallNetworkRuleCollection,
+  AzureFirewallNetworkRuleCollectionPropertiesFormat,
+  AzureFirewallNetworkRuleProtocol,
+  AzureFirewallPropertiesFormat,
+  AzureFirewallPublicIPAddress,
+  AzureFirewallRCAction,
+  AzureFirewallRCActionType,
+  AzureFirewallThreatIntelMode,
+  EndpointSpec,
+  FirewallScope,
+  HubIPAddresses,
+  JsonObject,
+  ProvisioningState,
+  RequestOptions,
+  Resource,
+  ResourceGroupScope,
+  SubResource,
+  SubscriptionScope,
+} from "./client";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+
+export type { McpTool } from "./mcp";
