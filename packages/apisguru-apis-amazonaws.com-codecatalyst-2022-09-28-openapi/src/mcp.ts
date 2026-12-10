@@ -3,10 +3,13 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are bounded (length, range, primitive-key enums) so hostile input can
+ * never trigger catastrophic backtracking, unbounded payloads or deep nesting.
  */
 import { z } from "zod";
 import {
   CodeCatalystClient,
+  assertSafePayload,
   type JsonObject,
   type CreateAccessTokenRequest,
   type ListAccessTokensRequest,
@@ -45,17 +48,26 @@ const repositoryNameSchema = z
   .string()
   .min(1)
   .max(100)
-  .regex(/^(?!.*[.]git$)[\w\-.]*$/)
+  .regex(/^[a-zA-Z0-9][\w\-.]*$/)
+  .refine((value) => !value.endsWith(".git"), "must not end with .git")
   .describe("Source repository name; must not end with .git.");
-const branchNameSchema = z.string().min(1).max(100).describe("The name of the branch.");
+const branchNameSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[a-zA-Z0-9][\w\-./]*$/)
+  .refine((value) => !value.includes(".."), "must not contain ..")
+  .describe("The name of the branch.");
 const sessionIdSchema = z.string().min(1).max(96).describe("The Dev Environment session ID.");
 const nextTokenSchema = z
   .string()
   .min(1)
-  .max(10000)
+  .max(2048)
   .optional()
   .describe("Pagination token from a previous truncated response.");
 const timestampSchema = z.string().datetime().describe("RFC 3339 UTC timestamp.");
+const maxResultsSchema = (max: number): z.ZodOptional<z.ZodNumber> =>
+  z.number().int().min(1).max(max).optional().describe("Maximum number of results to return.");
 
 const instanceTypeSchema = z
   .enum(["dev.standard1.small", "dev.standard1.medium", "dev.standard1.large", "dev.standard1.xlarge"])
@@ -82,9 +94,14 @@ const repositoryInputSchema = z
 
 const filterSchema = z
   .object({
-    key: z.string().describe("A key that can be used to sort results."),
-    values: z.array(z.string()).describe("The values of the key."),
-    comparisonOperator: z.string().optional().describe("The operator used to compare the fields."),
+    key: z
+      .enum(["name", "hasAccessTo", "status", "instanceType", "creatorId"])
+      .describe("A key that can be used to sort results."),
+    values: z.array(z.string().max(256)).max(10).describe("The values of the key."),
+    comparisonOperator: z
+      .enum(["EQ", "GT", "GE", "LT", "LE"])
+      .optional()
+      .describe("The operator used to compare the fields."),
   })
   .describe("A filter used to limit the results of a query.");
 
@@ -131,6 +148,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: parsedSchema,
     handler: (input: unknown, client?: CodeCatalystClient): Promise<unknown> => {
+      assertSafePayload(input, `input for ${spec.name}`);
       const parsed = parsedSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
@@ -206,19 +224,20 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/v1/spaces/{spaceName}/projects",
     inputSchema: z.object({
       spaceName: spaceNameSchema,
-      maxResults: z.number().int().min(1).max(100).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(100),
       ...paginationFields,
       filters: z
         .array(
           z.object({
             key: z.enum(["hasAccessTo"]).describe("A key that can be used to sort results."),
-            values: z.array(z.string()).describe("The values of the key."),
+            values: z.array(z.string().max(256)).max(10).describe("The values of the key."),
             comparisonOperator: z
               .enum(["EQ", "GT", "GE", "LT", "LE"])
               .optional()
               .describe("The comparison operator."),
           })
         )
+        .max(10)
         .optional()
         .describe("Filters narrowing the results."),
     }),
@@ -340,7 +359,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       spaceName: spaceNameSchema,
       projectName: projectNameSchema,
-      repositories: z.array(repositoryInputSchema).optional(),
+      repositories: z.array(repositoryInputSchema).max(10).optional(),
       clientToken: z.string().min(1).max(1024).optional().describe("Idempotency token."),
       alias: nameSchema.optional().describe("The user-defined alias for a Dev Environment."),
       ides: z.array(ideConfigurationSchema).max(1).optional(),
@@ -369,9 +388,9 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       spaceName: spaceNameSchema,
       projectName: projectNameSchema,
-      filters: z.array(filterSchema).optional(),
+      filters: z.array(filterSchema).max(10).optional(),
       ...paginationFields,
-      maxResults: z.number().int().min(1).max(50).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(50),
     }),
     handler: (input, client) => {
       const { spaceName, projectName, ...body } = input;
@@ -443,7 +462,7 @@ export const MCP_TOOLS: McpTool[] = [
       projectName: projectNameSchema,
       devEnvironmentId: uuidSchema,
       ...paginationFields,
-      maxResults: z.number().int().min(1).max(200).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(200),
     }),
     handler: (input, client) => {
       const { spaceName, projectName, devEnvironmentId, ...body } = input;
@@ -493,7 +512,7 @@ export const MCP_TOOLS: McpTool[] = [
           executeCommandSessionConfiguration: z
             .object({
               command: z.string().min(1).max(255).describe("The command to run."),
-              arguments: z.array(z.string().min(1).max(255)).optional(),
+              arguments: z.array(z.string().min(1).max(255)).max(64).optional(),
             })
             .optional(),
         })
@@ -614,6 +633,9 @@ export const MCP_TOOLS: McpTool[] = [
       name: branchNameSchema,
       headCommitId: z
         .string()
+        .min(1)
+        .max(64)
+        .regex(/^[0-9a-zA-Z]+$/)
         .optional()
         .describe("The commit ID from which to create the new branch."),
     }),
@@ -638,7 +660,7 @@ export const MCP_TOOLS: McpTool[] = [
       spaceName: spaceNameSchema,
       projectName: projectNameSchema,
       ...paginationFields,
-      maxResults: z.number().int().min(1).max(200).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(200),
     }),
     handler: (input, client) => {
       const { spaceName, projectName, ...body } = input;
@@ -659,7 +681,7 @@ export const MCP_TOOLS: McpTool[] = [
       projectName: projectNameSchema,
       sourceRepositoryName: repositoryNameSchema,
       ...paginationFields,
-      maxResults: z.number().int().min(1).max(50).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(50),
     }),
     handler: (input, client) => {
       const { spaceName, projectName, sourceRepositoryName, ...body } = input;
@@ -680,9 +702,14 @@ export const MCP_TOOLS: McpTool[] = [
       spaceName: spaceNameSchema,
       startTime: timestampSchema.describe("Start of the time range to retrieve events from."),
       endTime: timestampSchema.describe("End of the time range to retrieve events from."),
-      eventName: z.string().optional().describe("The name of the event."),
+      eventName: z
+        .string()
+        .max(256)
+        .regex(/^[a-zA-Z0-9][\w.:-]*$/)
+        .optional()
+        .describe("The name of the event."),
       ...paginationFields,
-      maxResults: z.number().int().min(1).max(250).optional().describe("Maximum results."),
+      maxResults: maxResultsSchema(250),
     }),
     handler: (input, client) => {
       const { spaceName, ...body } = input;

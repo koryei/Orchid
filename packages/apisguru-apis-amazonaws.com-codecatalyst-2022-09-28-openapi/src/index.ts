@@ -2,13 +2,21 @@ export {
   CodeCatalystClient,
   CodeCatalystApiError,
   DEFAULT_BASE_URL,
+  REDACTED,
   SDK_ENDPOINTS,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeHeaders,
+  assertSafePathParam,
+  assertSafePayload,
   createClient,
+  redactSensitive,
   resolveSameOrigin,
   toQueryString,
 } from "./client";
 
 export type {
+  AccessTokenProvider,
   AccessTokenSummary,
   CallOptions,
   CodeCatalystClientConfig,

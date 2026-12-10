@@ -5,6 +5,10 @@
  * AbortController. Every operation mirrors one (method, path) pair of the
  * OpenAPI document at
  * `specs/valid/apisguru-apis-amazonaws.com-codecatalyst-2022-09-28-openapi.json`.
+ *
+ * The transport is hardened against hostile input: origin overrides, path
+ * traversal, prototype pollution, header injection, unbounded payloads and
+ * access-token leakage.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -33,6 +37,9 @@ export interface CallOptions extends RequestOptions {
   query?: Record<string, QueryValue>;
 }
 
+/** Supplies a bearer token, possibly by performing an OAuth refresh. */
+export type AccessTokenProvider = () => string | Promise<string>;
+
 /** Configuration for {@link CodeCatalystClient}. */
 export interface CodeCatalystClientConfig {
   baseUrl?: string;
@@ -41,6 +48,7 @@ export interface CodeCatalystClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  tokenProvider?: AccessTokenProvider;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -59,6 +67,112 @@ export class CodeCatalystApiError extends Error {
 export const DEFAULT_BASE_URL = "https://codecatalyst.global.api.aws";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/** Object keys that may never reach a payload, query string or parsed result. */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** C0 controls and DEL, the characters that enable header/CRLF injection. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** RFC 7230 token characters allowed in a header field name. */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/** A single path segment made only of dots, optionally percent-encoded. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
+/** Percent-encoded dot or slash sequences used to smuggle traversal. */
+const ENCODED_SEPARATOR = /%(?:2e|2f|5c)/i;
+
+/** Keys whose values are masked before an error is surfaced. */
+const SENSITIVE_KEY =
+  /(?:secret|token|password|credential|authorization|cookie|api[-_]?key|private[-_]?key)/i;
+
+/** Maximum object nesting accepted in a payload or query string. */
+const MAX_PAYLOAD_DEPTH = 32;
+
+/** Placeholder written in place of a sensitive value. */
+export const REDACTED = "[REDACTED]";
+
+/** Rejects header names or values that could split the HTTP message. */
+export function assertSafeHeaders(headers: Record<string, string>): void {
+  for (const [name, value] of Object.entries(headers)) {
+    assertSafeHeaderName(name);
+    assertSafeHeaderValue(name, value);
+  }
+}
+
+/** Rejects header names outside the RFC 7230 token grammar. */
+export function assertSafeHeaderName(name: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Refusing invalid header name");
+  }
+}
+
+/** Rejects CR/LF and other control characters in a header value. */
+export function assertSafeHeaderValue(name: string, value: string): void {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Refusing control characters in header "${name}"`);
+  }
+}
+
+/** Rejects path separators, dot segments and control characters in a path parameter. */
+export function assertSafePathParam(key: string, value: string): void {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Refusing control characters in path parameter "${key}"`);
+  }
+  if (value.includes("/") || value.includes("\\")) {
+    throw new Error(`Refusing path separators in path parameter "${key}"`);
+  }
+  if (DOT_SEGMENT.test(value) || ENCODED_SEPARATOR.test(value)) {
+    throw new Error(`Refusing relative path segments in path parameter "${key}"`);
+  }
+}
+
+/** Rejects prototype-polluting keys and non-plain objects at any depth. */
+export function assertSafePayload(value: unknown, label = "payload", depth = 0): void {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error(`Refusing ${label}: nesting exceeds ${MAX_PAYLOAD_DEPTH} levels`);
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, label, depth + 1);
+    }
+    return;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error(`Refusing ${label}: only plain objects and arrays are accepted`);
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Refusing ${label}: unsafe key "${key}"`);
+    }
+    assertSafePayload(record[key], label, depth + 1);
+  }
+}
+
+/** Masks credential-looking fields so errors never echo a token. */
+export function redactSensitive(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitive(item));
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(record)) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactSensitive(record[key]);
+  }
+  return out;
+}
 
 /** Space, project and repository name. */
 export type NameString = string;
@@ -508,8 +622,8 @@ export interface ListSourceRepositoryBranchesRequest extends JsonObject {
 }
 
 export interface ListSourceRepositoryBranchesResponse extends JsonObject {
-  nextToken?: NextToken;
   items?: ListSourceRepositoryBranchesItem[];
+  nextToken?: NextToken;
 }
 
 export interface ListEventLogsRequest extends JsonObject {
@@ -677,15 +791,27 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  const segments = url.pathname.split("/");
+  for (const segment of segments) {
+    if (DOT_SEGMENT.test(segment)) {
+      throw new Error("Refusing to send a request with a relative path segment");
+    }
+  }
   return url.toString();
 }
 
-/** Serialises query parameters, dropping undefined and empty values. */
+/** Serialises query parameters, dropping undefined/empty values and unsafe keys. */
 export function toQueryString(params: Record<string, QueryValue>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Refusing unsafe query key "${key}"`);
+    }
     if (value === undefined || value === "") {
       continue;
+    }
+    if (typeof value === "string" && CONTROL_CHARS.test(value)) {
+      throw new Error(`Refusing control characters in query parameter "${key}"`);
     }
     search.append(key, String(value));
   }
@@ -695,8 +821,9 @@ export function toQueryString(params: Record<string, QueryValue>): string {
 /**
  * Client for the Amazon CodeCatalyst API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, token
+ * refresh serialisation) live in one place so each endpoint method stays a
+ * thin, typed wrapper.
  */
 export class CodeCatalystClient {
   private readonly baseUrl: string;
@@ -705,6 +832,8 @@ export class CodeCatalystClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: AccessTokenProvider | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(config: CodeCatalystClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -713,10 +842,12 @@ export class CodeCatalystClient {
       Accept: "application/json",
       ...config.headers,
     };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenProvider;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -724,15 +855,46 @@ export class CodeCatalystClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
-  /** Fills `{param}` placeholders in a path template. */
+  /**
+   * Obtains an access token, coalescing concurrent callers onto one refresh so
+   * a burst of requests can never trigger parallel token exchanges.
+   */
+  async getAccessToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return undefined;
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = Promise.resolve()
+        .then(() => this.tokenProvider?.() ?? "")
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  /** Fills `{param}` placeholders in a path template, validating each value. */
   private expand(template: string, params: Record<string, string | number>): string {
     return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(String(value));
+      const text = String(value);
+      assertSafePathParam(key, text);
+      return encodeURIComponent(text);
     });
+  }
+
+  /** Builds the final header set, rejecting any injected header. */
+  private buildHeaders(extra: Record<string, string>, token: string | undefined): Headers {
+    const merged: Record<string, string> = { ...this.defaultHeaders, ...extra };
+    if (token !== undefined) {
+      assertSafeHeaderValue("Authorization", token);
+      merged.Authorization = `Bearer ${token}`;
+    }
+    assertSafeHeaders(merged);
+    return new Headers(merged);
   }
 
   /** Sends one request, retrying transient failures with backoff. */
@@ -743,11 +905,16 @@ export class CodeCatalystClient {
     body: JsonObject | undefined,
     options: CallOptions
   ): Promise<T> {
+    assertSafeHeaders(options.headers ?? {});
+    if (body !== undefined) {
+      assertSafePayload(body, "request body");
+    }
     const queryString = toQueryString(options.query ?? {});
     const path = this.expand(template, pathParams);
     const url = this.buildUrl(queryString.length > 0 ? `${path}?${queryString}` : path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options.signal ?? this.signal;
+    const token = await this.getAccessToken();
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -756,10 +923,7 @@ export class CodeCatalystClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, value);
-        }
+        const headers = this.buildHeaders(options.headers ?? {}, token);
         const response = await this.fetchImpl(url, {
           method: httpMethod,
           headers,
@@ -778,7 +942,7 @@ export class CodeCatalystClient {
         throw new CodeCatalystApiError(
           `HTTP ${response.status} for ${httpMethod} ${path}`,
           response.status,
-          parsed
+          redactSensitive(parsed)
         );
       } catch (error) {
         lastError = error;
