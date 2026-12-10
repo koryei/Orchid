@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  SqlAdvisorsClient,
+  createClient,
+  type Advisor,
+  type AdvisorProperties,
+  type AutoExecuteStatus,
+  type AutoExecuteStatusInheritedFrom,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type QueryValue,
+  type RecommendedAction,
+  type RecommendedActionErrorInfo,
+  type RecommendedActionImpactRecord,
+  type RecommendedActionImplementationInfo,
+  type RecommendedActionMetricInfo,
+  type RecommendedActionProperties,
+  type RecommendedActionStateInfo,
+  type RequestOptions,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
