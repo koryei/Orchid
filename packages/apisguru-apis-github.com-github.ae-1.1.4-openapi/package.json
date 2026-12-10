@@ -1,0 +1,14 @@
+{
+  "name": "apisguru-apis-github.com-github.ae-1.1.4-openapi",
+  "version": "1.1.4",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
