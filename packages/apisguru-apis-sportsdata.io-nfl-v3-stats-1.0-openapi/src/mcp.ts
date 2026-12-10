@@ -14,6 +14,7 @@ import {
   type ResponseFormat,
   type TimeframeType,
 } from "./client";
+import { assertSafeToolInput } from "./security";
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -38,6 +39,7 @@ const formatSchema = z
 const seasonSchema = z
   .string()
   .min(4)
+  .max(32)
   .describe(
     "Year of the season and the season type, for example 2015REG, 2015PRE or 2015POST. Without a season type the regular season is used."
   );
@@ -45,9 +47,10 @@ const seasonSchema = z
 const weekSchema = z
   .string()
   .min(1)
+  .max(8)
   .describe("Week of the season: preseason 0 to 4, regular season 1 to 17, postseason 1 to 4.");
 
-const teamSchema = z.string().min(2).describe("Abbreviation of the team, for example WAS.");
+const teamSchema = z.string().min(2).max(8).describe("Abbreviation of the team, for example WAS.");
 
 const positionSchema = z
   .enum(["ALL", "OFFENSE", "QB", "RB", "WR", "TE", "DEFENSE", "DL", "LB", "DB", "K"])
@@ -66,32 +69,40 @@ const playersToIncludeSchema = z
 const minutesSchema = z
   .string()
   .min(1)
+  .max(8)
   .describe("Only return statistics that changed in the last X minutes.");
 
 const dateSchema = z
   .string()
   .min(4)
+  .max(24)
   .describe("A date in the documented format, for example 2014-SEP-21.");
 
 const playerIdSchema = z
   .string()
   .min(1)
+  .max(24)
   .describe("Unique FantasyData player ID, for example 732.");
 
 const scoreIdSchema = z
   .string()
   .min(1)
+  .max(24)
   .describe("The ScoreID of the game, for example 16247.");
 
 const numberOfPlaysSchema = z
   .string()
   .min(1)
+  .max(16)
   .describe("The number of plays to progress in the live game simulation, for example 0 or 150.");
 
 const numberOfGamesSchema = z
   .string()
   .min(1)
+  .max(16)
   .describe("How many games to return, for example all, 10 or 25.");
+
+const teamIdSchema = z.string().min(1).max(16).describe("Unique ID of the team, for example 8.");
 
 const timeframeTypeSchema = z
   .enum(["current", "upcoming", "completed", "recent", "all"])
@@ -107,7 +118,7 @@ export function getSharedClient(): NflStatsClient {
   return sharedClient;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
+interface ToolSpec<S extends z.ZodObject<z.ZodRawShape>> {
   readonly name: string;
   readonly description: string;
   readonly path: string;
@@ -115,15 +126,24 @@ interface ToolSpec<S extends z.ZodTypeAny> {
   readonly run: (input: z.infer<S>, client: NflStatsClient) => Promise<unknown>;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+/**
+ * Builds one MCP tool.
+ *
+ * Raw input is bounded (depth, size, key count, prototype-polluting keys)
+ * before Zod validates it, and the schema is strict so unknown keys are
+ * rejected instead of silently merged into the parsed payload.
+ */
+function defineTool<S extends z.ZodObject<z.ZodRawShape>>(spec: ToolSpec<S>): McpTool {
+  const schema = spec.inputSchema.strict();
   return {
     name: spec.name,
     description: spec.description,
     method: "GET",
     path: spec.path,
-    inputSchema: spec.inputSchema,
+    inputSchema: schema,
     handler: (input: unknown, client?: NflStatsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      assertSafeToolInput(input);
+      const parsed = schema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.run(parsed, active);
     },
@@ -705,7 +725,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       format: formatSchema,
       season: seasonSchema,
-      teamid: z.string().min(1).describe("Unique ID of the team, for example 8."),
+      teamid: teamIdSchema,
       numberofgames: numberOfGamesSchema,
     }),
     run: (i, c) => c.teamGameLogsBySeason(i.season, i.teamid, i.numberofgames, i.format as ResponseFormat),
@@ -760,11 +780,7 @@ export function findTool(name: string): McpTool | undefined {
 }
 
 /** Invokes a tool by name with raw input, validating it against its Zod schema. */
-export async function callTool(
-  name: string,
-  input: JsonObject,
-  client?: NflStatsClient
-): Promise<unknown> {
+export async function callTool(name: string, input: JsonObject, client?: NflStatsClient): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
     throw new Error(`Unknown MCP tool: ${name}`);

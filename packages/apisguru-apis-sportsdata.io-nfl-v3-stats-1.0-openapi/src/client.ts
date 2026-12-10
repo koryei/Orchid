@@ -2,7 +2,18 @@
  * Zero-dependency TypeScript SDK for the SportsDataIO NFL v3 Stats API.
  *
  * Uses only Web Standards: fetch, URL, Headers and AbortController.
+ * Every caller-controlled path segment, query entry and header is validated
+ * before it reaches the wire (see {@link ./security}).
  */
+import {
+  assertSafeHeader,
+  assertSafePathValue,
+  assertSafeQueryEntry,
+  normalizeBaseUrl,
+  normalizeRelativePath,
+  redactText,
+  redactValue,
+} from "./security";
 
 /** Loose JSON object shape used for free-form SportsDataIO payloads. */
 export interface JsonObject {
@@ -129,7 +140,9 @@ export function fillPath(template: string, params: PathParams): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter "${name}" for ${template}`);
     }
-    return encodeURIComponent(String(value));
+    const text = String(value);
+    assertSafePathValue(name, text);
+    return encodeURIComponent(text);
   });
 }
 
@@ -337,8 +350,11 @@ export class NflStatsClient {
   private readonly apiKeyQueryParam: string;
 
   constructor(config: NflStatsClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, String(value));
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -346,35 +362,49 @@ export class NflStatsClient {
     this.apiKey = config.apiKey;
     this.apiKeyHeader = config.apiKeyHeader ?? DEFAULT_API_KEY_HEADER;
     this.apiKeyQueryParam = config.apiKeyQueryParam ?? DEFAULT_API_KEY_QUERY_PARAM;
+    assertSafeHeader(this.apiKeyHeader, this.apiKey ?? "");
+    assertSafeQueryEntry(this.apiKeyQueryParam, this.apiKey ?? "");
+  }
+
+  /** Secrets this client knows about, redacted from every error it raises. */
+  private get secrets(): string[] {
+    return [this.apiKey ?? "", ...Object.values(this.defaultHeaders)];
   }
 
   /** Resolves a filled endpoint path against the configured base URL. */
   buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
     const base = new URL(this.baseUrl);
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
+    const relative = normalizeRelativePath(path);
+    const prefix = base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${base.origin}${prefix}${relative}`);
     if (url.origin !== base.origin) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
+    if (!url.pathname.startsWith(prefix === "" ? "/" : `${prefix}/`)) {
+      throw new Error("Refusing to send a request outside the configured API path");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryEntry(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url.toString();
   }
 
-  private async request<T>(
-    pathTemplate: string,
-    params: PathParams,
-    options?: RequestOptions
-  ): Promise<T> {
+  private async request<T>(pathTemplate: string, params: PathParams, options?: RequestOptions): Promise<T> {
     const path = fillPath(pathTemplate, params);
     const query: Record<string, string> = {};
     if (this.apiKey !== undefined) {
       query[this.apiKeyQueryParam] = this.apiKey;
     }
     const url = this.buildUrl(path, query);
+    const extraHeaders = options?.headers ?? {};
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      assertSafeHeader(name, String(value));
+    }
+    const secrets = [...this.secrets, ...Object.values(extraHeaders)];
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -388,7 +418,7 @@ export class NflStatsClient {
         if (this.apiKey !== undefined) {
           headers.set(this.apiKeyHeader, this.apiKey);
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -405,7 +435,11 @@ export class NflStatsClient {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
-        throw new NflStatsApiError(`HTTP ${response.status} for GET ${path}`, response.status, parsed);
+        throw new NflStatsApiError(
+          redactText(`HTTP ${response.status} for GET ${path}`, secrets),
+          response.status,
+          redactValue(parsed, secrets)
+        );
       } catch (error) {
         lastError = error;
         if (error instanceof NflStatsApiError) {

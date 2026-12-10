@@ -23,6 +23,20 @@ export type {
   TimeframeType,
 } from "./client";
 
+export {
+  NflStatsSecurityError,
+  REDACTED,
+  assertSafeHeader,
+  assertSafePathValue,
+  assertSafeQueryEntry,
+  assertSafeToolInput,
+  isDangerousKey,
+  normalizeBaseUrl,
+  normalizeRelativePath,
+  redactText,
+  redactValue,
+} from "./security";
+
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
