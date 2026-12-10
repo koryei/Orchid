@@ -1,0 +1,50 @@
+export {
+  DEFAULT_BASE_URL,
+  MetastoreApiError,
+  MetastoreClient,
+  SDK_ENDPOINTS,
+  createClient,
+} from "./client";
+
+export type {
+  AlterMetadataResourceLocationRequest,
+  AlterTablePropertiesRequest,
+  AuditConfig,
+  Backup,
+  Binding,
+  CallOptions,
+  CancelOperationRequest,
+  Empty,
+  EndpointSpec,
+  ExportMetadataRequest,
+  Expr,
+  Federation,
+  JsonObject,
+  ListBackupsResponse,
+  ListFederationsResponse,
+  ListLocationsResponse,
+  ListMetadataImportsResponse,
+  ListOperationsResponse,
+  ListQuery,
+  ListServicesResponse,
+  Location,
+  MetastoreClientConfig,
+  MetadataImport,
+  MoveTableToDatabaseRequest,
+  Operation,
+  Policy,
+  QueryMetadataRequest,
+  QueryMetadataResponse,
+  QueryValue,
+  RequestOptions,
+  RestoreServiceRequest,
+  Service,
+  SetIamPolicyRequest,
+  Status,
+  TestIamPermissionsRequest,
+  TestIamPermissionsResponse,
+} from "./client";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+
+export type { McpTool, McpToolContext } from "./mcp";
