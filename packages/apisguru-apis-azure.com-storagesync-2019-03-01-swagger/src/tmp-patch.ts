@@ -5,43 +5,35 @@
  * `specs/valid/apisguru-apis-azure.com-storagesync-2019-03-01-swagger.json`
  * and are the same keys advertised by `SDK_ENDPOINTS` and `MCP_TOOLS`.
  */
-
-const ROOT = "/subscriptions/{subscriptionId}";
-const RP = "/providers/Microsoft.StorageSync";
-const SSS = `${ROOT}/resourceGroups/{resourceGroupName}${RP}/storageSyncServices/{storageSyncServiceName}`;
-const SG = `${SSS}/syncGroups/{syncGroupName}`;
-const CE = `${SG}/cloudEndpoints/{cloudEndpointName}`;
-const SE = `${SG}/serverEndpoints/{serverEndpointName}`;
-const RS = `${SSS}/registeredServers/{serverId}`;
-const WF = `${SSS}/workflows/{workflowId}`;
+import * as R from "./routes";
 
 /** Named path templates keyed by the resource scope they address. */
 export const PATH_TEMPLATES = {
-  operations: `${RP}/operations`,
-  checkNameAvailability: `${ROOT}${RP}/locations/{locationName}/checkNameAvailability`,
-  storageSyncServicesBySubscription: `${ROOT}${RP}/storageSyncServices`,
-  storageSyncServicesByResourceGroup: `${ROOT}/resourceGroups/{resourceGroupName}${RP}/storageSyncServices`,
-  operationStatus: `${ROOT}/resourceGroups/{resourceGroupName}${RP}/locations/{locationName}/workflows/{workflowId}/operations/{operationId}`,
-  storageSyncService: SSS,
-  registeredServers: `${SSS}/registeredServers`,
-  registeredServer: RS,
-  registeredServerRollover: `${RS}/triggerRollover`,
-  syncGroups: `${SSS}/syncGroups`,
-  syncGroup: SG,
-  cloudEndpoints: `${SG}/cloudEndpoints`,
-  cloudEndpoint: CE,
-  cloudEndpointPostBackup: `${CE}/postbackup`,
-  cloudEndpointPostRestore: `${CE}/postrestore`,
-  cloudEndpointPreBackup: `${CE}/prebackup`,
-  cloudEndpointPreRestore: `${CE}/prerestore`,
-  cloudEndpointRestoreHeartbeat: `${CE}/restoreheartbeat`,
-  cloudEndpointTriggerChangeDetection: `${CE}/triggerChangeDetection`,
-  serverEndpoints: `${SG}/serverEndpoints`,
-  serverEndpoint: SE,
-  serverEndpointRecallAction: `${SE}/recallAction`,
-  workflows: `${SSS}/workflows`,
-  workflow: WF,
-  workflowAbort: `${WF}/abort`,
+  operations: R.OPERATIONS,
+  checkNameAvailability: R.CHECK_NAME,
+  storageSyncServicesBySubscription: R.SERVICES_BY_SUB,
+  operationStatus: R.OPERATION_STATUS,
+  storageSyncServicesByResourceGroup: R.SERVICES_BY_RG,
+  storageSyncService: R.SSS,
+  registeredServers: R.REGISTERED_SERVERS,
+  registeredServer: R.RS,
+  registeredServerRollover: R.REGISTERED_SERVER_ROLLOVER,
+  syncGroups: R.SYNC_GROUPS,
+  syncGroup: R.SG,
+  cloudEndpoints: R.CLOUD_ENDPOINTS,
+  cloudEndpoint: R.CE,
+  cloudEndpointPostBackup: R.CE_POST_BACKUP,
+  cloudEndpointPostRestore: R.CE_POST_RESTORE,
+  cloudEndpointPreBackup: R.CE_PRE_BACKUP,
+  cloudEndpointPreRestore: R.CE_PRE_RESTORE,
+  cloudEndpointRestoreHeartbeat: R.CE_RESTORE_HEARTBEAT,
+  cloudEndpointTriggerChangeDetection: R.CE_CHANGE_DETECTION,
+  serverEndpoints: R.SERVER_ENDPOINTS,
+  serverEndpoint: R.SE,
+  serverEndpointRecallAction: R.SE_RECALL,
+  workflows: R.WORKFLOWS,
+  workflow: R.WF,
+  workflowAbort: R.WF_ABORT,
 } as const;
 
 /** One named path template. */
