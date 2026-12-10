@@ -1,0 +1,22 @@
+{
+  "name": "@factory/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2021-01-33",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Azure API Management resource provider (2021-01-01-preview).",
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
