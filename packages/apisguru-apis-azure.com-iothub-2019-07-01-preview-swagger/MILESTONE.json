@@ -1,11 +1,20 @@
 {
   "package": "apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger",
-  "milestone": "sdk-mcp",
+  "milestone": "redteam",
   "spec": "specs/valid/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger.json",
   "endpoints": 32,
   "parity": "100% (SDK_ENDPOINTS + MCP_TOOLS)",
-  "tests": 24,
+  "tests": 41,
+  "redteamTests": 17,
   "skipped": 0,
-  "gzipBytes": 2689,
-  "typecheck": "tsc --noEmit exit 0"
+  "gzipBytes": 3364,
+  "typecheck": "tsc --noEmit exit 0",
+  "exploitClasses": [
+    "SSRF / origin override",
+    "path traversal (raw, %2e%2e, double-encoded, encoded slashes)",
+    "prototype pollution (__proto__, constructor.prototype) in JSON bodies, query and headers",
+    "CRLF / header injection in auth, If-Match and custom headers",
+    "ReDoS / oversized payload and deep-nesting denial-of-service in Zod MCP schemas",
+    "auth token leakage in error messages and concurrent OAuth refresh races"
+  ]
 }

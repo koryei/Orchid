@@ -31,6 +31,7 @@ import {
   type TestRouteResult,
   type UserSubscriptionQuotaListResult,
 } from "./client";
+import { inspectJsonShape, isUnsafeKey, MAX_JSON_DEPTH, MAX_JSON_NODES, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -74,6 +75,20 @@ const NAMED_HUB = `${RG_HUBS}/{iotHubName}`;
 const CERT = `${HUB}/certificates/{certificateName}`;
 const CONSUMER_GROUP = `${HUB}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`;
 
+/** A single path segment: no separators, no traversal, no control characters. */
+function pathSegmentSchema(label: string, max: number): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[A-Za-z0-9_$.-]+$/, `${label} must be a single path segment`)
+    .refine((value) => !value.includes(".."), { message: `${label} must not contain path traversal` });
+}
+
+function noControlChars(value: string): boolean {
+  return !/[\u0000-\u001f\u007f]/.test(value);
+}
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -88,9 +103,9 @@ const resourceGroupNameSchema = z
   .regex(/^[-\w.()]+$/)
   .describe("The name of the resource group that contains the IoT hub.");
 
-const resourceNameSchema = z.string().min(1).max(256).describe("The name of the IoT hub.");
+const resourceNameSchema = pathSegmentSchema("resourceName", 256).describe("The name of the IoT hub.");
 
-const iotHubNameSchema = z.string().min(1).max(256).describe("IoT hub to operate on.");
+const iotHubNameSchema = pathSegmentSchema("iotHubName", 256).describe("IoT hub to operate on.");
 
 const certificateNameSchema = z
   .string()
@@ -99,27 +114,61 @@ const certificateNameSchema = z
   .regex(/^[A-Za-z0-9-._]+$/)
   .describe("The name of the certificate.");
 
-const keyNameSchema = z.string().min(1).max(256).describe("The name of the shared access policy.");
+const keyNameSchema = pathSegmentSchema("keyName", 256).describe("The name of the shared access policy.");
 
-const jobIdSchema = z.string().min(1).max(256).describe("The job identifier.");
+const jobIdSchema = pathSegmentSchema("jobId", 256).describe("The job identifier.");
 
-const eventHubEndpointNameSchema = z
+const eventHubEndpointNameSchema = pathSegmentSchema("eventHubEndpointName", 256).describe(
+  "The name of the Event Hub-compatible endpoint, usually `events`."
+);
+
+const consumerGroupNameSchema = pathSegmentSchema("consumerGroupName", 256).describe(
+  "The name of the consumer group."
+);
+
+const ifMatchSchema = z
   .string()
   .min(1)
-  .max(256)
-  .describe("The name of the Event Hub-compatible endpoint, usually `events`.");
-
-const consumerGroupNameSchema = z.string().min(1).max(256).describe("The name of the consumer group.");
-
-const ifMatchSchema = z.string().min(1).describe("ETag sent as the `If-Match` header.");
+  .max(512)
+  .refine(noControlChars, { message: "ifMatch must not contain control characters" })
+  .describe("ETag sent as the `If-Match` header.");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2019-07-01-preview).");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags.");
+const tagsSchema = z
+  .record(z.string().max(256))
+  .superRefine((value, ctx) => {
+    const keys = Object.keys(value);
+    if (keys.length > 64) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many tags (max 64)" });
+    }
+    for (const key of keys) {
+      if (isUnsafeKey(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe key rejected: ${key}`, path: [key] });
+      }
+    }
+  })
+  .describe("Resource tags.");
+
+const jsonRecordSchema = z
+  .record(z.unknown())
+  .superRefine((value, ctx) => {
+    for (const key of Object.keys(value)) {
+      if (isUnsafeKey(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe key rejected: ${key}`, path: [key] });
+      }
+    }
+    const problem = inspectJsonShape(value, MAX_JSON_DEPTH, MAX_JSON_NODES);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  });
 
 const subscriptionSchema = z.object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema }).strict();
 
@@ -182,7 +231,7 @@ const consumerGroupSchema = z
 
 const hubDescriptionSchema = z
   .object({
-    location: z.string().min(1).describe("The resource location."),
+    location: z.string().min(1).max(64).describe("The resource location."),
     sku: z
       .object({
         name: z.enum(["F1", "S1", "S2", "S3", "B1", "B2", "B3"]).describe("The name of the SKU."),
@@ -191,8 +240,8 @@ const hubDescriptionSchema = z
       })
       .strict(),
     tags: tagsSchema.optional(),
-    etag: z.string().optional(),
-    properties: z.record(z.unknown()).optional().describe("The properties of an IoT hub."),
+    etag: z.string().max(256).optional(),
+    properties: jsonRecordSchema.optional().describe("The properties of an IoT hub."),
   })
   .strict();
 
@@ -201,19 +250,33 @@ const nameAvailabilitySchema = z
   .strict();
 
 const failoverSchema = z
-  .object({ failoverRegion: z.string().min(1).describe("Region the hub will be failed over to.") })
+  .object({ failoverRegion: z.string().min(1).max(64).describe("Region the hub will be failed over to.") })
   .strict();
+
+const stringRecordSchema = z
+  .record(z.string().max(1024))
+  .superRefine((value, ctx) => {
+    const keys = Object.keys(value);
+    if (keys.length > 128) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many record entries (max 128)" });
+    }
+    for (const key of keys) {
+      if (isUnsafeKey(key)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe key rejected: ${key}`, path: [key] });
+      }
+    }
+  });
 
 const routingMessageSchema = z
   .object({
-    body: z.string().optional(),
-    appProperties: z.record(z.string()).optional(),
-    systemProperties: z.record(z.string()).optional(),
+    body: z.string().max(65_536).optional(),
+    appProperties: stringRecordSchema.optional(),
+    systemProperties: stringRecordSchema.optional(),
   })
   .strict();
 
 const routingTwinSchema = z
-  .object({ tags: z.record(z.unknown()).optional(), properties: z.record(z.unknown()).optional() })
+  .object({ tags: jsonRecordSchema.optional(), properties: jsonRecordSchema.optional() })
   .strict();
 
 const routingSourceSchema = z.enum([
@@ -237,9 +300,9 @@ const routePropertiesSchema = z
   .object({
     name: z.string().min(1).max(64),
     source: routingSourceSchema,
-    endpointNames: z.array(z.string()).min(1).max(1),
+    endpointNames: z.array(z.string().max(256)).min(1).max(1),
     isEnabled: z.boolean(),
-    condition: z.string().optional(),
+    condition: z.string().max(512).optional(),
   })
   .strict();
 
@@ -252,19 +315,28 @@ const testRouteBodySchema = z
   .strict();
 
 const exportDevicesBodySchema = z
-  .object({ exportBlobContainerUri: z.string().min(1), excludeKeys: z.boolean() })
+  .object({ exportBlobContainerUri: z.string().min(1).max(2048), excludeKeys: z.boolean() })
   .strict();
 
 const importDevicesBodySchema = z
-  .object({ inputBlobContainerUri: z.string().min(1), outputBlobContainerUri: z.string().min(1) })
+  .object({
+    inputBlobContainerUri: z.string().min(1).max(2048),
+    outputBlobContainerUri: z.string().min(1).max(2048),
+  })
   .strict();
 
 const tagsBodySchema = z.object({ tags: tagsSchema.optional() }).strict();
 
-const certificateBodySchema = z.object({ certificate: z.string().optional() }).strict();
+const certificateBodySchema = z.object({ certificate: z.string().max(65_536).optional() }).strict();
 
 const certificateVerifyBodySchema = z
-  .object({ certificate: z.string().optional().describe("base-64 representation of the leaf certificate.") })
+  .object({
+    certificate: z
+      .string()
+      .max(65_536)
+      .optional()
+      .describe("base-64 representation of the leaf certificate."),
+  })
   .strict();
 
 const noParamsSchema = z.object({ apiVersion: apiVersionSchema }).strict();
@@ -333,7 +405,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -346,6 +419,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const shapeProblem = inspectJsonShape(input, MAX_JSON_DEPTH, MAX_JSON_NODES);
+  if (shapeProblem !== null) {
+    return errorResult(new Error(shapeProblem));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
