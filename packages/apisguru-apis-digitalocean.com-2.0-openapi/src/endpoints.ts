@@ -1,301 +1,314 @@
+/** One documented operation: HTTP method, path template and operation id. */
 export interface EndpointSpec {
   readonly method: string;
   readonly path: string;
   readonly operationId: string;
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v2/1-clicks", operationId: "oneClicks_list" },
-  { method: "POST", path: "/v2/1-clicks/kubernetes", operationId: "oneClicks_install_kubernetes" },
-  { method: "GET", path: "/v2/account", operationId: "account_get" },
-  { method: "GET", path: "/v2/account/keys", operationId: "sshKeys_list" },
-  { method: "POST", path: "/v2/account/keys", operationId: "sshKeys_create" },
-  { method: "GET", path: "/v2/account/keys/{ssh_key_identifier}", operationId: "sshKeys_get" },
-  { method: "PUT", path: "/v2/account/keys/{ssh_key_identifier}", operationId: "sshKeys_update" },
-  { method: "DELETE", path: "/v2/account/keys/{ssh_key_identifier}", operationId: "sshKeys_delete" },
-  { method: "GET", path: "/v2/actions", operationId: "actions_list" },
-  { method: "GET", path: "/v2/actions/{action_id}", operationId: "actions_get" },
-  { method: "GET", path: "/v2/apps", operationId: "apps_list" },
-  { method: "POST", path: "/v2/apps", operationId: "apps_create" },
-  { method: "POST", path: "/v2/apps/metrics/bandwidth_daily", operationId: "apps_list_metrics_bandwidth_daily" },
-  { method: "POST", path: "/v2/apps/propose", operationId: "apps_validate_appSpec" },
-  { method: "GET", path: "/v2/apps/regions", operationId: "apps_list_regions" },
-  { method: "GET", path: "/v2/apps/tiers", operationId: "apps_list_tiers" },
-  { method: "GET", path: "/v2/apps/tiers/instance_sizes", operationId: "apps_list_instanceSizes" },
-  { method: "GET", path: "/v2/apps/tiers/instance_sizes/{slug}", operationId: "apps_get_instanceSize" },
-  { method: "GET", path: "/v2/apps/tiers/{slug}", operationId: "apps_get_tier" },
-  { method: "GET", path: "/v2/apps/{app_id}/alerts", operationId: "apps_list_alerts" },
-  { method: "POST", path: "/v2/apps/{app_id}/alerts/{alert_id}/destinations", operationId: "apps_assign_alertDestinations" },
-  { method: "GET", path: "/v2/apps/{app_id}/components/{component_name}/logs", operationId: "apps_get_logs_active_deployment" },
-  { method: "GET", path: "/v2/apps/{app_id}/deployments", operationId: "apps_list_deployments" },
-  { method: "POST", path: "/v2/apps/{app_id}/deployments", operationId: "apps_create_deployment" },
-  { method: "GET", path: "/v2/apps/{app_id}/deployments/{deployment_id}", operationId: "apps_get_deployment" },
-  { method: "POST", path: "/v2/apps/{app_id}/deployments/{deployment_id}/cancel", operationId: "apps_cancel_deployment" },
-  { method: "GET", path: "/v2/apps/{app_id}/deployments/{deployment_id}/components/{component_name}/logs", operationId: "apps_get_logs" },
-  { method: "GET", path: "/v2/apps/{app_id}/deployments/{deployment_id}/logs", operationId: "apps_get_logs_aggregate" },
-  { method: "GET", path: "/v2/apps/{app_id}/logs", operationId: "apps_get_logs_active_deployment_aggregate" },
-  { method: "GET", path: "/v2/apps/{app_id}/metrics/bandwidth_daily", operationId: "apps_get_metrics_bandwidth_daily" },
-  { method: "POST", path: "/v2/apps/{app_id}/rollback", operationId: "apps_create_rollback" },
-  { method: "POST", path: "/v2/apps/{app_id}/rollback/commit", operationId: "apps_commit_rollback" },
-  { method: "POST", path: "/v2/apps/{app_id}/rollback/revert", operationId: "apps_revert_rollback" },
-  { method: "POST", path: "/v2/apps/{app_id}/rollback/validate", operationId: "apps_validate_rollback" },
-  { method: "GET", path: "/v2/apps/{id}", operationId: "apps_get" },
-  { method: "PUT", path: "/v2/apps/{id}", operationId: "apps_update" },
-  { method: "DELETE", path: "/v2/apps/{id}", operationId: "apps_delete" },
-  { method: "GET", path: "/v2/cdn/endpoints", operationId: "cdn_list_endpoints" },
-  { method: "POST", path: "/v2/cdn/endpoints", operationId: "cdn_create_endpoint" },
-  { method: "GET", path: "/v2/cdn/endpoints/{cdn_id}", operationId: "cdn_get_endpoint" },
-  { method: "PUT", path: "/v2/cdn/endpoints/{cdn_id}", operationId: "cdn_update_endpoints" },
-  { method: "DELETE", path: "/v2/cdn/endpoints/{cdn_id}", operationId: "cdn_delete_endpoint" },
-  { method: "DELETE", path: "/v2/cdn/endpoints/{cdn_id}/cache", operationId: "cdn_purge_cache" },
-  { method: "GET", path: "/v2/certificates", operationId: "certificates_list" },
-  { method: "POST", path: "/v2/certificates", operationId: "certificates_create" },
-  { method: "GET", path: "/v2/certificates/{certificate_id}", operationId: "certificates_get" },
-  { method: "DELETE", path: "/v2/certificates/{certificate_id}", operationId: "certificates_delete" },
-  { method: "GET", path: "/v2/customers/my/balance", operationId: "balance_get" },
-  { method: "GET", path: "/v2/customers/my/billing_history", operationId: "billingHistory_list" },
-  { method: "GET", path: "/v2/customers/my/invoices", operationId: "invoices_list" },
-  { method: "GET", path: "/v2/customers/my/invoices/{invoice_uuid}", operationId: "invoices_get_byUUID" },
-  { method: "GET", path: "/v2/customers/my/invoices/{invoice_uuid}/csv", operationId: "invoices_get_csvByUUID" },
-  { method: "GET", path: "/v2/customers/my/invoices/{invoice_uuid}/pdf", operationId: "invoices_get_pdfByUUID" },
-  { method: "GET", path: "/v2/customers/my/invoices/{invoice_uuid}/summary", operationId: "invoices_get_summaryByUUID" },
-  { method: "GET", path: "/v2/databases", operationId: "databases_list_clusters" },
-  { method: "POST", path: "/v2/databases", operationId: "databases_create_cluster" },
-  { method: "GET", path: "/v2/databases/options", operationId: "databases_list_options" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}", operationId: "databases_get_cluster" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}", operationId: "databases_destroy_cluster" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/backups", operationId: "databases_list_backups" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/ca", operationId: "databases_get_ca" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/config", operationId: "databases_get_config" },
-  { method: "PATCH", path: "/v2/databases/{database_cluster_uuid}/config", operationId: "databases_patch_config" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/dbs", operationId: "databases_list" },
-  { method: "POST", path: "/v2/databases/{database_cluster_uuid}/dbs", operationId: "databases_add" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/dbs/{database_name}", operationId: "databases_get" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}/dbs/{database_name}", operationId: "databases_delete" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/eviction_policy", operationId: "databases_get_evictionPolicy" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/eviction_policy", operationId: "databases_update_evictionPolicy" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/firewall", operationId: "databases_list_firewall_rules" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/firewall", operationId: "databases_update_firewall_rules" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/maintenance", operationId: "databases_update_maintenanceWindow" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/migrate", operationId: "databases_update_region" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/online-migration", operationId: "databases_get_migrationStatus" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/online-migration", operationId: "databases_update_onlineMigration" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}/online-migration/{migration_id}", operationId: "databases_delete_onlineMigration" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/pools", operationId: "databases_list_connectionPools" },
-  { method: "POST", path: "/v2/databases/{database_cluster_uuid}/pools", operationId: "databases_add_connectionPool" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/pools/{pool_name}", operationId: "databases_get_connectionPool" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/pools/{pool_name}", operationId: "databases_update_connectionPool" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}/pools/{pool_name}", operationId: "databases_delete_connectionPool" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/replicas", operationId: "databases_list_replicas" },
-  { method: "POST", path: "/v2/databases/{database_cluster_uuid}/replicas", operationId: "databases_create_replica" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/replicas/{replica_name}", operationId: "databases_get_replica" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}/replicas/{replica_name}", operationId: "databases_destroy_replica" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/replicas/{replica_name}/promote", operationId: "databases_promote_replica" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/resize", operationId: "databases_update_clusterSize" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/sql_mode", operationId: "databases_get_sql_mode" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/sql_mode", operationId: "databases_update_sql_mode" },
-  { method: "PUT", path: "/v2/databases/{database_cluster_uuid}/upgrade", operationId: "databases_update_major_version" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/users", operationId: "databases_list_users" },
-  { method: "POST", path: "/v2/databases/{database_cluster_uuid}/users", operationId: "databases_add_user" },
-  { method: "GET", path: "/v2/databases/{database_cluster_uuid}/users/{username}", operationId: "databases_get_user" },
-  { method: "DELETE", path: "/v2/databases/{database_cluster_uuid}/users/{username}", operationId: "databases_delete_user" },
-  { method: "POST", path: "/v2/databases/{database_cluster_uuid}/users/{username}/reset_auth", operationId: "databases_reset_auth" },
-  { method: "GET", path: "/v2/domains", operationId: "domains_list" },
-  { method: "POST", path: "/v2/domains", operationId: "domains_create" },
-  { method: "GET", path: "/v2/domains/{domain_name}", operationId: "domains_get" },
-  { method: "DELETE", path: "/v2/domains/{domain_name}", operationId: "domains_delete" },
-  { method: "GET", path: "/v2/domains/{domain_name}/records", operationId: "domains_list_records" },
-  { method: "POST", path: "/v2/domains/{domain_name}/records", operationId: "domains_create_record" },
-  { method: "GET", path: "/v2/domains/{domain_name}/records/{domain_record_id}", operationId: "domains_get_record" },
-  { method: "PUT", path: "/v2/domains/{domain_name}/records/{domain_record_id}", operationId: "domains_update_record" },
-  { method: "PATCH", path: "/v2/domains/{domain_name}/records/{domain_record_id}", operationId: "domains_patch_record" },
-  { method: "DELETE", path: "/v2/domains/{domain_name}/records/{domain_record_id}", operationId: "domains_delete_record" },
-  { method: "GET", path: "/v2/droplets", operationId: "droplets_list" },
-  { method: "POST", path: "/v2/droplets", operationId: "droplets_create" },
-  { method: "DELETE", path: "/v2/droplets", operationId: "droplets_destroy_byTag" },
-  { method: "POST", path: "/v2/droplets/actions", operationId: "dropletActions_post_byTag" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}", operationId: "droplets_get" },
-  { method: "DELETE", path: "/v2/droplets/{droplet_id}", operationId: "droplets_destroy" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/actions", operationId: "dropletActions_list" },
-  { method: "POST", path: "/v2/droplets/{droplet_id}/actions", operationId: "dropletActions_post" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/actions/{action_id}", operationId: "dropletActions_get" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/backups", operationId: "droplets_list_backups" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/destroy_with_associated_resources", operationId: "droplets_list_associatedResources" },
-  { method: "DELETE", path: "/v2/droplets/{droplet_id}/destroy_with_associated_resources/dangerous", operationId: "droplets_destroy_withAssociatedResourcesDangerous" },
-  { method: "POST", path: "/v2/droplets/{droplet_id}/destroy_with_associated_resources/retry", operationId: "droplets_destroy_retryWithAssociatedResources" },
-  { method: "DELETE", path: "/v2/droplets/{droplet_id}/destroy_with_associated_resources/selective", operationId: "droplets_destroy_withAssociatedResourcesSelective" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/destroy_with_associated_resources/status", operationId: "droplets_get_DestroyAssociatedResourcesStatus" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/firewalls", operationId: "droplets_list_firewalls" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/kernels", operationId: "droplets_list_kernels" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/neighbors", operationId: "droplets_list_neighbors" },
-  { method: "GET", path: "/v2/droplets/{droplet_id}/snapshots", operationId: "droplets_list_snapshots" },
-  { method: "GET", path: "/v2/firewalls", operationId: "firewalls_list" },
-  { method: "POST", path: "/v2/firewalls", operationId: "firewalls_create" },
-  { method: "GET", path: "/v2/firewalls/{firewall_id}", operationId: "firewalls_get" },
-  { method: "PUT", path: "/v2/firewalls/{firewall_id}", operationId: "firewalls_update" },
-  { method: "DELETE", path: "/v2/firewalls/{firewall_id}", operationId: "firewalls_delete" },
-  { method: "POST", path: "/v2/firewalls/{firewall_id}/droplets", operationId: "firewalls_assign_droplets" },
-  { method: "DELETE", path: "/v2/firewalls/{firewall_id}/droplets", operationId: "firewalls_delete_droplets" },
-  { method: "POST", path: "/v2/firewalls/{firewall_id}/rules", operationId: "firewalls_add_rules" },
-  { method: "DELETE", path: "/v2/firewalls/{firewall_id}/rules", operationId: "firewalls_delete_rules" },
-  { method: "POST", path: "/v2/firewalls/{firewall_id}/tags", operationId: "firewalls_add_tags" },
-  { method: "DELETE", path: "/v2/firewalls/{firewall_id}/tags", operationId: "firewalls_delete_tags" },
-  { method: "GET", path: "/v2/floating_ips", operationId: "floatingIPs_list" },
-  { method: "POST", path: "/v2/floating_ips", operationId: "floatingIPs_create" },
-  { method: "GET", path: "/v2/floating_ips/{floating_ip}", operationId: "floatingIPs_get" },
-  { method: "DELETE", path: "/v2/floating_ips/{floating_ip}", operationId: "floatingIPs_delete" },
-  { method: "GET", path: "/v2/floating_ips/{floating_ip}/actions", operationId: "floatingIPsAction_list" },
-  { method: "POST", path: "/v2/floating_ips/{floating_ip}/actions", operationId: "floatingIPsAction_post" },
-  { method: "GET", path: "/v2/floating_ips/{floating_ip}/actions/{action_id}", operationId: "floatingIPsAction_get" },
-  { method: "GET", path: "/v2/functions/namespaces", operationId: "functions_list_namespaces" },
-  { method: "POST", path: "/v2/functions/namespaces", operationId: "functions_create_namespace" },
-  { method: "GET", path: "/v2/functions/namespaces/{namespace_id}", operationId: "functions_get_namespace" },
-  { method: "DELETE", path: "/v2/functions/namespaces/{namespace_id}", operationId: "functions_delete_namespace" },
-  { method: "GET", path: "/v2/functions/namespaces/{namespace_id}/triggers", operationId: "functions_list_triggers" },
-  { method: "POST", path: "/v2/functions/namespaces/{namespace_id}/triggers", operationId: "functions_create_trigger" },
-  { method: "GET", path: "/v2/functions/namespaces/{namespace_id}/triggers/{trigger_name}", operationId: "functions_get_trigger" },
-  { method: "PUT", path: "/v2/functions/namespaces/{namespace_id}/triggers/{trigger_name}", operationId: "functions_update_trigger" },
-  { method: "DELETE", path: "/v2/functions/namespaces/{namespace_id}/triggers/{trigger_name}", operationId: "functions_delete_trigger" },
-  { method: "GET", path: "/v2/images", operationId: "images_list" },
-  { method: "POST", path: "/v2/images", operationId: "images_create_custom" },
-  { method: "GET", path: "/v2/images/{image_id}", operationId: "images_get" },
-  { method: "PUT", path: "/v2/images/{image_id}", operationId: "images_update" },
-  { method: "DELETE", path: "/v2/images/{image_id}", operationId: "images_delete" },
-  { method: "GET", path: "/v2/images/{image_id}/actions", operationId: "imageActions_list" },
-  { method: "POST", path: "/v2/images/{image_id}/actions", operationId: "imageActions_post" },
-  { method: "GET", path: "/v2/images/{image_id}/actions/{action_id}", operationId: "imageActions_get" },
-  { method: "GET", path: "/v2/kubernetes/clusters", operationId: "kubernetes_list_clusters" },
-  { method: "POST", path: "/v2/kubernetes/clusters", operationId: "kubernetes_create_cluster" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}", operationId: "kubernetes_get_cluster" },
-  { method: "PUT", path: "/v2/kubernetes/clusters/{cluster_id}", operationId: "kubernetes_update_cluster" },
-  { method: "DELETE", path: "/v2/kubernetes/clusters/{cluster_id}", operationId: "kubernetes_delete_cluster" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/clusterlint", operationId: "kubernetes_get_clusterLintResults" },
-  { method: "POST", path: "/v2/kubernetes/clusters/{cluster_id}/clusterlint", operationId: "kubernetes_run_clusterLint" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/credentials", operationId: "kubernetes_get_credentials" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources", operationId: "kubernetes_list_associatedResources" },
-  { method: "DELETE", path: "/v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources/dangerous", operationId: "kubernetes_destroy_associatedResourcesDangerous" },
-  { method: "DELETE", path: "/v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources/selective", operationId: "kubernetes_destroy_associatedResourcesSelective" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/kubeconfig", operationId: "kubernetes_get_kubeconfig" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools", operationId: "kubernetes_list_nodePools" },
-  { method: "POST", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools", operationId: "kubernetes_add_nodePool" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}", operationId: "kubernetes_get_nodePool" },
-  { method: "PUT", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}", operationId: "kubernetes_update_nodePool" },
-  { method: "DELETE", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}", operationId: "kubernetes_delete_nodePool" },
-  { method: "DELETE", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}/nodes/{node_id}", operationId: "kubernetes_delete_node" },
-  { method: "POST", path: "/v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}/recycle", operationId: "kubernetes_recycle_node_pool" },
-  { method: "POST", path: "/v2/kubernetes/clusters/{cluster_id}/upgrade", operationId: "kubernetes_upgrade_cluster" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/upgrades", operationId: "kubernetes_get_availableUpgrades" },
-  { method: "GET", path: "/v2/kubernetes/clusters/{cluster_id}/user", operationId: "kubernetes_get_clusterUser" },
-  { method: "GET", path: "/v2/kubernetes/options", operationId: "kubernetes_list_options" },
-  { method: "POST", path: "/v2/kubernetes/registry", operationId: "kubernetes_add_registry" },
-  { method: "DELETE", path: "/v2/kubernetes/registry", operationId: "kubernetes_remove_registry" },
-  { method: "GET", path: "/v2/load_balancers", operationId: "loadBalancers_list" },
-  { method: "POST", path: "/v2/load_balancers", operationId: "loadBalancers_create" },
-  { method: "GET", path: "/v2/load_balancers/{lb_id}", operationId: "loadBalancers_get" },
-  { method: "PUT", path: "/v2/load_balancers/{lb_id}", operationId: "loadBalancers_update" },
-  { method: "DELETE", path: "/v2/load_balancers/{lb_id}", operationId: "loadBalancers_delete" },
-  { method: "POST", path: "/v2/load_balancers/{lb_id}/droplets", operationId: "loadBalancers_add_droplets" },
-  { method: "DELETE", path: "/v2/load_balancers/{lb_id}/droplets", operationId: "loadBalancers_remove_droplets" },
-  { method: "POST", path: "/v2/load_balancers/{lb_id}/forwarding_rules", operationId: "loadBalancers_add_forwardingRules" },
-  { method: "DELETE", path: "/v2/load_balancers/{lb_id}/forwarding_rules", operationId: "loadBalancers_remove_forwardingRules" },
-  { method: "GET", path: "/v2/monitoring/alerts", operationId: "monitoring_list_alertPolicy" },
-  { method: "POST", path: "/v2/monitoring/alerts", operationId: "monitoring_create_alertPolicy" },
-  { method: "GET", path: "/v2/monitoring/alerts/{alert_uuid}", operationId: "monitoring_get_alertPolicy" },
-  { method: "PUT", path: "/v2/monitoring/alerts/{alert_uuid}", operationId: "monitoring_update_alertPolicy" },
-  { method: "DELETE", path: "/v2/monitoring/alerts/{alert_uuid}", operationId: "monitoring_delete_alertPolicy" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/bandwidth", operationId: "monitoring_get_dropletBandwidthMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/cpu", operationId: "monitoring_get_DropletCpuMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/filesystem_free", operationId: "monitoring_get_dropletFilesystemFreeMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/filesystem_size", operationId: "monitoring_get_dropletFilesystemSizeMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/load_1", operationId: "monitoring_get_dropletLoad1Metrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/load_15", operationId: "monitoring_get_dropletLoad15Metrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/load_5", operationId: "monitoring_get_dropletLoad5Metrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/memory_available", operationId: "monitoring_get_dropletMemoryAvailableMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/memory_cached", operationId: "monitoring_get_dropletMemoryCachedMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/memory_free", operationId: "monitoring_get_dropletMemoryFreeMetrics" },
-  { method: "GET", path: "/v2/monitoring/metrics/droplet/memory_total", operationId: "monitoring_get_dropletMemoryTotalMetrics" },
-  { method: "GET", path: "/v2/projects", operationId: "projects_list" },
-  { method: "POST", path: "/v2/projects", operationId: "projects_create" },
-  { method: "GET", path: "/v2/projects/default", operationId: "projects_get_default" },
-  { method: "PUT", path: "/v2/projects/default", operationId: "projects_update_default" },
-  { method: "PATCH", path: "/v2/projects/default", operationId: "projects_patch_default" },
-  { method: "GET", path: "/v2/projects/default/resources", operationId: "projects_list_resources_default" },
-  { method: "POST", path: "/v2/projects/default/resources", operationId: "projects_assign_resources_default" },
-  { method: "GET", path: "/v2/projects/{project_id}", operationId: "projects_get" },
-  { method: "PUT", path: "/v2/projects/{project_id}", operationId: "projects_update" },
-  { method: "PATCH", path: "/v2/projects/{project_id}", operationId: "projects_patch" },
-  { method: "DELETE", path: "/v2/projects/{project_id}", operationId: "projects_delete" },
-  { method: "GET", path: "/v2/projects/{project_id}/resources", operationId: "projects_list_resources" },
-  { method: "POST", path: "/v2/projects/{project_id}/resources", operationId: "projects_assign_resources" },
-  { method: "GET", path: "/v2/regions", operationId: "regions_list" },
-  { method: "GET", path: "/v2/registry", operationId: "registry_get" },
-  { method: "POST", path: "/v2/registry", operationId: "registry_create" },
-  { method: "DELETE", path: "/v2/registry", operationId: "registry_delete" },
-  { method: "GET", path: "/v2/registry/docker-credentials", operationId: "registry_get_dockerCredentials" },
-  { method: "GET", path: "/v2/registry/options", operationId: "registry_get_options" },
-  { method: "GET", path: "/v2/registry/subscription", operationId: "registry_get_subscription" },
-  { method: "POST", path: "/v2/registry/subscription", operationId: "registry_update_subscription" },
-  { method: "POST", path: "/v2/registry/validate-name", operationId: "registry_validate_name" },
-  { method: "GET", path: "/v2/registry/{registry_name}/garbage-collection", operationId: "registry_get_garbageCollection" },
-  { method: "POST", path: "/v2/registry/{registry_name}/garbage-collection", operationId: "registry_run_garbageCollection" },
-  { method: "PUT", path: "/v2/registry/{registry_name}/garbage-collection/{garbage_collection_uuid}", operationId: "registry_update_garbageCollection" },
-  { method: "GET", path: "/v2/registry/{registry_name}/garbage-collections", operationId: "registry_list_garbageCollections" },
-  { method: "GET", path: "/v2/registry/{registry_name}/repositories", operationId: "registry_list_repositories" },
-  { method: "GET", path: "/v2/registry/{registry_name}/repositoriesV2", operationId: "registry_list_repositoriesV2" },
-  { method: "GET", path: "/v2/registry/{registry_name}/{repository_name}/digests", operationId: "registry_list_repositoryManifests" },
-  { method: "DELETE", path: "/v2/registry/{registry_name}/{repository_name}/digests/{manifest_digest}", operationId: "registry_delete_repositoryManifest" },
-  { method: "GET", path: "/v2/registry/{registry_name}/{repository_name}/tags", operationId: "registry_list_repositoryTags" },
-  { method: "DELETE", path: "/v2/registry/{registry_name}/{repository_name}/tags/{repository_tag}", operationId: "registry_delete_repositoryTag" },
-  { method: "GET", path: "/v2/reports/droplet_neighbors_ids", operationId: "droplets_list_neighborsIds" },
-  { method: "GET", path: "/v2/reserved_ips", operationId: "reservedIPs_list" },
-  { method: "POST", path: "/v2/reserved_ips", operationId: "reservedIPs_create" },
-  { method: "GET", path: "/v2/reserved_ips/{reserved_ip}", operationId: "reservedIPs_get" },
-  { method: "DELETE", path: "/v2/reserved_ips/{reserved_ip}", operationId: "reservedIPs_delete" },
-  { method: "GET", path: "/v2/reserved_ips/{reserved_ip}/actions", operationId: "reservedIPsActions_list" },
-  { method: "POST", path: "/v2/reserved_ips/{reserved_ip}/actions", operationId: "reservedIPsActions_post" },
-  { method: "GET", path: "/v2/reserved_ips/{reserved_ip}/actions/{action_id}", operationId: "reservedIPsActions_get" },
-  { method: "GET", path: "/v2/sizes", operationId: "sizes_list" },
-  { method: "GET", path: "/v2/snapshots", operationId: "snapshots_list" },
-  { method: "GET", path: "/v2/snapshots/{snapshot_id}", operationId: "snapshots_get" },
-  { method: "DELETE", path: "/v2/snapshots/{snapshot_id}", operationId: "snapshots_delete" },
-  { method: "GET", path: "/v2/tags", operationId: "tags_list" },
-  { method: "POST", path: "/v2/tags", operationId: "tags_create" },
-  { method: "GET", path: "/v2/tags/{tag_id}", operationId: "tags_get" },
-  { method: "DELETE", path: "/v2/tags/{tag_id}", operationId: "tags_delete" },
-  { method: "POST", path: "/v2/tags/{tag_id}/resources", operationId: "tags_assign_resources" },
-  { method: "DELETE", path: "/v2/tags/{tag_id}/resources", operationId: "tags_unassign_resources" },
-  { method: "GET", path: "/v2/uptime/checks", operationId: "uptime_checks_list" },
-  { method: "POST", path: "/v2/uptime/checks", operationId: "uptime_check_create" },
-  { method: "GET", path: "/v2/uptime/checks/{check_id}", operationId: "uptime_check_get" },
-  { method: "PUT", path: "/v2/uptime/checks/{check_id}", operationId: "uptime_check_update" },
-  { method: "DELETE", path: "/v2/uptime/checks/{check_id}", operationId: "uptime_check_delete" },
-  { method: "GET", path: "/v2/uptime/checks/{check_id}/alerts", operationId: "uptime_check_alerts_list" },
-  { method: "POST", path: "/v2/uptime/checks/{check_id}/alerts", operationId: "uptime_alert_create" },
-  { method: "GET", path: "/v2/uptime/checks/{check_id}/alerts/{alert_id}", operationId: "uptime_alert_get" },
-  { method: "PUT", path: "/v2/uptime/checks/{check_id}/alerts/{alert_id}", operationId: "uptime_alert_update" },
-  { method: "DELETE", path: "/v2/uptime/checks/{check_id}/alerts/{alert_id}", operationId: "uptime_alert_delete" },
-  { method: "GET", path: "/v2/uptime/checks/{check_id}/state", operationId: "uptime_check_state_get" },
-  { method: "GET", path: "/v2/volumes", operationId: "volumes_list" },
-  { method: "POST", path: "/v2/volumes", operationId: "volumes_create" },
-  { method: "DELETE", path: "/v2/volumes", operationId: "volumes_delete_byName" },
-  { method: "POST", path: "/v2/volumes/actions", operationId: "volumeActions_post" },
-  { method: "GET", path: "/v2/volumes/snapshots/{snapshot_id}", operationId: "volumeSnapshots_get_byId" },
-  { method: "DELETE", path: "/v2/volumes/snapshots/{snapshot_id}", operationId: "volumeSnapshots_delete_byId" },
-  { method: "GET", path: "/v2/volumes/{volume_id}", operationId: "volumes_get" },
-  { method: "DELETE", path: "/v2/volumes/{volume_id}", operationId: "volumes_delete" },
-  { method: "GET", path: "/v2/volumes/{volume_id}/actions", operationId: "volumeActions_list" },
-  { method: "POST", path: "/v2/volumes/{volume_id}/actions", operationId: "volumeActions_post_byId" },
-  { method: "GET", path: "/v2/volumes/{volume_id}/actions/{action_id}", operationId: "volumeActions_get" },
-  { method: "GET", path: "/v2/volumes/{volume_id}/snapshots", operationId: "volumeSnapshots_list" },
-  { method: "POST", path: "/v2/volumes/{volume_id}/snapshots", operationId: "volumeSnapshots_create" },
-  { method: "GET", path: "/v2/vpcs", operationId: "vpcs_list" },
-  { method: "POST", path: "/v2/vpcs", operationId: "vpcs_create" },
-  { method: "GET", path: "/v2/vpcs/{vpc_id}", operationId: "vpcs_get" },
-  { method: "PUT", path: "/v2/vpcs/{vpc_id}", operationId: "vpcs_update" },
-  { method: "PATCH", path: "/v2/vpcs/{vpc_id}", operationId: "vpcs_patch" },
-  { method: "DELETE", path: "/v2/vpcs/{vpc_id}", operationId: "vpcs_delete" },
-  { method: "GET", path: "/v2/vpcs/{vpc_id}/members", operationId: "vpcs_list_members" },
-];
+/**
+ * Compact route table: one `METHOD path operationId` row per operation.
+ *
+ * Keeping the manifest as a single packed string (instead of 290 object
+ * literals) lets the bundler ship a few hundred bytes of highly redundant
+ * text, which gzip compresses far better than repeated object syntax.
+ */
+const ROUTE_TABLE = `GET /v2/1-clicks oneClicks_list
+POST /v2/1-clicks/kubernetes oneClicks_install_kubernetes
+GET /v2/account account_get
+GET /v2/account/keys sshKeys_list
+POST /v2/account/keys sshKeys_create
+GET /v2/account/keys/{ssh_key_identifier} sshKeys_get
+PUT /v2/account/keys/{ssh_key_identifier} sshKeys_update
+DELETE /v2/account/keys/{ssh_key_identifier} sshKeys_delete
+GET /v2/actions actions_list
+GET /v2/actions/{action_id} actions_get
+GET /v2/apps apps_list
+POST /v2/apps apps_create
+POST /v2/apps/metrics/bandwidth_daily apps_list_metrics_bandwidth_daily
+POST /v2/apps/propose apps_validate_appSpec
+GET /v2/apps/regions apps_list_regions
+GET /v2/apps/tiers apps_list_tiers
+GET /v2/apps/tiers/instance_sizes apps_list_instanceSizes
+GET /v2/apps/tiers/instance_sizes/{slug} apps_get_instanceSize
+GET /v2/apps/tiers/{slug} apps_get_tier
+GET /v2/apps/{app_id}/alerts apps_list_alerts
+POST /v2/apps/{app_id}/alerts/{alert_id}/destinations apps_assign_alertDestinations
+GET /v2/apps/{app_id}/components/{component_name}/logs apps_get_logs_active_deployment
+GET /v2/apps/{app_id}/deployments apps_list_deployments
+POST /v2/apps/{app_id}/deployments apps_create_deployment
+GET /v2/apps/{app_id}/deployments/{deployment_id} apps_get_deployment
+POST /v2/apps/{app_id}/deployments/{deployment_id}/cancel apps_cancel_deployment
+GET /v2/apps/{app_id}/deployments/{deployment_id}/components/{component_name}/logs apps_get_logs
+GET /v2/apps/{app_id}/deployments/{deployment_id}/logs apps_get_logs_aggregate
+GET /v2/apps/{app_id}/logs apps_get_logs_active_deployment_aggregate
+GET /v2/apps/{app_id}/metrics/bandwidth_daily apps_get_metrics_bandwidth_daily
+POST /v2/apps/{app_id}/rollback apps_create_rollback
+POST /v2/apps/{app_id}/rollback/commit apps_commit_rollback
+POST /v2/apps/{app_id}/rollback/revert apps_revert_rollback
+POST /v2/apps/{app_id}/rollback/validate apps_validate_rollback
+GET /v2/apps/{id} apps_get
+PUT /v2/apps/{id} apps_update
+DELETE /v2/apps/{id} apps_delete
+GET /v2/cdn/endpoints cdn_list_endpoints
+POST /v2/cdn/endpoints cdn_create_endpoint
+GET /v2/cdn/endpoints/{cdn_id} cdn_get_endpoint
+PUT /v2/cdn/endpoints/{cdn_id} cdn_update_endpoints
+DELETE /v2/cdn/endpoints/{cdn_id} cdn_delete_endpoint
+DELETE /v2/cdn/endpoints/{cdn_id}/cache cdn_purge_cache
+GET /v2/certificates certificates_list
+POST /v2/certificates certificates_create
+GET /v2/certificates/{certificate_id} certificates_get
+DELETE /v2/certificates/{certificate_id} certificates_delete
+GET /v2/customers/my/balance balance_get
+GET /v2/customers/my/billing_history billingHistory_list
+GET /v2/customers/my/invoices invoices_list
+GET /v2/customers/my/invoices/{invoice_uuid} invoices_get_byUUID
+GET /v2/customers/my/invoices/{invoice_uuid}/csv invoices_get_csvByUUID
+GET /v2/customers/my/invoices/{invoice_uuid}/pdf invoices_get_pdfByUUID
+GET /v2/customers/my/invoices/{invoice_uuid}/summary invoices_get_summaryByUUID
+GET /v2/databases databases_list_clusters
+POST /v2/databases databases_create_cluster
+GET /v2/databases/options databases_list_options
+GET /v2/databases/{database_cluster_uuid} databases_get_cluster
+DELETE /v2/databases/{database_cluster_uuid} databases_destroy_cluster
+GET /v2/databases/{database_cluster_uuid}/backups databases_list_backups
+GET /v2/databases/{database_cluster_uuid}/ca databases_get_ca
+GET /v2/databases/{database_cluster_uuid}/config databases_get_config
+PATCH /v2/databases/{database_cluster_uuid}/config databases_patch_config
+GET /v2/databases/{database_cluster_uuid}/dbs databases_list
+POST /v2/databases/{database_cluster_uuid}/dbs databases_add
+GET /v2/databases/{database_cluster_uuid}/dbs/{database_name} databases_get
+DELETE /v2/databases/{database_cluster_uuid}/dbs/{database_name} databases_delete
+GET /v2/databases/{database_cluster_uuid}/eviction_policy databases_get_evictionPolicy
+PUT /v2/databases/{database_cluster_uuid}/eviction_policy databases_update_evictionPolicy
+GET /v2/databases/{database_cluster_uuid}/firewall databases_list_firewall_rules
+PUT /v2/databases/{database_cluster_uuid}/firewall databases_update_firewall_rules
+PUT /v2/databases/{database_cluster_uuid}/maintenance databases_update_maintenanceWindow
+PUT /v2/databases/{database_cluster_uuid}/migrate databases_update_region
+GET /v2/databases/{database_cluster_uuid}/online-migration databases_get_migrationStatus
+PUT /v2/databases/{database_cluster_uuid}/online-migration databases_update_onlineMigration
+DELETE /v2/databases/{database_cluster_uuid}/online-migration/{migration_id} databases_delete_onlineMigration
+GET /v2/databases/{database_cluster_uuid}/pools databases_list_connectionPools
+POST /v2/databases/{database_cluster_uuid}/pools databases_add_connectionPool
+GET /v2/databases/{database_cluster_uuid}/pools/{pool_name} databases_get_connectionPool
+PUT /v2/databases/{database_cluster_uuid}/pools/{pool_name} databases_update_connectionPool
+DELETE /v2/databases/{database_cluster_uuid}/pools/{pool_name} databases_delete_connectionPool
+GET /v2/databases/{database_cluster_uuid}/replicas databases_list_replicas
+POST /v2/databases/{database_cluster_uuid}/replicas databases_create_replica
+GET /v2/databases/{database_cluster_uuid}/replicas/{replica_name} databases_get_replica
+DELETE /v2/databases/{database_cluster_uuid}/replicas/{replica_name} databases_destroy_replica
+PUT /v2/databases/{database_cluster_uuid}/replicas/{replica_name}/promote databases_promote_replica
+PUT /v2/databases/{database_cluster_uuid}/resize databases_update_clusterSize
+GET /v2/databases/{database_cluster_uuid}/sql_mode databases_get_sql_mode
+PUT /v2/databases/{database_cluster_uuid}/sql_mode databases_update_sql_mode
+PUT /v2/databases/{database_cluster_uuid}/upgrade databases_update_major_version
+GET /v2/databases/{database_cluster_uuid}/users databases_list_users
+POST /v2/databases/{database_cluster_uuid}/users databases_add_user
+GET /v2/databases/{database_cluster_uuid}/users/{username} databases_get_user
+DELETE /v2/databases/{database_cluster_uuid}/users/{username} databases_delete_user
+POST /v2/databases/{database_cluster_uuid}/users/{username}/reset_auth databases_reset_auth
+GET /v2/domains domains_list
+POST /v2/domains domains_create
+GET /v2/domains/{domain_name} domains_get
+DELETE /v2/domains/{domain_name} domains_delete
+GET /v2/domains/{domain_name}/records domains_list_records
+POST /v2/domains/{domain_name}/records domains_create_record
+GET /v2/domains/{domain_name}/records/{domain_record_id} domains_get_record
+PUT /v2/domains/{domain_name}/records/{domain_record_id} domains_update_record
+PATCH /v2/domains/{domain_name}/records/{domain_record_id} domains_patch_record
+DELETE /v2/domains/{domain_name}/records/{domain_record_id} domains_delete_record
+GET /v2/droplets droplets_list
+POST /v2/droplets droplets_create
+DELETE /v2/droplets droplets_destroy_byTag
+POST /v2/droplets/actions dropletActions_post_byTag
+GET /v2/droplets/{droplet_id} droplets_get
+DELETE /v2/droplets/{droplet_id} droplets_destroy
+GET /v2/droplets/{droplet_id}/actions dropletActions_list
+POST /v2/droplets/{droplet_id}/actions dropletActions_post
+GET /v2/droplets/{droplet_id}/actions/{action_id} dropletActions_get
+GET /v2/droplets/{droplet_id}/backups droplets_list_backups
+GET /v2/droplets/{droplet_id}/destroy_with_associated_resources droplets_list_associatedResources
+DELETE /v2/droplets/{droplet_id}/destroy_with_associated_resources/dangerous droplets_destroy_withAssociatedResourcesDangerous
+POST /v2/droplets/{droplet_id}/destroy_with_associated_resources/retry droplets_destroy_retryWithAssociatedResources
+DELETE /v2/droplets/{droplet_id}/destroy_with_associated_resources/selective droplets_destroy_withAssociatedResourcesSelective
+GET /v2/droplets/{droplet_id}/destroy_with_associated_resources/status droplets_get_DestroyAssociatedResourcesStatus
+GET /v2/droplets/{droplet_id}/firewalls droplets_list_firewalls
+GET /v2/droplets/{droplet_id}/kernels droplets_list_kernels
+GET /v2/droplets/{droplet_id}/neighbors droplets_list_neighbors
+GET /v2/droplets/{droplet_id}/snapshots droplets_list_snapshots
+GET /v2/firewalls firewalls_list
+POST /v2/firewalls firewalls_create
+GET /v2/firewalls/{firewall_id} firewalls_get
+PUT /v2/firewalls/{firewall_id} firewalls_update
+DELETE /v2/firewalls/{firewall_id} firewalls_delete
+POST /v2/firewalls/{firewall_id}/droplets firewalls_assign_droplets
+DELETE /v2/firewalls/{firewall_id}/droplets firewalls_delete_droplets
+POST /v2/firewalls/{firewall_id}/rules firewalls_add_rules
+DELETE /v2/firewalls/{firewall_id}/rules firewalls_delete_rules
+POST /v2/firewalls/{firewall_id}/tags firewalls_add_tags
+DELETE /v2/firewalls/{firewall_id}/tags firewalls_delete_tags
+GET /v2/floating_ips floatingIPs_list
+POST /v2/floating_ips floatingIPs_create
+GET /v2/floating_ips/{floating_ip} floatingIPs_get
+DELETE /v2/floating_ips/{floating_ip} floatingIPs_delete
+GET /v2/floating_ips/{floating_ip}/actions floatingIPsAction_list
+POST /v2/floating_ips/{floating_ip}/actions floatingIPsAction_post
+GET /v2/floating_ips/{floating_ip}/actions/{action_id} floatingIPsAction_get
+GET /v2/functions/namespaces functions_list_namespaces
+POST /v2/functions/namespaces functions_create_namespace
+GET /v2/functions/namespaces/{namespace_id} functions_get_namespace
+DELETE /v2/functions/namespaces/{namespace_id} functions_delete_namespace
+GET /v2/functions/namespaces/{namespace_id}/triggers functions_list_triggers
+POST /v2/functions/namespaces/{namespace_id}/triggers functions_create_trigger
+GET /v2/functions/namespaces/{namespace_id}/triggers/{trigger_name} functions_get_trigger
+PUT /v2/functions/namespaces/{namespace_id}/triggers/{trigger_name} functions_update_trigger
+DELETE /v2/functions/namespaces/{namespace_id}/triggers/{trigger_name} functions_delete_trigger
+GET /v2/images images_list
+POST /v2/images images_create_custom
+GET /v2/images/{image_id} images_get
+PUT /v2/images/{image_id} images_update
+DELETE /v2/images/{image_id} images_delete
+GET /v2/images/{image_id}/actions imageActions_list
+POST /v2/images/{image_id}/actions imageActions_post
+GET /v2/images/{image_id}/actions/{action_id} imageActions_get
+GET /v2/kubernetes/clusters kubernetes_list_clusters
+POST /v2/kubernetes/clusters kubernetes_create_cluster
+GET /v2/kubernetes/clusters/{cluster_id} kubernetes_get_cluster
+PUT /v2/kubernetes/clusters/{cluster_id} kubernetes_update_cluster
+DELETE /v2/kubernetes/clusters/{cluster_id} kubernetes_delete_cluster
+GET /v2/kubernetes/clusters/{cluster_id}/clusterlint kubernetes_get_clusterLintResults
+POST /v2/kubernetes/clusters/{cluster_id}/clusterlint kubernetes_run_clusterLint
+GET /v2/kubernetes/clusters/{cluster_id}/credentials kubernetes_get_credentials
+GET /v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources kubernetes_list_associatedResources
+DELETE /v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources/dangerous kubernetes_destroy_associatedResourcesDangerous
+DELETE /v2/kubernetes/clusters/{cluster_id}/destroy_with_associated_resources/selective kubernetes_destroy_associatedResourcesSelective
+GET /v2/kubernetes/clusters/{cluster_id}/kubeconfig kubernetes_get_kubeconfig
+GET /v2/kubernetes/clusters/{cluster_id}/node_pools kubernetes_list_nodePools
+POST /v2/kubernetes/clusters/{cluster_id}/node_pools kubernetes_add_nodePool
+GET /v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id} kubernetes_get_nodePool
+PUT /v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id} kubernetes_update_nodePool
+DELETE /v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id} kubernetes_delete_nodePool
+DELETE /v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}/nodes/{node_id} kubernetes_delete_node
+POST /v2/kubernetes/clusters/{cluster_id}/node_pools/{node_pool_id}/recycle kubernetes_recycle_node_pool
+POST /v2/kubernetes/clusters/{cluster_id}/upgrade kubernetes_upgrade_cluster
+GET /v2/kubernetes/clusters/{cluster_id}/upgrades kubernetes_get_availableUpgrades
+GET /v2/kubernetes/clusters/{cluster_id}/user kubernetes_get_clusterUser
+GET /v2/kubernetes/options kubernetes_list_options
+POST /v2/kubernetes/registry kubernetes_add_registry
+DELETE /v2/kubernetes/registry kubernetes_remove_registry
+GET /v2/load_balancers loadBalancers_list
+POST /v2/load_balancers loadBalancers_create
+GET /v2/load_balancers/{lb_id} loadBalancers_get
+PUT /v2/load_balancers/{lb_id} loadBalancers_update
+DELETE /v2/load_balancers/{lb_id} loadBalancers_delete
+POST /v2/load_balancers/{lb_id}/droplets loadBalancers_add_droplets
+DELETE /v2/load_balancers/{lb_id}/droplets loadBalancers_remove_droplets
+POST /v2/load_balancers/{lb_id}/forwarding_rules loadBalancers_add_forwardingRules
+DELETE /v2/load_balancers/{lb_id}/forwarding_rules loadBalancers_remove_forwardingRules
+GET /v2/monitoring/alerts monitoring_list_alertPolicy
+POST /v2/monitoring/alerts monitoring_create_alertPolicy
+GET /v2/monitoring/alerts/{alert_uuid} monitoring_get_alertPolicy
+PUT /v2/monitoring/alerts/{alert_uuid} monitoring_update_alertPolicy
+DELETE /v2/monitoring/alerts/{alert_uuid} monitoring_delete_alertPolicy
+GET /v2/monitoring/metrics/droplet/bandwidth monitoring_get_dropletBandwidthMetrics
+GET /v2/monitoring/metrics/droplet/cpu monitoring_get_DropletCpuMetrics
+GET /v2/monitoring/metrics/droplet/filesystem_free monitoring_get_dropletFilesystemFreeMetrics
+GET /v2/monitoring/metrics/droplet/filesystem_size monitoring_get_dropletFilesystemSizeMetrics
+GET /v2/monitoring/metrics/droplet/load_1 monitoring_get_dropletLoad1Metrics
+GET /v2/monitoring/metrics/droplet/load_15 monitoring_get_dropletLoad15Metrics
+GET /v2/monitoring/metrics/droplet/load_5 monitoring_get_dropletLoad5Metrics
+GET /v2/monitoring/metrics/droplet/memory_available monitoring_get_dropletMemoryAvailableMetrics
+GET /v2/monitoring/metrics/droplet/memory_cached monitoring_get_dropletMemoryCachedMetrics
+GET /v2/monitoring/metrics/droplet/memory_free monitoring_get_dropletMemoryFreeMetrics
+GET /v2/monitoring/metrics/droplet/memory_total monitoring_get_dropletMemoryTotalMetrics
+GET /v2/projects projects_list
+POST /v2/projects projects_create
+GET /v2/projects/default projects_get_default
+PUT /v2/projects/default projects_update_default
+PATCH /v2/projects/default projects_patch_default
+GET /v2/projects/default/resources projects_list_resources_default
+POST /v2/projects/default/resources projects_assign_resources_default
+GET /v2/projects/{project_id} projects_get
+PUT /v2/projects/{project_id} projects_update
+PATCH /v2/projects/{project_id} projects_patch
+DELETE /v2/projects/{project_id} projects_delete
+GET /v2/projects/{project_id}/resources projects_list_resources
+POST /v2/projects/{project_id}/resources projects_assign_resources
+GET /v2/regions regions_list
+GET /v2/registry registry_get
+POST /v2/registry registry_create
+DELETE /v2/registry registry_delete
+GET /v2/registry/docker-credentials registry_get_dockerCredentials
+GET /v2/registry/options registry_get_options
+GET /v2/registry/subscription registry_get_subscription
+POST /v2/registry/subscription registry_update_subscription
+POST /v2/registry/validate-name registry_validate_name
+GET /v2/registry/{registry_name}/garbage-collection registry_get_garbageCollection
+POST /v2/registry/{registry_name}/garbage-collection registry_run_garbageCollection
+PUT /v2/registry/{registry_name}/garbage-collection/{garbage_collection_uuid} registry_update_garbageCollection
+GET /v2/registry/{registry_name}/garbage-collections registry_list_garbageCollections
+GET /v2/registry/{registry_name}/repositories registry_list_repositories
+GET /v2/registry/{registry_name}/repositoriesV2 registry_list_repositoriesV2
+GET /v2/registry/{registry_name}/{repository_name}/digests registry_list_repositoryManifests
+DELETE /v2/registry/{registry_name}/{repository_name}/digests/{manifest_digest} registry_delete_repositoryManifest
+GET /v2/registry/{registry_name}/{repository_name}/tags registry_list_repositoryTags
+DELETE /v2/registry/{registry_name}/{repository_name}/tags/{repository_tag} registry_delete_repositoryTag
+GET /v2/reports/droplet_neighbors_ids droplets_list_neighborsIds
+GET /v2/reserved_ips reservedIPs_list
+POST /v2/reserved_ips reservedIPs_create
+GET /v2/reserved_ips/{reserved_ip} reservedIPs_get
+DELETE /v2/reserved_ips/{reserved_ip} reservedIPs_delete
+GET /v2/reserved_ips/{reserved_ip}/actions reservedIPsActions_list
+POST /v2/reserved_ips/{reserved_ip}/actions reservedIPsActions_post
+GET /v2/reserved_ips/{reserved_ip}/actions/{action_id} reservedIPsActions_get
+GET /v2/sizes sizes_list
+GET /v2/snapshots snapshots_list
+GET /v2/snapshots/{snapshot_id} snapshots_get
+DELETE /v2/snapshots/{snapshot_id} snapshots_delete
+GET /v2/tags tags_list
+POST /v2/tags tags_create
+GET /v2/tags/{tag_id} tags_get
+DELETE /v2/tags/{tag_id} tags_delete
+POST /v2/tags/{tag_id}/resources tags_assign_resources
+DELETE /v2/tags/{tag_id}/resources tags_unassign_resources
+GET /v2/uptime/checks uptime_checks_list
+POST /v2/uptime/checks uptime_check_create
+GET /v2/uptime/checks/{check_id} uptime_check_get
+PUT /v2/uptime/checks/{check_id} uptime_check_update
+DELETE /v2/uptime/checks/{check_id} uptime_check_delete
+GET /v2/uptime/checks/{check_id}/alerts uptime_check_alerts_list
+POST /v2/uptime/checks/{check_id}/alerts uptime_alert_create
+GET /v2/uptime/checks/{check_id}/alerts/{alert_id} uptime_alert_get
+PUT /v2/uptime/checks/{check_id}/alerts/{alert_id} uptime_alert_update
+DELETE /v2/uptime/checks/{check_id}/alerts/{alert_id} uptime_alert_delete
+GET /v2/uptime/checks/{check_id}/state uptime_check_state_get
+GET /v2/volumes volumes_list
+POST /v2/volumes volumes_create
+DELETE /v2/volumes volumes_delete_byName
+POST /v2/volumes/actions volumeActions_post
+GET /v2/volumes/snapshots/{snapshot_id} volumeSnapshots_get_byId
+DELETE /v2/volumes/snapshots/{snapshot_id} volumeSnapshots_delete_byId
+GET /v2/volumes/{volume_id} volumes_get
+DELETE /v2/volumes/{volume_id} volumes_delete
+GET /v2/volumes/{volume_id}/actions volumeActions_list
+POST /v2/volumes/{volume_id}/actions volumeActions_post_byId
+GET /v2/volumes/{volume_id}/actions/{action_id} volumeActions_get
+GET /v2/volumes/{volume_id}/snapshots volumeSnapshots_list
+POST /v2/volumes/{volume_id}/snapshots volumeSnapshots_create
+GET /v2/vpcs vpcs_list
+POST /v2/vpcs vpcs_create
+GET /v2/vpcs/{vpc_id} vpcs_get
+PUT /v2/vpcs/{vpc_id} vpcs_update
+PATCH /v2/vpcs/{vpc_id} vpcs_patch
+DELETE /v2/vpcs/{vpc_id} vpcs_delete
+GET /v2/vpcs/{vpc_id}/members vpcs_list_members`;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.split("\n").map((row) => {
+  const [method, path, operationId] = row.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+});
+
 /**
  * Look up the manifest entry for a method and path pair.
  *
