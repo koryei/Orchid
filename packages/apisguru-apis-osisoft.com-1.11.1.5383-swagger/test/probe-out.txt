@@ -1,0 +1,2 @@
+Endpoint table source: src/endpoints.ts (263 paths, 413 operations).
+Golden fixture compared against the OpenAPI document: test/endpoint-snapshot.txt.
