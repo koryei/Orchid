@@ -13,86 +13,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/domains", operationId: "GetDomains" },
-  { method: "GET", path: "/domains/{domainId}", operationId: "GetDomain" },
-  { method: "GET", path: "/projects", operationId: "GetProjects" },
-  { method: "POST", path: "/projects", operationId: "CreateProject" },
-  { method: "POST", path: "/projects/import", operationId: "ImportProject" },
-  { method: "DELETE", path: "/projects/{projectId}", operationId: "DeleteProject" },
-  { method: "GET", path: "/projects/{projectId}", operationId: "GetProject" },
-  { method: "PATCH", path: "/projects/{projectId}", operationId: "UpdateProject" },
-  { method: "GET", path: "/projects/{projectId}/export", operationId: "ExportProject" },
-  { method: "DELETE", path: "/projects/{projectId}/images", operationId: "DeleteImages" },
-  { method: "POST", path: "/projects/{projectId}/images", operationId: "CreateImagesFromData" },
-  { method: "POST", path: "/projects/{projectId}/images/files", operationId: "CreateImagesFromFiles" },
-  { method: "GET", path: "/projects/{projectId}/images/id", operationId: "GetImagesByIds" },
-  { method: "POST", path: "/projects/{projectId}/images/predictions", operationId: "CreateImagesFromPredictions" },
-  { method: "DELETE", path: "/projects/{projectId}/images/regions", operationId: "DeleteImageRegions" },
-  { method: "POST", path: "/projects/{projectId}/images/regions", operationId: "CreateImageRegions" },
-  { method: "POST", path: "/projects/{projectId}/images/suggested", operationId: "QuerySuggestedImages" },
-  { method: "POST", path: "/projects/{projectId}/images/suggested/count", operationId: "QuerySuggestedImageCount" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged", operationId: "GetTaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged/count", operationId: "GetTaggedImageCount" },
-  { method: "DELETE", path: "/projects/{projectId}/images/tags", operationId: "DeleteImageTags" },
-  { method: "POST", path: "/projects/{projectId}/images/tags", operationId: "CreateImageTags" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged", operationId: "GetUntaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged/count", operationId: "GetUntaggedImageCount" },
-  { method: "POST", path: "/projects/{projectId}/images/urls", operationId: "CreateImagesFromUrls" },
-  {
-    method: "POST",
-    path: "/projects/{projectId}/images/{imageId}/regionproposals",
-    operationId: "GetImageRegionProposals",
-  },
-  { method: "GET", path: "/projects/{projectId}/iterations", operationId: "GetIterations" },
-  { method: "DELETE", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "DeleteIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "GetIteration" },
-  { method: "PATCH", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "UpdateIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "GetExports" },
-  { method: "POST", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "ExportIteration" },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance",
-    operationId: "GetIterationPerformance",
-  },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance/images",
-    operationId: "GetImagePerformances",
-  },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance/images/count",
-    operationId: "GetImagePerformanceCount",
-  },
-  {
-    method: "DELETE",
-    path: "/projects/{projectId}/iterations/{iterationId}/publish",
-    operationId: "UnpublishIteration",
-  },
-  {
-    method: "POST",
-    path: "/projects/{projectId}/iterations/{iterationId}/publish",
-    operationId: "PublishIteration",
-  },
-  { method: "DELETE", path: "/projects/{projectId}/predictions", operationId: "DeletePrediction" },
-  { method: "POST", path: "/projects/{projectId}/predictions/query", operationId: "QueryPredictions" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/image", operationId: "QuickTestImage" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/url", operationId: "QuickTestImageUrl" },
-  { method: "GET", path: "/projects/{projectId}/tags", operationId: "GetTags" },
-  { method: "POST", path: "/projects/{projectId}/tags", operationId: "CreateTag" },
-  { method: "DELETE", path: "/projects/{projectId}/tags/{tagId}", operationId: "DeleteTag" },
-  { method: "GET", path: "/projects/{projectId}/tags/{tagId}", operationId: "GetTag" },
-  { method: "PATCH", path: "/projects/{projectId}/tags/{tagId}", operationId: "UpdateTag" },
-  {
-    method: "POST",
-    path: "/projects/{projectId}/tagsandregions/suggestions",
-    operationId: "SuggestTagsAndRegions",
-  },
-  { method: "POST", path: "/projects/{projectId}/train", operationId: "TrainProject" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -569,32 +489,84 @@ export interface ImageListParams {
   skip?: number;
 }
 
-const DEFAULT_BASE_URL =
-  "https://southcentralus.api.cognitive.microsoft.com/customvision/v3.2/training";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+/**
+ * Compact route table: `[method, path, operationId]` triples for 100% of the
+ * operations defined in the OpenAPI document.
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/domains", "GetDomains"],
+  ["GET", "/domains/{domainId}", "GetDomain"],
+  ["GET", "/projects", "GetProjects"],
+  ["POST", "/projects", "CreateProject"],
+  ["POST", "/projects/import", "ImportProject"],
+  ["DELETE", "/projects/{projectId}", "DeleteProject"],
+  ["GET", "/projects/{projectId}", "GetProject"],
+  ["PATCH", "/projects/{projectId}", "UpdateProject"],
+  ["GET", "/projects/{projectId}/export", "ExportProject"],
+  ["DELETE", "/projects/{projectId}/images", "DeleteImages"],
+  ["POST", "/projects/{projectId}/images", "CreateImagesFromData"],
+  ["POST", "/projects/{projectId}/images/files", "CreateImagesFromFiles"],
+  ["GET", "/projects/{projectId}/images/id", "GetImagesByIds"],
+  ["POST", "/projects/{projectId}/images/predictions", "CreateImagesFromPredictions"],
+  ["DELETE", "/projects/{projectId}/images/regions", "DeleteImageRegions"],
+  ["POST", "/projects/{projectId}/images/regions", "CreateImageRegions"],
+  ["POST", "/projects/{projectId}/images/suggested", "QuerySuggestedImages"],
+  ["POST", "/projects/{projectId}/images/suggested/count", "QuerySuggestedImageCount"],
+  ["GET", "/projects/{projectId}/images/tagged", "GetTaggedImages"],
+  ["GET", "/projects/{projectId}/images/tagged/count", "GetTaggedImageCount"],
+  ["DELETE", "/projects/{projectId}/images/tags", "DeleteImageTags"],
+  ["POST", "/projects/{projectId}/images/tags", "CreateImageTags"],
+  ["GET", "/projects/{projectId}/images/untagged", "GetUntaggedImages"],
+  ["GET", "/projects/{projectId}/images/untagged/count", "GetUntaggedImageCount"],
+  ["POST", "/projects/{projectId}/images/urls", "CreateImagesFromUrls"],
+  ["POST", "/projects/{projectId}/images/{imageId}/regionproposals", "GetImageRegionProposals"],
+  ["GET", "/projects/{projectId}/iterations", "GetIterations"],
+  ["DELETE", "/projects/{projectId}/iterations/{iterationId}", "DeleteIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}", "GetIteration"],
+  ["PATCH", "/projects/{projectId}/iterations/{iterationId}", "UpdateIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/export", "GetExports"],
+  ["POST", "/projects/{projectId}/iterations/{iterationId}/export", "ExportIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance", "GetIterationPerformance"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance/images", "GetImagePerformances"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance/images/count", "GetImagePerformanceCount"],
+  ["DELETE", "/projects/{projectId}/iterations/{iterationId}/publish", "UnpublishIteration"],
+  ["POST", "/projects/{projectId}/iterations/{iterationId}/publish", "PublishIteration"],
+  ["DELETE", "/projects/{projectId}/predictions", "DeletePrediction"],
+  ["POST", "/projects/{projectId}/predictions/query", "QueryPredictions"],
+  ["POST", "/projects/{projectId}/quicktest/image", "QuickTestImage"],
+  ["POST", "/projects/{projectId}/quicktest/url", "QuickTestImageUrl"],
+  ["GET", "/projects/{projectId}/tags", "GetTags"],
+  ["POST", "/projects/{projectId}/tags", "CreateTag"],
+  ["DELETE", "/projects/{projectId}/tags/{tagId}", "DeleteTag"],
+  ["GET", "/projects/{projectId}/tags/{tagId}", "GetTag"],
+  ["PATCH", "/projects/{projectId}/tags/{tagId}", "UpdateTag"],
+  ["POST", "/projects/{projectId}/tagsandregions/suggestions", "SuggestTagsAndRegions"],
+  ["POST", "/projects/{projectId}/train", "TrainProject"],
+];
 
-function toQueryString(value: QueryValue): string | undefined {
-  if (value === undefined || value === null || value === "") {
-    return undefined;
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.join(",");
-  }
-  return String(value);
-}
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
-function segment(value: string): string {
-  return encodeURIComponent(value);
-}
+const BASE = "https://southcentralus.api.cognitive.microsoft.com/customvision/v3.2/training";
+const RETRYABLE = [429, 502, 503, 504];
+const enc = encodeURIComponent;
 
-function sanitizeHeaderValue(value: string): string {
+/** Path of a project-scoped operation. */
+const P = (id: string, tail = ""): string => `/projects/${enc(id)}${tail}`;
+
+/** Path of an iteration-scoped operation. */
+const I = (projectId: string, iterationId: string, tail = ""): string =>
+  P(projectId, `/iterations/${enc(iterationId)}${tail}`);
+
+function header(name: string, value: string): [string, string] {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
+  return [name, value];
 }
 
 function sleep(ms: number): Promise<void> {
@@ -603,34 +575,24 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
-
-function toBlob(data: BinaryPayload): Blob {
-  if (typeof data === "string") {
-    return new Blob([data]);
-  }
+function blob(data: BinaryPayload): Blob {
   if (data instanceof Blob) {
     return data;
   }
-  if (data instanceof Uint8Array) {
-    const bytes = new Uint8Array(data.byteLength);
-    bytes.set(data);
-    return new Blob([bytes]);
-  }
-  return new Blob([data]);
+  return new Blob([data instanceof Uint8Array ? new Uint8Array(data) : data]);
 }
+
+interface CallOptions extends RequestOptions {
+  query?: QueryRecord;
+  body?: unknown;
+  form?: FormData;
+}
+
+/** Per-call options carrying a query-string bag. */
+const Q = (options: RequestOptions, query: QueryRecord = {}): CallOptions => ({
+  ...options,
+  query: { ...query },
+});
 
 /**
  * Typed client for the Azure Custom Vision Training API v3.2.
@@ -641,38 +603,37 @@ function toBlob(data: BinaryPayload): Blob {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly key: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiKey = options.apiKey;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.key = options.apiKey;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: QueryRecord): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      const rendered = toQueryString(value);
-      if (rendered !== undefined) {
-        url.searchParams.set(key, rendered);
+    for (const [k, v] of Object.entries(query ?? {})) {
+      const text = Array.isArray(v) ? v.join(",") : v === undefined || v === null || v === "" ? undefined : String(v);
+      if (text !== undefined) {
+        url.searchParams.set(k, text);
       }
     }
     return url;
@@ -680,17 +641,17 @@ export class OrchidClient {
 
   /** `GET /domains` — list the available domains. */
   getDomains(options: RequestOptions = {}): Promise<Domain[]> {
-    return this.request<Domain[]>("GET", "/domains", { ...options });
+    return this.call("GET", "/domains", options);
   }
 
   /** `GET /domains/{domainId}` — information about a specific domain. */
   getDomain(domainId: string, options: RequestOptions = {}): Promise<Domain> {
-    return this.request<Domain>("GET", `/domains/${segment(domainId)}`, { ...options });
+    return this.call("GET", `/domains/${enc(domainId)}`, options);
   }
 
   /** `GET /projects` — list your projects. */
   getProjects(options: RequestOptions = {}): Promise<Project[]> {
-    return this.request<Project[]>("GET", "/projects", { ...options });
+    return this.call("GET", "/projects", options);
   }
 
   /** `POST /projects` — create a project. */
@@ -704,32 +665,32 @@ export class OrchidClient {
     },
     options: RequestOptions = {}
   ): Promise<Project> {
-    return this.request<Project>("POST", "/projects", { ...options, query: { ...params } });
+    return this.call("POST", "/projects", Q(options, { ...params }));
   }
 
   /** `POST /projects/import` — import a project from an export token. */
   importProject(token: string, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("POST", "/projects/import", { ...options, query: { token } });
+    return this.call("POST", "/projects/import", Q(options, { token }));
   }
 
   /** `DELETE /projects/{projectId}` — delete a project. */
   deleteProject(projectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}`, { ...options });
+    return this.call("DELETE", P(projectId), options);
   }
 
   /** `GET /projects/{projectId}` — get a specific project. */
   getProject(projectId: string, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("GET", `/projects/${segment(projectId)}`, { ...options });
+    return this.call("GET", P(projectId), options);
   }
 
   /** `PATCH /projects/{projectId}` — update a project. */
   updateProject(projectId: string, body: ProjectUpdate, options: RequestOptions = {}): Promise<Project> {
-    return this.request<Project>("PATCH", `/projects/${segment(projectId)}`, { ...options, body });
+    return this.call("PATCH", P(projectId), { ...options, body });
   }
 
   /** `GET /projects/{projectId}/export` — export a project. */
   exportProject(projectId: string, options: RequestOptions = {}): Promise<ProjectExport> {
-    return this.request<ProjectExport>("GET", `/projects/${segment(projectId)}/export`, { ...options });
+    return this.call("GET", P(projectId, "/export"), options);
   }
 
   /** `DELETE /projects/{projectId}/images` — delete training images. */
@@ -738,10 +699,7 @@ export class OrchidClient {
     params: { imageIds?: readonly string[]; allImages?: boolean; allIterations?: boolean } = {},
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}/images`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("DELETE", P(projectId, "/images"), Q(options, { ...params }));
   }
 
   /** `POST /projects/{projectId}/images` — upload images as multipart form data. */
@@ -751,12 +709,8 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ImageCreateSummary> {
     const form = new FormData();
-    form.append("imageData", toBlob(params.imageData), "image");
-    return this.request<ImageCreateSummary>("POST", `/projects/${segment(projectId)}/images`, {
-      ...options,
-      form,
-      query: { tagIds: params.tagIds },
-    });
+    form.append("imageData", blob(params.imageData), "image");
+    return this.call("POST", P(projectId, "/images"), { ...Q(options, { tagIds: params.tagIds }), form });
   }
 
   /** `POST /projects/{projectId}/images/files` — add a batch of image files. */
@@ -765,10 +719,7 @@ export class OrchidClient {
     body: ImageFileCreateBatch,
     options: RequestOptions = {}
   ): Promise<ImageCreateSummary> {
-    return this.request<ImageCreateSummary>("POST", `/projects/${segment(projectId)}/images/files`, {
-      ...options,
-      body,
-    });
+    return this.call("POST", P(projectId, "/images/files"), { ...options, body });
   }
 
   /** `GET /projects/{projectId}/images/id` — get images by id. */
@@ -777,10 +728,7 @@ export class OrchidClient {
     params: { imageIds?: readonly string[]; iterationId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Image[]> {
-    return this.request<Image[]>("GET", `/projects/${segment(projectId)}/images/id`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, "/images/id"), Q(options, { ...params }));
   }
 
   /** `POST /projects/{projectId}/images/predictions` — add predicted images. */
@@ -789,23 +737,12 @@ export class OrchidClient {
     body: ImageIdCreateBatch,
     options: RequestOptions = {}
   ): Promise<ImageCreateSummary> {
-    return this.request<ImageCreateSummary>(
-      "POST",
-      `/projects/${segment(projectId)}/images/predictions`,
-      { ...options, body }
-    );
+    return this.call("POST", P(projectId, "/images/predictions"), { ...options, body });
   }
 
   /** `DELETE /projects/{projectId}/images/regions` — delete image regions. */
-  deleteImageRegions(
-    projectId: string,
-    regionIds: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}/images/regions`, {
-      ...options,
-      query: { regionIds },
-    });
+  deleteImageRegions(projectId: string, regionIds: readonly string[], options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", P(projectId, "/images/regions"), Q(options, { regionIds }));
   }
 
   /** `POST /projects/{projectId}/images/regions` — create image regions. */
@@ -814,11 +751,7 @@ export class OrchidClient {
     body: ImageRegionCreateBatch,
     options: RequestOptions = {}
   ): Promise<ImageRegionCreateSummary> {
-    return this.request<ImageRegionCreateSummary>(
-      "POST",
-      `/projects/${segment(projectId)}/images/regions`,
-      { ...options, body }
-    );
+    return this.call("POST", P(projectId, "/images/regions"), { ...options, body });
   }
 
   /** `POST /projects/{projectId}/images/suggested` — query suggested images. */
@@ -828,11 +761,7 @@ export class OrchidClient {
     body: SuggestedTagAndRegionQueryToken,
     options: RequestOptions = {}
   ): Promise<SuggestedTagAndRegionQuery> {
-    return this.request<SuggestedTagAndRegionQuery>(
-      "POST",
-      `/projects/${segment(projectId)}/images/suggested`,
-      { ...options, body, query: { iterationId } }
-    );
+    return this.call("POST", P(projectId, "/images/suggested"), { ...Q(options, { iterationId }), body });
   }
 
   /** `POST /projects/{projectId}/images/suggested/count` — count suggested images. */
@@ -842,19 +771,12 @@ export class OrchidClient {
     body: TagFilter,
     options: RequestOptions = {}
   ): Promise<Record<string, number>> {
-    return this.request<Record<string, number>>(
-      "POST",
-      `/projects/${segment(projectId)}/images/suggested/count`,
-      { ...options, body, query: { iterationId } }
-    );
+    return this.call("POST", P(projectId, "/images/suggested/count"), { ...Q(options, { iterationId }), body });
   }
 
   /** `GET /projects/{projectId}/images/tagged` — list tagged images. */
   getTaggedImages(projectId: string, params: ImageListParams = {}, options: RequestOptions = {}): Promise<Image[]> {
-    return this.request<Image[]>("GET", `/projects/${segment(projectId)}/images/tagged`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, "/images/tagged"), Q(options, { ...params }));
   }
 
   /** `GET /projects/{projectId}/images/tagged/count` — count tagged images. */
@@ -863,10 +785,7 @@ export class OrchidClient {
     params: { iterationId?: string; tagIds?: readonly string[] } = {},
     options: RequestOptions = {}
   ): Promise<number> {
-    return this.request<number>("GET", `/projects/${segment(projectId)}/images/tagged/count`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, "/images/tagged/count"), Q(options, { ...params }));
   }
 
   /** `DELETE /projects/{projectId}/images/tags` — remove tags from images. */
@@ -875,10 +794,7 @@ export class OrchidClient {
     params: { imageIds: readonly string[]; tagIds: readonly string[] },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}/images/tags`, {
-      ...options,
-      query: { imageIds: params.imageIds, tagIds: params.tagIds },
-    });
+    return this.call("DELETE", P(projectId, "/images/tags"), Q(options, params));
   }
 
   /** `POST /projects/{projectId}/images/tags` — associate images with tags. */
@@ -887,10 +803,7 @@ export class OrchidClient {
     body: ImageTagCreateBatch,
     options: RequestOptions = {}
   ): Promise<ImageTagCreateSummary> {
-    return this.request<ImageTagCreateSummary>("POST", `/projects/${segment(projectId)}/images/tags`, {
-      ...options,
-      body,
-    });
+    return this.call("POST", P(projectId, "/images/tags"), { ...options, body });
   }
 
   /** `GET /projects/{projectId}/images/untagged` — list untagged images. */
@@ -899,10 +812,7 @@ export class OrchidClient {
     params: { iterationId?: string; orderBy?: ImageOrderBy; take?: number; skip?: number } = {},
     options: RequestOptions = {}
   ): Promise<Image[]> {
-    return this.request<Image[]>("GET", `/projects/${segment(projectId)}/images/untagged`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, "/images/untagged"), Q(options, { ...params }));
   }
 
   /** `GET /projects/{projectId}/images/untagged/count` — count untagged images. */
@@ -911,10 +821,7 @@ export class OrchidClient {
     params: { iterationId?: string } = {},
     options: RequestOptions = {}
   ): Promise<number> {
-    return this.request<number>("GET", `/projects/${segment(projectId)}/images/untagged/count`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, "/images/untagged/count"), Q(options, { ...params }));
   }
 
   /** `POST /projects/{projectId}/images/urls` — add images from urls. */
@@ -923,10 +830,7 @@ export class OrchidClient {
     body: ImageUrlCreateBatch,
     options: RequestOptions = {}
   ): Promise<ImageCreateSummary> {
-    return this.request<ImageCreateSummary>("POST", `/projects/${segment(projectId)}/images/urls`, {
-      ...options,
-      body,
-    });
+    return this.call("POST", P(projectId, "/images/urls"), { ...options, body });
   }
 
   /** `POST /projects/{projectId}/images/{imageId}/regionproposals` — region proposals. */
@@ -935,34 +839,22 @@ export class OrchidClient {
     imageId: string,
     options: RequestOptions = {}
   ): Promise<ImageRegionProposal> {
-    return this.request<ImageRegionProposal>(
-      "POST",
-      `/projects/${segment(projectId)}/images/${segment(imageId)}/regionproposals`,
-      { ...options }
-    );
+    return this.call("POST", P(projectId, `/images/${enc(imageId)}/regionproposals`), options);
   }
 
   /** `GET /projects/{projectId}/iterations` — list iterations. */
   getIterations(projectId: string, options: RequestOptions = {}): Promise<Iteration[]> {
-    return this.request<Iteration[]>("GET", `/projects/${segment(projectId)}/iterations`, { ...options });
+    return this.call("GET", P(projectId, "/iterations"), options);
   }
 
   /** `DELETE /projects/{projectId}/iterations/{iterationId}` — delete an iteration. */
   deleteIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}`,
-      { ...options }
-    );
+    return this.call("DELETE", I(projectId, iterationId), options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}` — get an iteration. */
   getIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<Iteration> {
-    return this.request<Iteration>(
-      "GET",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}`,
-      { ...options }
-    );
+    return this.call("GET", I(projectId, iterationId), options);
   }
 
   /** `PATCH /projects/{projectId}/iterations/{iterationId}` — update an iteration. */
@@ -972,20 +864,12 @@ export class OrchidClient {
     body: IterationUpdate,
     options: RequestOptions = {}
   ): Promise<Iteration> {
-    return this.request<Iteration>(
-      "PATCH",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}`,
-      { ...options, body }
-    );
+    return this.call("PATCH", I(projectId, iterationId), { ...options, body });
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/export` — list exports. */
   getExports(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<Export[]> {
-    return this.request<Export[]>(
-      "GET",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/export`,
-      { ...options }
-    );
+    return this.call("GET", I(projectId, iterationId, "/export"), options);
   }
 
   /** `POST /projects/{projectId}/iterations/{iterationId}/export` — export an iteration. */
@@ -995,11 +879,7 @@ export class OrchidClient {
     params: { platform: ExportPlatform; flavor?: ExportFlavor },
     options: RequestOptions = {}
   ): Promise<Export> {
-    return this.request<Export>(
-      "POST",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/export`,
-      { ...options, query: { ...params } }
-    );
+    return this.call("POST", I(projectId, iterationId, "/export"), Q(options, { ...params }));
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance` — iteration performance. */
@@ -1009,11 +889,7 @@ export class OrchidClient {
     params: { threshold?: number; overlapThreshold?: number } = {},
     options: RequestOptions = {}
   ): Promise<IterationPerformance> {
-    return this.request<IterationPerformance>(
-      "GET",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/performance`,
-      { ...options, query: { ...params } }
-    );
+    return this.call("GET", I(projectId, iterationId, "/performance"), Q(options, { ...params }));
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance/images` — image performances. */
@@ -1023,11 +899,7 @@ export class OrchidClient {
     params: ImageListParams = {},
     options: RequestOptions = {}
   ): Promise<ImagePerformance[]> {
-    return this.request<ImagePerformance[]>(
-      "GET",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/performance/images`,
-      { ...options, query: { ...params } }
-    );
+    return this.call("GET", I(projectId, iterationId, "/performance/images"), Q(options, { ...params }));
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance/images/count` — image count. */
@@ -1037,20 +909,12 @@ export class OrchidClient {
     params: { tagIds?: readonly string[] } = {},
     options: RequestOptions = {}
   ): Promise<number> {
-    return this.request<number>(
-      "GET",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/performance/images/count`,
-      { ...options, query: { ...params } }
-    );
+    return this.call("GET", I(projectId, iterationId, "/performance/images/count"), Q(options, { ...params }));
   }
 
   /** `DELETE /projects/{projectId}/iterations/{iterationId}/publish` — unpublish an iteration. */
   unpublishIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/publish`,
-      { ...options }
-    );
+    return this.call("DELETE", I(projectId, iterationId, "/publish"), options);
   }
 
   /** `POST /projects/{projectId}/iterations/{iterationId}/publish` — publish an iteration. */
@@ -1060,19 +924,12 @@ export class OrchidClient {
     params: { publishName: string; predictionId: string },
     options: RequestOptions = {}
   ): Promise<boolean> {
-    return this.request<boolean>(
-      "POST",
-      `/projects/${segment(projectId)}/iterations/${segment(iterationId)}/publish`,
-      { ...options, query: { publishName: params.publishName, predictionId: params.predictionId } }
-    );
+    return this.call("POST", I(projectId, iterationId, "/publish"), Q(options, { ...params }));
   }
 
   /** `DELETE /projects/{projectId}/predictions` — delete predicted images. */
   deletePrediction(projectId: string, ids: readonly string[], options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}/predictions`, {
-      ...options,
-      query: { ids },
-    });
+    return this.call("DELETE", P(projectId, "/predictions"), Q(options, { ids }));
   }
 
   /** `POST /projects/{projectId}/predictions/query` — query predicted images. */
@@ -1081,10 +938,7 @@ export class OrchidClient {
     body: PredictionQueryToken,
     options: RequestOptions = {}
   ): Promise<PredictionQueryResult> {
-    return this.request<PredictionQueryResult>("POST", `/projects/${segment(projectId)}/predictions/query`, {
-      ...options,
-      body,
-    });
+    return this.call("POST", P(projectId, "/predictions/query"), { ...options, body });
   }
 
   /** `POST /projects/{projectId}/quicktest/image` — quick test an image. */
@@ -1094,11 +948,10 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ImagePrediction> {
     const form = new FormData();
-    form.append("imageData", toBlob(params.imageData), "image");
-    return this.request<ImagePrediction>("POST", `/projects/${segment(projectId)}/quicktest/image`, {
-      ...options,
+    form.append("imageData", blob(params.imageData), "image");
+    return this.call("POST", P(projectId, "/quicktest/image"), {
+      ...Q(options, { iterationId: params.iterationId, store: params.store }),
       form,
-      query: { iterationId: params.iterationId, store: params.store },
     });
   }
 
@@ -1109,23 +962,15 @@ export class OrchidClient {
     params: QuickTestParams = {},
     options: RequestOptions = {}
   ): Promise<ImagePrediction> {
-    return this.request<ImagePrediction>("POST", `/projects/${segment(projectId)}/quicktest/url`, {
-      ...options,
+    return this.call("POST", P(projectId, "/quicktest/url"), {
+      ...Q(options, { iterationId: params.iterationId, store: params.store }),
       body,
-      query: { iterationId: params.iterationId, store: params.store },
     });
   }
 
   /** `GET /projects/{projectId}/tags` — list tags. */
-  getTags(
-    projectId: string,
-    params: { iterationId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Tag[]> {
-    return this.request<Tag[]>("GET", `/projects/${segment(projectId)}/tags`, {
-      ...options,
-      query: { ...params },
-    });
+  getTags(projectId: string, params: { iterationId?: string } = {}, options: RequestOptions = {}): Promise<Tag[]> {
+    return this.call("GET", P(projectId, "/tags"), Q(options, { ...params }));
   }
 
   /** `POST /projects/{projectId}/tags` — create a tag. */
@@ -1134,17 +979,12 @@ export class OrchidClient {
     params: { name: string; description?: string; type?: TagType },
     options: RequestOptions = {}
   ): Promise<Tag> {
-    return this.request<Tag>("POST", `/projects/${segment(projectId)}/tags`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("POST", P(projectId, "/tags"), Q(options, { ...params }));
   }
 
   /** `DELETE /projects/{projectId}/tags/{tagId}` — delete a tag. */
   deleteTag(projectId: string, tagId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", `/projects/${segment(projectId)}/tags/${segment(tagId)}`, {
-      ...options,
-    });
+    return this.call("DELETE", P(projectId, `/tags/${enc(tagId)}`), options);
   }
 
   /** `GET /projects/{projectId}/tags/{tagId}` — get a tag. */
@@ -1154,23 +994,12 @@ export class OrchidClient {
     params: { iterationId?: string } = {},
     options: RequestOptions = {}
   ): Promise<Tag> {
-    return this.request<Tag>("GET", `/projects/${segment(projectId)}/tags/${segment(tagId)}`, {
-      ...options,
-      query: { ...params },
-    });
+    return this.call("GET", P(projectId, `/tags/${enc(tagId)}`), Q(options, { ...params }));
   }
 
   /** `PATCH /projects/{projectId}/tags/{tagId}` — update a tag. */
-  updateTag(
-    projectId: string,
-    tagId: string,
-    body: TagUpdate,
-    options: RequestOptions = {}
-  ): Promise<Tag> {
-    return this.request<Tag>("PATCH", `/projects/${segment(projectId)}/tags/${segment(tagId)}`, {
-      ...options,
-      body,
-    });
+  updateTag(projectId: string, tagId: string, body: TagUpdate, options: RequestOptions = {}): Promise<Tag> {
+    return this.call("PATCH", P(projectId, `/tags/${enc(tagId)}`), { ...options, body });
   }
 
   /** `POST /projects/{projectId}/tagsandregions/suggestions` — suggest tags and regions. */
@@ -1179,58 +1008,34 @@ export class OrchidClient {
     params: { iterationId: string; imageIds: readonly string[] },
     options: RequestOptions = {}
   ): Promise<SuggestedTagAndRegion[]> {
-    return this.request<SuggestedTagAndRegion[]>(
-      "POST",
-      `/projects/${segment(projectId)}/tagsandregions/suggestions`,
-      { ...options, query: { iterationId: params.iterationId, imageIds: params.imageIds } }
-    );
+    return this.call("POST", P(projectId, "/tagsandregions/suggestions"), Q(options, { ...params }));
   }
 
   /** `POST /projects/{projectId}/train` — queue a project for training. */
-  trainProject(
-    projectId: string,
-    params: TrainProjectParams = {},
-    options: RequestOptions = {}
-  ): Promise<Iteration> {
-    return this.request<Iteration>("POST", `/projects/${segment(projectId)}/train`, {
-      ...options,
-      body: params.trainingParameters,
-      query: {
-        trainingType: params.trainingType,
-        reservedBudgetInHours: params.reservedBudgetInHours,
-        forceTrain: params.forceTrain,
-        notificationEmailAddress: params.notificationEmailAddress,
-      },
-    });
+  trainProject(projectId: string, params: TrainProjectParams = {}, options: RequestOptions = {}): Promise<Iteration> {
+    const { trainingParameters, ...query } = params;
+    return this.call("POST", P(projectId, "/train"), { ...Q(options, { ...query }), body: trainingParameters });
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    options: RequestOptions & { query?: QueryRecord; body?: unknown; form?: FormData }
-  ): Promise<T> {
+  private async call<T>(method: string, path: string, options: CallOptions): Promise<T> {
     const url = this.buildUrl(path, options.query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    for (let attempt = 0; ; attempt += 1) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), this.timeout);
+      const forward = (): void => ctrl.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [k, v] of Object.entries(this.extra)) {
+          headers.set(...header(k, v));
         }
-        if (this.apiKey !== undefined) {
-          headers.set("Training-Key", sanitizeHeaderValue(this.apiKey));
+        if (this.key !== undefined) {
+          headers.set(...header("Training-Key", this.key));
         }
         headers.set("Accept", "application/json");
 
-        let payload: BodyInit | undefined;
-        if (options.form !== undefined) {
-          payload = options.form;
-        } else if (options.body !== undefined) {
+        let payload: BodyInit | undefined = options.form;
+        if (payload === undefined && options.body !== undefined) {
           headers.set("Content-Type", "application/json");
           payload = JSON.stringify(options.body);
         }
@@ -1239,47 +1044,39 @@ export class OrchidClient {
           method,
           headers,
           body: payload,
-          signal: controller.signal,
+          signal: ctrl.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let parsed: unknown = text || undefined;
+        if (text) {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        }
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.retries) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(after > 0 ? Math.min(after * 1000, 2000) : this.delay * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.retries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
