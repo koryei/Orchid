@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   VirtualWanClient,
+  redactSecrets,
   type GetVpnSitesConfigurationRequest,
   type HubVirtualNetworkConnection,
   type ListHubVirtualNetworkConnectionsResult,
@@ -59,69 +60,94 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualwan-2019-04-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_TOOL_TEXT = 64 * 1024;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
-const subscriptionIdSchema = z.string().min(1).describe("The subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupNameSchema = z.string().min(1).describe("The resource group name.");
-const gatewayNameSchema = z.string().min(1).describe("The name of the gateway.");
-const virtualHubNameSchema = z.string().min(1).describe("The name of the VirtualHub.");
-const virtualWanNameSchema = z.string().min(1).describe("The name of the VirtualWan.");
-const connectionNameSchema = z.string().min(1).describe("The name of the connection.");
-const p2sVpnServerConfigurationNameSchema = z.string().min(1).describe("The name of the P2SVpnServerConfiguration.");
-const vpnSiteNameSchema = z.string().min(1).describe("The name of the VpnSite.");
+/** Bounded, CRLF-free, single-line key schema (anti-ReDoS / anti-injection). */
+const keySchema = (label: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(256)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, `${label} must be an alphanumeric resource identifier`)
+    .refine((value) => !/(^|[\\/])\.\.?([\\/]|$)/.test(value), `${label} must not contain path traversal`)
+    .describe(`The ${label}.`);
 
-const subResourceSchema = z.object({ id: z.string().optional().describe("Resource ID.") }).strict();
+const shortText = (label: string): z.ZodString => z.string().max(4096).describe(label);
+const locationSchema = (): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(256)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 ()._-]*$/, "resource location must be a plain Azure region name")
+    .describe("Resource location.");
+
+const subscriptionIdSchema = keySchema("subscription credential");
+const resourceGroupNameSchema = keySchema("resource group name");
+const gatewayNameSchema = keySchema("gateway name");
+const virtualHubNameSchema = keySchema("VirtualHub name");
+const virtualWanNameSchema = keySchema("VirtualWan name");
+const connectionNameSchema = keySchema("connection name");
+const p2sVpnServerConfigurationNameSchema = keySchema("P2SVpnServerConfiguration name");
+const vpnSiteNameSchema = keySchema("VpnSite name");
+
+const subResourceSchema = z.object({ id: shortText("Resource ID.").optional() }).strict();
 const addressSpaceSchema = z
-  .object({ addressPrefixes: z.array(z.string()).optional().describe("A list of address blocks in CIDR notation.") })
+  .object({ addressPrefixes: z.array(shortText("Address block in CIDR notation.")).max(64).optional() })
   .strict();
 const bgpSettingsSchema = z
   .object({
     asn: z.number().optional().describe("The BGP speaker's ASN."),
-    bgpPeeringAddress: z.string().optional().describe("The BGP peering address and BGP identifier."),
+    bgpPeeringAddress: shortText("The BGP peering address and BGP identifier.").optional(),
     peerWeight: z.number().optional().describe("The weight added to routes learned from this BGP speaker."),
   })
   .strict();
 const devicePropertiesSchema = z
   .object({
-    deviceModel: z.string().optional().describe("Model of the device."),
-    deviceVendor: z.string().optional().describe("Name of the device vendor."),
+    deviceModel: shortText("Model of the device.").optional(),
+    deviceVendor: shortText("Name of the device vendor.").optional(),
     linkSpeedInMbps: z.number().optional().describe("Link speed."),
   })
   .strict();
 const ipsecPolicySchema = z
   .object({
-    dhGroup: z.string().optional(),
-    ikeEncryption: z.string().optional(),
-    ikeIntegrity: z.string().optional(),
-    ipsecEncryption: z.string().optional(),
-    ipsecIntegrity: z.string().optional(),
-    pfsGroup: z.string().optional(),
+    dhGroup: shortText("DH group.").optional(),
+    ikeEncryption: shortText("IKE encryption.").optional(),
+    ikeIntegrity: shortText("IKE integrity.").optional(),
+    ipsecEncryption: shortText("IPSec encryption.").optional(),
+    ipsecIntegrity: shortText("IPSec integrity.").optional(),
+    pfsGroup: shortText("PFS group.").optional(),
     saDataSizeKilobytes: z.number().optional(),
     saLifeTimeSeconds: z.number().optional(),
   })
   .strict();
 const vpnClientConnectionHealthSchema = z
   .object({
-    allocatedIpAddresses: z.array(z.string()).optional(),
+    allocatedIpAddresses: z.array(shortText("Allocated IP address.")).max(64).optional(),
     totalEgressBytesTransferred: z.number().optional(),
     totalIngressBytesTransferred: z.number().optional(),
     vpnClientConnectionsCount: z.number().optional(),
   })
   .strict();
+const tagsRecordSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= 64, "too many tags")
+  .refine((tags) => Object.keys(tags).every((key) => !FORBIDDEN_KEYS.has(key)), "prototype pollution key rejected");
 const tagsObjectSchema: z.ZodType<TagsObject> = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags.") })
+  .object({ tags: tagsRecordSchema.optional().describe("Resource tags.") })
   .strict();
 
 const hubVirtualNetworkConnectionSchema: z.ZodType<HubVirtualNetworkConnection> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         allowHubToRemoteVnetTransit: z.boolean().optional(),
         allowRemoteVnetToUseHubVnetGateways: z.boolean().optional(),
         enableInternetSecurity: z.boolean().optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
         remoteVirtualNetwork: subResourceSchema.optional(),
       })
       .strict()
@@ -131,15 +157,15 @@ const hubVirtualNetworkConnectionSchema: z.ZodType<HubVirtualNetworkConnection> 
 
 const p2sVpnGatewaySchema: z.ZodType<P2SVpnGateway> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    location: locationSchema(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         customRoutes: addressSpaceSchema.optional(),
         p2SVpnServerConfiguration: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
         virtualHub: subResourceSchema.optional(),
         vpnClientAddressPool: addressSpaceSchema.optional(),
         vpnClientConnectionHealth: vpnClientConnectionHealthSchema.optional(),
@@ -147,61 +173,65 @@ const p2sVpnGatewaySchema: z.ZodType<P2SVpnGateway> = z
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    tags: tagsRecordSchema.optional(),
+    type: shortText("Resource type.").optional(),
   })
   .strict();
 
 const virtualHubSchema: z.ZodType<VirtualHub> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    location: locationSchema(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
-        addressPrefix: z.string().optional(),
+        addressPrefix: shortText("Address prefix.").optional(),
         expressRouteGateway: subResourceSchema.optional(),
         p2SVpnGateway: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
         routeTable: z
           .object({
             routes: z
               .array(
                 z
-                  .object({ addressPrefixes: z.array(z.string()).optional(), nextHopIpAddress: z.string().optional() })
+                  .object({
+                    addressPrefixes: z.array(shortText("Address prefix.")).max(64).optional(),
+                    nextHopIpAddress: shortText("Next hop IP address.").optional(),
+                  })
                   .strict()
               )
+              .max(256)
               .optional(),
           })
           .strict()
           .optional(),
-        virtualNetworkConnections: z.array(hubVirtualNetworkConnectionSchema).optional(),
+        virtualNetworkConnections: z.array(hubVirtualNetworkConnectionSchema).max(256).optional(),
         virtualWan: subResourceSchema.optional(),
         vpnGateway: subResourceSchema.optional(),
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    tags: tagsRecordSchema.optional(),
+    type: shortText("Resource type.").optional(),
   })
   .strict();
 
 const p2sVpnServerConfigurationSchema: z.ZodType<P2SVpnServerConfiguration> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
-        etag: z.string().optional(),
-        name: z.string().optional(),
-        p2SVpnGateways: z.array(subResourceSchema).optional(),
-        provisioningState: z.string().optional(),
-        radiusServerAddress: z.string().optional(),
-        radiusServerSecret: z.string().optional(),
-        vpnClientIpsecPolicies: z.array(ipsecPolicySchema).optional(),
-        vpnProtocols: z.array(z.string()).optional(),
+        etag: shortText("ETag.").optional(),
+        name: shortText("Resource name.").optional(),
+        p2SVpnGateways: z.array(subResourceSchema).max(256).optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
+        radiusServerAddress: shortText("Radius server address.").optional(),
+        radiusServerSecret: shortText("Radius server secret.").optional(),
+        vpnClientIpsecPolicies: z.array(ipsecPolicySchema).max(64).optional(),
+        vpnProtocols: z.array(shortText("VPN protocol.")).max(64).optional(),
       })
       .strict()
       .optional(),
@@ -210,51 +240,51 @@ const p2sVpnServerConfigurationSchema: z.ZodType<P2SVpnServerConfiguration> = z
 
 const virtualWanSchema: z.ZodType<VirtualWAN> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    location: locationSchema(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         allowBranchToBranchTraffic: z.boolean().optional(),
         allowVnetToVnetTraffic: z.boolean().optional(),
         disableVpnEncryption: z.boolean().optional(),
-        office365LocalBreakoutCategory: z.string().optional(),
-        p2SVpnServerConfigurations: z.array(p2sVpnServerConfigurationSchema).optional(),
-        provisioningState: z.string().optional(),
-        securityProviderName: z.string().optional(),
-        virtualHubs: z.array(subResourceSchema).optional(),
-        vpnSites: z.array(subResourceSchema).optional(),
+        office365LocalBreakoutCategory: shortText("Office 365 breakout category.").optional(),
+        p2SVpnServerConfigurations: z.array(p2sVpnServerConfigurationSchema).max(256).optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
+        securityProviderName: shortText("Security provider name.").optional(),
+        virtualHubs: z.array(subResourceSchema).max(256).optional(),
+        vpnSites: z.array(subResourceSchema).max(256).optional(),
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    tags: tagsRecordSchema.optional(),
+    type: shortText("Resource type.").optional(),
   })
   .strict();
 
 const vpnConnectionSchema: z.ZodType<VpnConnection> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         connectionBandwidth: z.number().optional(),
-        connectionStatus: z.string().optional(),
+        connectionStatus: shortText("Connection status.").optional(),
         egressBytesTransferred: z.number().optional(),
         enableBgp: z.boolean().optional(),
         enableInternetSecurity: z.boolean().optional(),
         enableRateLimiting: z.boolean().optional(),
         ingressBytesTransferred: z.number().optional(),
-        ipsecPolicies: z.array(ipsecPolicySchema).optional(),
-        provisioningState: z.string().optional(),
+        ipsecPolicies: z.array(ipsecPolicySchema).max(64).optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
         remoteVpnSite: subResourceSchema.optional(),
         routingWeight: z.number().optional(),
-        sharedKey: z.string().optional(),
+        sharedKey: shortText("Shared key.").optional(),
         useLocalAzureIpAddress: z.boolean().optional(),
         usePolicyBasedTrafficSelectors: z.boolean().optional(),
-        vpnConnectionProtocolType: z.string().optional(),
+        vpnConnectionProtocolType: shortText("VPN connection protocol.").optional(),
       })
       .strict()
       .optional(),
@@ -263,57 +293,66 @@ const vpnConnectionSchema: z.ZodType<VpnConnection> = z
 
 const vpnGatewaySchema: z.ZodType<VpnGateway> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    location: locationSchema(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         bgpSettings: bgpSettingsSchema.optional(),
-        connections: z.array(vpnConnectionSchema).optional(),
-        provisioningState: z.string().optional(),
+        connections: z.array(vpnConnectionSchema).max(256).optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
         virtualHub: subResourceSchema.optional(),
         vpnGatewayScaleUnit: z.number().optional(),
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    tags: tagsRecordSchema.optional(),
+    type: shortText("Resource type.").optional(),
   })
   .strict();
 
 const vpnSiteSchema: z.ZodType<VpnSite> = z
   .object({
-    etag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional(),
+    etag: shortText("ETag.").optional(),
+    id: shortText("Resource ID.").optional(),
+    location: locationSchema(),
+    name: shortText("Resource name.").optional(),
     properties: z
       .object({
         addressSpace: addressSpaceSchema.optional(),
         bgpProperties: bgpSettingsSchema.optional(),
         deviceProperties: devicePropertiesSchema.optional(),
-        ipAddress: z.string().optional(),
+        ipAddress: shortText("IP address.").optional(),
         isSecuritySite: z.boolean().optional(),
-        provisioningState: z.string().optional(),
-        siteKey: z.string().optional(),
+        provisioningState: shortText("Provisioning state.").optional(),
+        siteKey: shortText("Site key.").optional(),
         virtualWan: subResourceSchema.optional(),
       })
       .strict()
       .optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    tags: tagsRecordSchema.optional(),
+    type: shortText("Resource type.").optional(),
   })
   .strict();
 
 const vpnProfileParametersSchema: z.ZodType<P2SVpnProfileParameters> = z
-  .object({ authenticationMethod: z.string().optional().describe("VPN client authentication method.") })
+  .object({ authenticationMethod: shortText("VPN client authentication method.").optional() })
   .strict();
 
 const vpnSitesConfigurationRequestSchema: z.ZodType<GetVpnSitesConfigurationRequest> = z
   .object({
-    outputBlobSasUrl: z.string().min(1).describe("The sas-url to download the configurations for vpn-sites."),
-    vpnSites: z.array(z.string()).optional().describe("List of resource-ids of the vpn-sites for which config is to be downloaded."),
+    outputBlobSasUrl: z
+      .string()
+      .min(1)
+      .max(4096)
+      .regex(/^https:\/\//, "outputBlobSasUrl must be an https URL")
+      .describe("The sas-url to download the configurations for vpn-sites."),
+    vpnSites: z
+      .array(shortText("Resource ID of a vpn-site."))
+      .max(256)
+      .optional()
+      .describe("List of resource-ids of the vpn-sites for which config is to be downloaded."),
   })
   .strict();
 
@@ -382,13 +421,29 @@ const vpnSiteKeySchema = z
 const vpnSiteBodySchema = vpnSiteKeySchema.extend({ body: vpnSiteSchema.describe("Parameters supplied to create or update VpnSite.") }).strict();
 const vpnSiteTagsSchema = vpnSiteKeySchema.extend({ body: tagsObjectSchema.describe("Parameters supplied to update VpnSite tags.") }).strict();
 
+/**
+ * Serialise tool output defensively: drop prototype-pollution keys, bound the
+ * payload length, and never emit a raw bearer token.
+ */
+export function safeJsonText(data: unknown): string {
+  if (typeof data === "string") {
+    return redactSecrets(data).slice(0, MAX_TOOL_TEXT);
+  }
+  let text: string;
+  try {
+    text = JSON.stringify(data ?? null, (key, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value)) ?? "null";
+  } catch {
+    text = "[unserialisable payload]";
+  }
+  return redactSecrets(text).slice(0, MAX_TOOL_TEXT);
+}
+
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: safeJsonText(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -988,7 +1043,7 @@ export function createMcpServer(client: VirtualWanClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${safeJsonText(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
