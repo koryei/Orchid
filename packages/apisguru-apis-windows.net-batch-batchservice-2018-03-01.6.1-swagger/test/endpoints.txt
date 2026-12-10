@@ -1,0 +1,86 @@
+# BatchService 2018-03-01.6.1 endpoint reference
+
+Generated from `specs/valid/apisguru-apis-windows.net-batch-batchservice-2018-03-01.6.1-swagger.json` (77 operations).
+Every row is implemented in both `src/client.ts` (`SDK_ENDPOINTS`) and `src/mcp.ts` (`MCP_TOOLS`).
+Format: `operationId | METHOD | path | path params | query params | header params | body`.
+A trailing `*` marks a required parameter.
+
+```
+Application_List | GET | /applications |  | maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Application_Get | GET | /applications/{applicationId} | applicationId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Certificate_List | GET | /certificates |  | $filter,$select,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Certificate_Add | POST | /certificates |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Certificate_Get | GET | /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint}) | thumbprintAlgorithm*,thumbprint* | $select,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Certificate_Delete | DELETE | /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint}) | thumbprintAlgorithm*,thumbprint* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Certificate_CancelDeletion | POST | /certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete | thumbprintAlgorithm*,thumbprint* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Job_List | GET | /jobs |  | $filter,$select,$expand,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Job_Add | POST | /jobs |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Job_Get | GET | /jobs/{jobId} | jobId* | $select,$expand,timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Job_Update | PUT | /jobs/{jobId} | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Job_Patch | PATCH | /jobs/{jobId} | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Job_Delete | DELETE | /jobs/{jobId} | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Task_AddCollection | POST | /jobs/{jobId}/addtaskcollection | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Job_Disable | POST | /jobs/{jobId}/disable | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Job_Enable | POST | /jobs/{jobId}/enable | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Job_ListPreparationAndReleaseTaskStatus | GET | /jobs/{jobId}/jobpreparationandreleasetaskstatus | jobId* | $filter,$select,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Job_GetTaskCounts | GET | /jobs/{jobId}/taskcounts | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Task_List | GET | /jobs/{jobId}/tasks | jobId* | $filter,$select,$expand,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Task_Add | POST | /jobs/{jobId}/tasks | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Task_Get | GET | /jobs/{jobId}/tasks/{taskId} | jobId*,taskId* | $select,$expand,timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Task_Update | PUT | /jobs/{jobId}/tasks/{taskId} | jobId*,taskId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Task_Delete | DELETE | /jobs/{jobId}/tasks/{taskId} | jobId*,taskId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+File_ListFromTask | GET | /jobs/{jobId}/tasks/{taskId}/files | jobId*,taskId* | $filter,recursive,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+File_GetFromTask | GET | /jobs/{jobId}/tasks/{taskId}/files/{filePath} | jobId*,taskId*,filePath* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,ocp-range,If-Modified-Since,If-Unmodified-Since |
+File_DeleteFromTask | DELETE | /jobs/{jobId}/tasks/{taskId}/files/{filePath} | jobId*,taskId*,filePath* | recursive,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+File_GetPropertiesFromTask | HEAD | /jobs/{jobId}/tasks/{taskId}/files/{filePath} | jobId*,taskId*,filePath* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Modified-Since,If-Unmodified-Since |
+Task_Reactivate | POST | /jobs/{jobId}/tasks/{taskId}/reactivate | jobId*,taskId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Task_ListSubtasks | GET | /jobs/{jobId}/tasks/{taskId}/subtasksinfo | jobId*,taskId* | $select,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Task_Terminate | POST | /jobs/{jobId}/tasks/{taskId}/terminate | jobId*,taskId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Job_Terminate | POST | /jobs/{jobId}/terminate | jobId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+JobSchedule_List | GET | /jobschedules |  | $filter,$select,$expand,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+JobSchedule_Add | POST | /jobschedules |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+JobSchedule_Get | GET | /jobschedules/{jobScheduleId} | jobScheduleId* | $select,$expand,timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+JobSchedule_Update | PUT | /jobschedules/{jobScheduleId} | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+JobSchedule_Patch | PATCH | /jobschedules/{jobScheduleId} | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+JobSchedule_Delete | DELETE | /jobschedules/{jobScheduleId} | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+JobSchedule_Exists | HEAD | /jobschedules/{jobScheduleId} | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+JobSchedule_Disable | POST | /jobschedules/{jobScheduleId}/disable | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+JobSchedule_Enable | POST | /jobschedules/{jobScheduleId}/enable | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Job_ListFromJobSchedule | GET | /jobschedules/{jobScheduleId}/jobs | jobScheduleId* | $filter,$select,$expand,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+JobSchedule_Terminate | POST | /jobschedules/{jobScheduleId}/terminate | jobScheduleId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Job_GetAllLifetimeStatistics | GET | /lifetimejobstats |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Pool_GetAllLifetimeStatistics | GET | /lifetimepoolstats |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Account_ListNodeAgentSkus | GET | /nodeagentskus |  | $filter,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Account_ListPoolNodeCounts | GET | /nodecounts |  | $filter,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Pool_List | GET | /pools |  | $filter,$select,$expand,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Pool_Add | POST | /pools |  | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Pool_Get | GET | /pools/{poolId} | poolId* | $select,$expand,timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Pool_Patch | PATCH | /pools/{poolId} | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Pool_Delete | DELETE | /pools/{poolId} | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Pool_Exists | HEAD | /pools/{poolId} | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Pool_DisableAutoScale | POST | /pools/{poolId}/disableautoscale | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Pool_EnableAutoScale | POST | /pools/{poolId}/enableautoscale | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Pool_EvaluateAutoScale | POST | /pools/{poolId}/evaluateautoscale | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_List | GET | /pools/{poolId}/nodes | poolId* | $filter,$select,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+ComputeNode_Get | GET | /pools/{poolId}/nodes/{nodeId} | poolId*,nodeId* | $select,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+ComputeNode_DisableScheduling | POST | /pools/{poolId}/nodes/{nodeId}/disablescheduling | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_EnableScheduling | POST | /pools/{poolId}/nodes/{nodeId}/enablescheduling | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+File_ListFromComputeNode | GET | /pools/{poolId}/nodes/{nodeId}/files | poolId*,nodeId* | $filter,recursive,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+File_GetFromComputeNode | GET | /pools/{poolId}/nodes/{nodeId}/files/{filePath} | poolId*,nodeId*,filePath* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,ocp-range,If-Modified-Since,If-Unmodified-Since |
+File_DeleteFromComputeNode | DELETE | /pools/{poolId}/nodes/{nodeId}/files/{filePath} | poolId*,nodeId*,filePath* | recursive,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+File_GetPropertiesFromComputeNode | HEAD | /pools/{poolId}/nodes/{nodeId}/files/{filePath} | poolId*,nodeId*,filePath* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Modified-Since,If-Unmodified-Since |
+ComputeNode_GetRemoteDesktop | GET | /pools/{poolId}/nodes/{nodeId}/rdp | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+ComputeNode_Reboot | POST | /pools/{poolId}/nodes/{nodeId}/reboot | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_Reimage | POST | /pools/{poolId}/nodes/{nodeId}/reimage | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_GetRemoteLoginSettings | GET | /pools/{poolId}/nodes/{nodeId}/remoteloginsettings | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+ComputeNode_UploadBatchServiceLogs | POST | /pools/{poolId}/nodes/{nodeId}/uploadbatchservicelogs | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_AddUser | POST | /pools/{poolId}/nodes/{nodeId}/users | poolId*,nodeId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_UpdateUser | PUT | /pools/{poolId}/nodes/{nodeId}/users/{userName} | poolId*,nodeId*,userName* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+ComputeNode_DeleteUser | DELETE | /pools/{poolId}/nodes/{nodeId}/users/{userName} | poolId*,nodeId*,userName* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+Pool_RemoveNodes | POST | /pools/{poolId}/removenodes | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Pool_Resize | POST | /pools/{poolId}/resize | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Pool_StopResize | POST | /pools/{poolId}/stopresize | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since |
+Pool_UpdateProperties | POST | /pools/{poolId}/updateproperties | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date | BODY
+Pool_UpgradeOS | POST | /pools/{poolId}/upgradeos | poolId* | timeout,api-version* | client-request-id,return-client-request-id,ocp-date,If-Match,If-None-Match,If-Modified-Since,If-Unmodified-Since | BODY
+Pool_ListUsageMetrics | GET | /poolusagemetrics |  | starttime,endtime,$filter,maxresults,timeout,api-version* | client-request-id,return-client-request-id,ocp-date |
+```
