@@ -5,6 +5,15 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  createSingleFlight,
+  redactTokens,
+  safePathSegment,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePayload,
+} from "./guards";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -606,6 +615,11 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /**
+   * Refresh hook used when a request answers 401. Concurrent 401s share a
+   * single refresh promise so the OAuth token endpoint is never raced.
+   */
+  refreshToken?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -619,7 +633,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactTokens(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -630,20 +644,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function seg(value: string): string {
-  if (value.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  return encodeURIComponent(value);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -674,13 +674,14 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class NetworkWatcherClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly apiVersion: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refresh: (() => Promise<string>) | null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -691,12 +692,26 @@ export class NetworkWatcherClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const refreshToken = options.refreshToken;
+    if (refreshToken === undefined) {
+      this.refresh = null;
+    } else {
+      const singleFlight = createSingleFlight(refreshToken);
+      this.refresh = async (): Promise<string> => {
+        const token = await singleFlight();
+        this.accessToken = token;
+        return token;
+      };
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    if (ABSOLUTE_URL.test(path) || path.startsWith("//")) {
+    if (ABSOLUTE_URL.test(path) || path.startsWith("//") || path.includes("\\")) {
       throw new Error("Absolute URL not allowed in path (SSRF blocked)");
+    }
+    if (/(?:^|\/)\.{1,2}(?:\/|$)|%2e|%2f|%5c/i.test(path)) {
+      throw new Error("Path traversal sequence not allowed in path");
     }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
@@ -722,7 +737,7 @@ export class NetworkWatcherClient {
   ): Promise<NetworkWatcherListResult> {
     return this.request<NetworkWatcherListResult>(
       "GET",
-      `/subscriptions/${seg(subscriptionId)}/providers/Microsoft.Network/networkWatchers`,
+      `/subscriptions/${safePathSegment(subscriptionId)}/providers/Microsoft.Network/networkWatchers`,
       {},
       undefined,
       options
@@ -737,7 +752,7 @@ export class NetworkWatcherClient {
   ): Promise<NetworkWatcherListResult> {
     return this.request<NetworkWatcherListResult>(
       "GET",
-      `/subscriptions/${seg(subscriptionId)}/resourceGroups/${seg(resourceGroupName)}/providers/Microsoft.Network/networkWatchers`,
+      `/subscriptions/${safePathSegment(subscriptionId)}/resourceGroups/${safePathSegment(resourceGroupName)}/providers/Microsoft.Network/networkWatchers`,
       {},
       undefined,
       options
@@ -887,7 +902,7 @@ export class NetworkWatcherClient {
   ): Promise<ConnectionMonitorResult> {
     return this.request<ConnectionMonitorResult>(
       "GET",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}`,
       {},
       undefined,
       options
@@ -905,7 +920,7 @@ export class NetworkWatcherClient {
   ): Promise<ConnectionMonitorResult> {
     return this.request<ConnectionMonitorResult>(
       "PUT",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}`,
       {},
       body,
       options
@@ -922,7 +937,7 @@ export class NetworkWatcherClient {
   ): Promise<void> {
     await this.request<undefined>(
       "DELETE",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}`,
       {},
       undefined,
       options
@@ -939,7 +954,7 @@ export class NetworkWatcherClient {
   ): Promise<ConnectionMonitorQueryResult> {
     return this.request<ConnectionMonitorQueryResult>(
       "POST",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}/query`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}/query`,
       {},
       undefined,
       options
@@ -956,7 +971,7 @@ export class NetworkWatcherClient {
   ): Promise<void> {
     await this.request<undefined>(
       "POST",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}/start`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}/start`,
       {},
       undefined,
       options
@@ -973,7 +988,7 @@ export class NetworkWatcherClient {
   ): Promise<void> {
     await this.request<undefined>(
       "POST",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${seg(connectionMonitorName)}/stop`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/connectionMonitors/${safePathSegment(connectionMonitorName)}/stop`,
       {},
       undefined,
       options
@@ -1057,7 +1072,7 @@ export class NetworkWatcherClient {
   ): Promise<PacketCaptureResult> {
     return this.request<PacketCaptureResult>(
       "GET",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${seg(packetCaptureName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${safePathSegment(packetCaptureName)}`,
       {},
       undefined,
       options
@@ -1075,7 +1090,7 @@ export class NetworkWatcherClient {
   ): Promise<PacketCaptureResult> {
     return this.request<PacketCaptureResult>(
       "PUT",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${seg(packetCaptureName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${safePathSegment(packetCaptureName)}`,
       {},
       body,
       options
@@ -1092,7 +1107,7 @@ export class NetworkWatcherClient {
   ): Promise<void> {
     await this.request<undefined>(
       "DELETE",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${seg(packetCaptureName)}`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${safePathSegment(packetCaptureName)}`,
       {},
       undefined,
       options
@@ -1109,7 +1124,7 @@ export class NetworkWatcherClient {
   ): Promise<PacketCaptureQueryStatusResult> {
     return this.request<PacketCaptureQueryStatusResult>(
       "POST",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${seg(packetCaptureName)}/queryStatus`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${safePathSegment(packetCaptureName)}/queryStatus`,
       {},
       undefined,
       options
@@ -1126,7 +1141,7 @@ export class NetworkWatcherClient {
   ): Promise<void> {
     await this.request<undefined>(
       "POST",
-      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${seg(packetCaptureName)}/stop`,
+      `${this.watcherPath(subscriptionId, resourceGroupName, networkWatcherName)}/packetCaptures/${safePathSegment(packetCaptureName)}/stop`,
       {},
       undefined,
       options
@@ -1219,7 +1234,7 @@ export class NetworkWatcherClient {
   }
 
   private watcherPath(subscriptionId: string, resourceGroupName: string, networkWatcherName: string): string {
-    return `/subscriptions/${seg(subscriptionId)}/resourceGroups/${seg(resourceGroupName)}/providers/Microsoft.Network/networkWatchers/${seg(networkWatcherName)}`;
+    return `/subscriptions/${safePathSegment(subscriptionId)}/resourceGroups/${safePathSegment(resourceGroupName)}/providers/Microsoft.Network/networkWatchers/${safePathSegment(networkWatcherName)}`;
   }
 
   private async request<T>(
@@ -1230,6 +1245,8 @@ export class NetworkWatcherClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
+    let refreshed = false;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1240,22 +1257,28 @@ export class NetworkWatcherClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.accessToken !== undefined) {
+        if (this.accessToken !== undefined && this.accessToken.length > 0) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
+        if (response.status === 401 && this.refresh !== null && !refreshed) {
+          refreshed = true;
+          await this.refresh();
+          attempt -= 1;
+          continue;
+        }
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
