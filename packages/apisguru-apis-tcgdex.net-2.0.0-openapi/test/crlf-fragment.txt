@@ -1,0 +1,9 @@
+  test("rejects unsupported protocols and CRLF header injection", async () => {
+    const client = new OrchidClient({ baseUrl: "ftp://example.test" });
+    expect(() => client.buildUrl("/cards")).toThrow("Unsupported protocol");
+    const injected = new OrchidClient({
+      fetch: mockFetch(() => json([])).fetch,
+      headers: { "X-Trace": "ok\r\nInjected: 1" },
+    });
+    await expect(injected.listCards()).rejects.toThrow("Invalid CRLF sequence in header value");
+  });
