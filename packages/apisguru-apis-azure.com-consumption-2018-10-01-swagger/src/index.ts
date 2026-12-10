@@ -38,3 +38,44 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HardenedClient,
+  createHardenedClient,
+  createHardenedMcpServer,
+  guardTool,
+  inspectToolInput,
+  redactError,
+  redactResult,
+  sanitizePathParams,
+  sanitizeQuery,
+} from "./hardened";
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_NODES,
+  MAX_JSON_DEPTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_TEXT_LENGTH,
+  assertNoDotSegments,
+  assertSafePathParam,
+  assertSameOrigin,
+  decodeRepeatedly,
+  findForbiddenKey,
+  hasControlChars,
+  isForbiddenKey,
+  measureJson,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizePathParam,
+  type JsonShape,
+} from "./security";
+
+export {
+  TokenManager,
+  createTokenManager,
+  type TokenManagerOptions,
+  type TokenRefresher,
+} from "./oauth";

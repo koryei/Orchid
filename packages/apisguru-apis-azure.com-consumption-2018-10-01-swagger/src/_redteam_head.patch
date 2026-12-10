@@ -1,0 +1,10 @@
+Red-team round 1 note.
+
+Hardening lives in src/security.ts (pure guards), src/hardened.ts (HardenedClient,
+hardened MCP server, input inspection) and src/oauth.ts (TokenManager single-flight
+refresh). Regression coverage is test/redteam.test.ts.
+
+Vectors covered: SSRF/origin override, path traversal (raw, %2e%2e, encoded and
+double-encoded slashes), prototype pollution, CRLF/header injection, ReDoS and
+oversized/deep payload denial of service, credential leakage in errors, and
+concurrent OAuth refresh races.
