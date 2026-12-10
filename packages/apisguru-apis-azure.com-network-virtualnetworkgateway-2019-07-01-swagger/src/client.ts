@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-network-virtualnetworkgateway-2019-07-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every value that reaches a URL, a header or a request body is validated and
+ * bounded so hostile input cannot escalate into SSRF, path traversal, header
+ * injection, prototype pollution, resource exhaustion or credential leakage.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -368,6 +371,11 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /**
+   * Bearer token provider invoked before every attempt. Concurrent callers share
+   * a single in-flight refresh (mutex) and the token is never echoed in errors.
+   */
+  getAccessToken?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -400,7 +408,15 @@ export interface LocalNetworkGatewayParams extends ResourceGroupParams {
   localNetworkGatewayName: string;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/** Raised for hostile input (SSRF, traversal, CRLF, pollution, oversize) and bad configuration. */
+export class UnsafeInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeInputError";
+  }
+}
+
+/** Error thrown for non-2xx responses or malformed payloads. Never carries credentials. */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -416,23 +432,104 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+const MAX_SEGMENT_LENGTH = 256;
+const MAX_PAYLOAD_BYTES = 1_048_576;
+const MAX_QUERY_KEYS = 32;
+const MAX_QUERY_VALUE_LENGTH = 512;
+const MAX_RESPONSE_BYTES = 8_388_608;
+const POLLUTED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const TRAVERSAL_MARKERS = ["..", "%2e", "%2f", "%5c", "\\"];
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const SECRET_PATTERN = /(bearer\s+[\w.~+/=-]+|(?:authorizationKey|sharedKey|radiusServerSecret|sasUrl|value|token|secret|password|access_token|sig)["']?\s*[:=]\s*["']?[^"',}&\s]{3,})/gi;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f\u2028\u2029]/;
+
+function fail(message: string): never {
+  throw new UnsafeInputError(message);
+}
+
+function assertNoControlChars(value: string, what: string): void {
+  if (CONTROL_CHARS.test(value)) {
+    fail(`Invalid control characters in ${what}`);
+  }
+}
+
+function hasTraversalMarker(value: string): boolean {
+  const lower = value.toLowerCase();
+  return TRAVERSAL_MARKERS.some((marker) => lower.includes(marker));
+}
+
+/**
+ * Encode one URL path segment. Traversal markers (`../`, `%2e%2e`, `%2f`, `%5c`,
+ * backslashes) and control characters are rejected before encoding, and the
+ * encoded result is re-checked for dot segments, so a segment can never escape
+ * the endpoint template.
+ */
+export function encodeSegment(value: string | number | boolean, what = "path parameter"): string {
+  const raw = String(value);
+  if (raw.length === 0) fail(`Empty path parameter: ${what}`);
+  if (raw.length > MAX_SEGMENT_LENGTH) fail(`Oversized path parameter: ${what}`);
+  assertNoControlChars(raw, what);
+  if (hasTraversalMarker(raw)) fail(`Unsafe path parameter: ${what}`);
+  const encoded = encodeURIComponent(raw);
+  if (encoded.includes("..")) fail(`Unsafe path parameter: ${what}`);
+  return encoded;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    fail("Invalid header name");
+  }
+  const lower = name.toLowerCase();
+  if (lower === "host" || lower === "content-length" || lower === "connection" || lower === "transfer-encoding") {
+    fail(`Forbidden header: ${name}`);
+  }
+  return name;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+  assertNoControlChars(value, "header value");
+  if (value.length > 4096) fail("Oversized header value");
   return value;
 }
 
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
+function assertSafeQueryKey(key: string): void {
+  if (POLLUTED_KEYS.has(key)) fail("Unsafe query key");
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(key)) fail("Invalid query key");
+}
+
+function assertSafeQueryValue(value: string): void {
+  assertNoControlChars(value, "query value");
+  if (value.length > MAX_QUERY_VALUE_LENGTH) fail("Oversized query value");
+}
+
+function assertNoPollution(value: unknown, depth = 0): void {
+  if (depth > 32) fail("Deeply nested payload rejected");
+  if (value === null || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) assertNoPollution(item, depth + 1);
+    return;
   }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (POLLUTED_KEYS.has(key)) fail("Prototype pollution attempt rejected");
+    assertNoPollution(record[key], depth + 1);
   }
-  return encodeURIComponent(raw);
+}
+
+/** Redact credentials so they can never leak through error messages or logs. */
+export function redactSecrets(text: string): string {
+  return text.replace(SECRET_PATTERN, (_match, group: string) => {
+    if (/^bearer\s/i.test(group)) {
+      return "Bearer [REDACTED]";
+    }
+    const separator = group.search(/[:=]/);
+    if (separator <= 0) {
+      return "[REDACTED]";
+    }
+    const key = group.slice(0, separator).replace(/["']$/, "");
+    return `${key}=[REDACTED]`;
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -452,7 +549,7 @@ function parseBody(text: string, ok: boolean, responseType: "json" | "text"): un
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
     }
     return text;
   }
@@ -474,32 +571,71 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private tokenRefresh: Promise<string> | null = null;
+  private cachedToken: string | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = OrchidClient.normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.apiVersion = encodeSegment(options.apiVersion ?? DEFAULT_API_VERSION, "api version");
     this.subscriptionId = options.subscriptionId;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers[sanitizeHeaderName(name)] = sanitizeHeaderValue(String(value));
+    }
+    this.headers = headers;
+    this.timeoutMs = Math.min(Math.max(options.timeoutMs ?? 15_000, 1), 600_000);
+    this.maxRetries = Math.min(Math.max(options.maxRetries ?? 2, 0), 10);
+    this.baseDelayMs = Math.min(Math.max(options.baseDelayMs ?? 50, 0), 10_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.getAccessToken;
+  }
+
+  /** Reject credentials, fragments and non-HTTP(S) schemes in the configured origin. */
+  static normalizeBaseUrl(raw: string): string {
+    assertNoControlChars(raw, "base URL");
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      throw new UnsafeInputError("Invalid base URL");
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      fail("Unsupported protocol");
+    }
+    if (parsed.username || parsed.password) fail("Credentials in base URL are not allowed");
+    if (parsed.hash) fail("Fragment in base URL is not allowed");
+    if (parsed.search) fail("Query string in base URL is not allowed");
+    const trimmed = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+    return trimmed.length > 0 ? trimmed : parsed.origin;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
+    if (path.length === 0 || path.length > 4096) fail("Invalid path");
+    assertNoControlChars(path, "path");
+    if (hasTraversalMarker(path)) fail("Unsafe path");
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = new URL(this.baseUrl);
+    const url = new URL(relative, `${base.origin}/`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      fail("Unsupported protocol");
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== base.origin) {
+      fail("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    const prefix = base.pathname === "/" ? "" : base.pathname;
+    if (prefix && !url.pathname.startsWith(prefix)) {
+      fail("URL escaped the configured base path (SSRF blocked)");
+    }
+    const entries = Object.entries(query ?? {});
+    if (entries.length > MAX_QUERY_KEYS) fail("Too many query parameters");
+    for (const [key, value] of entries) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        assertSafeQueryKey(key);
+        const text = String(value);
+        assertSafeQueryValue(text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -510,25 +646,64 @@ export class OrchidClient {
     if (!resolved) {
       throw new Error("Missing required path parameter: subscriptionId");
     }
-    return encodeSegment(resolved);
+    return encodeSegment(resolved, "subscriptionId");
   }
 
   private scope(params: ResourceGroupParams): string {
     const sub = this.subscriptionOf(params.subscriptionId);
-    const rg = encodeSegment(params.resourceGroupName);
+    const rg = encodeSegment(params.resourceGroupName, "resourceGroupName");
     return `/subscriptions/${sub}/resourceGroups/${rg}/providers/Microsoft.Network`;
   }
 
   private connectionPath(params: ConnectionParams): string {
-    return `${this.scope(params)}/connections/${encodeSegment(params.virtualNetworkGatewayConnectionName)}`;
+    const name = encodeSegment(params.virtualNetworkGatewayConnectionName, "virtualNetworkGatewayConnectionName");
+    return `${this.scope(params)}/connections/${name}`;
   }
 
   private localGatewayPath(params: LocalNetworkGatewayParams): string {
-    return `${this.scope(params)}/localNetworkGateways/${encodeSegment(params.localNetworkGatewayName)}`;
+    const name = encodeSegment(params.localNetworkGatewayName, "localNetworkGatewayName");
+    return `${this.scope(params)}/localNetworkGateways/${name}`;
   }
 
   private gatewayPath(params: VirtualNetworkGatewayParams): string {
-    return `${this.scope(params)}/virtualNetworkGateways/${encodeSegment(params.virtualNetworkGatewayName)}`;
+    const name = encodeSegment(params.virtualNetworkGatewayName, "virtualNetworkGatewayName");
+    return `${this.scope(params)}/virtualNetworkGateways/${name}`;
+  }
+
+  /**
+   * Resolve an access token with a single-flight mutex: concurrent callers share
+   * one refresh so a racing rotation can neither duplicate requests nor leak a
+   * stale token into a later attempt.
+   */
+  private async accessToken(): Promise<string | null> {
+    const provider = this.tokenProvider;
+    if (!provider) return null;
+    if (this.cachedToken) return this.cachedToken;
+    if (!this.tokenRefresh) {
+      const pending = Promise.resolve()
+        .then(() => provider())
+        .then(
+          (token) => {
+            if (typeof token !== "string" || token.length === 0) fail("Empty access token");
+            assertNoControlChars(token, "access token");
+            this.cachedToken = token;
+            this.tokenRefresh = null;
+            return token;
+          },
+          (error: unknown) => {
+            this.tokenRefresh = null;
+            throw error;
+          }
+        );
+      this.tokenRefresh = pending;
+    }
+    return this.tokenRefresh;
+  }
+
+  /** Drop the cached token (used after an authentication failure). */
+  invalidateAccessToken(): void {
+    this.cachedToken = null;
+    this.tokenRefresh = null;
   }
 
   /** `GET /connections` — list every connection in a resource group. */
@@ -617,7 +792,8 @@ export class OrchidClient {
     body: VpnDeviceScriptParameters,
     options: RequestOptions = {}
   ): Promise<string> {
-    return this.request("POST", `${this.connectionPath(params)}/vpndeviceconfigurationscript`, {}, body, options, "text");
+    const path = `${this.connectionPath(params)}/vpndeviceconfigurationscript`;
+    return this.request("POST", path, {}, body, options, "text");
   }
 
   /** `GET /localNetworkGateways` — list local network gateways in a resource group. */
@@ -712,7 +888,8 @@ export class OrchidClient {
     body: VpnClientParameters,
     options: RequestOptions = {}
   ): Promise<string> {
-    return this.request("POST", `${this.gatewayPath(params)}/generatevpnclientpackage`, {}, body, options, "text");
+    const path = `${this.gatewayPath(params)}/generatevpnclientpackage`;
+    return this.request("POST", path, {}, body, options, "text");
   }
 
   /** `POST /virtualNetworkGateways/{name}/generatevpnprofile` — generate a VPN profile. */
@@ -721,7 +898,8 @@ export class OrchidClient {
     body: VpnClientParameters,
     options: RequestOptions = {}
   ): Promise<string> {
-    return this.request("POST", `${this.gatewayPath(params)}/generatevpnprofile`, {}, body, options, "text");
+    const path = `${this.gatewayPath(params)}/generatevpnprofile`;
+    return this.request("POST", path, {}, body, options, "text");
   }
 
   /** `POST /virtualNetworkGateways/{name}/getAdvertisedRoutes` — routes advertised to a peer. */
@@ -771,7 +949,8 @@ export class OrchidClient {
     params: VirtualNetworkGatewayParams,
     options: RequestOptions = {}
   ): Promise<string> {
-    return this.request("POST", `${this.gatewayPath(params)}/getvpnprofilepackageurl`, {}, undefined, options, "text");
+    const path = `${this.gatewayPath(params)}/getvpnprofilepackageurl`;
+    return this.request("POST", path, {}, undefined, options, "text");
   }
 
   /** `POST /virtualNetworkGateways/{name}/reset` — reset the primary gateway instance. */
@@ -785,7 +964,8 @@ export class OrchidClient {
 
   /** `POST /virtualNetworkGateways/{name}/resetvpnclientsharedkey` — reset the VPN client shared key. */
   async resetVpnClientSharedKey(params: VirtualNetworkGatewayParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${this.gatewayPath(params)}/resetvpnclientsharedkey`, {}, undefined, options);
+    const path = `${this.gatewayPath(params)}/resetvpnclientsharedkey`;
+    await this.request<unknown>("POST", path, {}, undefined, options);
   }
 
   /** `POST /virtualNetworkGateways/{name}/setvpnclientipsecparameters` — set the P2S IPSec parameters. */
@@ -820,6 +1000,33 @@ export class OrchidClient {
     return this.request("POST", `${this.gatewayPath(params)}/supportedvpndevices`, {}, undefined, options, "text");
   }
 
+  /** Serialize a request body after rejecting pollution, oversize and cycles. */
+  private serializeBody(body: unknown): string {
+    assertNoPollution(body);
+    let payload: string;
+    try {
+      payload = JSON.stringify(body);
+    } catch {
+      fail("Request body is not serializable");
+    }
+    if (new TextEncoder().encode(payload).length > MAX_PAYLOAD_BYTES) {
+      fail("Request body exceeds the maximum payload size");
+    }
+    return payload;
+  }
+
+  private async readText(response: Response): Promise<string> {
+    const declared = Number(response.headers.get("Content-Length") ?? "0");
+    if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+      throw new ApiError("Response body exceeds the maximum size", response.status, undefined);
+    }
+    const text = await response.text();
+    if (text.length > MAX_RESPONSE_BYTES) {
+      throw new ApiError("Response body exceeds the maximum size", response.status, undefined);
+    }
+    return text;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -828,7 +1035,10 @@ export class OrchidClient {
     options: RequestOptions,
     responseType: "json" | "text" = "json"
   ): Promise<T> {
+    const verb = method.toUpperCase();
+    if (!ALLOWED_METHODS.has(verb)) fail("Unsupported HTTP method");
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : this.serializeBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -839,29 +1049,34 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        let payload: string | undefined;
-        if (body !== undefined) {
+        const token = await this.accessToken();
+        if (token !== null) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        }
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
+        const response = await this.fetchFn(url, { method: verb, headers, body: payload, signal: controller.signal });
+        const text = await this.readText(response);
         const parsed = parseBody(text, response.ok, responseType);
 
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401) {
+          this.invalidateAccessToken();
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${verb} ${path}`), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof UnsafeInputError) {
           throw error;
         }
         lastError = error;
@@ -869,7 +1084,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error ? new Error(redactSecrets(error.message)) : error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -877,9 +1092,9 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${verb} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
