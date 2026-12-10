@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  ExpressRouteGatewayClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type EndpointSpec,
+  type ExpressRouteCircuitPeeringId,
+  type ExpressRouteConnection,
+  type ExpressRouteConnectionList,
+  type ExpressRouteConnectionProperties,
+  type ExpressRouteGateway,
+  type ExpressRouteGatewayList,
+  type ExpressRouteGatewayProperties,
+  type ExpressRouteGatewayPropertiesAutoScaleConfiguration,
+  type FetchLike,
+  type PathValue,
+  type ProvisioningState,
+  type QueryValue,
+  type RequestOptions,
+  type VirtualHubId,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
