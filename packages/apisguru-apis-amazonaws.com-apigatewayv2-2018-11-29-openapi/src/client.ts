@@ -28,10 +28,10 @@ export interface RequestOptions {
 }
 
 /** Pagination parameters shared by every collection operation. */
-export interface PageQuery {
+export type PageQuery = {
   maxResults?: string;
   nextToken?: string;
-}
+};
 
 /** Paginated collection envelope returned by list operations. */
 export interface CollectionResponse<T = JsonObject> extends JsonObject {
@@ -171,18 +171,18 @@ export interface TagResourceRequest extends JsonObject {
 }
 
 /** Query parameters of ExportApi. */
-export interface ExportApiQuery {
+export type ExportApiQuery = {
   outputType: string;
   exportVersion?: string;
   includeExtensions?: boolean;
   stageName?: string;
-}
+};
 
 /** Query parameters of ImportApi and ReimportApi. */
-export interface ImportApiQuery {
+export type ImportApiQuery = {
   basepath?: string;
   failOnWarnings?: boolean;
-}
+};
 
 /** Request body of UpdateApi. */
 export type UpdateApiRequest = JsonObject;
@@ -209,7 +209,11 @@ export type UpdateVpcLinkRequest = JsonObject;
 /** Request body of CreateDeployment. */
 export type CreateDeploymentRequest = JsonObject;
 
-/** Every (method, path) pair exposed by this SDK, in OpenAPI order. */
+/**
+ * Every (method, path) pair exposed by this SDK, in OpenAPI order. This table
+ * is the single source of truth: endpoint methods look their route up here by
+ * operation id, so no path or verb is ever duplicated in the bundle.
+ */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "POST", path: "/v2/apis", operationId: "CreateApi" },
   { method: "GET", path: "/v2/apis", operationId: "GetApis" },
@@ -224,170 +228,62 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/v2/domainnames", operationId: "GetDomainNames" },
   { method: "POST", path: "/v2/apis/{apiId}/integrations", operationId: "CreateIntegration" },
   { method: "GET", path: "/v2/apis/{apiId}/integrations", operationId: "GetIntegrations" },
-  {
-    method: "POST",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses",
-    operationId: "CreateIntegrationResponse",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses",
-    operationId: "GetIntegrationResponses",
-  },
+  { method: "POST", path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses", operationId: "CreateIntegrationResponse" },
+  { method: "GET", path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses", operationId: "GetIntegrationResponses" },
   { method: "POST", path: "/v2/apis/{apiId}/models", operationId: "CreateModel" },
   { method: "GET", path: "/v2/apis/{apiId}/models", operationId: "GetModels" },
   { method: "POST", path: "/v2/apis/{apiId}/routes", operationId: "CreateRoute" },
   { method: "GET", path: "/v2/apis/{apiId}/routes", operationId: "GetRoutes" },
-  {
-    method: "POST",
-    path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses",
-    operationId: "CreateRouteResponse",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses",
-    operationId: "GetRouteResponses",
-  },
+  { method: "POST", path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses", operationId: "CreateRouteResponse" },
+  { method: "GET", path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses", operationId: "GetRouteResponses" },
   { method: "POST", path: "/v2/apis/{apiId}/stages", operationId: "CreateStage" },
   { method: "GET", path: "/v2/apis/{apiId}/stages", operationId: "GetStages" },
   { method: "POST", path: "/v2/vpclinks", operationId: "CreateVpcLink" },
   { method: "GET", path: "/v2/vpclinks", operationId: "GetVpcLinks" },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/stages/{stageName}/accesslogsettings",
-    operationId: "DeleteAccessLogSettings",
-  },
+  { method: "DELETE", path: "/v2/apis/{apiId}/stages/{stageName}/accesslogsettings", operationId: "DeleteAccessLogSettings" },
   { method: "DELETE", path: "/v2/apis/{apiId}", operationId: "DeleteApi" },
   { method: "GET", path: "/v2/apis/{apiId}", operationId: "GetApi" },
   { method: "PUT", path: "/v2/apis/{apiId}", operationId: "ReimportApi" },
   { method: "PATCH", path: "/v2/apis/{apiId}", operationId: "UpdateApi" },
-  {
-    method: "DELETE",
-    path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-    operationId: "DeleteApiMapping",
-  },
-  {
-    method: "GET",
-    path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-    operationId: "GetApiMapping",
-  },
-  {
-    method: "PATCH",
-    path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-    operationId: "UpdateApiMapping",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/authorizers/{authorizerId}",
-    operationId: "DeleteAuthorizer",
-  },
+  { method: "DELETE", path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}", operationId: "DeleteApiMapping" },
+  { method: "GET", path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}", operationId: "GetApiMapping" },
+  { method: "PATCH", path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}", operationId: "UpdateApiMapping" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/authorizers/{authorizerId}", operationId: "DeleteAuthorizer" },
   { method: "GET", path: "/v2/apis/{apiId}/authorizers/{authorizerId}", operationId: "GetAuthorizer" },
-  {
-    method: "PATCH",
-    path: "/v2/apis/{apiId}/authorizers/{authorizerId}",
-    operationId: "UpdateAuthorizer",
-  },
+  { method: "PATCH", path: "/v2/apis/{apiId}/authorizers/{authorizerId}", operationId: "UpdateAuthorizer" },
   { method: "DELETE", path: "/v2/apis/{apiId}/cors", operationId: "DeleteCorsConfiguration" },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/deployments/{deploymentId}",
-    operationId: "DeleteDeployment",
-  },
+  { method: "DELETE", path: "/v2/apis/{apiId}/deployments/{deploymentId}", operationId: "DeleteDeployment" },
   { method: "GET", path: "/v2/apis/{apiId}/deployments/{deploymentId}", operationId: "GetDeployment" },
-  {
-    method: "PATCH",
-    path: "/v2/apis/{apiId}/deployments/{deploymentId}",
-    operationId: "UpdateDeployment",
-  },
+  { method: "PATCH", path: "/v2/apis/{apiId}/deployments/{deploymentId}", operationId: "UpdateDeployment" },
   { method: "DELETE", path: "/v2/domainnames/{domainName}", operationId: "DeleteDomainName" },
   { method: "GET", path: "/v2/domainnames/{domainName}", operationId: "GetDomainName" },
   { method: "PATCH", path: "/v2/domainnames/{domainName}", operationId: "UpdateDomainName" },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}",
-    operationId: "DeleteIntegration",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}",
-    operationId: "GetIntegration",
-  },
-  {
-    method: "PATCH",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}",
-    operationId: "UpdateIntegration",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-    operationId: "DeleteIntegrationResponse",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-    operationId: "GetIntegrationResponse",
-  },
-  {
-    method: "PATCH",
-    path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-    operationId: "UpdateIntegrationResponse",
-  },
+  { method: "DELETE", path: "/v2/apis/{apiId}/integrations/{integrationId}", operationId: "DeleteIntegration" },
+  { method: "GET", path: "/v2/apis/{apiId}/integrations/{integrationId}", operationId: "GetIntegration" },
+  { method: "PATCH", path: "/v2/apis/{apiId}/integrations/{integrationId}", operationId: "UpdateIntegration" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}", operationId: "DeleteIntegrationResponse" },
+  { method: "GET", path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}", operationId: "GetIntegrationResponse" },
+  { method: "PATCH", path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}", operationId: "UpdateIntegrationResponse" },
   { method: "DELETE", path: "/v2/apis/{apiId}/models/{modelId}", operationId: "DeleteModel" },
   { method: "GET", path: "/v2/apis/{apiId}/models/{modelId}", operationId: "GetModel" },
   { method: "PATCH", path: "/v2/apis/{apiId}/models/{modelId}", operationId: "UpdateModel" },
   { method: "DELETE", path: "/v2/apis/{apiId}/routes/{routeId}", operationId: "DeleteRoute" },
   { method: "GET", path: "/v2/apis/{apiId}/routes/{routeId}", operationId: "GetRoute" },
   { method: "PATCH", path: "/v2/apis/{apiId}/routes/{routeId}", operationId: "UpdateRoute" },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/routes/{routeId}/requestparameters/{requestParameterKey}",
-    operationId: "DeleteRouteRequestParameter",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-    operationId: "DeleteRouteResponse",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-    operationId: "GetRouteResponse",
-  },
-  {
-    method: "PATCH",
-    path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-    operationId: "UpdateRouteResponse",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/stages/{stageName}/routesettings/{routeKey}",
-    operationId: "DeleteRouteSettings",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/stages/{stageName}",
-    operationId: "DeleteStage",
-  },
+  { method: "DELETE", path: "/v2/apis/{apiId}/routes/{routeId}/requestparameters/{requestParameterKey}", operationId: "DeleteRouteRequestParameter" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}", operationId: "DeleteRouteResponse" },
+  { method: "GET", path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}", operationId: "GetRouteResponse" },
+  { method: "PATCH", path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}", operationId: "UpdateRouteResponse" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/stages/{stageName}/routesettings/{routeKey}", operationId: "DeleteRouteSettings" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/stages/{stageName}", operationId: "DeleteStage" },
   { method: "GET", path: "/v2/apis/{apiId}/stages/{stageName}", operationId: "GetStage" },
   { method: "PATCH", path: "/v2/apis/{apiId}/stages/{stageName}", operationId: "UpdateStage" },
   { method: "DELETE", path: "/v2/vpclinks/{vpcLinkId}", operationId: "DeleteVpcLink" },
   { method: "GET", path: "/v2/vpclinks/{vpcLinkId}", operationId: "GetVpcLink" },
   { method: "PATCH", path: "/v2/vpclinks/{vpcLinkId}", operationId: "UpdateVpcLink" },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/exports/{specification}#outputType",
-    operationId: "ExportApi",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/apis/{apiId}/stages/{stageName}/cache/authorizers",
-    operationId: "ResetAuthorizersCache",
-  },
-  {
-    method: "GET",
-    path: "/v2/apis/{apiId}/models/{modelId}/template",
-    operationId: "GetModelTemplate",
-  },
+  { method: "GET", path: "/v2/apis/{apiId}/exports/{specification}#outputType", operationId: "ExportApi" },
+  { method: "DELETE", path: "/v2/apis/{apiId}/stages/{stageName}/cache/authorizers", operationId: "ResetAuthorizersCache" },
+  { method: "GET", path: "/v2/apis/{apiId}/models/{modelId}/template", operationId: "GetModelTemplate" },
   { method: "GET", path: "/v2/tags/{resource-arn}", operationId: "GetTags" },
   { method: "POST", path: "/v2/tags/{resource-arn}", operationId: "TagResource" },
   { method: "DELETE", path: "/v2/tags/{resource-arn}#tagKeys", operationId: "UntagResource" },
@@ -395,15 +291,18 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
-interface Operation {
-  operationId: string;
-  method: string;
-  path: string;
+/** Operation id to route lookup, derived once from {@link SDK_ENDPOINTS}. */
+const ROUTES: Record<string, EndpointSpec> = {};
+for (const endpoint of SDK_ENDPOINTS) {
+  ROUTES[endpoint.operationId] = endpoint;
+}
+
+/** Per-call arguments accepted by {@link ApiGatewayV2Client.call}. */
+interface CallArgs {
   pathParams?: Record<string, string | number | boolean | undefined>;
   query?: Record<string, QueryValue>;
   body?: unknown;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
+  options?: RequestOptions;
 }
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -470,13 +369,22 @@ export class ApiGatewayV2Client {
     return resolveSameOrigin(this.baseUrl, template);
   }
 
-  private async request<T>(op: Operation): Promise<T> {
-    const hashAt = op.path.indexOf("#");
-    const template = hashAt < 0 ? op.path : op.path.slice(0, hashAt);
-    const withParams = fillPath(template, op.pathParams ?? {});
-    const url = resolveSameOrigin(this.baseUrl, appendQuery(withParams, op.query ?? {}));
-    const external = op.signal ?? this.signal;
-    const payload = op.body === undefined ? undefined : JSON.stringify(op.body);
+  private call<T>(operationId: string, args: CallArgs = {}): Promise<T> {
+    const endpoint = ROUTES[operationId];
+    if (endpoint === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    return this.request<T>(endpoint, args);
+  }
+
+  private async request<T>(endpoint: EndpointSpec, args: CallArgs): Promise<T> {
+    const hashAt = endpoint.path.indexOf("#");
+    const template = hashAt < 0 ? endpoint.path : endpoint.path.slice(0, hashAt);
+    const withParams = fillPath(template, args.pathParams ?? {});
+    const url = resolveSameOrigin(this.baseUrl, appendQuery(withParams, args.query ?? {}));
+    const external = args.options?.signal ?? this.signal;
+    const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
+    const extraHeaders = args.options?.headers ?? {};
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -489,11 +397,11 @@ export class ApiGatewayV2Client {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(op.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method: op.method,
+          method: endpoint.method,
           headers,
           body: payload,
           signal: controller.signal,
@@ -508,7 +416,7 @@ export class ApiGatewayV2Client {
           continue;
         }
         throw new ApiGatewayV2Error(
-          `HTTP ${response.status} for ${op.operationId}`,
+          `HTTP ${response.status} for ${endpoint.operationId}`,
           response.status,
           parsed
         );
@@ -531,1081 +439,362 @@ export class ApiGatewayV2Client {
 
   /** Creates an Api resource (CreateApi). */
   createApi(body: CreateApiRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateApi",
-      method: "POST",
-      path: "/v2/apis",
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateApi", { body, options });
   }
 
   /** Gets a collection of Api resources (GetApis). */
   getApis(query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetApis",
-      method: "GET",
-      path: "/v2/apis",
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetApis", { query, options });
   }
 
   /** Imports an API (ImportApi). */
-  importApi(
-    body: ImportApiRequest,
-    query: ImportApiQuery = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "ImportApi",
-      method: "PUT",
-      path: "/v2/apis",
-      query: { basepath: query.basepath, failOnWarnings: query.failOnWarnings },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  importApi(body: ImportApiRequest, query: ImportApiQuery = {}, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("ImportApi", { body, query, options });
   }
 
   /** Creates an API mapping (CreateApiMapping). */
-  createApiMapping(
-    domainName: string,
-    body: CreateApiMappingRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateApiMapping",
-      method: "POST",
-      path: "/v2/domainnames/{domainName}/apimappings",
-      pathParams: { domainName },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createApiMapping(domainName: string, body: CreateApiMappingRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateApiMapping", { pathParams: { domainName }, body, options });
   }
 
   /** Gets API mappings (GetApiMappings). */
-  getApiMappings(
-    domainName: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetApiMappings",
-      method: "GET",
-      path: "/v2/domainnames/{domainName}/apimappings",
-      pathParams: { domainName },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getApiMappings(domainName: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetApiMappings", { pathParams: { domainName }, query, options });
   }
 
   /** Creates an Authorizer for an API (CreateAuthorizer). */
-  createAuthorizer(
-    apiId: string,
-    body: CreateAuthorizerRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateAuthorizer",
-      method: "POST",
-      path: "/v2/apis/{apiId}/authorizers",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createAuthorizer(apiId: string, body: CreateAuthorizerRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateAuthorizer", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Authorizers for an API (GetAuthorizers). */
-  getAuthorizers(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetAuthorizers",
-      method: "GET",
-      path: "/v2/apis/{apiId}/authorizers",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getAuthorizers(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetAuthorizers", { pathParams: { apiId }, query, options });
   }
 
   /** Creates a Deployment for an API (CreateDeployment). */
-  createDeployment(
-    apiId: string,
-    body: CreateDeploymentRequest = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateDeployment",
-      method: "POST",
-      path: "/v2/apis/{apiId}/deployments",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createDeployment(apiId: string, body: CreateDeploymentRequest = {}, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateDeployment", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Deployments for an API (GetDeployments). */
-  getDeployments(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetDeployments",
-      method: "GET",
-      path: "/v2/apis/{apiId}/deployments",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getDeployments(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetDeployments", { pathParams: { apiId }, query, options });
   }
 
   /** Creates a domain name (CreateDomainName). */
   createDomainName(body: CreateDomainNameRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateDomainName",
-      method: "POST",
-      path: "/v2/domainnames",
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateDomainName", { body, options });
   }
 
   /** Gets the domain names for an AWS account (GetDomainNames). */
   getDomainNames(query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetDomainNames",
-      method: "GET",
-      path: "/v2/domainnames",
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetDomainNames", { query, options });
   }
 
   /** Creates an Integration (CreateIntegration). */
-  createIntegration(
-    apiId: string,
-    body: CreateIntegrationRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateIntegration",
-      method: "POST",
-      path: "/v2/apis/{apiId}/integrations",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createIntegration(apiId: string, body: CreateIntegrationRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateIntegration", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Integrations for an API (GetIntegrations). */
-  getIntegrations(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetIntegrations",
-      method: "GET",
-      path: "/v2/apis/{apiId}/integrations",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getIntegrations(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetIntegrations", { pathParams: { apiId }, query, options });
   }
 
   /** Creates an IntegrationResponses (CreateIntegrationResponse). */
-  createIntegrationResponse(
-    apiId: string,
-    integrationId: string,
-    body: CreateIntegrationResponseRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateIntegrationResponse",
-      method: "POST",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses",
-      pathParams: { apiId, integrationId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createIntegrationResponse(apiId: string, integrationId: string, body: CreateIntegrationResponseRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateIntegrationResponse", { pathParams: { apiId, integrationId }, body, options });
   }
 
   /** Gets the IntegrationResponses for an Integration (GetIntegrationResponses). */
-  getIntegrationResponses(
-    apiId: string,
-    integrationId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetIntegrationResponses",
-      method: "GET",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses",
-      pathParams: { apiId, integrationId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getIntegrationResponses(apiId: string, integrationId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetIntegrationResponses", { pathParams: { apiId, integrationId }, query, options });
   }
 
   /** Creates a Model for an API (CreateModel). */
   createModel(apiId: string, body: CreateModelRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateModel",
-      method: "POST",
-      path: "/v2/apis/{apiId}/models",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateModel", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Models for an API (GetModels). */
-  getModels(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetModels",
-      method: "GET",
-      path: "/v2/apis/{apiId}/models",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getModels(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetModels", { pathParams: { apiId }, query, options });
   }
 
   /** Creates a Route for an API (CreateRoute). */
   createRoute(apiId: string, body: CreateRouteRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateRoute",
-      method: "POST",
-      path: "/v2/apis/{apiId}/routes",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateRoute", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Routes for an API (GetRoutes). */
-  getRoutes(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetRoutes",
-      method: "GET",
-      path: "/v2/apis/{apiId}/routes",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getRoutes(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetRoutes", { pathParams: { apiId }, query, options });
   }
 
   /** Creates a RouteResponse for a Route (CreateRouteResponse). */
-  createRouteResponse(
-    apiId: string,
-    routeId: string,
-    body: CreateRouteResponseRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateRouteResponse",
-      method: "POST",
-      path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses",
-      pathParams: { apiId, routeId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  createRouteResponse(apiId: string, routeId: string, body: CreateRouteResponseRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("CreateRouteResponse", { pathParams: { apiId, routeId }, body, options });
   }
 
   /** Gets the RouteResponses for a Route (GetRouteResponses). */
-  getRouteResponses(
-    apiId: string,
-    routeId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetRouteResponses",
-      method: "GET",
-      path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses",
-      pathParams: { apiId, routeId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getRouteResponses(apiId: string, routeId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetRouteResponses", { pathParams: { apiId, routeId }, query, options });
   }
 
   /** Creates a Stage for an API (CreateStage). */
   createStage(apiId: string, body: CreateStageRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateStage",
-      method: "POST",
-      path: "/v2/apis/{apiId}/stages",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateStage", { pathParams: { apiId }, body, options });
   }
 
   /** Gets the Stages for an API (GetStages). */
-  getStages(
-    apiId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetStages",
-      method: "GET",
-      path: "/v2/apis/{apiId}/stages",
-      pathParams: { apiId },
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getStages(apiId: string, query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
+    return this.call("GetStages", { pathParams: { apiId }, query, options });
   }
 
   /** Creates a VPC link (CreateVpcLink). */
   createVpcLink(body: CreateVpcLinkRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "CreateVpcLink",
-      method: "POST",
-      path: "/v2/vpclinks",
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("CreateVpcLink", { body, options });
   }
 
   /** Gets a collection of VPC links (GetVpcLinks). */
   getVpcLinks(query: PageQuery = {}, options?: RequestOptions): Promise<CollectionResponse> {
-    return this.request<CollectionResponse>({
-      operationId: "GetVpcLinks",
-      method: "GET",
-      path: "/v2/vpclinks",
-      query: { maxResults: query.maxResults, nextToken: query.nextToken },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetVpcLinks", { query, options });
   }
 
   /** Deletes the AccessLogSettings for a Stage (DeleteAccessLogSettings). */
-  deleteAccessLogSettings(
-    apiId: string,
-    stageName: string,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteAccessLogSettings",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/stages/{stageName}/accesslogsettings",
-      pathParams: { apiId, stageName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  deleteAccessLogSettings(apiId: string, stageName: string, options?: RequestOptions): Promise<void> {
+    return this.call("DeleteAccessLogSettings", { pathParams: { apiId, stageName }, options });
   }
 
   /** Deletes an Api resource (DeleteApi). */
   deleteApi(apiId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteApi",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}",
-      pathParams: { apiId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteApi", { pathParams: { apiId }, options });
   }
 
   /** Gets an Api resource (GetApi). */
   getApi(apiId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetApi",
-      method: "GET",
-      path: "/v2/apis/{apiId}",
-      pathParams: { apiId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetApi", { pathParams: { apiId }, options });
   }
 
   /** Puts an Api resource (ReimportApi). */
-  reimportApi(
-    apiId: string,
-    body: ImportApiRequest,
-    query: ImportApiQuery = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "ReimportApi",
-      method: "PUT",
-      path: "/v2/apis/{apiId}",
-      pathParams: { apiId },
-      query: { basepath: query.basepath, failOnWarnings: query.failOnWarnings },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  reimportApi(apiId: string, body: ImportApiRequest, query: ImportApiQuery = {}, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("ReimportApi", { pathParams: { apiId }, body, query, options });
   }
 
   /** Updates an Api resource (UpdateApi). */
   updateApi(apiId: string, body: UpdateApiRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateApi",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}",
-      pathParams: { apiId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("UpdateApi", { pathParams: { apiId }, body, options });
   }
 
   /** Deletes an API mapping (DeleteApiMapping). */
   deleteApiMapping(domainName: string, apiMappingId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteApiMapping",
-      method: "DELETE",
-      path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-      pathParams: { domainName, apiMappingId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteApiMapping", { pathParams: { domainName, apiMappingId }, options });
   }
 
   /** Gets an API mapping (GetApiMapping). */
-  getApiMapping(
-    domainName: string,
-    apiMappingId: string,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetApiMapping",
-      method: "GET",
-      path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-      pathParams: { domainName, apiMappingId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getApiMapping(domainName: string, apiMappingId: string, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("GetApiMapping", { pathParams: { domainName, apiMappingId }, options });
   }
 
   /** Updates an API mapping (UpdateApiMapping). */
-  updateApiMapping(
-    domainName: string,
-    apiMappingId: string,
-    body: UpdateApiMappingRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateApiMapping",
-      method: "PATCH",
-      path: "/v2/domainnames/{domainName}/apimappings/{apiMappingId}",
-      pathParams: { domainName, apiMappingId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateApiMapping(domainName: string, apiMappingId: string, body: UpdateApiMappingRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateApiMapping", { pathParams: { domainName, apiMappingId }, body, options });
   }
 
   /** Deletes an Authorizer (DeleteAuthorizer). */
   deleteAuthorizer(apiId: string, authorizerId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteAuthorizer",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/authorizers/{authorizerId}",
-      pathParams: { apiId, authorizerId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteAuthorizer", { pathParams: { apiId, authorizerId }, options });
   }
 
   /** Gets an Authorizer (GetAuthorizer). */
   getAuthorizer(apiId: string, authorizerId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetAuthorizer",
-      method: "GET",
-      path: "/v2/apis/{apiId}/authorizers/{authorizerId}",
-      pathParams: { apiId, authorizerId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetAuthorizer", { pathParams: { apiId, authorizerId }, options });
   }
 
   /** Updates an Authorizer (UpdateAuthorizer). */
-  updateAuthorizer(
-    apiId: string,
-    authorizerId: string,
-    body: UpdateAuthorizerRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateAuthorizer",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/authorizers/{authorizerId}",
-      pathParams: { apiId, authorizerId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateAuthorizer(apiId: string, authorizerId: string, body: UpdateAuthorizerRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateAuthorizer", { pathParams: { apiId, authorizerId }, body, options });
   }
 
   /** Deletes a CORS configuration (DeleteCorsConfiguration). */
   deleteCorsConfiguration(apiId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteCorsConfiguration",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/cors",
-      pathParams: { apiId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteCorsConfiguration", { pathParams: { apiId }, options });
   }
 
   /** Deletes a Deployment (DeleteDeployment). */
   deleteDeployment(apiId: string, deploymentId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteDeployment",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/deployments/{deploymentId}",
-      pathParams: { apiId, deploymentId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteDeployment", { pathParams: { apiId, deploymentId }, options });
   }
 
   /** Gets a Deployment (GetDeployment). */
   getDeployment(apiId: string, deploymentId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetDeployment",
-      method: "GET",
-      path: "/v2/apis/{apiId}/deployments/{deploymentId}",
-      pathParams: { apiId, deploymentId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetDeployment", { pathParams: { apiId, deploymentId }, options });
   }
 
   /** Updates a Deployment (UpdateDeployment). */
-  updateDeployment(
-    apiId: string,
-    deploymentId: string,
-    body: UpdateDeploymentRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateDeployment",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/deployments/{deploymentId}",
-      pathParams: { apiId, deploymentId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateDeployment(apiId: string, deploymentId: string, body: UpdateDeploymentRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateDeployment", { pathParams: { apiId, deploymentId }, body, options });
   }
 
   /** Deletes a domain name (DeleteDomainName). */
   deleteDomainName(domainName: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteDomainName",
-      method: "DELETE",
-      path: "/v2/domainnames/{domainName}",
-      pathParams: { domainName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteDomainName", { pathParams: { domainName }, options });
   }
 
   /** Gets a domain name (GetDomainName). */
   getDomainName(domainName: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetDomainName",
-      method: "GET",
-      path: "/v2/domainnames/{domainName}",
-      pathParams: { domainName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetDomainName", { pathParams: { domainName }, options });
   }
 
   /** Updates a domain name (UpdateDomainName). */
-  updateDomainName(
-    domainName: string,
-    body: UpdateDomainNameRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateDomainName",
-      method: "PATCH",
-      path: "/v2/domainnames/{domainName}",
-      pathParams: { domainName },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateDomainName(domainName: string, body: UpdateDomainNameRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateDomainName", { pathParams: { domainName }, body, options });
   }
 
   /** Deletes an Integration (DeleteIntegration). */
   deleteIntegration(apiId: string, integrationId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteIntegration",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}",
-      pathParams: { apiId, integrationId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteIntegration", { pathParams: { apiId, integrationId }, options });
   }
 
   /** Gets an Integration (GetIntegration). */
-  getIntegration(
-    apiId: string,
-    integrationId: string,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetIntegration",
-      method: "GET",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}",
-      pathParams: { apiId, integrationId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getIntegration(apiId: string, integrationId: string, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("GetIntegration", { pathParams: { apiId, integrationId }, options });
   }
 
   /** Updates an Integration (UpdateIntegration). */
-  updateIntegration(
-    apiId: string,
-    integrationId: string,
-    body: UpdateIntegrationRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateIntegration",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}",
-      pathParams: { apiId, integrationId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateIntegration(apiId: string, integrationId: string, body: UpdateIntegrationRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateIntegration", { pathParams: { apiId, integrationId }, body, options });
   }
 
   /** Deletes an IntegrationResponses (DeleteIntegrationResponse). */
-  deleteIntegrationResponse(
-    apiId: string,
-    integrationId: string,
-    integrationResponseId: string,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteIntegrationResponse",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-      pathParams: { apiId, integrationId, integrationResponseId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  deleteIntegrationResponse(apiId: string, integrationId: string, integrationResponseId: string, options?: RequestOptions): Promise<void> {
+    return this.call("DeleteIntegrationResponse", { pathParams: { apiId, integrationId, integrationResponseId }, options });
   }
 
   /** Gets an IntegrationResponses (GetIntegrationResponse). */
-  getIntegrationResponse(
-    apiId: string,
-    integrationId: string,
-    integrationResponseId: string,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetIntegrationResponse",
-      method: "GET",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-      pathParams: { apiId, integrationId, integrationResponseId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getIntegrationResponse(apiId: string, integrationId: string, integrationResponseId: string, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("GetIntegrationResponse", { pathParams: { apiId, integrationId, integrationResponseId }, options });
   }
 
   /** Updates an IntegrationResponses (UpdateIntegrationResponse). */
-  updateIntegrationResponse(
-    apiId: string,
-    integrationId: string,
-    integrationResponseId: string,
-    body: UpdateIntegrationResponseRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateIntegrationResponse",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/integrations/{integrationId}/integrationresponses/{integrationResponseId}",
-      pathParams: { apiId, integrationId, integrationResponseId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateIntegrationResponse(apiId: string, integrationId: string, integrationResponseId: string, body: UpdateIntegrationResponseRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateIntegrationResponse", { pathParams: { apiId, integrationId, integrationResponseId }, body, options });
   }
 
   /** Deletes a Model (DeleteModel). */
   deleteModel(apiId: string, modelId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteModel",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/models/{modelId}",
-      pathParams: { apiId, modelId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteModel", { pathParams: { apiId, modelId }, options });
   }
 
   /** Gets a Model (GetModel). */
   getModel(apiId: string, modelId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetModel",
-      method: "GET",
-      path: "/v2/apis/{apiId}/models/{modelId}",
-      pathParams: { apiId, modelId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetModel", { pathParams: { apiId, modelId }, options });
   }
 
   /** Updates a Model (UpdateModel). */
-  updateModel(
-    apiId: string,
-    modelId: string,
-    body: UpdateModelRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateModel",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/models/{modelId}",
-      pathParams: { apiId, modelId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateModel(apiId: string, modelId: string, body: UpdateModelRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateModel", { pathParams: { apiId, modelId }, body, options });
   }
 
   /** Deletes a Route (DeleteRoute). */
   deleteRoute(apiId: string, routeId: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteRoute",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/routes/{routeId}",
-      pathParams: { apiId, routeId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteRoute", { pathParams: { apiId, routeId }, options });
   }
 
   /** Gets a Route (GetRoute). */
   getRoute(apiId: string, routeId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetRoute",
-      method: "GET",
-      path: "/v2/apis/{apiId}/routes/{routeId}",
-      pathParams: { apiId, routeId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetRoute", { pathParams: { apiId, routeId }, options });
   }
 
   /** Updates a Route (UpdateRoute). */
-  updateRoute(
-    apiId: string,
-    routeId: string,
-    body: UpdateRouteRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateRoute",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/routes/{routeId}",
-      pathParams: { apiId, routeId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateRoute(apiId: string, routeId: string, body: UpdateRouteRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateRoute", { pathParams: { apiId, routeId }, body, options });
   }
 
   /** Deletes a route request parameter (DeleteRouteRequestParameter). */
-  deleteRouteRequestParameter(
-    apiId: string,
-    routeId: string,
-    requestParameterKey: string,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteRouteRequestParameter",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/routes/{routeId}/requestparameters/{requestParameterKey}",
-      pathParams: { apiId, routeId, requestParameterKey },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  deleteRouteRequestParameter(apiId: string, routeId: string, requestParameterKey: string, options?: RequestOptions): Promise<void> {
+    return this.call("DeleteRouteRequestParameter", { pathParams: { apiId, routeId, requestParameterKey }, options });
   }
 
   /** Deletes a RouteResponse (DeleteRouteResponse). */
-  deleteRouteResponse(
-    apiId: string,
-    routeId: string,
-    routeResponseId: string,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteRouteResponse",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-      pathParams: { apiId, routeId, routeResponseId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  deleteRouteResponse(apiId: string, routeId: string, routeResponseId: string, options?: RequestOptions): Promise<void> {
+    return this.call("DeleteRouteResponse", { pathParams: { apiId, routeId, routeResponseId }, options });
   }
 
   /** Gets a RouteResponse (GetRouteResponse). */
-  getRouteResponse(
-    apiId: string,
-    routeId: string,
-    routeResponseId: string,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetRouteResponse",
-      method: "GET",
-      path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-      pathParams: { apiId, routeId, routeResponseId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  getRouteResponse(apiId: string, routeId: string, routeResponseId: string, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("GetRouteResponse", { pathParams: { apiId, routeId, routeResponseId }, options });
   }
 
   /** Updates a RouteResponse (UpdateRouteResponse). */
-  updateRouteResponse(
-    apiId: string,
-    routeId: string,
-    routeResponseId: string,
-    body: UpdateRouteResponseRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateRouteResponse",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/routes/{routeId}/routeresponses/{routeResponseId}",
-      pathParams: { apiId, routeId, routeResponseId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateRouteResponse(apiId: string, routeId: string, routeResponseId: string, body: UpdateRouteResponseRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateRouteResponse", { pathParams: { apiId, routeId, routeResponseId }, body, options });
   }
 
   /** Deletes the RouteSettings for a stage (DeleteRouteSettings). */
-  deleteRouteSettings(
-    apiId: string,
-    stageName: string,
-    routeKey: string,
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteRouteSettings",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/stages/{stageName}/routesettings/{routeKey}",
-      pathParams: { apiId, stageName, routeKey },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  deleteRouteSettings(apiId: string, stageName: string, routeKey: string, options?: RequestOptions): Promise<void> {
+    return this.call("DeleteRouteSettings", { pathParams: { apiId, stageName, routeKey }, options });
   }
 
   /** Deletes a Stage (DeleteStage). */
   deleteStage(apiId: string, stageName: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "DeleteStage",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/stages/{stageName}",
-      pathParams: { apiId, stageName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteStage", { pathParams: { apiId, stageName }, options });
   }
 
   /** Gets a Stage (GetStage). */
   getStage(apiId: string, stageName: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetStage",
-      method: "GET",
-      path: "/v2/apis/{apiId}/stages/{stageName}",
-      pathParams: { apiId, stageName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetStage", { pathParams: { apiId, stageName }, options });
   }
 
   /** Updates a Stage (UpdateStage). */
-  updateStage(
-    apiId: string,
-    stageName: string,
-    body: UpdateStageRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateStage",
-      method: "PATCH",
-      path: "/v2/apis/{apiId}/stages/{stageName}",
-      pathParams: { apiId, stageName },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateStage(apiId: string, stageName: string, body: UpdateStageRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateStage", { pathParams: { apiId, stageName }, body, options });
   }
 
   /** Deletes a VPC link (DeleteVpcLink). */
   deleteVpcLink(vpcLinkId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "DeleteVpcLink",
-      method: "DELETE",
-      path: "/v2/vpclinks/{vpcLinkId}",
-      pathParams: { vpcLinkId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("DeleteVpcLink", { pathParams: { vpcLinkId }, options });
   }
 
   /** Gets a VPC link (GetVpcLink). */
   getVpcLink(vpcLinkId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "GetVpcLink",
-      method: "GET",
-      path: "/v2/vpclinks/{vpcLinkId}",
-      pathParams: { vpcLinkId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetVpcLink", { pathParams: { vpcLinkId }, options });
   }
 
   /** Updates a VPC link (UpdateVpcLink). */
-  updateVpcLink(
-    vpcLinkId: string,
-    body: UpdateVpcLinkRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "UpdateVpcLink",
-      method: "PATCH",
-      path: "/v2/vpclinks/{vpcLinkId}",
-      pathParams: { vpcLinkId },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  updateVpcLink(vpcLinkId: string, body: UpdateVpcLinkRequest, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("UpdateVpcLink", { pathParams: { vpcLinkId }, body, options });
   }
 
   /** Exports an API definition (ExportApi). */
   exportApi(apiId: string, specification: string, query: ExportApiQuery, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "ExportApi",
-      method: "GET",
-      path: "/v2/apis/{apiId}/exports/{specification}",
-      pathParams: { apiId, specification },
-      query: {
-        outputType: query.outputType,
-        exportVersion: query.exportVersion,
-        includeExtensions: query.includeExtensions,
-        stageName: query.stageName,
-      },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("ExportApi", { pathParams: { apiId, specification }, query, options });
   }
 
   /** Resets all authorizer cache entries on a stage (ResetAuthorizersCache). */
   resetAuthorizersCache(apiId: string, stageName: string, options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "ResetAuthorizersCache",
-      method: "DELETE",
-      path: "/v2/apis/{apiId}/stages/{stageName}/cache/authorizers",
-      pathParams: { apiId, stageName },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("ResetAuthorizersCache", { pathParams: { apiId, stageName }, options });
   }
 
   /** Gets a model template (GetModelTemplate). */
   getModelTemplate(apiId: string, modelId: string, options?: RequestOptions): Promise<TemplateResponse> {
-    return this.request<TemplateResponse>({
-      operationId: "GetModelTemplate",
-      method: "GET",
-      path: "/v2/apis/{apiId}/models/{modelId}/template",
-      pathParams: { apiId, modelId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetModelTemplate", { pathParams: { apiId, modelId }, options });
   }
 
   /** Gets a collection of Tag resources (GetTags). */
   getTags(resourceArn: string, options?: RequestOptions): Promise<TagsResponse> {
-    return this.request<TagsResponse>({
-      operationId: "GetTags",
-      method: "GET",
-      path: "/v2/tags/{resource-arn}",
-      pathParams: { "resource-arn": resourceArn },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("GetTags", { pathParams: { "resource-arn": resourceArn }, options });
   }
 
   /** Creates a new Tag resource to represent a tag (TagResource). */
-  tagResource(
-    resourceArn: string,
-    body: TagResourceRequest = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>({
-      operationId: "TagResource",
-      method: "POST",
-      path: "/v2/tags/{resource-arn}",
-      pathParams: { "resource-arn": resourceArn },
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+  tagResource(resourceArn: string, body: TagResourceRequest = {}, options?: RequestOptions): Promise<JsonObject> {
+    return this.call("TagResource", { pathParams: { "resource-arn": resourceArn }, body, options });
   }
 
   /** Deletes a Tag (UntagResource). */
   untagResource(resourceArn: string, tagKeys: string[], options?: RequestOptions): Promise<void> {
-    return this.request<void>({
-      operationId: "UntagResource",
-      method: "DELETE",
-      path: "/v2/tags/{resource-arn}",
-      pathParams: { "resource-arn": resourceArn },
-      query: { tagKeys },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
+    return this.call("UntagResource", { pathParams: { "resource-arn": resourceArn }, query: { tagKeys }, options });
   }
 }
 
