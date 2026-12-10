@@ -744,6 +744,135 @@ export interface UpdatePermissionSetRequest {
 }
 export type UpdatePermissionSetResponse = EmptyResponse;
 
+// ---------------------------------------------------------------------------
+// Operation table: request/response pair per operation (types only, erased).
+// ---------------------------------------------------------------------------
+
+/** Request/response pair for every operation, keyed by operation id. */
+export interface OperationTypes {
+  AttachCustomerManagedPolicyReferenceToPermissionSet: [
+    AttachCustomerManagedPolicyReferenceToPermissionSetRequest,
+    AttachCustomerManagedPolicyReferenceToPermissionSetResponse,
+  ];
+  AttachManagedPolicyToPermissionSet: [
+    AttachManagedPolicyToPermissionSetRequest,
+    AttachManagedPolicyToPermissionSetResponse,
+  ];
+  CreateAccountAssignment: [CreateAccountAssignmentRequest, CreateAccountAssignmentResponse];
+  CreateInstanceAccessControlAttributeConfiguration: [
+    CreateInstanceAccessControlAttributeConfigurationRequest,
+    CreateInstanceAccessControlAttributeConfigurationResponse,
+  ];
+  CreatePermissionSet: [CreatePermissionSetRequest, CreatePermissionSetResponse];
+  DeleteAccountAssignment: [DeleteAccountAssignmentRequest, DeleteAccountAssignmentResponse];
+  DeleteInlinePolicyFromPermissionSet: [
+    DeleteInlinePolicyFromPermissionSetRequest,
+    DeleteInlinePolicyFromPermissionSetResponse,
+  ];
+  DeleteInstanceAccessControlAttributeConfiguration: [
+    DeleteInstanceAccessControlAttributeConfigurationRequest,
+    DeleteInstanceAccessControlAttributeConfigurationResponse,
+  ];
+  DeletePermissionSet: [DeletePermissionSetRequest, DeletePermissionSetResponse];
+  DeletePermissionsBoundaryFromPermissionSet: [
+    DeletePermissionsBoundaryFromPermissionSetRequest,
+    DeletePermissionsBoundaryFromPermissionSetResponse,
+  ];
+  DescribeAccountAssignmentCreationStatus: [
+    DescribeAccountAssignmentCreationStatusRequest,
+    DescribeAccountAssignmentCreationStatusResponse,
+  ];
+  DescribeAccountAssignmentDeletionStatus: [
+    DescribeAccountAssignmentDeletionStatusRequest,
+    DescribeAccountAssignmentDeletionStatusResponse,
+  ];
+  DescribeInstanceAccessControlAttributeConfiguration: [
+    DescribeInstanceAccessControlAttributeConfigurationRequest,
+    DescribeInstanceAccessControlAttributeConfigurationResponse,
+  ];
+  DescribePermissionSet: [DescribePermissionSetRequest, DescribePermissionSetResponse];
+  DescribePermissionSetProvisioningStatus: [
+    DescribePermissionSetProvisioningStatusRequest,
+    DescribePermissionSetProvisioningStatusResponse,
+  ];
+  DetachCustomerManagedPolicyReferenceFromPermissionSet: [
+    DetachCustomerManagedPolicyReferenceFromPermissionSetRequest,
+    DetachCustomerManagedPolicyReferenceFromPermissionSetResponse,
+  ];
+  DetachManagedPolicyFromPermissionSet: [
+    DetachManagedPolicyFromPermissionSetRequest,
+    DetachManagedPolicyFromPermissionSetResponse,
+  ];
+  GetInlinePolicyForPermissionSet: [
+    GetInlinePolicyForPermissionSetRequest,
+    GetInlinePolicyForPermissionSetResponse,
+  ];
+  GetPermissionsBoundaryForPermissionSet: [
+    GetPermissionsBoundaryForPermissionSetRequest,
+    GetPermissionsBoundaryForPermissionSetResponse,
+  ];
+  ListAccountAssignmentCreationStatus: [
+    ListAccountAssignmentCreationStatusRequest,
+    ListAccountAssignmentCreationStatusResponse,
+  ];
+  ListAccountAssignmentDeletionStatus: [
+    ListAccountAssignmentDeletionStatusRequest,
+    ListAccountAssignmentDeletionStatusResponse,
+  ];
+  ListAccountAssignments: [ListAccountAssignmentsRequest, ListAccountAssignmentsResponse];
+  ListAccountsForProvisionedPermissionSet: [
+    ListAccountsForProvisionedPermissionSetRequest,
+    ListAccountsForProvisionedPermissionSetResponse,
+  ];
+  ListCustomerManagedPolicyReferencesInPermissionSet: [
+    ListCustomerManagedPolicyReferencesInPermissionSetRequest,
+    ListCustomerManagedPolicyReferencesInPermissionSetResponse,
+  ];
+  ListInstances: [ListInstancesRequest, ListInstancesResponse];
+  ListManagedPoliciesInPermissionSet: [
+    ListManagedPoliciesInPermissionSetRequest,
+    ListManagedPoliciesInPermissionSetResponse,
+  ];
+  ListPermissionSetProvisioningStatus: [
+    ListPermissionSetProvisioningStatusRequest,
+    ListPermissionSetProvisioningStatusResponse,
+  ];
+  ListPermissionSets: [ListPermissionSetsRequest, ListPermissionSetsResponse];
+  ListPermissionSetsProvisionedToAccount: [
+    ListPermissionSetsProvisionedToAccountRequest,
+    ListPermissionSetsProvisionedToAccountResponse,
+  ];
+  ListTagsForResource: [ListTagsForResourceRequest, ListTagsForResourceResponse];
+  ProvisionPermissionSet: [ProvisionPermissionSetRequest, ProvisionPermissionSetResponse];
+  PutInlinePolicyToPermissionSet: [
+    PutInlinePolicyToPermissionSetRequest,
+    PutInlinePolicyToPermissionSetResponse,
+  ];
+  PutPermissionsBoundaryToPermissionSet: [
+    PutPermissionsBoundaryToPermissionSetRequest,
+    PutPermissionsBoundaryToPermissionSetResponse,
+  ];
+  TagResource: [TagResourceRequest, TagResourceResponse];
+  UntagResource: [UntagResourceRequest, UntagResourceResponse];
+  UpdateInstanceAccessControlAttributeConfiguration: [
+    UpdateInstanceAccessControlAttributeConfigurationRequest,
+    UpdateInstanceAccessControlAttributeConfigurationResponse,
+  ];
+  UpdatePermissionSet: [UpdatePermissionSetRequest, UpdatePermissionSetResponse];
+}
+
+/** Argument tuple of one generated SDK method. */
+type MethodArgs<Id extends OperationId> = Id extends "ListInstances"
+  ? [input?: ListInstancesRequest, options?: RequestOptions]
+  : [input: OperationTypes[Id][0], options?: RequestOptions];
+
+/** Typed method surface of {@link SsoAdminClient}, one method per operation. */
+export type SsoAdminMethods = {
+  [Id in OperationId as Uncapitalize<Id>]: (
+    ...args: MethodArgs<Id>
+  ) => Promise<OperationTypes[Id][1]>;
+};
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -769,12 +898,21 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+/** Method name generated for an operation id (`ListInstances` -> `listInstances`). */
+function methodName(operationId: OperationId): string {
+  return operationId.charAt(0).toLowerCase() + operationId.slice(1);
+}
+
+// The typed method surface is declared by the merged interface below; the
+// implementations are installed once per operation in the constructor.
+export interface SsoAdminClient extends SsoAdminMethods {}
+
 /**
  * Client for the AWS IAM Identity Center (SSO Admin) API.
  *
  * Transport concerns (origin locking, timeouts, abort signals and retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper around {@link SsoAdminClient.call}.
+ * backoff) live in one place; every endpoint method is a thin typed wrapper
+ * installed from {@link OPERATION_IDS}.
  */
 export class SsoAdminClient {
   private readonly baseUrl: string;
@@ -792,6 +930,12 @@ export class SsoAdminClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    for (const operationId of OPERATION_IDS) {
+      Object.defineProperty(this, methodName(operationId), {
+        value: (input: JsonObject = {}, options?: RequestOptions): Promise<unknown> =>
+          this.invoke(operationId, input, options),
+      });
+    }
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -799,12 +943,26 @@ export class SsoAdminClient {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
-  private async call<T>(
+  private invoke(
+    operationId: OperationId,
+    input: JsonObject,
+    options?: RequestOptions
+  ): Promise<unknown> {
+    const { MaxResults, NextToken, ...body } = input;
+    return this.call(
+      operationId,
+      body,
+      { MaxResults: MaxResults as QueryValue, NextToken: NextToken as QueryValue },
+      options
+    );
+  }
+
+  private async call(
     operationId: OperationId,
     body: unknown,
     query: QueryParams = {},
     options: RequestOptions = {}
-  ): Promise<T> {
+  ): Promise<unknown> {
     const parts = splitTemplate(endpointPath(operationId));
     const url = this.buildUrl(parts.path, query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -835,7 +993,7 @@ export class SsoAdminClient {
         });
         const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return parsed;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
@@ -862,320 +1020,6 @@ export class SsoAdminClient {
       }
     }
     throw lastError;
-  }
-
-  /** Attaches the specified customer managed policy to a permission set. */
-  attachCustomerManagedPolicyReferenceToPermissionSet(
-    input: AttachCustomerManagedPolicyReferenceToPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<AttachCustomerManagedPolicyReferenceToPermissionSetResponse> {
-    return this.call("AttachCustomerManagedPolicyReferenceToPermissionSet", input, {}, options);
-  }
-
-  /** Attaches an AWS managed policy ARN to a permission set. */
-  attachManagedPolicyToPermissionSet(
-    input: AttachManagedPolicyToPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<AttachManagedPolicyToPermissionSetResponse> {
-    return this.call("AttachManagedPolicyToPermissionSet", input, {}, options);
-  }
-
-  /** Assigns access to a principal for an AWS account using a permission set. */
-  createAccountAssignment(
-    input: CreateAccountAssignmentRequest,
-    options?: RequestOptions
-  ): Promise<CreateAccountAssignmentResponse> {
-    return this.call("CreateAccountAssignment", input, {}, options);
-  }
-
-  /** Enables ABAC for the specified instance and configures its attributes. */
-  createInstanceAccessControlAttributeConfiguration(
-    input: CreateInstanceAccessControlAttributeConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<CreateInstanceAccessControlAttributeConfigurationResponse> {
-    return this.call("CreateInstanceAccessControlAttributeConfiguration", input, {}, options);
-  }
-
-  /** Creates a permission set within a specified instance. */
-  createPermissionSet(
-    input: CreatePermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<CreatePermissionSetResponse> {
-    return this.call("CreatePermissionSet", input, {}, options);
-  }
-
-  /** Deletes a principal's access from an AWS account. */
-  deleteAccountAssignment(
-    input: DeleteAccountAssignmentRequest,
-    options?: RequestOptions
-  ): Promise<DeleteAccountAssignmentResponse> {
-    return this.call("DeleteAccountAssignment", input, {}, options);
-  }
-
-  /** Deletes the inline policy from a permission set. */
-  deleteInlinePolicyFromPermissionSet(
-    input: DeleteInlinePolicyFromPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DeleteInlinePolicyFromPermissionSetResponse> {
-    return this.call("DeleteInlinePolicyFromPermissionSet", input, {}, options);
-  }
-
-  /** Disables ABAC for the specified instance and deletes its mappings. */
-  deleteInstanceAccessControlAttributeConfiguration(
-    input: DeleteInstanceAccessControlAttributeConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<DeleteInstanceAccessControlAttributeConfigurationResponse> {
-    return this.call("DeleteInstanceAccessControlAttributeConfiguration", input, {}, options);
-  }
-
-  /** Deletes the specified permission set. */
-  deletePermissionSet(
-    input: DeletePermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DeletePermissionSetResponse> {
-    return this.call("DeletePermissionSet", input, {}, options);
-  }
-
-  /** Deletes the permissions boundary from a permission set. */
-  deletePermissionsBoundaryFromPermissionSet(
-    input: DeletePermissionsBoundaryFromPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DeletePermissionsBoundaryFromPermissionSetResponse> {
-    return this.call("DeletePermissionsBoundaryFromPermissionSet", input, {}, options);
-  }
-
-  /** Describes the status of an assignment creation request. */
-  describeAccountAssignmentCreationStatus(
-    input: DescribeAccountAssignmentCreationStatusRequest,
-    options?: RequestOptions
-  ): Promise<DescribeAccountAssignmentCreationStatusResponse> {
-    return this.call("DescribeAccountAssignmentCreationStatus", input, {}, options);
-  }
-
-  /** Describes the status of an assignment deletion request. */
-  describeAccountAssignmentDeletionStatus(
-    input: DescribeAccountAssignmentDeletionStatusRequest,
-    options?: RequestOptions
-  ): Promise<DescribeAccountAssignmentDeletionStatusResponse> {
-    return this.call("DescribeAccountAssignmentDeletionStatus", input, {}, options);
-  }
-
-  /** Returns the ABAC attributes configured on the specified instance. */
-  describeInstanceAccessControlAttributeConfiguration(
-    input: DescribeInstanceAccessControlAttributeConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<DescribeInstanceAccessControlAttributeConfigurationResponse> {
-    return this.call("DescribeInstanceAccessControlAttributeConfiguration", input, {}, options);
-  }
-
-  /** Gets the details of a permission set. */
-  describePermissionSet(
-    input: DescribePermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DescribePermissionSetResponse> {
-    return this.call("DescribePermissionSet", input, {}, options);
-  }
-
-  /** Describes the status of a permission set provisioning request. */
-  describePermissionSetProvisioningStatus(
-    input: DescribePermissionSetProvisioningStatusRequest,
-    options?: RequestOptions
-  ): Promise<DescribePermissionSetProvisioningStatusResponse> {
-    return this.call("DescribePermissionSetProvisioningStatus", input, {}, options);
-  }
-
-  /** Detaches a customer managed policy from a permission set. */
-  detachCustomerManagedPolicyReferenceFromPermissionSet(
-    input: DetachCustomerManagedPolicyReferenceFromPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DetachCustomerManagedPolicyReferenceFromPermissionSetResponse> {
-    return this.call("DetachCustomerManagedPolicyReferenceFromPermissionSet", input, {}, options);
-  }
-
-  /** Detaches an AWS managed policy ARN from a permission set. */
-  detachManagedPolicyFromPermissionSet(
-    input: DetachManagedPolicyFromPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<DetachManagedPolicyFromPermissionSetResponse> {
-    return this.call("DetachManagedPolicyFromPermissionSet", input, {}, options);
-  }
-
-  /** Obtains the inline policy assigned to a permission set. */
-  getInlinePolicyForPermissionSet(
-    input: GetInlinePolicyForPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<GetInlinePolicyForPermissionSetResponse> {
-    return this.call("GetInlinePolicyForPermissionSet", input, {}, options);
-  }
-
-  /** Obtains the permissions boundary for a permission set. */
-  getPermissionsBoundaryForPermissionSet(
-    input: GetPermissionsBoundaryForPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<GetPermissionsBoundaryForPermissionSetResponse> {
-    return this.call("GetPermissionsBoundaryForPermissionSet", input, {}, options);
-  }
-
-  /** Lists account assignment creation requests for an instance. */
-  listAccountAssignmentCreationStatus(
-    input: ListAccountAssignmentCreationStatusRequest,
-    options?: RequestOptions
-  ): Promise<ListAccountAssignmentCreationStatusResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListAccountAssignmentCreationStatus", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists account assignment deletion requests for an instance. */
-  listAccountAssignmentDeletionStatus(
-    input: ListAccountAssignmentDeletionStatusRequest,
-    options?: RequestOptions
-  ): Promise<ListAccountAssignmentDeletionStatusResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListAccountAssignmentDeletionStatus", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists the assignee of an AWS account with a permission set. */
-  listAccountAssignments(
-    input: ListAccountAssignmentsRequest,
-    options?: RequestOptions
-  ): Promise<ListAccountAssignmentsResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListAccountAssignments", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists all accounts where a permission set is provisioned. */
-  listAccountsForProvisionedPermissionSet(
-    input: ListAccountsForProvisionedPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<ListAccountsForProvisionedPermissionSetResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListAccountsForProvisionedPermissionSet", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists all customer managed policies attached to a permission set. */
-  listCustomerManagedPolicyReferencesInPermissionSet(
-    input: ListCustomerManagedPolicyReferencesInPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<ListCustomerManagedPolicyReferencesInPermissionSetResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call(
-      "ListCustomerManagedPolicyReferencesInPermissionSet",
-      body,
-      { MaxResults, NextToken },
-      options
-    );
-  }
-
-  /** Lists the instances the caller has access to. */
-  listInstances(
-    input: ListInstancesRequest = {},
-    options?: RequestOptions
-  ): Promise<ListInstancesResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListInstances", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists the AWS managed policies attached to a permission set. */
-  listManagedPoliciesInPermissionSet(
-    input: ListManagedPoliciesInPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<ListManagedPoliciesInPermissionSetResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListManagedPoliciesInPermissionSet", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists permission set provisioning requests for an instance. */
-  listPermissionSetProvisioningStatus(
-    input: ListPermissionSetProvisioningStatusRequest,
-    options?: RequestOptions
-  ): Promise<ListPermissionSetProvisioningStatusResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListPermissionSetProvisioningStatus", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists the permission sets in an instance. */
-  listPermissionSets(
-    input: ListPermissionSetsRequest,
-    options?: RequestOptions
-  ): Promise<ListPermissionSetsResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call("ListPermissionSets", body, { MaxResults, NextToken }, options);
-  }
-
-  /** Lists the permission sets provisioned to an AWS account. */
-  listPermissionSetsProvisionedToAccount(
-    input: ListPermissionSetsProvisionedToAccountRequest,
-    options?: RequestOptions
-  ): Promise<ListPermissionSetsProvisionedToAccountResponse> {
-    const { MaxResults, NextToken, ...body } = input;
-    return this.call(
-      "ListPermissionSetsProvisionedToAccount",
-      body,
-      { MaxResults, NextToken },
-      options
-    );
-  }
-
-  /** Lists the tags attached to a resource. */
-  listTagsForResource(
-    input: ListTagsForResourceRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    const { NextToken, ...body } = input;
-    return this.call("ListTagsForResource", body, { NextToken }, options);
-  }
-
-  /** Provisions a permission set to the specified target. */
-  provisionPermissionSet(
-    input: ProvisionPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<ProvisionPermissionSetResponse> {
-    return this.call("ProvisionPermissionSet", input, {}, options);
-  }
-
-  /** Attaches an inline policy to a permission set. */
-  putInlinePolicyToPermissionSet(
-    input: PutInlinePolicyToPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<PutInlinePolicyToPermissionSetResponse> {
-    return this.call("PutInlinePolicyToPermissionSet", input, {}, options);
-  }
-
-  /** Attaches a policy to a permission set as a permissions boundary. */
-  putPermissionsBoundaryToPermissionSet(
-    input: PutPermissionsBoundaryToPermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<PutPermissionsBoundaryToPermissionSetResponse> {
-    return this.call("PutPermissionsBoundaryToPermissionSet", input, {}, options);
-  }
-
-  /** Associates a set of tags with a resource. */
-  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse> {
-    return this.call("TagResource", input, {}, options);
-  }
-
-  /** Disassociates a set of tags from a resource. */
-  untagResource(
-    input: UntagResourceRequest,
-    options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.call("UntagResource", input, {}, options);
-  }
-
-  /** Updates the ABAC attributes of an instance. */
-  updateInstanceAccessControlAttributeConfiguration(
-    input: UpdateInstanceAccessControlAttributeConfigurationRequest,
-    options?: RequestOptions
-  ): Promise<UpdateInstanceAccessControlAttributeConfigurationResponse> {
-    return this.call("UpdateInstanceAccessControlAttributeConfiguration", input, {}, options);
-  }
-
-  /** Updates an existing permission set. */
-  updatePermissionSet(
-    input: UpdatePermissionSetRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePermissionSetResponse> {
-    return this.call("UpdatePermissionSet", input, {}, options);
   }
 }
 
