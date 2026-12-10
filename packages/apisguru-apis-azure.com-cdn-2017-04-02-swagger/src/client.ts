@@ -14,167 +14,62 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/providers/Microsoft.Cdn/checkNameAvailability", operationId: "CheckNameAvailability" },
-  { method: "GET", path: "/providers/Microsoft.Cdn/edgenodes", operationId: "EdgeNodes_List" },
-  { method: "GET", path: "/providers/Microsoft.Cdn/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage",
-    operationId: "ResourceUsage_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles",
-    operationId: "Profiles_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe",
-    operationId: "ValidateProbe",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles",
-    operationId: "Profiles_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    operationId: "Profiles_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/checkResourceUsage",
-    operationId: "Profiles_ListResourceUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints",
-    operationId: "Endpoints_ListByProfile",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    operationId: "Endpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/checkResourceUsage",
-    operationId: "Endpoints_ListResourceUsage",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains",
-    operationId: "CustomDomains_ListByEndpoint",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    operationId: "CustomDomains_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/disableCustomHttps",
-    operationId: "CustomDomains_DisableCustomHttps",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/enableCustomHttps",
-    operationId: "CustomDomains_EnableCustomHttps",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/load",
-    operationId: "Endpoints_LoadContent",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins",
-    operationId: "Origins_ListByEndpoint",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    operationId: "Origins_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    operationId: "Origins_Update",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/purge",
-    operationId: "Endpoints_PurgeContent",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/start",
-    operationId: "Endpoints_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/stop",
-    operationId: "Endpoints_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/validateCustomDomain",
-    operationId: "Endpoints_ValidateCustomDomain",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/generateSsoUri",
-    operationId: "Profiles_GenerateSsoUri",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/getSupportedOptimizationTypes",
-    operationId: "Profiles_ListSupportedOptimizationTypes",
-  },
+const S = "/subscriptions/{subscriptionId}";
+const RG = `${S}/resourceGroups/{resourceGroupName}`;
+const P = `${RG}/providers/Microsoft.Cdn/profiles`;
+const PN = `${P}/{profileName}`;
+const E = `${PN}/endpoints`;
+const EN = `${E}/{endpointName}`;
+const CD = `${EN}/customDomains`;
+const CDN = `${CD}/{customDomainName}`;
+const O = `${EN}/origins`;
+const ON = `${O}/{originName}`;
+const N = "/providers/Microsoft.Cdn";
+
+/** Single source of truth: `[method, path template, operationId]` per operation. */
+const OPERATIONS: readonly (readonly [string, string, string])[] = [
+  ["POST", `${N}/checkNameAvailability`, "CheckNameAvailability"],
+  ["GET", `${N}/edgenodes`, "EdgeNodes_List"],
+  ["GET", `${N}/operations`, "Operations_List"],
+  ["POST", `${S}${N}/checkResourceUsage`, "ResourceUsage_List"],
+  ["GET", `${S}${N}/profiles`, "Profiles_List"],
+  ["POST", `${S}${N}/validateProbe`, "ValidateProbe"],
+  ["GET", P, "Profiles_ListByResourceGroup"],
+  ["DELETE", PN, "Profiles_Delete"],
+  ["GET", PN, "Profiles_Get"],
+  ["PATCH", PN, "Profiles_Update"],
+  ["PUT", PN, "Profiles_Create"],
+  ["POST", `${PN}/checkResourceUsage`, "Profiles_ListResourceUsage"],
+  ["GET", E, "Endpoints_ListByProfile"],
+  ["DELETE", EN, "Endpoints_Delete"],
+  ["GET", EN, "Endpoints_Get"],
+  ["PATCH", EN, "Endpoints_Update"],
+  ["PUT", EN, "Endpoints_Create"],
+  ["POST", `${EN}/checkResourceUsage`, "Endpoints_ListResourceUsage"],
+  ["GET", CD, "CustomDomains_ListByEndpoint"],
+  ["DELETE", CDN, "CustomDomains_Delete"],
+  ["GET", CDN, "CustomDomains_Get"],
+  ["PUT", CDN, "CustomDomains_Create"],
+  ["POST", `${CDN}/disableCustomHttps`, "CustomDomains_DisableCustomHttps"],
+  ["POST", `${CDN}/enableCustomHttps`, "CustomDomains_EnableCustomHttps"],
+  ["POST", `${EN}/load`, "Endpoints_LoadContent"],
+  ["GET", O, "Origins_ListByEndpoint"],
+  ["GET", ON, "Origins_Get"],
+  ["PATCH", ON, "Origins_Update"],
+  ["POST", `${EN}/purge`, "Endpoints_PurgeContent"],
+  ["POST", `${EN}/start`, "Endpoints_Start"],
+  ["POST", `${EN}/stop`, "Endpoints_Stop"],
+  ["POST", `${EN}/validateCustomDomain`, "Endpoints_ValidateCustomDomain"],
+  ["POST", `${PN}/generateSsoUri`, "Profiles_GenerateSsoUri"],
+  ["POST", `${PN}/getSupportedOptimizationTypes`, "Profiles_ListSupportedOptimizationTypes"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -658,22 +553,29 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-04-02";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2017-04-02";
+const RETRYABLE = [429, 502, 503, 504];
+const PLACEHOLDER = /\{(\w+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
+type PathValues = Readonly<Record<string, string | undefined>>;
+type CallParams = { readonly apiVersion?: string; readonly body?: unknown };
+
+function fill(template: string, values: PathValues): string {
+  return template.replace(PLACEHOLDER, (_match, key: string) => {
+    const value = values[key];
+    if (!value) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return encodeURIComponent(value);
+  });
+}
+
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -683,7 +585,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -705,39 +607,38 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly deadlineMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly version: string;
+  private readonly token: string | undefined;
+  private readonly auth: TokenProvider | undefined;
+  private readonly head: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly deadline: number;
+  private readonly tries: number;
+  private readonly delay: number;
+  private readonly fetcher: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.deadlineMs = options.deadlineMs ?? Number.POSITIVE_INFINITY;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.version = options.apiVersion ?? API_VERSION;
+    this.token = options.accessToken;
+    this.auth = options.tokenProvider;
+    this.head = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.deadline = options.deadlineMs ?? Number.POSITIVE_INFINITY;
+    this.tries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.fetcher = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const root = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(root + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== new URL(root).origin) {
+      throw new Error("SSRF blocked: origin mismatch");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -747,97 +648,37 @@ export class OrchidClient {
     return url;
   }
 
-  private subscriptionPath(params: SubscriptionParams): string {
-    return `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}`;
-  }
-
-  private resourceGroupPath(params: ResourceGroupParams): string {
-    return (
-      `${this.subscriptionPath(params)}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}`
-    );
-  }
-
-  private profilePath(params: ProfileParams): string {
-    return `${this.resourceGroupPath(params)}/providers/Microsoft.Cdn/profiles/${encodeSegment(params.profileName, "profileName")}`;
-  }
-
-  private endpointPath(params: EndpointParams): string {
-    return `${this.profilePath(params)}/endpoints/${encodeSegment(params.endpointName, "endpointName")}`;
-  }
-
-  private customDomainPath(params: CustomDomainParams): string {
-    return `${this.endpointPath(params)}/customDomains/${encodeSegment(params.customDomainName, "customDomainName")}`;
-  }
-
-  private originPath(params: OriginParams): string {
-    return `${this.endpointPath(params)}/origins/${encodeSegment(params.originName, "originName")}`;
-  }
-
   /** `POST /providers/Microsoft.Cdn/checkNameAvailability` — check a resource name. */
   async checkNameAvailability(
     params: CheckNameAvailabilityParams,
     options: RequestOptions = {}
   ): Promise<CheckNameAvailabilityOutput> {
-    return this.request<CheckNameAvailabilityOutput>(
-      "POST",
-      "/providers/Microsoft.Cdn/checkNameAvailability",
-      params.apiVersion,
-      params.body,
-      options
-    );
+    return this.call("POST", `${N}/checkNameAvailability`, params, options);
   }
 
   /** `GET /providers/Microsoft.Cdn/edgenodes` — list the global POP locations. */
   async edgeNodesList(params: ApiVersionParams = {}, options: RequestOptions = {}): Promise<EdgenodeResult> {
-    return this.request<EdgenodeResult>("GET", "/providers/Microsoft.Cdn/edgenodes", params.apiVersion, undefined, options);
+    return this.call("GET", `${N}/edgenodes`, params, options);
   }
 
   /** `GET /providers/Microsoft.Cdn/operations` — list the available CDN REST operations. */
   async operationsList(params: ApiVersionParams = {}, options: RequestOptions = {}): Promise<OperationsListResult> {
-    return this.request<OperationsListResult>(
-      "GET",
-      "/providers/Microsoft.Cdn/operations",
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", `${N}/operations`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage` — quota and usage. */
-  async resourceUsageList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceUsageListResult> {
-    return this.request<ResourceUsageListResult>(
-      "POST",
-      `${this.subscriptionPath(params)}/providers/Microsoft.Cdn/checkResourceUsage`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+  async resourceUsageList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ResourceUsageListResult> {
+    return this.call("POST", `${S}${N}/checkResourceUsage`, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles` — profiles in a subscription. */
   async profilesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ProfileListResult> {
-    return this.request<ProfileListResult>(
-      "GET",
-      `${this.subscriptionPath(params)}/providers/Microsoft.Cdn/profiles`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", `${S}${N}/profiles`, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe` — validate a probe path. */
   async validateProbe(params: ValidateProbeParams, options: RequestOptions = {}): Promise<ValidateProbeOutput> {
-    return this.request<ValidateProbeOutput>(
-      "POST",
-      `${this.subscriptionPath(params)}/providers/Microsoft.Cdn/validateProbe`,
-      params.apiVersion,
-      params.body,
-      options
-    );
+    return this.call("POST", `${S}${N}/validateProbe`, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles` — profiles in a group. */
@@ -845,33 +686,27 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<ProfileListResult> {
-    return this.request<ProfileListResult>(
-      "GET",
-      `${this.resourceGroupPath(params)}/providers/Microsoft.Cdn/profiles`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", P, params, options);
   }
 
   /** `DELETE .../profiles/{profileName}` — delete a profile and all sub-resources. */
   async profilesDelete(params: ProfileParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", this.profilePath(params), params.apiVersion, undefined, options);
+    return this.call("DELETE", PN, params, options);
   }
 
   /** `GET .../profiles/{profileName}` — get one profile. */
   async profilesGet(params: ProfileParams, options: RequestOptions = {}): Promise<Profile> {
-    return this.request<Profile>("GET", this.profilePath(params), params.apiVersion, undefined, options);
+    return this.call("GET", PN, params, options);
   }
 
   /** `PATCH .../profiles/{profileName}` — update a profile. */
   async profilesUpdate(params: ProfilesUpdateParams, options: RequestOptions = {}): Promise<Profile> {
-    return this.request<Profile>("PATCH", this.profilePath(params), params.apiVersion, params.body, options);
+    return this.call("PATCH", PN, params, options);
   }
 
   /** `PUT .../profiles/{profileName}` — create a profile. */
   async profilesCreate(params: ProfilesCreateParams, options: RequestOptions = {}): Promise<Profile> {
-    return this.request<Profile>("PUT", this.profilePath(params), params.apiVersion, params.body, options);
+    return this.call("PUT", PN, params, options);
   }
 
   /** `POST .../profiles/{profileName}/checkResourceUsage` — endpoint quota and usage. */
@@ -879,44 +714,32 @@ export class OrchidClient {
     params: ProfileParams,
     options: RequestOptions = {}
   ): Promise<ResourceUsageListResult> {
-    return this.request<ResourceUsageListResult>(
-      "POST",
-      `${this.profilePath(params)}/checkResourceUsage`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${PN}/checkResourceUsage`, params, options);
   }
 
   /** `GET .../profiles/{profileName}/endpoints` — endpoints of a profile. */
   async endpointsListByProfile(params: ProfileParams, options: RequestOptions = {}): Promise<EndpointListResult> {
-    return this.request<EndpointListResult>(
-      "GET",
-      `${this.profilePath(params)}/endpoints`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", E, params, options);
   }
 
   /** `DELETE .../endpoints/{endpointName}` — delete an endpoint. */
   async endpointsDelete(params: EndpointParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", this.endpointPath(params), params.apiVersion, undefined, options);
+    return this.call("DELETE", EN, params, options);
   }
 
   /** `GET .../endpoints/{endpointName}` — get one endpoint. */
   async endpointsGet(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>("GET", this.endpointPath(params), params.apiVersion, undefined, options);
+    return this.call("GET", EN, params, options);
   }
 
   /** `PATCH .../endpoints/{endpointName}` — update an endpoint. */
   async endpointsUpdate(params: EndpointsUpdateParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>("PATCH", this.endpointPath(params), params.apiVersion, params.body, options);
+    return this.call("PATCH", EN, params, options);
   }
 
   /** `PUT .../endpoints/{endpointName}` — create an endpoint. */
   async endpointsCreate(params: EndpointsCreateParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>("PUT", this.endpointPath(params), params.apiVersion, params.body, options);
+    return this.call("PUT", EN, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/checkResourceUsage` — geo filter and custom domain usage. */
@@ -924,13 +747,7 @@ export class OrchidClient {
     params: EndpointParams,
     options: RequestOptions = {}
   ): Promise<ResourceUsageListResult> {
-    return this.request<ResourceUsageListResult>(
-      "POST",
-      `${this.endpointPath(params)}/checkResourceUsage`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${EN}/checkResourceUsage`, params, options);
   }
 
   /** `GET .../endpoints/{endpointName}/customDomains` — custom domains of an endpoint. */
@@ -938,13 +755,7 @@ export class OrchidClient {
     params: EndpointParams,
     options: RequestOptions = {}
   ): Promise<CustomDomainListResult> {
-    return this.request<CustomDomainListResult>(
-      "GET",
-      `${this.endpointPath(params)}/customDomains`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", CD, params, options);
   }
 
   /** `DELETE .../customDomains/{customDomainName}` — delete a custom domain. */
@@ -952,32 +763,17 @@ export class OrchidClient {
     params: CustomDomainParams,
     options: RequestOptions = {}
   ): Promise<CustomDomain | undefined> {
-    return this.request<CustomDomain | undefined>(
-      "DELETE",
-      this.customDomainPath(params),
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("DELETE", CDN, params, options);
   }
 
   /** `GET .../customDomains/{customDomainName}` — get one custom domain. */
   async customDomainsGet(params: CustomDomainParams, options: RequestOptions = {}): Promise<CustomDomain> {
-    return this.request<CustomDomain>("GET", this.customDomainPath(params), params.apiVersion, undefined, options);
+    return this.call("GET", CDN, params, options);
   }
 
   /** `PUT .../customDomains/{customDomainName}` — create a custom domain. */
-  async customDomainsCreate(
-    params: CustomDomainsCreateParams,
-    options: RequestOptions = {}
-  ): Promise<CustomDomain> {
-    return this.request<CustomDomain>(
-      "PUT",
-      this.customDomainPath(params),
-      params.apiVersion,
-      params.body,
-      options
-    );
+  async customDomainsCreate(params: CustomDomainsCreateParams, options: RequestOptions = {}): Promise<CustomDomain> {
+    return this.call("PUT", CDN, params, options);
   }
 
   /** `POST .../customDomains/{customDomainName}/disableCustomHttps` — disable HTTPS delivery. */
@@ -985,13 +781,7 @@ export class OrchidClient {
     params: CustomDomainParams,
     options: RequestOptions = {}
   ): Promise<CustomDomain | undefined> {
-    return this.request<CustomDomain | undefined>(
-      "POST",
-      `${this.customDomainPath(params)}/disableCustomHttps`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${CDN}/disableCustomHttps`, params, options);
   }
 
   /** `POST .../customDomains/{customDomainName}/enableCustomHttps` — enable HTTPS delivery. */
@@ -999,84 +789,42 @@ export class OrchidClient {
     params: CustomDomainParams,
     options: RequestOptions = {}
   ): Promise<CustomDomain | undefined> {
-    return this.request<CustomDomain | undefined>(
-      "POST",
-      `${this.customDomainPath(params)}/enableCustomHttps`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${CDN}/enableCustomHttps`, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/load` — pre-load content into the CDN. */
-  async endpointsLoadContent(
-    params: EndpointsLoadContentParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.endpointPath(params)}/load`,
-      params.apiVersion,
-      params.body,
-      options
-    );
+  async endpointsLoadContent(params: EndpointsLoadContentParams, options: RequestOptions = {}): Promise<void> {
+    return this.call("POST", `${EN}/load`, params, options);
   }
 
   /** `GET .../endpoints/{endpointName}/origins` — origins of an endpoint. */
   async originsListByEndpoint(params: EndpointParams, options: RequestOptions = {}): Promise<OriginListResult> {
-    return this.request<OriginListResult>(
-      "GET",
-      `${this.endpointPath(params)}/origins`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("GET", O, params, options);
   }
 
   /** `GET .../origins/{originName}` — get one origin. */
   async originsGet(params: OriginParams, options: RequestOptions = {}): Promise<Origin> {
-    return this.request<Origin>("GET", this.originPath(params), params.apiVersion, undefined, options);
+    return this.call("GET", ON, params, options);
   }
 
   /** `PATCH .../origins/{originName}` — update an origin. */
   async originsUpdate(params: OriginsUpdateParams, options: RequestOptions = {}): Promise<Origin> {
-    return this.request<Origin>("PATCH", this.originPath(params), params.apiVersion, params.body, options);
+    return this.call("PATCH", ON, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/purge` — remove content from the CDN. */
-  async endpointsPurgeContent(
-    params: EndpointsPurgeContentParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.endpointPath(params)}/purge`,
-      params.apiVersion,
-      params.body,
-      options
-    );
+  async endpointsPurgeContent(params: EndpointsPurgeContentParams, options: RequestOptions = {}): Promise<void> {
+    return this.call("POST", `${EN}/purge`, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/start` — start a stopped endpoint. */
   async endpointsStart(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "POST",
-      `${this.endpointPath(params)}/start`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${EN}/start`, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/stop` — stop a running endpoint. */
   async endpointsStop(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request<Endpoint>(
-      "POST",
-      `${this.endpointPath(params)}/stop`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${EN}/stop`, params, options);
   }
 
   /** `POST .../endpoints/{endpointName}/validateCustomDomain` — validate DNS mapping. */
@@ -1084,24 +832,12 @@ export class OrchidClient {
     params: EndpointsValidateCustomDomainParams,
     options: RequestOptions = {}
   ): Promise<ValidateCustomDomainOutput> {
-    return this.request<ValidateCustomDomainOutput>(
-      "POST",
-      `${this.endpointPath(params)}/validateCustomDomain`,
-      params.apiVersion,
-      params.body,
-      options
-    );
+    return this.call("POST", `${EN}/validateCustomDomain`, params, options);
   }
 
   /** `POST .../profiles/{profileName}/generateSsoUri` — SSO URI for the supplemental portal. */
   async profilesGenerateSsoUri(params: ProfileParams, options: RequestOptions = {}): Promise<SsoUri> {
-    return this.request<SsoUri>(
-      "POST",
-      `${this.profilePath(params)}/generateSsoUri`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${PN}/generateSsoUri`, params, options);
   }
 
   /** `POST .../profiles/{profileName}/getSupportedOptimizationTypes` — supported optimization types. */
@@ -1109,63 +845,56 @@ export class OrchidClient {
     params: ProfileParams,
     options: RequestOptions = {}
   ): Promise<SupportedOptimizationTypesListResult> {
-    return this.request<SupportedOptimizationTypesListResult>(
-      "POST",
-      `${this.profilePath(params)}/getSupportedOptimizationTypes`,
-      params.apiVersion,
-      undefined,
-      options
-    );
+    return this.call("POST", `${PN}/getSupportedOptimizationTypes`, params, options);
   }
 
-  private async resolveBearer(): Promise<string | undefined> {
-    if (this.tokenProvider !== undefined) {
-      return this.tokenProvider.getAccessToken();
-    }
-    return this.accessToken;
+  private async call<T, Params extends CallParams>(
+    method: string,
+    template: string,
+    params: Params,
+    options: RequestOptions
+  ): Promise<T> {
+    const path = fill(template, params as unknown as PathValues);
+    return this.request<T>(method, path, params.apiVersion, params.body, options);
   }
 
   private async request<T>(
     method: string,
     path: string,
-    apiVersion: string | undefined,
+    version: string | undefined,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, { "api-version": apiVersion ?? this.apiVersion });
-    const deadline = Date.now() + this.deadlineMs;
-    let lastError: unknown = null;
-    let refreshed = false;
+    const url = this.buildUrl(path, { "api-version": version ?? this.version });
+    const end = Date.now() + this.deadline;
+    let last: unknown = null;
+    let renewed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.tries; attempt += 1) {
       if (options.signal?.aborted) {
         throw new Error("Request aborted by caller");
       }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        if (lastError instanceof Error) {
-          throw lastError;
+      const left = end - Date.now();
+      if (left <= 0) {
+        if (last instanceof Error) {
+          throw last;
         }
-        throw new Error(`Request deadline exceeded after ${this.deadlineMs}ms`);
+        throw new Error(`Deadline exceeded after ${this.deadline}ms`);
       }
-      const timeout = Math.min(this.timeoutMs, remaining);
-      const bearer = await this.resolveBearer();
+      const timeout = Math.min(this.timeout, left);
+      const bearer = this.auth !== undefined ? await this.auth.getAccessToken() : this.token;
       const controller = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, timeout);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeout);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.head)) {
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
         if (bearer !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
+          headers.set("Authorization", `Bearer ${clean(bearer)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1173,20 +902,19 @@ export class OrchidClient {
           init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetcher(url, init);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed && attempt < this.maxRetries) {
-          refreshed = true;
-          this.tokenProvider.invalidate();
+        if (response.status === 401 && this.auth !== undefined && !renewed && attempt < this.tries) {
+          renewed = true;
+          this.auth.invalidate();
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.tries) {
+          await sleep(this.backoff(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1195,32 +923,34 @@ export class OrchidClient {
           throw error;
         }
         if (controller.signal.aborted) {
-          throw new Error(timedOut ? `Request timed out after ${timeout}ms` : "Request aborted by caller");
+          throw new Error(
+            options.signal?.aborted ? "Request aborted by caller" : `Request timed out after ${timeout}ms`
+          );
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        last = error;
+        if (attempt < this.tries) {
+          await sleep(this.delay * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
+    if (last instanceof Error) {
+      throw last;
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  private backoff(response: Response, attempt: number): number {
+    const after = Number(response.headers.get("Retry-After") ?? "0");
+    if (after > 0) {
+      return Math.min(after * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delay * (attempt + 1);
   }
 }
 
