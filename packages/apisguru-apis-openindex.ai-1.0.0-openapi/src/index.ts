@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type DocumentChunkMetadata,
+  type DocumentChunkWithScore,
+  type DocumentMetadataFilter,
+  type EndpointSpec,
+  type FetchLike,
+  type HTTPValidationError,
+  type Query,
+  type QueryRequest,
+  type QueryResponse,
+  type QueryResult,
+  type QueryValue,
+  type RequestOptions,
+  type Source,
+  type ValidationError,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
