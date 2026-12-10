@@ -3,7 +3,8 @@
  * (`apisguru-apis-twilio.com-twilio_autopilot_v1-1.53.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and
- * `AbortController`.
+ * `AbortController`. Every route is declared exactly once in {@link ROUTES},
+ * which drives both the endpoint manifest and the typed method bindings.
  */
 
 /** HTTP verbs supported by the Autopilot API. */
@@ -16,201 +17,95 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/Assistants", operationId: "ListAssistant" },
-  { method: "POST", path: "/v1/Assistants", operationId: "CreateAssistant" },
-  { method: "POST", path: "/v1/Assistants/Restore", operationId: "UpdateRestoreAssistant" },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Defaults", operationId: "FetchDefaults" },
-  { method: "POST", path: "/v1/Assistants/{AssistantSid}/Defaults", operationId: "UpdateDefaults" },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Dialogues/{Sid}",
-    operationId: "FetchDialogue",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes",
-    operationId: "ListFieldType",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes",
-    operationId: "CreateFieldType",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues",
-    operationId: "ListFieldValue",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues",
-    operationId: "CreateFieldValue",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}",
-    operationId: "DeleteFieldValue",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}",
-    operationId: "FetchFieldValue",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}",
-    operationId: "DeleteFieldType",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}",
-    operationId: "FetchFieldType",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}",
-    operationId: "UpdateFieldType",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/ModelBuilds",
-    operationId: "ListModelBuild",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/ModelBuilds",
-    operationId: "CreateModelBuild",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}",
-    operationId: "DeleteModelBuild",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}",
-    operationId: "FetchModelBuild",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}",
-    operationId: "UpdateModelBuild",
-  },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Queries", operationId: "ListQuery" },
-  { method: "POST", path: "/v1/Assistants/{AssistantSid}/Queries", operationId: "CreateQuery" },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/Queries/{Sid}",
-    operationId: "DeleteQuery",
-  },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Queries/{Sid}", operationId: "FetchQuery" },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Queries/{Sid}",
-    operationId: "UpdateQuery",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/StyleSheet",
-    operationId: "FetchStyleSheet",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/StyleSheet",
-    operationId: "UpdateStyleSheet",
-  },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Tasks", operationId: "ListTask" },
-  { method: "POST", path: "/v1/Assistants/{AssistantSid}/Tasks", operationId: "CreateTask" },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{Sid}",
-    operationId: "DeleteTask",
-  },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Tasks/{Sid}", operationId: "FetchTask" },
-  { method: "POST", path: "/v1/Assistants/{AssistantSid}/Tasks/{Sid}", operationId: "UpdateTask" },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions",
-    operationId: "FetchTaskActions",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions",
-    operationId: "UpdateTaskActions",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields",
-    operationId: "ListField",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields",
-    operationId: "CreateField",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}",
-    operationId: "DeleteField",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}",
-    operationId: "FetchField",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples",
-    operationId: "ListSample",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples",
-    operationId: "CreateSample",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}",
-    operationId: "DeleteSample",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}",
-    operationId: "FetchSample",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}",
-    operationId: "UpdateSample",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Statistics",
-    operationId: "FetchTaskStatistics",
-  },
-  { method: "GET", path: "/v1/Assistants/{AssistantSid}/Webhooks", operationId: "ListWebhook" },
-  { method: "POST", path: "/v1/Assistants/{AssistantSid}/Webhooks", operationId: "CreateWebhook" },
-  {
-    method: "DELETE",
-    path: "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}",
-    operationId: "DeleteWebhook",
-  },
-  {
-    method: "GET",
-    path: "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}",
-    operationId: "FetchWebhook",
-  },
-  {
-    method: "POST",
-    path: "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}",
-    operationId: "UpdateWebhook",
-  },
-  { method: "DELETE", path: "/v1/Assistants/{Sid}", operationId: "DeleteAssistant" },
-  { method: "GET", path: "/v1/Assistants/{Sid}", operationId: "FetchAssistant" },
-  { method: "POST", path: "/v1/Assistants/{Sid}", operationId: "UpdateAssistant" },
+const A = "/v1/Assistants";
+const A1 = `${A}/{AssistantSid}`;
+const A2 = `${A}/{Sid}`;
+const D = `${A1}/Defaults`;
+const FT = `${A1}/FieldTypes`;
+const FT1 = `${FT}/{FieldTypeSid}/FieldValues`;
+const FT2 = `${FT1}/{Sid}`;
+const FT3 = `${FT}/{Sid}`;
+const MB = `${A1}/ModelBuilds`;
+const MB1 = `${MB}/{Sid}`;
+const Q = `${A1}/Queries`;
+const Q1 = `${Q}/{Sid}`;
+const SS = `${A1}/StyleSheet`;
+const T = `${A1}/Tasks`;
+const T1 = `${T}/{Sid}`;
+const TA = `${T}/{TaskSid}/Actions`;
+const TF = `${T}/{TaskSid}/Fields`;
+const TF1 = `${TF}/{Sid}`;
+const SM = `${T}/{TaskSid}/Samples`;
+const SM1 = `${SM}/{Sid}`;
+const ST = `${T}/{TaskSid}/Statistics`;
+const W = `${A1}/Webhooks`;
+const W1 = `${W}/{Sid}`;
+
+/** How a bound method maps its arguments: 0 = ids + options, 1 = ids + query, 2 = ids + form. */
+type Kind = 0 | 1 | 2;
+
+/** `[method, path, methodName, kind]` for 100% of the OpenAPI operations. */
+const ROUTES: readonly (readonly [HttpMethod, string, string, Kind])[] = [
+  ["GET", A, "listAssistant", 1],
+  ["POST", A, "createAssistant", 2],
+  ["POST", `${A}/Restore`, "updateRestoreAssistant", 2],
+  ["GET", D, "fetchDefaults", 0],
+  ["POST", D, "updateDefaults", 2],
+  ["GET", `${A1}/Dialogues/{Sid}`, "fetchDialogue", 0],
+  ["GET", FT, "listFieldType", 1],
+  ["POST", FT, "createFieldType", 2],
+  ["GET", FT1, "listFieldValue", 1],
+  ["POST", FT1, "createFieldValue", 2],
+  ["DELETE", FT2, "deleteFieldValue", 0],
+  ["GET", FT2, "fetchFieldValue", 0],
+  ["DELETE", FT3, "deleteFieldType", 0],
+  ["GET", FT3, "fetchFieldType", 0],
+  ["POST", FT3, "updateFieldType", 2],
+  ["GET", MB, "listModelBuild", 1],
+  ["POST", MB, "createModelBuild", 2],
+  ["DELETE", MB1, "deleteModelBuild", 0],
+  ["GET", MB1, "fetchModelBuild", 0],
+  ["POST", MB1, "updateModelBuild", 2],
+  ["GET", Q, "listQuery", 1],
+  ["POST", Q, "createQuery", 2],
+  ["DELETE", Q1, "deleteQuery", 0],
+  ["GET", Q1, "fetchQuery", 0],
+  ["POST", Q1, "updateQuery", 2],
+  ["GET", SS, "fetchStyleSheet", 0],
+  ["POST", SS, "updateStyleSheet", 2],
+  ["GET", T, "listTask", 1],
+  ["POST", T, "createTask", 2],
+  ["DELETE", T1, "deleteTask", 0],
+  ["GET", T1, "fetchTask", 0],
+  ["POST", T1, "updateTask", 2],
+  ["GET", TA, "fetchTaskActions", 0],
+  ["POST", TA, "updateTaskActions", 2],
+  ["GET", TF, "listField", 1],
+  ["POST", TF, "createField", 2],
+  ["DELETE", TF1, "deleteField", 0],
+  ["GET", TF1, "fetchField", 0],
+  ["GET", SM, "listSample", 1],
+  ["POST", SM, "createSample", 2],
+  ["DELETE", SM1, "deleteSample", 0],
+  ["GET", SM1, "fetchSample", 0],
+  ["POST", SM1, "updateSample", 2],
+  ["GET", ST, "fetchTaskStatistics", 0],
+  ["GET", W, "listWebhook", 1],
+  ["POST", W, "createWebhook", 2],
+  ["DELETE", W1, "deleteWebhook", 0],
+  ["GET", W1, "fetchWebhook", 0],
+  ["POST", W1, "updateWebhook", 2],
+  ["DELETE", A2, "deleteAssistant", 0],
+  ["GET", A2, "fetchAssistant", 0],
+  ["POST", A2, "updateAssistant", 2],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, name]) => ({
+  method,
+  path,
+  operationId: name.charAt(0).toUpperCase() + name.slice(1),
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -284,6 +179,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://autopilot.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_SEGMENTS = new Set<string>([".", ".."]);
+const PLACEHOLDER = /\{([^{}]+)\}/g;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -317,7 +213,7 @@ function parseBody(text: string, ok: boolean): unknown {
  * Rejects `..` traversal segments so a caller cannot escape the API root.
  */
 export function fillPath(template: string, params: PathParams = {}): string {
-  return template.replace(/\{([^{}]+)\}/g, (_match: string, key: string, offset: number): string => {
+  return template.replace(PLACEHOLDER, (_match: string, key: string): string => {
     const value = params[key];
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
@@ -325,9 +221,19 @@ export function fillPath(template: string, params: PathParams = {}): string {
     if (UNSAFE_SEGMENTS.has(value) || value.includes("/") || value.includes("\\")) {
       throw new Error(`Unsafe path parameter: ${key}`);
     }
-    void offset;
     return encodeURIComponent(value);
   });
+}
+
+/** Map positional ids onto the placeholder names of a route template. */
+function pathParams(template: string, ids: readonly string[]): PathParams {
+  const out: Record<string, string> = {};
+  let index = 0;
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    out[match[1] ?? ""] = ids[index] ?? "";
+    index += 1;
+  }
+  return out;
 }
 
 function encodeForm(form: FormParams | undefined): URLSearchParams | undefined {
@@ -377,16 +283,16 @@ export class AutopilotClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: QueryParams, pathParams?: PathParams): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const filled = fillPath(path, pathParams);
+  buildUrl(path: string, query?: QueryParams, params?: PathParams): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
+    const filled = fillPath(path, params);
     const relative = filled.startsWith("/") ? filled : `/${filled}`;
-    const baseUrl = new URL(base);
+    const origin = new URL(base).origin;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== baseUrl.origin) {
+    if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -404,7 +310,7 @@ export class AutopilotClient {
     options: CallOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, options.query, options.pathParams);
-    const form = encodeForm(options.form);
+    const payload = encodeForm(options.form)?.toString();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -422,14 +328,13 @@ export class AutopilotClient {
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (form !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/x-www-form-urlencoded");
-          init.body = form.toString();
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -468,596 +373,283 @@ export class AutopilotClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
+/** Typed method surface bound from {@link ROUTES}. */
+export interface AutopilotClient {
   /** `GET /v1/Assistants` (ListAssistant). */
-  listAssistant(query: QueryParams = {}, options: RequestOptions = {}): Promise<AssistantPage> {
-    return this.request<AssistantPage>("GET", "/v1/Assistants", { query, ...options });
-  }
-
+  listAssistant(query?: QueryParams, options?: RequestOptions): Promise<AssistantPage>;
   /** `POST /v1/Assistants` (CreateAssistant). */
-  createAssistant(form: FormParams = {}, options: RequestOptions = {}): Promise<Assistant> {
-    return this.request<Assistant>("POST", "/v1/Assistants", { form, ...options });
-  }
-
+  createAssistant(form?: FormParams, options?: RequestOptions): Promise<Assistant>;
   /** `POST /v1/Assistants/Restore` (UpdateRestoreAssistant). */
-  updateRestoreAssistant(form: FormParams, options: RequestOptions = {}): Promise<RestoreAssistant> {
-    return this.request<RestoreAssistant>("POST", "/v1/Assistants/Restore", { form, ...options });
-  }
-
+  updateRestoreAssistant(form: FormParams, options?: RequestOptions): Promise<RestoreAssistant>;
   /** `GET /v1/Assistants/{AssistantSid}/Defaults` (FetchDefaults). */
-  fetchDefaults(assistantSid: string, options: RequestOptions = {}): Promise<AssistantDefaults> {
-    return this.request<AssistantDefaults>("GET", "/v1/Assistants/{AssistantSid}/Defaults", {
-      pathParams: { AssistantSid: assistantSid },
-      ...options,
-    });
-  }
-
+  fetchDefaults(assistantSid: string, options?: RequestOptions): Promise<AssistantDefaults>;
   /** `POST /v1/Assistants/{AssistantSid}/Defaults` (UpdateDefaults). */
   updateDefaults(
     assistantSid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<AssistantDefaults> {
-    return this.request<AssistantDefaults>("POST", "/v1/Assistants/{AssistantSid}/Defaults", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<AssistantDefaults>;
   /** `GET /v1/Assistants/{AssistantSid}/Dialogues/{Sid}` (FetchDialogue). */
-  fetchDialogue(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<Dialogue> {
-    return this.request<Dialogue>("GET", "/v1/Assistants/{AssistantSid}/Dialogues/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchDialogue(assistantSid: string, sid: string, options?: RequestOptions): Promise<Dialogue>;
   /** `GET /v1/Assistants/{AssistantSid}/FieldTypes` (ListFieldType). */
   listFieldType(
     assistantSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<FieldTypePage> {
-    return this.request<FieldTypePage>("GET", "/v1/Assistants/{AssistantSid}/FieldTypes", {
-      pathParams: { AssistantSid: assistantSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<FieldTypePage>;
   /** `POST /v1/Assistants/{AssistantSid}/FieldTypes` (CreateFieldType). */
   createFieldType(
     assistantSid: string,
     form: FormParams,
-    options: RequestOptions = {}
-  ): Promise<FieldType> {
-    return this.request<FieldType>("POST", "/v1/Assistants/{AssistantSid}/FieldTypes", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<FieldType>;
   /** `GET /v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues` (ListFieldValue). */
   listFieldValue(
     assistantSid: string,
     fieldTypeSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<FieldValuePage> {
-    return this.request<FieldValuePage>(
-      "GET",
-      "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues",
-      { pathParams: { AssistantSid: assistantSid, FieldTypeSid: fieldTypeSid }, query, ...options }
-    );
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<FieldValuePage>;
   /** `POST /v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues` (CreateFieldValue). */
   createFieldValue(
     assistantSid: string,
     fieldTypeSid: string,
     form: FormParams,
-    options: RequestOptions = {}
-  ): Promise<FieldValue> {
-    return this.request<FieldValue>(
-      "POST",
-      "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues",
-      { pathParams: { AssistantSid: assistantSid, FieldTypeSid: fieldTypeSid }, form, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<FieldValue>;
   /** `DELETE /v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}` (DeleteFieldValue). */
   deleteFieldValue(
     assistantSid: string,
     fieldTypeSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}",
-      { pathParams: { AssistantSid: assistantSid, FieldTypeSid: fieldTypeSid, Sid: sid }, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}` (FetchFieldValue). */
   fetchFieldValue(
     assistantSid: string,
     fieldTypeSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<FieldValue> {
-    return this.request<FieldValue>(
-      "GET",
-      "/v1/Assistants/{AssistantSid}/FieldTypes/{FieldTypeSid}/FieldValues/{Sid}",
-      { pathParams: { AssistantSid: assistantSid, FieldTypeSid: fieldTypeSid, Sid: sid }, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<FieldValue>;
   /** `DELETE /v1/Assistants/{AssistantSid}/FieldTypes/{Sid}` (DeleteFieldType). */
-  deleteFieldType(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteFieldType(assistantSid: string, sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/FieldTypes/{Sid}` (FetchFieldType). */
-  fetchFieldType(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<FieldType> {
-    return this.request<FieldType>("GET", "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchFieldType(assistantSid: string, sid: string, options?: RequestOptions): Promise<FieldType>;
   /** `POST /v1/Assistants/{AssistantSid}/FieldTypes/{Sid}` (UpdateFieldType). */
   updateFieldType(
     assistantSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<FieldType> {
-    return this.request<FieldType>("POST", "/v1/Assistants/{AssistantSid}/FieldTypes/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<FieldType>;
   /** `GET /v1/Assistants/{AssistantSid}/ModelBuilds` (ListModelBuild). */
   listModelBuild(
     assistantSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<ModelBuildPage> {
-    return this.request<ModelBuildPage>("GET", "/v1/Assistants/{AssistantSid}/ModelBuilds", {
-      pathParams: { AssistantSid: assistantSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<ModelBuildPage>;
   /** `POST /v1/Assistants/{AssistantSid}/ModelBuilds` (CreateModelBuild). */
   createModelBuild(
     assistantSid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<ModelBuild> {
-    return this.request<ModelBuild>("POST", "/v1/Assistants/{AssistantSid}/ModelBuilds", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<ModelBuild>;
   /** `DELETE /v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}` (DeleteModelBuild). */
-  deleteModelBuild(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteModelBuild(assistantSid: string, sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}` (FetchModelBuild). */
-  fetchModelBuild(
-    assistantSid: string,
-    sid: string,
-    options: RequestOptions = {}
-  ): Promise<ModelBuild> {
-    return this.request<ModelBuild>("GET", "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchModelBuild(assistantSid: string, sid: string, options?: RequestOptions): Promise<ModelBuild>;
   /** `POST /v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}` (UpdateModelBuild). */
   updateModelBuild(
     assistantSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<ModelBuild> {
-    return this.request<ModelBuild>("POST", "/v1/Assistants/{AssistantSid}/ModelBuilds/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<ModelBuild>;
   /** `GET /v1/Assistants/{AssistantSid}/Queries` (ListQuery). */
   listQuery(
     assistantSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<QueryPage> {
-    return this.request<QueryPage>("GET", "/v1/Assistants/{AssistantSid}/Queries", {
-      pathParams: { AssistantSid: assistantSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<QueryPage>;
   /** `POST /v1/Assistants/{AssistantSid}/Queries` (CreateQuery). */
-  createQuery(assistantSid: string, form: FormParams, options: RequestOptions = {}): Promise<Query> {
-    return this.request<Query>("POST", "/v1/Assistants/{AssistantSid}/Queries", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+  createQuery(assistantSid: string, form: FormParams, options?: RequestOptions): Promise<Query>;
   /** `DELETE /v1/Assistants/{AssistantSid}/Queries/{Sid}` (DeleteQuery). */
-  deleteQuery(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/Queries/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteQuery(assistantSid: string, sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/Queries/{Sid}` (FetchQuery). */
-  fetchQuery(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<Query> {
-    return this.request<Query>("GET", "/v1/Assistants/{AssistantSid}/Queries/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchQuery(assistantSid: string, sid: string, options?: RequestOptions): Promise<Query>;
   /** `POST /v1/Assistants/{AssistantSid}/Queries/{Sid}` (UpdateQuery). */
   updateQuery(
     assistantSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<Query> {
-    return this.request<Query>("POST", "/v1/Assistants/{AssistantSid}/Queries/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<Query>;
   /** `GET /v1/Assistants/{AssistantSid}/StyleSheet` (FetchStyleSheet). */
-  fetchStyleSheet(assistantSid: string, options: RequestOptions = {}): Promise<StyleSheet> {
-    return this.request<StyleSheet>("GET", "/v1/Assistants/{AssistantSid}/StyleSheet", {
-      pathParams: { AssistantSid: assistantSid },
-      ...options,
-    });
-  }
-
+  fetchStyleSheet(assistantSid: string, options?: RequestOptions): Promise<StyleSheet>;
   /** `POST /v1/Assistants/{AssistantSid}/StyleSheet` (UpdateStyleSheet). */
   updateStyleSheet(
     assistantSid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<StyleSheet> {
-    return this.request<StyleSheet>("POST", "/v1/Assistants/{AssistantSid}/StyleSheet", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<StyleSheet>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks` (ListTask). */
   listTask(
     assistantSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<TaskPage> {
-    return this.request<TaskPage>("GET", "/v1/Assistants/{AssistantSid}/Tasks", {
-      pathParams: { AssistantSid: assistantSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<TaskPage>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks` (CreateTask). */
-  createTask(assistantSid: string, form: FormParams, options: RequestOptions = {}): Promise<Task> {
-    return this.request<Task>("POST", "/v1/Assistants/{AssistantSid}/Tasks", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+  createTask(assistantSid: string, form: FormParams, options?: RequestOptions): Promise<Task>;
   /** `DELETE /v1/Assistants/{AssistantSid}/Tasks/{Sid}` (DeleteTask). */
-  deleteTask(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/Tasks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteTask(assistantSid: string, sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{Sid}` (FetchTask). */
-  fetchTask(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<Task> {
-    return this.request<Task>("GET", "/v1/Assistants/{AssistantSid}/Tasks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchTask(assistantSid: string, sid: string, options?: RequestOptions): Promise<Task>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks/{Sid}` (UpdateTask). */
   updateTask(
     assistantSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<Task> {
-    return this.request<Task>("POST", "/v1/Assistants/{AssistantSid}/Tasks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<Task>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions` (FetchTaskActions). */
   fetchTaskActions(
     assistantSid: string,
     taskSid: string,
-    options: RequestOptions = {}
-  ): Promise<TaskActions> {
-    return this.request<TaskActions>(
-      "GET",
-      "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions",
-      { pathParams: { AssistantSid: assistantSid, TaskSid: taskSid }, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<TaskActions>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions` (UpdateTaskActions). */
   updateTaskActions(
     assistantSid: string,
     taskSid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<TaskActions> {
-    return this.request<TaskActions>(
-      "POST",
-      "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Actions",
-      { pathParams: { AssistantSid: assistantSid, TaskSid: taskSid }, form, ...options }
-    );
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<TaskActions>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields` (ListField). */
   listField(
     assistantSid: string,
     taskSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<FieldPage> {
-    return this.request<FieldPage>("GET", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<FieldPage>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields` (CreateField). */
   createField(
     assistantSid: string,
     taskSid: string,
     form: FormParams,
-    options: RequestOptions = {}
-  ): Promise<Field> {
-    return this.request<Field>("POST", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid },
-      form,
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<Field>;
   /** `DELETE /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}` (DeleteField). */
   deleteField(
     assistantSid: string,
     taskSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid, Sid: sid },
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}` (FetchField). */
   fetchField(
     assistantSid: string,
     taskSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<Field> {
-    return this.request<Field>("GET", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Fields/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid, Sid: sid },
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<Field>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples` (ListSample). */
   listSample(
     assistantSid: string,
     taskSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<SamplePage> {
-    return this.request<SamplePage>("GET", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<SamplePage>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples` (CreateSample). */
   createSample(
     assistantSid: string,
     taskSid: string,
     form: FormParams,
-    options: RequestOptions = {}
-  ): Promise<Sample> {
-    return this.request<Sample>("POST", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid },
-      form,
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<Sample>;
   /** `DELETE /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}` (DeleteSample). */
   deleteSample(
     assistantSid: string,
     taskSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}",
-      { pathParams: { AssistantSid: assistantSid, TaskSid: taskSid, Sid: sid }, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}` (FetchSample). */
   fetchSample(
     assistantSid: string,
     taskSid: string,
     sid: string,
-    options: RequestOptions = {}
-  ): Promise<Sample> {
-    return this.request<Sample>("GET", "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, TaskSid: taskSid, Sid: sid },
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<Sample>;
   /** `POST /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}` (UpdateSample). */
   updateSample(
     assistantSid: string,
     taskSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<Sample> {
-    return this.request<Sample>(
-      "POST",
-      "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Samples/{Sid}",
-      { pathParams: { AssistantSid: assistantSid, TaskSid: taskSid, Sid: sid }, form, ...options }
-    );
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<Sample>;
   /** `GET /v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Statistics` (FetchTaskStatistics). */
   fetchTaskStatistics(
     assistantSid: string,
     taskSid: string,
-    options: RequestOptions = {}
-  ): Promise<TaskStatistics> {
-    return this.request<TaskStatistics>(
-      "GET",
-      "/v1/Assistants/{AssistantSid}/Tasks/{TaskSid}/Statistics",
-      { pathParams: { AssistantSid: assistantSid, TaskSid: taskSid }, ...options }
-    );
-  }
-
+    options?: RequestOptions
+  ): Promise<TaskStatistics>;
   /** `GET /v1/Assistants/{AssistantSid}/Webhooks` (ListWebhook). */
   listWebhook(
     assistantSid: string,
-    query: QueryParams = {},
-    options: RequestOptions = {}
-  ): Promise<WebhookPage> {
-    return this.request<WebhookPage>("GET", "/v1/Assistants/{AssistantSid}/Webhooks", {
-      pathParams: { AssistantSid: assistantSid },
-      query,
-      ...options,
-    });
-  }
-
+    query?: QueryParams,
+    options?: RequestOptions
+  ): Promise<WebhookPage>;
   /** `POST /v1/Assistants/{AssistantSid}/Webhooks` (CreateWebhook). */
   createWebhook(
     assistantSid: string,
     form: FormParams,
-    options: RequestOptions = {}
-  ): Promise<Webhook> {
-    return this.request<Webhook>("POST", "/v1/Assistants/{AssistantSid}/Webhooks", {
-      pathParams: { AssistantSid: assistantSid },
-      form,
-      ...options,
-    });
-  }
-
+    options?: RequestOptions
+  ): Promise<Webhook>;
   /** `DELETE /v1/Assistants/{AssistantSid}/Webhooks/{Sid}` (DeleteWebhook). */
-  deleteWebhook(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteWebhook(assistantSid: string, sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{AssistantSid}/Webhooks/{Sid}` (FetchWebhook). */
-  fetchWebhook(assistantSid: string, sid: string, options: RequestOptions = {}): Promise<Webhook> {
-    return this.request<Webhook>("GET", "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchWebhook(assistantSid: string, sid: string, options?: RequestOptions): Promise<Webhook>;
   /** `POST /v1/Assistants/{AssistantSid}/Webhooks/{Sid}` (UpdateWebhook). */
   updateWebhook(
     assistantSid: string,
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<Webhook> {
-    return this.request<Webhook>("POST", "/v1/Assistants/{AssistantSid}/Webhooks/{Sid}", {
-      pathParams: { AssistantSid: assistantSid, Sid: sid },
-      form,
-      ...options,
-    });
-  }
-
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<Webhook>;
   /** `DELETE /v1/Assistants/{Sid}` (DeleteAssistant). */
-  deleteAssistant(sid: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Assistants/{Sid}", {
-      pathParams: { Sid: sid },
-      ...options,
-    });
-  }
-
+  deleteAssistant(sid: string, options?: RequestOptions): Promise<void>;
   /** `GET /v1/Assistants/{Sid}` (FetchAssistant). */
-  fetchAssistant(sid: string, options: RequestOptions = {}): Promise<Assistant> {
-    return this.request<Assistant>("GET", "/v1/Assistants/{Sid}", {
-      pathParams: { Sid: sid },
-      ...options,
-    });
-  }
-
+  fetchAssistant(sid: string, options?: RequestOptions): Promise<Assistant>;
   /** `POST /v1/Assistants/{Sid}` (UpdateAssistant). */
   updateAssistant(
     sid: string,
-    form: FormParams = {},
-    options: RequestOptions = {}
-  ): Promise<Assistant> {
-    return this.request<Assistant>("POST", "/v1/Assistants/{Sid}", {
-      pathParams: { Sid: sid },
-      form,
+    form?: FormParams,
+    options?: RequestOptions
+  ): Promise<Assistant>;
+}
+
+const prototype = AutopilotClient.prototype as unknown as Record<
+  string,
+  (this: AutopilotClient, ...args: unknown[]) => Promise<unknown>
+>;
+
+for (const [method, path, name, kind] of ROUTES) {
+  const arity = path.split("{").length - 1;
+  prototype[name] = function (this: AutopilotClient, ...args: unknown[]): Promise<unknown> {
+    const ids = args.slice(0, arity) as string[];
+    const value = args[arity];
+    const options = (kind === 0 ? value : args[arity + 1]) as RequestOptions | undefined;
+    const payload: CallOptions =
+      kind === 1 ? { query: value as QueryParams } : kind === 2 ? { form: value as FormParams } : {};
+    return this.request(method, path, {
+      ...payload,
       ...options,
+      pathParams: pathParams(path, ids),
     });
-  }
+  };
 }
 
 /** Base shape shared by every Twilio Autopilot resource. */
