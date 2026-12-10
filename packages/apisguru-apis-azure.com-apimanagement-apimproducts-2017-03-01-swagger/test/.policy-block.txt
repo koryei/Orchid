@@ -1,0 +1,13 @@
+Policy content type note
+========================
+
+The Product Policy endpoints of the Azure API Management 2017-03-01 spec
+(ProductPolicy_CreateOrUpdate) accept three request media types:
+application/json, application/vnd.ms-azure-apim.policy+xml and
+application/vnd.ms-azure-apim.policy.raw+xml.
+
+The SDK models the payload as the PolicyContract object ({ id?, policyContent })
+and therefore sends application/json, which the service accepts for all three
+representations. policyContent carries the JSON-escaped XML document, so callers
+keep full control of the policy text while the transport stays a single,
+strictly-typed JSON code path.
