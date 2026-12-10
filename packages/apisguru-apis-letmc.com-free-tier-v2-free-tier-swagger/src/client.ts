@@ -475,6 +475,8 @@ export interface ClientOptions {
   shortName?: string;
   /** API key sent in the `ApiKey` header. */
   apiKey?: string;
+  /** Resolves the API key lazily; concurrent callers share a single refresh. */
+  apiKeyProvider?: () => Promise<string>;
   /** Basic authentication credentials (`Authorization: Basic ...`). */
   basicAuth?: { username: string; password: string };
   /** Extra headers merged into every request. */
@@ -500,7 +502,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -509,12 +511,112 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://live-api.letmc.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_PATH_PARAM_LENGTH = 512;
+const MAX_DECODE_DEPTH = 3;
+const MAX_PAYLOAD_DEPTH = 16;
+const MAX_PAYLOAD_NODES = 5_000;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Parameter names that could pollute object prototypes. */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Reject parameter names that could pollute object prototypes. */
+export function assertSafeKey(key: string): void {
+  if (UNSAFE_KEYS.has(key)) {
+    throw new Error(`Unsafe parameter name: ${key}`);
+  }
+}
+
+/** Reject CRLF and NUL sequences before a value reaches a header. */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+const TRAVERSAL_PATTERN = /\.\.|\\|[\u0000-\u001f\u007f]/;
+
+/**
+ * Reject path-traversal and control characters, including repeatedly
+ * percent-encoded payloads (`%2e%2e%2f`, `%252e%252e`), then encode the value.
+ */
+export function sanitizePathParam(value: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error("Path parameter must be a non-empty string");
+  }
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter exceeds maximum length");
+  }
+  let probe = value;
+  for (let depth = 0; depth < MAX_DECODE_DEPTH; depth += 1) {
+    if (TRAVERSAL_PATTERN.test(probe)) {
+      throw new Error("Illegal character sequence in path parameter");
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(probe);
+    } catch {
+      return encodeURIComponent(value);
+    }
+    if (decoded === probe) {
+      return encodeURIComponent(value);
+    }
+    probe = decoded;
+  }
+  if (TRAVERSAL_PATTERN.test(probe)) {
+    throw new Error("Illegal character sequence in path parameter");
+  }
+  return encodeURIComponent(value);
+}
+
+/**
+ * Credential patterns are ordered so that the `Bearer`/`Basic` scheme token is
+ * masked before the generic `Authorization` rule can consume only the scheme.
+ */
+const REDACTION_RULES: readonly { pattern: RegExp; replacement: string }[] = [
+  { pattern: /(Bearer\s+)[A-Za-z0-9._~+/=-]+/g, replacement: "$1[REDACTED]" },
+  { pattern: /(Basic\s+)[A-Za-z0-9+/=]+/g, replacement: "$1[REDACTED]" },
+  { pattern: /(ApiKey["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, replacement: "$1[REDACTED]" },
+  {
+    pattern: /(Authorization["']?\s*[:=]\s*["']?)(?!Bearer\b|Basic\b)[^"',\s}]+/gi,
+    replacement: "$1[REDACTED]",
+  },
+];
+
+/** Mask credentials before an error message is surfaced or logged. */
+export function redactSecrets(message: string): string {
+  let output = message;
+  for (const rule of REDACTION_RULES) {
+    output = output.replace(rule.pattern, rule.replacement);
+  }
+  return output;
+}
+
+/** Reject oversized or deeply nested payloads before schema validation. */
+export function assertSafePayload(value: unknown, maxDepth = MAX_PAYLOAD_DEPTH, maxNodes = MAX_PAYLOAD_NODES): void {
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > maxNodes) {
+      throw new Error("Payload exceeds maximum size");
+    }
+    if (depth > maxDepth) {
+      throw new Error("Payload exceeds maximum nesting depth");
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item, depth + 1);
+      }
+      return;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const [key, child] of Object.entries(node)) {
+        assertSafeKey(key);
+        walk(child, depth + 1);
+      }
+    }
+  };
+  walk(value, 0);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -547,6 +649,28 @@ function encodeBasic(username: string, password: string): string {
   return `Basic ${btoa(binary)}`;
 }
 
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+function sanitizeHeaderName(name: string): string {
+  assertSafeKey(name);
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  return name;
+}
+
+function safeResponseBody(parsed: unknown): unknown {
+  if (parsed !== null && typeof parsed === "object") {
+    try {
+      assertSafePayload(parsed);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "invalid payload";
+      throw new ApiError(`Unsafe response payload: ${reason}`, 0, undefined);
+    }
+  }
+  return parsed;
+}
+
 /**
  * Typed client for the LetMC API v2 free tier.
  *
@@ -558,17 +682,25 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly shortName: string;
   private readonly apiKey: string | undefined;
+  private readonly apiKeyProvider: (() => Promise<string>) | undefined;
   private readonly basicAuth: { username: string; password: string } | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedApiKey: string | undefined;
+  private apiKeyRefresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const parsedBase = new URL(this.baseUrl);
+    if (parsedBase.username !== "" || parsedBase.password !== "") {
+      throw new Error("baseUrl must not embed credentials");
+    }
     this.shortName = options.shortName ?? "";
     this.apiKey = options.apiKey;
+    this.apiKeyProvider = options.apiKeyProvider;
     this.basicAuth = options.basicAuth;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -579,24 +711,34 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path, filling path parameters. */
   buildUrl(path: string, pathParams: Record<string, string> = {}, query?: Record<string, QueryValue>): URL {
+    if (!path.startsWith("/")) {
+      throw new Error(`Endpoint path must be absolute: ${path}`);
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     let resolved = path;
     for (const [key, value] of Object.entries(pathParams)) {
-      resolved = resolved.split(`{${key}}`).join(encodeURIComponent(value));
+      assertSafeKey(key);
+      resolved = resolved.split(`{${key}}`).join(sanitizePathParam(value));
     }
     if (resolved.includes("{")) {
       throw new Error(`Unresolved path parameter in ${path}`);
     }
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${resolved}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not embed credentials (SSRF blocked)");
     }
     const origin = new URL(base).origin;
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (!url.pathname.startsWith("/v2/tier1/")) {
+      throw new Error("URL path escaped the API prefix (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -607,6 +749,12 @@ export class OrchidClient {
   /** The client short-name used for `{shortName}` path parameters. */
   get clientShortName(): string {
     return this.shortName;
+  }
+
+  /** Discard the cached lazily-refreshed API key. */
+  invalidateApiKey(): void {
+    this.cachedApiKey = undefined;
+    this.apiKeyRefresh = null;
   }
 
   /** `GET /v2/tier1/{shortName}/area/areas` */
@@ -1137,6 +1285,52 @@ export class OrchidClient {
     );
   }
 
+  /**
+   * Resolve the API key, sharing one in-flight refresh between concurrent
+   * callers so a token refresh race can never fire the provider twice.
+   */
+  private async resolveApiKey(): Promise<string | undefined> {
+    if (this.apiKey !== undefined) {
+      return this.apiKey;
+    }
+    if (this.cachedApiKey !== undefined) {
+      return this.cachedApiKey;
+    }
+    if (this.apiKeyProvider === undefined) {
+      return undefined;
+    }
+    if (this.apiKeyRefresh === null) {
+      this.apiKeyRefresh = this.apiKeyProvider().then(
+        (key) => {
+          this.cachedApiKey = key;
+          this.apiKeyRefresh = null;
+          return key;
+        },
+        () => {
+          this.apiKeyRefresh = null;
+          throw new Error("API key refresh failed");
+        }
+      );
+    }
+    return this.apiKeyRefresh;
+  }
+
+  private buildHeaders(apiKey: string | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    if (apiKey !== undefined) {
+      headers.set("ApiKey", sanitizeHeaderValue(apiKey));
+    }
+    if (this.basicAuth !== undefined) {
+      const authorization = sanitizeHeaderValue(encodeBasic(this.basicAuth.username, this.basicAuth.password));
+      headers.set("Authorization", authorization);
+    }
+    headers.set("Accept", "application/json");
+    return headers;
+  }
+
   private async request<T>(
     path: string,
     query: Record<string, QueryValue>,
@@ -1153,24 +1347,13 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey !== undefined) {
-          headers.set("ApiKey", sanitizeHeaderValue(this.apiKey));
-        }
-        if (this.basicAuth !== undefined) {
-          headers.set("Authorization", encodeBasic(this.basicAuth.username, this.basicAuth.password));
-        }
-        headers.set("Accept", "application/json");
-
+        const headers = this.buildHeaders(await this.resolveApiKey());
         const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return safeResponseBody(parsed) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));

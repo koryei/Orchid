@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { ApiError, OrchidClient, assertSafePayload, redactSecrets, type ClientOptions } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,22 +36,41 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-letmc.com-free-tier-v2-free-tier-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum accepted length for any identifier or free-text string input. */
+const MAX_STRING_LENGTH = 256;
+
+/** Longest accepted RFC 3339 date-time string. */
+const MAX_DATE_LENGTH = 64;
+
 const offsetField = z.number().int().min(0).describe("The index of the first item to return");
 const countField = z.number().int().min(1).max(1000).describe("The maximum number of items to return (up to 1000)");
 
 const emptySchema = z.object({}).strict();
 const pagedSchema = z.object({ offset: offsetField, count: countField }).strict();
 
+/**
+ * Bounded identifier field. The explicit maximum keeps hostile multi-megabyte
+ * or deeply repeated inputs from reaching the SDK or the network.
+ */
+function idField(description: string): z.ZodString {
+  return z.string().min(1).max(MAX_STRING_LENGTH).describe(description);
+}
+
+function dateField(description: string): z.ZodString {
+  return z.string().min(1).max(MAX_DATE_LENGTH).describe(description);
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safeMessage = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safeMessage}` : safeMessage }],
     isError: true,
   };
 }
@@ -63,6 +82,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafePayload(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -93,61 +113,55 @@ function defineTool<Schema extends z.ZodTypeAny>(
   };
 }
 
-const areaIDSchema = z.object({ areaID: z.string().min(1).describe("The unique ID of the Area") }).strict();
-const branchIDSchema = z.object({ branchID: z.string().min(1).describe("The unique ID of the Branch") }).strict();
-const countyIDSchema = z.object({ countyID: z.string().min(1).describe("The unique ID of the County") }).strict();
+const areaIDSchema = z.object({ areaID: idField("The unique ID of the Area") }).strict();
+const branchIDSchema = z.object({ branchID: idField("The unique ID of the Branch") }).strict();
+const countyIDSchema = z.object({ countyID: idField("The unique ID of the County") }).strict();
 const countyBranchesSchema = z
-  .object({ countyID: z.string().min(1).describe("The unique ID of the County"), offset: offsetField, count: countField })
+  .object({ countyID: idField("The unique ID of the County"), offset: offsetField, count: countField })
   .strict();
-const allocationIDSchema = z
-  .object({ diaryAllocationID: z.string().min(1).describe("The unique ID of the DiaryAllocation") })
-  .strict();
-const appointmentIDSchema = z
-  .object({ diaryAppointmentID: z.string().min(1).describe("The unique ID of the DiaryAppointment") })
-  .strict();
+const allocationIDSchema = z.object({ diaryAllocationID: idField("The unique ID of the DiaryAllocation") }).strict();
+const appointmentIDSchema = z.object({ diaryAppointmentID: idField("The unique ID of the DiaryAppointment") }).strict();
 const appointmentTypeIDSchema = z
-  .object({ diaryAppointmentTypeID: z.string().min(1).describe("The unique ID of the DiaryAppointmentType") })
+  .object({ diaryAppointmentTypeID: idField("The unique ID of the DiaryAppointmentType") })
   .strict();
-const tenancyIDSchema = z.object({ tenancyID: z.string().min(1).describe("The unique ID of the Tenancy") }).strict();
-const photoIDSchema = z.object({ photoID: z.string().min(1).describe("The unique ID of the Photo") }).strict();
+const tenancyIDSchema = z.object({ tenancyID: idField("The unique ID of the Tenancy") }).strict();
+const photoIDSchema = z.object({ photoID: idField("The unique ID of the Photo") }).strict();
 const photoDownloadSchema = z
   .object({
-    photoID: z.string().min(1).describe("The unique ID of the photo on the property"),
+    photoID: idField("The unique ID of the photo on the property"),
     width: z.number().int().positive().optional().describe("An optional image width"),
     height: z.number().int().positive().optional().describe("An optional image height"),
   })
   .strict();
-const propertyIDSchema = z
-  .object({ propertyID: z.string().min(1).describe("The unique ID of the Property") })
-  .strict();
+const propertyIDSchema = z.object({ propertyID: idField("The unique ID of the Property") }).strict();
 const propertyPagedSchema = z
-  .object({ propertyID: z.string().min(1).describe("The unique ID of the Property"), offset: offsetField, count: countField })
+  .object({ propertyID: idField("The unique ID of the Property"), offset: offsetField, count: countField })
   .strict();
 const propertyStructureIDSchema = z
-  .object({ propertyStructureID: z.string().min(1).describe("The unique ID of the property structure") })
+  .object({ propertyStructureID: idField("The unique ID of the property structure") })
   .strict();
 const salesInstructionIDSchema = z
-  .object({ salesInstructionID: z.string().min(1).describe("The unique ID of the SalesInstruction") })
+  .object({ salesInstructionID: idField("The unique ID of the SalesInstruction") })
   .strict();
 const salesInstructionPagedSchema = z
   .object({
-    salesInstructionID: z.string().min(1).describe("The unique ID of the SalesInstruction"),
+    salesInstructionID: idField("The unique ID of the SalesInstruction"),
     offset: offsetField,
     count: countField,
   })
   .strict();
 const salesFeatureTypeIDSchema = z
-  .object({ salesFeatureTypeID: z.string().min(1).describe("The unique ID of the SalesFeatureType") })
+  .object({ salesFeatureTypeID: idField("The unique ID of the SalesFeatureType") })
   .strict();
 const applicationStaffIDSchema = z
-  .object({ applicationStaffID: z.string().min(1).describe("The unique ID of the ApplicationStaff") })
+  .object({ applicationStaffID: idField("The unique ID of the ApplicationStaff") })
   .strict();
 
 const tenancySearchFields = {
-  branchID: z.string().min(1).describe("The unique ID of the Branch"),
+  branchID: idField("The unique ID of the Branch"),
   offset: offsetField,
   count: countField,
-  areaID: z.string().min(1).optional().describe("The unique ID of the Area"),
+  areaID: idField("The unique ID of the Area").optional(),
   rentMinimum: z.number().optional().describe("The minimum advertised rent to search for"),
   rentMaximum: z.number().optional().describe("The maximum advertised rent to search for"),
   maximumTenants: z.number().int().optional().describe("The maximum number of tenants a property can accommodate"),
@@ -159,14 +173,14 @@ const advertisedTenanciesSchema = z.object(tenancySearchFields).strict();
 const advertisedTenanciesBetweenDatesSchema = z
   .object({
     ...tenancySearchFields,
-    rangeStartDate: z.string().min(1).describe("The date to search from (RFC 3339 date-time)"),
-    rangeEndDate: z.string().min(1).describe("The date to search to (RFC 3339 date-time)"),
+    rangeStartDate: dateField("The date to search from (RFC 3339 date-time)"),
+    rangeEndDate: dateField("The date to search to (RFC 3339 date-time)"),
   })
   .strict();
 
 const advertisedSalesSchema = z
   .object({
-    branchID: z.string().min(1).describe("The unique ID of the Branch"),
+    branchID: idField("The unique ID of the Branch"),
     offset: offsetField,
     count: countField,
     onlyDevelopement: z.boolean().describe("Show only development properties?"),
@@ -581,7 +595,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
