@@ -1,0 +1,657 @@
+[
+  {
+    "method": "POST",
+    "path": "/v1/behavior",
+    "operationId": "reportBehavior",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "examples": {
+            "behaviour_co_good_rep": {
+              "value": {
+                "birth_date": "1989-08-18T00:00:00.000Z",
+                "client_id": "5E3T34TAWEQE",
+                "country": "CO",
+                "creation_date": "2020-03-09T00:00:00.000Z",
+                "document_id": "1116247495",
+                "document_type": "national-id",
+                "email": "test@truora.com",
+                "feedback_date": "2017-02-13T00:00:00.000Z",
+                "feedback_id": "314159",
+                "first_name": "Pablo",
+                "last_name": "Gómez",
+                "phone_number": "3184223113",
+                "reason": "Good Reputation"
+              }
+            },
+            "behaviour_col": {
+              "value": {
+                "birth_date": "1948-12-24T00:00:00.000Z",
+                "client_id": "5E3T34TAWEQE",
+                "country": "CO",
+                "creation_date": "2019-05-21T00:00:00.000Z",
+                "document_id": "1144104231",
+                "document_type": "national-id",
+                "email": "test@truora.com",
+                "feedback_date": "2017-02-13T00:00:00.000Z",
+                "feedback_id": "314159",
+                "first_name": "Jose",
+                "last_name": "Marti",
+                "phone_number": "3184223113",
+                "reason": "Theft"
+              }
+            }
+          },
+          "schema": {
+            "$ref": "#/components/schemas/CreateBehaviorInput"
+          }
+        }
+      },
+      "description": "The params necessary to create a Behaviour item",
+      "required": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/checks",
+    "operationId": "listChecks",
+    "parameters": [
+      {
+        "description": "Start key value for the pagination",
+        "in": "query",
+        "name": "start_key",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Report id checks to be returned",
+        "in": "query",
+        "name": "report_id",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/checks",
+    "operationId": "createCheck",
+    "parameters": [
+      {
+        "description": "Describes the background check priority. The amount of high priority checks is limited by country. Medium priority is used by default",
+        "in": "header",
+        "name": "Truora-Priority",
+        "required": false,
+        "schema": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "examples": {
+            "with-valid-input": {
+              "value": "country=co&national_id=29478657&type=person"
+            }
+          },
+          "schema": {
+            "$ref": "#/components/schemas/CreateCheckInput"
+          }
+        }
+      },
+      "description": "Request body create a background check",
+      "required": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/checks/health",
+    "operationId": "GetHealthDashboard",
+    "parameters": [
+      {
+        "description": "Country in ISO 3166, uppercase",
+        "in": "query",
+        "name": "country",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Unix timestamp in seconds. Send a day timestamp to view the database hourly status for that day or send the current time to know the current database status",
+        "in": "query",
+        "name": "unixTimestampSeconds",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Offset between the local time and the UTC time in seconds. (e.g., Colombia is at UTC -18000 seconds)\r\n",
+        "in": "query",
+        "name": "unixtimezoneOffsetSeconds",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/checks/{check_id}",
+    "operationId": "getCheck",
+    "parameters": [
+      {
+        "description": "Check ID",
+        "in": "path",
+        "name": "check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Check ID",
+        "in": "path",
+        "name": "check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/checks/{check_id}/details",
+    "operationId": "listCheckDetails",
+    "parameters": [
+      {
+        "description": "ID of the Check",
+        "in": "path",
+        "name": "check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Start key value for the pagination",
+        "in": "query",
+        "name": "start_key",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "This parameter is used to specify the language wanted for details, if not specified details will come in their original language.",
+        "in": "query",
+        "name": "lang",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/checks/{check_id}/pdf",
+    "operationId": "getPDF",
+    "parameters": [
+      {
+        "description": "Used to specify the language for the PDF, if not specified the PDF will be downloaded in Spanish.",
+        "in": "query",
+        "name": "lang",
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "ID of the check",
+        "in": "path",
+        "name": "check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/checks/{check_id}/pdf",
+    "operationId": "CreatePDF",
+    "parameters": [
+      {
+        "description": "ID of the check",
+        "in": "path",
+        "name": "check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/config",
+    "operationId": "listScoreConfigs",
+    "parameters": [
+      {
+        "description": "The key to start the pagination",
+        "in": "query",
+        "name": "start_key",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/config",
+    "operationId": "createScoreConfig",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/CreateConfigInput"
+          }
+        }
+      },
+      "required": true
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/config",
+    "operationId": "UpdateCustomType",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/CreateConfigInput"
+          }
+        }
+      },
+      "required": true
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/config",
+    "operationId": "DeleteCustomType",
+    "parameters": [
+      {
+        "description": "Name of the custom type to be deleted",
+        "in": "query",
+        "name": "type",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Country where the custom type is valid",
+        "in": "query",
+        "name": "country",
+        "schema": {
+          "enum": [
+            "BR",
+            "CL",
+            "CO",
+            "CR",
+            "EC",
+            "MX",
+            "PE",
+            "ALL"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/continuous-checks",
+    "operationId": "ListContinuousChecks",
+    "parameters": [],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/continuous-checks",
+    "operationId": "createContinuousCheck",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/CreateContinuousCheckInput"
+          }
+        }
+      },
+      "required": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/continuous-checks/{continuous_check_id}",
+    "operationId": "GetContinuousCheck",
+    "parameters": [
+      {
+        "description": "ID resulting from calling CreateContinuousCheck",
+        "in": "path",
+        "name": "continuous_check_id",
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/continuous-checks/{continuous_check_id}",
+    "operationId": "UpdateContinuousCheck",
+    "parameters": [
+      {
+        "description": "ID resulting from calling CreateContinuousCheck",
+        "in": "path",
+        "name": "continuous_check_id",
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      }
+    ],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/UpdateContinuousCheckInput"
+          }
+        }
+      },
+      "required": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/continuous-checks/{continuous_check_id}/history",
+    "operationId": "",
+    "parameters": [
+      {
+        "in": "path",
+        "name": "continuous_check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "in": "path",
+        "name": "continuous_check_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/hooks",
+    "operationId": "listHook",
+    "parameters": [],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/hooks",
+    "operationId": "createHook",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "examples": {
+            "action_hooks": {
+              "value": {
+                "client_id": "b6tcorivshibaguog4m4v9ttf",
+                "event_type": "check",
+                "hook_id": "HOKa016cef41a78e592192b3d9cd3cc6b14",
+                "signing_key": "efcf09f57de9c4348ff01637aff1c07dcb49f9517376e3adcc41233a40986713",
+                "status": "enabled",
+                "subscriber": {
+                  "http_method": "POST",
+                  "url": "https://truora.com/test"
+                },
+                "subscriber_type": "web"
+              }
+            },
+            "all_hooks": {
+              "value": {
+                "client_id": "b6tcorivshibaguog4m4v9ttf",
+                "event_type": "all",
+                "hook_id": "HOKe36808b197e4eeb8fca2da3f134086be",
+                "signing_key": "04eef08b79dec58292ae60cf610214070ca9b3a3e04311dfdaef69a5b4c862f7",
+                "status": "enabled",
+                "subscriber": {
+                  "http_method": "POST",
+                  "url": "https://truora.com/test"
+                },
+                "subscriber_type": "web"
+              }
+            },
+            "check_hooks": {
+              "value": {
+                "client_id": "b6tcorivshibaguog4m4v9ttf",
+                "event_type": "check",
+                "hook_id": "HOKea1ad1c5ef5cbf730432980bb9cf3afd",
+                "signing_key": "50f207610baf325134808d3173bd81f9497808703ee46e01cc0cb7264b873a03",
+                "status": "enabled",
+                "subscriber": {
+                  "http_method": "POST",
+                  "url": "https://truora.com/test"
+                },
+                "subscriber_type": "web"
+              }
+            },
+            "hook-creation-example": {
+              "value": "subscriber_type=web\n&event_type=check\n&subscriber_url=https://truora.com/test"
+            },
+            "name_hooks": {
+              "value": {
+                "client_id": "b6tcorivshibaguog4m4v9ttf",
+                "event_type": "check",
+                "hook_id": "HOK46900abe375228a10898e4f6c578ef94",
+                "signing_key": "fe4fc2809a537c4c5c652644fd66d2be4a2bdaadaf3504d99f4042f06c3395f9",
+                "status": "enabled",
+                "subscriber": {
+                  "http_method": "POST",
+                  "url": "https://truora.com/test"
+                },
+                "subscriber_type": "web"
+              }
+            }
+          },
+          "schema": {
+            "$ref": "#/components/schemas/CreateHookInput"
+          }
+        }
+      },
+      "description": "Request body create a hook.",
+      "required": true
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/hooks/{hook_id}",
+    "operationId": "updateHook",
+    "parameters": [
+      {
+        "description": "Hook ID",
+        "in": "path",
+        "name": "hook_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Hook ID",
+        "in": "path",
+        "name": "hook_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/CreateHookInput"
+          }
+        }
+      },
+      "description": "Request body updates given hook.",
+      "required": true
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/hooks/{hook_id}",
+    "operationId": "deletHook",
+    "parameters": [
+      {
+        "description": "Hook ID",
+        "in": "path",
+        "name": "hook_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "Hook ID",
+        "in": "path",
+        "name": "hook_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "GET",
+    "path": "/v1/reports",
+    "operationId": "listReports",
+    "parameters": [
+      {
+        "description": "Start value for pagination.",
+        "in": "query",
+        "name": "start_key",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "description": "filter reports created by the specified username",
+        "in": "query",
+        "name": "username",
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/reports",
+    "operationId": "createReport",
+    "parameters": [],
+    "requestBody": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "$ref": "#/components/schemas/CreateReportInput"
+          }
+        }
+      },
+      "description": "The params required to create a Report",
+      "required": true
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/reports/{report_id}",
+    "operationId": "getReport",
+    "parameters": [
+      {
+        "description": "The ID of the Report",
+        "in": "path",
+        "name": "report_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": null
+  },
+  {
+    "method": "POST",
+    "path": "/v1/reports/{report_id}/upload",
+    "operationId": "batchUpload",
+    "parameters": [
+      {
+        "description": "The ID of the Report",
+        "in": "path",
+        "name": "report_id",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "requestBody": {
+      "content": {
+        "multipart/form-data": {
+          "schema": {
+            "$ref": "#/components/schemas/BatchUploadInput"
+          }
+        }
+      },
+      "description": "The params required to batch upload",
+      "required": true
+    }
+  }
+]

@@ -1,0 +1,656 @@
+{
+  "CreateBehaviorInput": {
+    "description": "Represents paramaters required to give behavior feedback",
+    "properties": {
+      "birth_date": {
+        "description": "Birth date of reported person",
+        "format": "date-time",
+        "type": "string"
+      },
+      "country": {
+        "description": "Document country",
+        "enum": [
+          "co",
+          "ve",
+          "cl",
+          "mx",
+          "pe",
+          "do",
+          "sv",
+          "gt",
+          "bo",
+          "cr",
+          "ec",
+          "pa",
+          "br"
+        ]
+      },
+      "document_id": {
+        "description": "Person document ID",
+        "type": "string"
+      },
+      "document_type": {
+        "description": "Document type associated with the background check",
+        "enum": [
+          "national-id",
+          "passport",
+          "foreign-id",
+          "nit",
+          "diplomatic-id",
+          "civil-registration",
+          "identity-card",
+          "foreigner-card",
+          "professional-card",
+          "military-card",
+          "pep",
+          "nis",
+          "dni",
+          "rui",
+          "license-plate",
+          "query",
+          "name",
+          "rut",
+          "nuip",
+          "foreign-societies",
+          "escrow",
+          "individual-registration",
+          "general-registration",
+          "curp",
+          "dui",
+          "driver-license",
+          "ruc"
+        ]
+      },
+      "email": {
+        "description": "Reported person e-mail",
+        "type": "string"
+      },
+      "feedback_date": {
+        "description": "Behavior report date",
+        "format": "date-time",
+        "type": "string"
+      },
+      "first_name": {
+        "description": "Person first name",
+        "type": "string"
+      },
+      "last_name": {
+        "description": "Person last name",
+        "type": "string"
+      },
+      "phone_number": {
+        "description": "Phone number of the reported person",
+        "type": "string"
+      },
+      "reason": {
+        "description": "Report reason",
+        "enum": [
+          "rape",
+          "drug-dealer",
+          "sexual-harassment",
+          "theft",
+          "fights",
+          "aggressive-behaviour",
+          "identity-fraud",
+          "drunk",
+          "drug-possession",
+          "absences",
+          "tardiness",
+          "confidentiality-breach",
+          "good-reputation"
+        ]
+      }
+    },
+    "required": [
+      "first_name",
+      "last_name",
+      "document_id",
+      "document_type",
+      "country",
+      "reason",
+      "birth_date",
+      "feedback_date",
+      "email"
+    ],
+    "type": "object"
+  },
+  "CreateCheckInput": {
+    "description": "Represents paramaters required to create a background check",
+    "example": {
+      "country": {},
+      "date_of_birth": "string",
+      "expedition_date": "string",
+      "first_name": "string",
+      "force_creation": true,
+      "last_name": "string",
+      "license_plate": "string",
+      "national_id": "string",
+      "report_id": "string"
+    },
+    "properties": {
+      "birth_certificate": {
+        "description": "Person birth certificate",
+        "type": "string"
+      },
+      "company_name": {
+        "description": "Company name \"Don't forget this required field to complete background checks in Brazil\"",
+        "type": "string"
+      },
+      "country": {
+        "description": "Document country",
+        "enum": [
+          "ALL",
+          "BR",
+          "CL",
+          "CO",
+          "CR",
+          "EC",
+          "MX",
+          "PE",
+          "AR"
+        ],
+        "type": "string"
+      },
+      "date_of_birth": {
+        "description": "Person birthdate. This date is used to get some additional information about a person and to filter homonyms in some cases. YYYY-MM-DD format, Required for complete background checks in Brazil",
+        "format": "date",
+        "type": "string"
+      },
+      "diplomatic_id": {
+        "description": "Diplomatic ID",
+        "type": "string"
+      },
+      "driver_license": {
+        "description": "Driver's license number",
+        "type": "string"
+      },
+      "escrow": {
+        "description": "Colombian escrow",
+        "type": "string"
+      },
+      "first_name": {
+        "description": "Person or entity first name. If the document type and number are not provided, the report might include homonyms. Required when searching by first name, Required in order to get complete background checks in Brazil",
+        "type": "string"
+      },
+      "force_creation": {
+        "description": "Forces a new background check creation when true. Reuses recently created background checks otherwise",
+        "type": "boolean"
+      },
+      "foreign_id": {
+        "description": "Person foreign ID",
+        "type": "string"
+      },
+      "issue_date": {
+        "description": "Person document issue date in \"YYYY-mm-dd\" format (e.g. 2008-12-31) . This date is used to get some additional information about a person in some cases",
+        "format": "date",
+        "type": "string"
+      },
+      "last_name": {
+        "description": "Person or entity last name. If the document type and number are not provided, the report might include homonyms. Required when searching by last name. Required in order to get complete background checks in Brazil",
+        "type": "string"
+      },
+      "license_plate": {
+        "description": "Vehicle license plate",
+        "type": "string"
+      },
+      "national_id": {
+        "description": "National ID",
+        "type": "string"
+      },
+      "native_country": {
+        "description": "Country of birth",
+        "type": "string"
+      },
+      "owner_document_id": {
+        "description": "National ID of the vehicle owner",
+        "type": "string"
+      },
+      "owner_document_type": {
+        "description": "National ID, foreign ID, or tax ID",
+        "type": "string"
+      },
+      "passport": {
+        "description": "Person passport",
+        "type": "string"
+      },
+      "payment_date": {
+        "description": "Payment day of a vehicle circulation permit (Chile only)",
+        "format": "date",
+        "type": "string"
+      },
+      "pep": {
+        "description": "ID for Venezuelans working in Colombia",
+        "type": "string"
+      },
+      "phone_number": {
+        "description": "Person phone number. Required by law to notify the person their background is being checked",
+        "type": "string"
+      },
+      "professional_card": {
+        "description": "Professional ID card",
+        "type": "string"
+      },
+      "ptp": {
+        "description": "ID for Venezuelans working in Peru",
+        "type": "string"
+      },
+      "region": {
+        "description": "Region where the background is to be checked in addition to the region where the person is from. By default, background checks in Brazil are performed in the region where the person is from. Required for Brazil only. Allowed values are: DF: Distrito Federal, AC: Acre, AL: Alagoas, AP: Amapá, AM: Amazonas, BA: Bahía, CE: Ceará, ES: Espírito Santo, GO: Goiás, MA: Maranhão, MT: Mato Grosso, MS: Mato Grosso do Sul, MG: Minas Gerais, PA: Pará, PB: Paraíba, PR: Paraná, PE: Pernambuco, PI: Piauí, RJ: Río de Janeiro, RN: Río Grande do Norte, RS: Río Grande do Sul, RO: Rondônia, RR: Roraima, SC: Santa Catarina, SP: São Paulo, SE: Sergipe, TO : Tocantins.",
+        "enum": [
+          "DF",
+          "AC",
+          "AL",
+          "AP",
+          "AM",
+          "BA",
+          "CE",
+          "ES",
+          "GO",
+          "MA",
+          "MT",
+          "MS",
+          "MG",
+          "PA",
+          "PB",
+          "PR",
+          "PE",
+          "PI",
+          "RJ",
+          "RN",
+          "RS",
+          "RO",
+          "RR",
+          "SC",
+          "SP",
+          "SE",
+          "TO"
+        ],
+        "type": "string"
+      },
+      "report_id": {
+        "description": "Report ID the background check will be inserted into",
+        "type": "string"
+      },
+      "state_id": {
+        "description": " Used for the RG (Registro Geral) identification in Brazil. This identification has different formats according to the state that issues the document. It can have numbers and letters but other characters (- * , . ) are omitted, Required in order to get complete background checks in Brazil",
+        "type": "string"
+      },
+      "tax_id": {
+        "description": "Company ID used for tax payments",
+        "type": "string"
+      },
+      "type": {
+        "description": "Background check type",
+        "enum": [
+          "person",
+          "vehicle",
+          "company",
+          "custom_type_name"
+        ],
+        "type": "string"
+      },
+      "user_authorized": {
+        "description": "Indicates whether the person subject to the validation authorized the validation. Must be true in order to proceed [Required for API key V1 or later]",
+        "type": "boolean"
+      },
+      "vehicle_id": {
+        "description": "Vehicle license plate",
+        "type": "string"
+      },
+      "verification_code": {
+        "description": "Verification code registered for criminal records in Peru only",
+        "type": "string"
+      },
+      "watch": {
+        "description": "Indicates whether the check score is to be periodically revised and its frequency. It can be daily, weekly, monthly, yearly or have a custom frequency written as a number accompanied by d: day, w: week, m: month, y: year for instance: 3d: every three days, 2w: every two weeks. Ignore this field if the check is only to be performed once",
+        "type": "string"
+      }
+    },
+    "required": [
+      "country",
+      "type"
+    ],
+    "type": "object"
+  },
+  "CreateConfigInput": {
+    "description": "Represents paramaters required to create a score configuration",
+    "properties": {
+      "country": {
+        "description": "Country where this set of rules applies. Use \"all\" if the check type searches by name by relying on international databases",
+        "enum": [
+          "ALL",
+          "BR",
+          "CL",
+          "CO",
+          "CR",
+          "EC",
+          "MX",
+          "PE",
+          "AR"
+        ],
+        "type": "string"
+      },
+      "dataset_affiliations_and_insurances": {
+        "description": "Affiliation and insurance weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_alert_in_media": {
+        "description": "Alert in media weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_business_background": {
+        "description": "Business background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_criminal_record": {
+        "description": "Criminal record weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_driving_licenses": {
+        "description": "Driving license weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_international_background": {
+        "description": "International background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_legal_background": {
+        "description": "Legal background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_personal_identity": {
+        "description": "Personal identity weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_professional_background": {
+        "description": "Professional background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_taxes_and_finances": {
+        "description": "Taxes and financial background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_traffic_fines": {
+        "description": "Traffic fines weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_vehicle_information": {
+        "description": "Vehicle information weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "dataset_vehicle_permits": {
+        "description": "Vehicle certificate background weight for score calculation. From 0 to 1",
+        "format": "float",
+        "type": "number"
+      },
+      "type": {
+        "description": "Score configuration name. It cannot be person, vehicle, or company",
+        "type": "string"
+      }
+    },
+    "required": [
+      "type",
+      "country"
+    ],
+    "type": "object"
+  },
+  "CreateContinuousCheckInput": {
+    "description": " Represents to CreateContinuousCheckInput",
+    "properties": {
+      "check_id": {
+        "description": "Background checks to be processed recurrently",
+        "type": "string"
+      },
+      "frequency": {
+        "description": "Time between background checks. It can be daily, weekly, monthly, yearly or have a custom frequency written as a number accompanied by d: day, w: week, m: month, y: year for instance: 3d: every three days, 2w: every two weeks",
+        "type": "string"
+      },
+      "status": {
+        "description": "Indicates whether the background checks must be processed recurrently (enabled | disabled)",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "UpdateContinuousCheckInput": {
+    "description": " Represents to UpdateContinuousCheckInput",
+    "properties": {
+      "frequency": {
+        "description": "Time between background checks",
+        "type": "string"
+      },
+      "status": {
+        "description": "Indicates whether the background checks must be processed recurrently",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "status",
+      "frequency"
+    ],
+    "type": "object"
+  },
+  "CreateHookInput": {
+    "description": "Creates a hook related to previous created check.",
+    "properties": {
+      "actions": {
+        "description": "Actions you want to be notified. Possible inputs are created, started, and finished or any combination of those three",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "event_type": {
+        "description": "The entity events the client wants to subscribe",
+        "enum": [
+          "all",
+          "check",
+          "continuous_check"
+        ],
+        "type": "string"
+      },
+      "status": {
+        "description": "indicates whether the hook is active or not. enabled by default",
+        "enum": [
+          "enabled",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "subscriber_address": {
+        "description": "Email address where the notification is to be sent. Required if subscriber_type was set to email",
+        "type": "string"
+      },
+      "subscriber_language": {
+        "description": "Language for the notification to be sent",
+        "enum": [
+          "af",
+          "ar",
+          "ca",
+          "cs",
+          "da",
+          "de",
+          "el",
+          "en",
+          "es",
+          "fi",
+          "fr",
+          "he",
+          "hi",
+          "hr",
+          "hu",
+          "id",
+          "it",
+          "ja",
+          "ko",
+          "ms",
+          "nb",
+          "nl",
+          "pl",
+          "pt",
+          "pr-BR",
+          "ro",
+          "ru",
+          "sv",
+          "th",
+          "tl",
+          "tr",
+          "vi",
+          "zh",
+          "zh-CN",
+          "zh-HK"
+        ],
+        "type": "string"
+      },
+      "subscriber_name": {
+        "description": "Name of the person to be notified",
+        "type": "string"
+      },
+      "subscriber_type": {
+        "description": "A platform with an endpoint ready to process the information",
+        "enum": [
+          "web",
+          "email"
+        ],
+        "type": "string"
+      },
+      "subscriber_url": {
+        "description": "URL where the notification is to be sent. Required only if subscriber_type is set to web",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_type",
+      "subscriber_type"
+    ],
+    "type": "object"
+  },
+  "CreateReportInput": {
+    "description": "Represents paramaters required to create a report",
+    "properties": {
+      "name": {
+        "description": "Report name",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "type": "object"
+  },
+  "BatchUploadInput": {
+    "description": "Represents the parameters required to perform a batch upload",
+    "properties": {
+      "file": {
+        "description": "Uploaded file name",
+        "items": {
+          "format": "binary",
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "file"
+    ],
+    "type": "object"
+  },
+  "__securitySchemes": {
+    "api-key": {
+      "description": "To authenticate a request, the `Truora-API-Key` header must be provided along with the user API key.\n\nAn API key is a unique [**JWT**](https://en.wikipedia.org/wiki/JSON_Web_Token) linked to a user account.\n",
+      "in": "header",
+      "name": "Truora-API-Key",
+      "type": "apiKey"
+    }
+  },
+  "__security": [
+    {
+      "api-key": []
+    }
+  ],
+  "__servers": [
+    {
+      "description": "The main Truora API domain",
+      "url": "https://api.truora.com"
+    }
+  ],
+  "__schemaNames": [
+    "APIKey",
+    "APIKeyVersion",
+    "APIKeyVersionChangelog",
+    "BatchUploadInput",
+    "Behavior",
+    "BehaviourOutput",
+    "Change",
+    "Check",
+    "CheckDetails",
+    "CheckDetailsOutput",
+    "CheckOutput",
+    "ChecksOutput",
+    "Comment",
+    "CommentOutput",
+    "CommentsOutput",
+    "CompanySummary",
+    "Config",
+    "ContinuousCheck",
+    "ContinuousCheckEntry",
+    "CreateAPIKeyInput",
+    "CreateBehaviorInput",
+    "CreateCheckInput",
+    "CreateCommentInput",
+    "CreateConfigInput",
+    "CreateContinuousCheckInput",
+    "CreateHookInput",
+    "CreateReportInput",
+    "CreateRuleInput",
+    "CreateUserInput",
+    "Database",
+    "DeleteAPIKeyInput",
+    "DeleteConfigInput",
+    "DeleteUserInput",
+    "Error",
+    "GetContiuousCheckHistoryOutput",
+    "GetHealthDashboardInput",
+    "Hook",
+    "HookOutput",
+    "ListContinuousChecksOutput",
+    "NameFound",
+    "Report",
+    "ReportOutput",
+    "ReportsOutput",
+    "Rule",
+    "RuleOutput",
+    "Score",
+    "ScoreConfig",
+    "ScoreConfigOutput",
+    "ScoreConfigsOutput",
+    "ScoreDetail",
+    "Status",
+    "Subscriber",
+    "Summary",
+    "Table",
+    "TableCell",
+    "TableRow",
+    "UpdateAPIKeyInput",
+    "UpdateContinuousCheckInput",
+    "User",
+    "VehicleSummary",
+    "WrongInput"
+  ]
+}
