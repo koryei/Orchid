@@ -3,9 +3,8 @@
  *
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation is a thin typed wrapper over one shared
- * transport that resolves the OpenAPI path template, query parameters and
- * optional request body described by
- * `specs/valid/apisguru-apis-amazonaws.com-route53-2013-04-01-openapi.json`.
+ * transport driven by a single compact route table, so each OpenAPI path and
+ * operation id is stored exactly once.
  */
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
 
@@ -50,9 +49,11 @@ export class Route53ApiError extends Error {
   }
 }
 
+/** Origin of the public Route 53 API. */
 export const DEFAULT_BASE_URL = "https://route53.amazonaws.com";
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** Path prefix shared by every Route 53 operation. */
+const P = "/2013-04-01";
 
 /** Identifier of a hosted zone, e.g. `Z1D633PJN98FT9`. */
 export type HostedZoneId = string;
@@ -693,87 +694,94 @@ export interface TestDNSAnswerResponse {
   Protocol: string;
 }
 
-interface CallOptions {
-  pathParams?: Record<string, string | number | boolean | undefined>;
-  query?: QueryParams;
-  body?: JsonObject;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
+/** One `[method, path suffix, operationId]` route of the API surface. */
+export type Route = readonly [string, string, string];
+
+/**
+ * The complete API surface, one tuple per operation.
+ *
+ * This table is the single source of truth: {@link SDK_ENDPOINTS} and every
+ * client method read from it, so no path or operation id is stored twice.
+ */
+const R = [
+  ["POST", "/keysigningkey/{HostedZoneId}/{Name}/activate", "ActivateKeySigningKey"],
+  ["POST", "/hostedzone/{Id}/associatevpc", "AssociateVPCWithHostedZone"],
+  ["POST", "/cidrcollection/{CidrCollectionId}", "ChangeCidrCollection"],
+  ["DELETE", "/cidrcollection/{CidrCollectionId}", "DeleteCidrCollection"],
+  ["GET", "/cidrcollection/{CidrCollectionId}", "ListCidrLocations"],
+  ["POST", "/hostedzone/{Id}/rrset/", "ChangeResourceRecordSets"],
+  ["POST", "/tags/{ResourceType}/{ResourceId}", "ChangeTagsForResource"],
+  ["GET", "/tags/{ResourceType}/{ResourceId}", "ListTagsForResource"],
+  ["POST", "/cidrcollection", "CreateCidrCollection"],
+  ["GET", "/cidrcollection", "ListCidrCollections"],
+  ["POST", "/healthcheck", "CreateHealthCheck"],
+  ["GET", "/healthcheck", "ListHealthChecks"],
+  ["POST", "/hostedzone", "CreateHostedZone"],
+  ["GET", "/hostedzone", "ListHostedZones"],
+  ["POST", "/keysigningkey", "CreateKeySigningKey"],
+  ["POST", "/queryloggingconfig", "CreateQueryLoggingConfig"],
+  ["GET", "/queryloggingconfig", "ListQueryLoggingConfigs"],
+  ["POST", "/delegationset", "CreateReusableDelegationSet"],
+  ["GET", "/delegationset", "ListReusableDelegationSets"],
+  ["POST", "/trafficpolicy", "CreateTrafficPolicy"],
+  ["POST", "/trafficpolicyinstance", "CreateTrafficPolicyInstance"],
+  ["POST", "/trafficpolicy/{Id}", "CreateTrafficPolicyVersion"],
+  ["POST", "/hostedzone/{Id}/authorizevpcassociation", "CreateVPCAssociationAuthorization"],
+  ["GET", "/hostedzone/{Id}/authorizevpcassociation", "ListVPCAssociationAuthorizations"],
+  ["POST", "/keysigningkey/{HostedZoneId}/{Name}/deactivate", "DeactivateKeySigningKey"],
+  ["DELETE", "/healthcheck/{HealthCheckId}", "DeleteHealthCheck"],
+  ["GET", "/healthcheck/{HealthCheckId}", "GetHealthCheck"],
+  ["POST", "/healthcheck/{HealthCheckId}", "UpdateHealthCheck"],
+  ["DELETE", "/hostedzone/{Id}", "DeleteHostedZone"],
+  ["GET", "/hostedzone/{Id}", "GetHostedZone"],
+  ["POST", "/hostedzone/{Id}", "UpdateHostedZoneComment"],
+  ["DELETE", "/keysigningkey/{HostedZoneId}/{Name}", "DeleteKeySigningKey"],
+  ["DELETE", "/queryloggingconfig/{Id}", "DeleteQueryLoggingConfig"],
+  ["GET", "/queryloggingconfig/{Id}", "GetQueryLoggingConfig"],
+  ["DELETE", "/delegationset/{Id}", "DeleteReusableDelegationSet"],
+  ["GET", "/delegationset/{Id}", "GetReusableDelegationSet"],
+  ["DELETE", "/trafficpolicy/{Id}/{Version}", "DeleteTrafficPolicy"],
+  ["GET", "/trafficpolicy/{Id}/{Version}", "GetTrafficPolicy"],
+  ["POST", "/trafficpolicy/{Id}/{Version}", "UpdateTrafficPolicyComment"],
+  ["DELETE", "/trafficpolicyinstance/{Id}", "DeleteTrafficPolicyInstance"],
+  ["GET", "/trafficpolicyinstance/{Id}", "GetTrafficPolicyInstance"],
+  ["POST", "/trafficpolicyinstance/{Id}", "UpdateTrafficPolicyInstance"],
+  ["POST", "/hostedzone/{Id}/deauthorizevpcassociation", "DeleteVPCAssociationAuthorization"],
+  ["POST", "/hostedzone/{Id}/disable-dnssec", "DisableHostedZoneDNSSEC"],
+  ["POST", "/hostedzone/{Id}/disassociatevpc", "DisassociateVPCFromHostedZone"],
+  ["POST", "/hostedzone/{Id}/enable-dnssec", "EnableHostedZoneDNSSEC"],
+  ["GET", "/accountlimit/{Type}", "GetAccountLimit"],
+  ["GET", "/change/{Id}", "GetChange"],
+  ["GET", "/checkeripranges", "GetCheckerIpRanges"],
+  ["GET", "/hostedzone/{Id}/dnssec", "GetDNSSEC"],
+  ["GET", "/geolocation", "GetGeoLocation"],
+  ["GET", "/healthcheckcount", "GetHealthCheckCount"],
+  ["GET", "/healthcheck/{HealthCheckId}/lastfailurereason", "GetHealthCheckLastFailureReason"],
+  ["GET", "/healthcheck/{HealthCheckId}/status", "GetHealthCheckStatus"],
+  ["GET", "/hostedzonecount", "GetHostedZoneCount"],
+  ["GET", "/hostedzonelimit/{Id}/{Type}", "GetHostedZoneLimit"],
+  ["GET", "/reusabledelegationsetlimit/{Id}/{Type}", "GetReusableDelegationSetLimit"],
+  ["GET", "/trafficpolicyinstancecount", "GetTrafficPolicyInstanceCount"],
+  ["GET", "/cidrcollection/{CidrCollectionId}/cidrblocks", "ListCidrBlocks"],
+  ["GET", "/geolocations", "ListGeoLocations"],
+  ["GET", "/hostedzonesbyname", "ListHostedZonesByName"],
+  ["GET", "/hostedzonesbyvpc#vpcid&vpcregion", "ListHostedZonesByVPC"],
+  ["GET", "/hostedzone/{Id}/rrset", "ListResourceRecordSets"],
+  ["POST", "/tags/{ResourceType}", "ListTagsForResources"],
+  ["GET", "/trafficpolicies", "ListTrafficPolicies"],
+  ["GET", "/trafficpolicyinstances", "ListTrafficPolicyInstances"],
+  ["GET", "/trafficpolicyinstances/hostedzone#id", "ListTrafficPolicyInstancesByHostedZone"],
+  ["GET", "/trafficpolicyinstances/trafficpolicy#id&version", "ListTrafficPolicyInstancesByPolicy"],
+  ["GET", "/trafficpolicies/{Id}/versions", "ListTrafficPolicyVersions"],
+  ["GET", "/testdnsanswer#hostedzoneid&recordname&recordtype", "TestDNSAnswer"],
+] as const satisfies readonly Route[];
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}/activate", operationId: "ActivateKeySigningKey" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/associatevpc", operationId: "AssociateVPCWithHostedZone" },
-  { method: "POST", path: "/2013-04-01/cidrcollection/{CidrCollectionId}", operationId: "ChangeCidrCollection" },
-  { method: "DELETE", path: "/2013-04-01/cidrcollection/{CidrCollectionId}", operationId: "DeleteCidrCollection" },
-  { method: "GET", path: "/2013-04-01/cidrcollection/{CidrCollectionId}", operationId: "ListCidrLocations" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/rrset/", operationId: "ChangeResourceRecordSets" },
-  { method: "POST", path: "/2013-04-01/tags/{ResourceType}/{ResourceId}", operationId: "ChangeTagsForResource" },
-  { method: "GET", path: "/2013-04-01/tags/{ResourceType}/{ResourceId}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/2013-04-01/cidrcollection", operationId: "CreateCidrCollection" },
-  { method: "GET", path: "/2013-04-01/cidrcollection", operationId: "ListCidrCollections" },
-  { method: "POST", path: "/2013-04-01/healthcheck", operationId: "CreateHealthCheck" },
-  { method: "GET", path: "/2013-04-01/healthcheck", operationId: "ListHealthChecks" },
-  { method: "POST", path: "/2013-04-01/hostedzone", operationId: "CreateHostedZone" },
-  { method: "GET", path: "/2013-04-01/hostedzone", operationId: "ListHostedZones" },
-  { method: "POST", path: "/2013-04-01/keysigningkey", operationId: "CreateKeySigningKey" },
-  { method: "POST", path: "/2013-04-01/queryloggingconfig", operationId: "CreateQueryLoggingConfig" },
-  { method: "GET", path: "/2013-04-01/queryloggingconfig", operationId: "ListQueryLoggingConfigs" },
-  { method: "POST", path: "/2013-04-01/delegationset", operationId: "CreateReusableDelegationSet" },
-  { method: "GET", path: "/2013-04-01/delegationset", operationId: "ListReusableDelegationSets" },
-  { method: "POST", path: "/2013-04-01/trafficpolicy", operationId: "CreateTrafficPolicy" },
-  { method: "POST", path: "/2013-04-01/trafficpolicyinstance", operationId: "CreateTrafficPolicyInstance" },
-  { method: "POST", path: "/2013-04-01/trafficpolicy/{Id}", operationId: "CreateTrafficPolicyVersion" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/authorizevpcassociation", operationId: "CreateVPCAssociationAuthorization" },
-  { method: "GET", path: "/2013-04-01/hostedzone/{Id}/authorizevpcassociation", operationId: "ListVPCAssociationAuthorizations" },
-  { method: "POST", path: "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}/deactivate", operationId: "DeactivateKeySigningKey" },
-  { method: "DELETE", path: "/2013-04-01/healthcheck/{HealthCheckId}", operationId: "DeleteHealthCheck" },
-  { method: "GET", path: "/2013-04-01/healthcheck/{HealthCheckId}", operationId: "GetHealthCheck" },
-  { method: "POST", path: "/2013-04-01/healthcheck/{HealthCheckId}", operationId: "UpdateHealthCheck" },
-  { method: "DELETE", path: "/2013-04-01/hostedzone/{Id}", operationId: "DeleteHostedZone" },
-  { method: "GET", path: "/2013-04-01/hostedzone/{Id}", operationId: "GetHostedZone" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}", operationId: "UpdateHostedZoneComment" },
-  { method: "DELETE", path: "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}", operationId: "DeleteKeySigningKey" },
-  { method: "DELETE", path: "/2013-04-01/queryloggingconfig/{Id}", operationId: "DeleteQueryLoggingConfig" },
-  { method: "GET", path: "/2013-04-01/queryloggingconfig/{Id}", operationId: "GetQueryLoggingConfig" },
-  { method: "DELETE", path: "/2013-04-01/delegationset/{Id}", operationId: "DeleteReusableDelegationSet" },
-  { method: "GET", path: "/2013-04-01/delegationset/{Id}", operationId: "GetReusableDelegationSet" },
-  { method: "DELETE", path: "/2013-04-01/trafficpolicy/{Id}/{Version}", operationId: "DeleteTrafficPolicy" },
-  { method: "GET", path: "/2013-04-01/trafficpolicy/{Id}/{Version}", operationId: "GetTrafficPolicy" },
-  { method: "POST", path: "/2013-04-01/trafficpolicy/{Id}/{Version}", operationId: "UpdateTrafficPolicyComment" },
-  { method: "DELETE", path: "/2013-04-01/trafficpolicyinstance/{Id}", operationId: "DeleteTrafficPolicyInstance" },
-  { method: "GET", path: "/2013-04-01/trafficpolicyinstance/{Id}", operationId: "GetTrafficPolicyInstance" },
-  { method: "POST", path: "/2013-04-01/trafficpolicyinstance/{Id}", operationId: "UpdateTrafficPolicyInstance" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/deauthorizevpcassociation", operationId: "DeleteVPCAssociationAuthorization" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/disable-dnssec", operationId: "DisableHostedZoneDNSSEC" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/disassociatevpc", operationId: "DisassociateVPCFromHostedZone" },
-  { method: "POST", path: "/2013-04-01/hostedzone/{Id}/enable-dnssec", operationId: "EnableHostedZoneDNSSEC" },
-  { method: "GET", path: "/2013-04-01/accountlimit/{Type}", operationId: "GetAccountLimit" },
-  { method: "GET", path: "/2013-04-01/change/{Id}", operationId: "GetChange" },
-  { method: "GET", path: "/2013-04-01/checkeripranges", operationId: "GetCheckerIpRanges" },
-  { method: "GET", path: "/2013-04-01/hostedzone/{Id}/dnssec", operationId: "GetDNSSEC" },
-  { method: "GET", path: "/2013-04-01/geolocation", operationId: "GetGeoLocation" },
-  { method: "GET", path: "/2013-04-01/healthcheckcount", operationId: "GetHealthCheckCount" },
-  { method: "GET", path: "/2013-04-01/healthcheck/{HealthCheckId}/lastfailurereason", operationId: "GetHealthCheckLastFailureReason" },
-  { method: "GET", path: "/2013-04-01/healthcheck/{HealthCheckId}/status", operationId: "GetHealthCheckStatus" },
-  { method: "GET", path: "/2013-04-01/hostedzonecount", operationId: "GetHostedZoneCount" },
-  { method: "GET", path: "/2013-04-01/hostedzonelimit/{Id}/{Type}", operationId: "GetHostedZoneLimit" },
-  { method: "GET", path: "/2013-04-01/reusabledelegationsetlimit/{Id}/{Type}", operationId: "GetReusableDelegationSetLimit" },
-  { method: "GET", path: "/2013-04-01/trafficpolicyinstancecount", operationId: "GetTrafficPolicyInstanceCount" },
-  { method: "GET", path: "/2013-04-01/cidrcollection/{CidrCollectionId}/cidrblocks", operationId: "ListCidrBlocks" },
-  { method: "GET", path: "/2013-04-01/geolocations", operationId: "ListGeoLocations" },
-  { method: "GET", path: "/2013-04-01/hostedzonesbyname", operationId: "ListHostedZonesByName" },
-  { method: "GET", path: "/2013-04-01/hostedzonesbyvpc#vpcid&vpcregion", operationId: "ListHostedZonesByVPC" },
-  { method: "GET", path: "/2013-04-01/hostedzone/{Id}/rrset", operationId: "ListResourceRecordSets" },
-  { method: "POST", path: "/2013-04-01/tags/{ResourceType}", operationId: "ListTagsForResources" },
-  { method: "GET", path: "/2013-04-01/trafficpolicies", operationId: "ListTrafficPolicies" },
-  { method: "GET", path: "/2013-04-01/trafficpolicyinstances", operationId: "ListTrafficPolicyInstances" },
-  { method: "GET", path: "/2013-04-01/trafficpolicyinstances/hostedzone#id", operationId: "ListTrafficPolicyInstancesByHostedZone" },
-  { method: "GET", path: "/2013-04-01/trafficpolicyinstances/trafficpolicy#id&version", operationId: "ListTrafficPolicyInstancesByPolicy" },
-  { method: "GET", path: "/2013-04-01/trafficpolicies/{Id}/versions", operationId: "ListTrafficPolicyVersions" },
-  { method: "GET", path: "/2013-04-01/testdnsanswer#hostedzoneid&recordname&recordtype", operationId: "TestDNSAnswer" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = R.map(([method, path, operationId]) => ({
+  method,
+  path: P + path,
+  operationId,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
@@ -807,7 +815,7 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  *
  * Transport concerns (origin locking, timeouts, abort signals, retry with
  * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * wrapper that only selects its route from {@link R}.
  */
 export class Route53Client {
   private readonly baseUrl: string;
@@ -831,23 +839,39 @@ export class Route53Client {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
-  private async request<T>(
-    method: string,
-    operationId: string,
-    template: string,
-    options: CallOptions = {}
-  ): Promise<T> {
-    const parts = splitTemplate(template);
-    const query: QueryParams = { ...options.query };
-    for (const key of parts.fragmentKeys) {
+  /**
+   * Runs route `i` of {@link R}: fields named by the path template become path
+   * parameters, the remaining fields become the query string on `GET` and the
+   * JSON request body otherwise.
+   */
+  private async call<T>(i: number, input: JsonObject = {}, options?: RequestOptions): Promise<T> {
+    const [method, template, operationId] = R[i]!;
+    const { path, fragmentKeys } = splitTemplate(template);
+    const names = path.match(/\{([^}]+)\}/g)?.map((name) => name.slice(1, -1)) ?? [];
+    const pathParams: Record<string, string> = {};
+    const query: QueryParams = {};
+    const body: JsonObject = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (names.includes(key)) {
+        if (value !== undefined) {
+          pathParams[key] = String(value);
+        }
+      } else if (method === "GET") {
+        query[key] = value as QueryParams[string];
+      } else {
+        body[key] = value;
+      }
+    }
+    for (const key of fragmentKeys) {
       const value = query[key];
       if (value === undefined || value === null) {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
-    const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
-    const external = options.signal ?? this.signal;
+    const url = this.buildUrl(fillPath(P + path, pathParams), query);
+    const payload = Object.keys(body).length === 0 ? undefined : JSON.stringify(body);
+    const external = options?.signal ?? this.signal;
+    const extraHeaders = options?.headers;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -860,7 +884,7 @@ export class Route53Client {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders ?? {})) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -873,7 +897,7 @@ export class Route53Client {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if ([429, 500, 502, 503, 504].includes(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
@@ -901,10 +925,7 @@ export class Route53Client {
     input: { HostedZoneId: HostedZoneId; Name: KeySigningKeyName },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("POST", "ActivateKeySigningKey", "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}/activate", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(0, input, options);
   }
 
   /** Associates an Amazon VPC with a private hosted zone. */
@@ -912,12 +933,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; VPC: VPC; Comment?: string },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "AssociateVPCWithHostedZone", "/2013-04-01/hostedzone/{Id}/associatevpc", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(1, input, options);
   }
 
   /** Creates, changes or deletes CIDR blocks inside a collection. */
@@ -925,12 +941,7 @@ export class Route53Client {
     input: { CidrCollectionId: CidrCollectionId; Changes: CidrCollectionChange[]; CollectionVersion?: number },
     options?: RequestOptions
   ): Promise<ChangeCidrCollectionResponse> {
-    const { CidrCollectionId, ...body } = input;
-    return this.request("POST", "ChangeCidrCollection", "/2013-04-01/cidrcollection/{CidrCollectionId}", {
-      pathParams: { CidrCollectionId },
-      body,
-      ...options,
-    });
+    return this.call(2, input, options);
   }
 
   /** Deletes an empty CIDR collection. */
@@ -938,10 +949,7 @@ export class Route53Client {
     input: { CidrCollectionId: CidrCollectionId },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteCidrCollection", "/2013-04-01/cidrcollection/{CidrCollectionId}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(3, input, options);
   }
 
   /** Lists the CIDR locations of a collection. */
@@ -955,12 +963,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListCidrLocationsResponse> {
-    const { CidrCollectionId, ...query } = input;
-    return this.request("GET", "ListCidrLocations", "/2013-04-01/cidrcollection/{CidrCollectionId}", {
-      pathParams: { CidrCollectionId },
-      query,
-      ...options,
-    });
+    return this.call(4, input, options);
   }
 
   /** Creates, changes or deletes resource record sets in one change batch. */
@@ -968,12 +971,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; ChangeBatch: ChangeBatch },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "ChangeResourceRecordSets", "/2013-04-01/hostedzone/{Id}/rrset/", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(5, input, options);
   }
 
   /** Adds, edits or deletes tags for a health check or hosted zone. */
@@ -981,12 +979,7 @@ export class Route53Client {
     input: { ResourceType: TagResourceType; ResourceId: string; AddTags?: Tag[]; RemoveTagKeys?: string[] },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    const { ResourceType, ResourceId, ...body } = input;
-    return this.request("POST", "ChangeTagsForResource", "/2013-04-01/tags/{ResourceType}/{ResourceId}", {
-      pathParams: { ResourceType, ResourceId },
-      body,
-      ...options,
-    });
+    return this.call(6, input, options);
   }
 
   /** Lists tags for one health check or hosted zone. */
@@ -994,10 +987,7 @@ export class Route53Client {
     input: { ResourceType: TagResourceType; ResourceId: string },
     options?: RequestOptions
   ): Promise<ListTagsForResourceResponse> {
-    return this.request("GET", "ListTagsForResource", "/2013-04-01/tags/{ResourceType}/{ResourceId}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(7, input, options);
   }
 
   /** Creates a CIDR collection in the current account. */
@@ -1005,10 +995,7 @@ export class Route53Client {
     input: { Name: string; CallerReference: string },
     options?: RequestOptions
   ): Promise<CreateCidrCollectionResponse> {
-    return this.request("POST", "CreateCidrCollection", "/2013-04-01/cidrcollection", {
-      body: input,
-      ...options,
-    });
+    return this.call(8, input, options);
   }
 
   /** Lists the CIDR collections of the current account. */
@@ -1016,10 +1003,7 @@ export class Route53Client {
     input: { nexttoken?: PaginationToken; maxresults?: string; MaxResults?: string; NextToken?: PaginationToken } = {},
     options?: RequestOptions
   ): Promise<ListCidrCollectionsResponse> {
-    return this.request("GET", "ListCidrCollections", "/2013-04-01/cidrcollection", {
-      query: input,
-      ...options,
-    });
+    return this.call(9, input, options);
   }
 
   /** Creates a health check. */
@@ -1027,10 +1011,7 @@ export class Route53Client {
     input: { CallerReference: string; HealthCheckConfig: HealthCheckConfig },
     options?: RequestOptions
   ): Promise<CreateHealthCheckResponse> {
-    return this.request("POST", "CreateHealthCheck", "/2013-04-01/healthcheck", {
-      body: input,
-      ...options,
-    });
+    return this.call(10, input, options);
   }
 
   /** Lists the health checks of the current account. */
@@ -1038,10 +1019,7 @@ export class Route53Client {
     input: { marker?: string; maxitems?: string; MaxItems?: string; Marker?: string } = {},
     options?: RequestOptions
   ): Promise<ListHealthChecksResponse> {
-    return this.request("GET", "ListHealthChecks", "/2013-04-01/healthcheck", {
-      query: input,
-      ...options,
-    });
+    return this.call(11, input, options);
   }
 
   /** Creates a public or private hosted zone. */
@@ -1055,10 +1033,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<CreateHostedZoneResponse> {
-    return this.request("POST", "CreateHostedZone", "/2013-04-01/hostedzone", {
-      body: input,
-      ...options,
-    });
+    return this.call(12, input, options);
   }
 
   /** Lists the public and private hosted zones of the current account. */
@@ -1072,10 +1047,7 @@ export class Route53Client {
     } = {},
     options?: RequestOptions
   ): Promise<ListHostedZonesResponse> {
-    return this.request("GET", "ListHostedZones", "/2013-04-01/hostedzone", {
-      query: input,
-      ...options,
-    });
+    return this.call(13, input, options);
   }
 
   /** Creates a key-signing key associated with a hosted zone. */
@@ -1089,10 +1061,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<CreateKeySigningKeyResponse> {
-    return this.request("POST", "CreateKeySigningKey", "/2013-04-01/keysigningkey", {
-      body: input,
-      ...options,
-    });
+    return this.call(14, input, options);
   }
 
   /** Creates a DNS query logging configuration. */
@@ -1100,10 +1069,7 @@ export class Route53Client {
     input: { HostedZoneId: HostedZoneId; CloudWatchLogsLogGroupArn: string },
     options?: RequestOptions
   ): Promise<CreateQueryLoggingConfigResponse> {
-    return this.request("POST", "CreateQueryLoggingConfig", "/2013-04-01/queryloggingconfig", {
-      body: input,
-      ...options,
-    });
+    return this.call(15, input, options);
   }
 
   /** Lists query logging configurations. */
@@ -1117,10 +1083,7 @@ export class Route53Client {
     } = {},
     options?: RequestOptions
   ): Promise<ListQueryLoggingConfigsResponse> {
-    return this.request("GET", "ListQueryLoggingConfigs", "/2013-04-01/queryloggingconfig", {
-      query: input,
-      ...options,
-    });
+    return this.call(16, input, options);
   }
 
   /** Creates a reusable delegation set. */
@@ -1128,10 +1091,7 @@ export class Route53Client {
     input: { CallerReference: string; HostedZoneId?: HostedZoneId },
     options?: RequestOptions
   ): Promise<CreateReusableDelegationSetResponse> {
-    return this.request("POST", "CreateReusableDelegationSet", "/2013-04-01/delegationset", {
-      body: input,
-      ...options,
-    });
+    return this.call(17, input, options);
   }
 
   /** Lists the reusable delegation sets of the current account. */
@@ -1139,10 +1099,7 @@ export class Route53Client {
     input: { marker?: string; maxitems?: string } = {},
     options?: RequestOptions
   ): Promise<ListReusableDelegationSetsResponse> {
-    return this.request("GET", "ListReusableDelegationSets", "/2013-04-01/delegationset", {
-      query: input,
-      ...options,
-    });
+    return this.call(18, input, options);
   }
 
   /** Creates a traffic policy. */
@@ -1150,10 +1107,7 @@ export class Route53Client {
     input: { Name: string; Document: string; Comment?: string },
     options?: RequestOptions
   ): Promise<CreateTrafficPolicyResponse> {
-    return this.request("POST", "CreateTrafficPolicy", "/2013-04-01/trafficpolicy", {
-      body: input,
-      ...options,
-    });
+    return this.call(19, input, options);
   }
 
   /** Creates a traffic policy instance in a hosted zone. */
@@ -1167,10 +1121,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<CreateTrafficPolicyInstanceResponse> {
-    return this.request("POST", "CreateTrafficPolicyInstance", "/2013-04-01/trafficpolicyinstance", {
-      body: input,
-      ...options,
-    });
+    return this.call(20, input, options);
   }
 
   /** Creates a new version of an existing traffic policy. */
@@ -1178,12 +1129,7 @@ export class Route53Client {
     input: { Id: string; Document: string; Comment?: string },
     options?: RequestOptions
   ): Promise<CreateTrafficPolicyResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "CreateTrafficPolicyVersion", "/2013-04-01/trafficpolicy/{Id}", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(21, input, options);
   }
 
   /** Authorizes another account's VPC to be associated with a hosted zone. */
@@ -1191,13 +1137,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; VPC: VPC },
     options?: RequestOptions
   ): Promise<CreateVPCAssociationAuthorizationResponse> {
-    const { Id, ...body } = input;
-    return this.request(
-      "POST",
-      "CreateVPCAssociationAuthorization",
-      "/2013-04-01/hostedzone/{Id}/authorizevpcassociation",
-      { pathParams: { Id }, body, ...options }
-    );
+    return this.call(22, input, options);
   }
 
   /** Lists the VPCs authorized to associate with a hosted zone. */
@@ -1205,13 +1145,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; nexttoken?: PaginationToken; maxresults?: string },
     options?: RequestOptions
   ): Promise<ListVPCAssociationAuthorizationsResponse> {
-    const { Id, ...query } = input;
-    return this.request(
-      "GET",
-      "ListVPCAssociationAuthorizations",
-      "/2013-04-01/hostedzone/{Id}/authorizevpcassociation",
-      { pathParams: { Id }, query, ...options }
-    );
+    return this.call(23, input, options);
   }
 
   /** Deactivates a key-signing key so DNSSEC stops using it for signing. */
@@ -1219,10 +1153,7 @@ export class Route53Client {
     input: { HostedZoneId: HostedZoneId; Name: KeySigningKeyName },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("POST", "DeactivateKeySigningKey", "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}/deactivate", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(24, input, options);
   }
 
   /** Deletes a health check. */
@@ -1230,10 +1161,7 @@ export class Route53Client {
     input: { HealthCheckId: HealthCheckId },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteHealthCheck", "/2013-04-01/healthcheck/{HealthCheckId}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(25, input, options);
   }
 
   /** Gets information about a health check. */
@@ -1241,10 +1169,7 @@ export class Route53Client {
     input: { HealthCheckId: HealthCheckId },
     options?: RequestOptions
   ): Promise<GetHealthCheckResponse> {
-    return this.request("GET", "GetHealthCheck", "/2013-04-01/healthcheck/{HealthCheckId}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(26, input, options);
   }
 
   /** Updates an existing health check. */
@@ -1270,12 +1195,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<GetHealthCheckResponse> {
-    const { HealthCheckId, ...body } = input;
-    return this.request("POST", "UpdateHealthCheck", "/2013-04-01/healthcheck/{HealthCheckId}", {
-      pathParams: { HealthCheckId },
-      body,
-      ...options,
-    });
+    return this.call(27, input, options);
   }
 
   /** Deletes a hosted zone. */
@@ -1283,10 +1203,7 @@ export class Route53Client {
     input: { Id: HostedZoneId },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("DELETE", "DeleteHostedZone", "/2013-04-01/hostedzone/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(28, input, options);
   }
 
   /** Gets information about a hosted zone, including its name servers. */
@@ -1294,10 +1211,7 @@ export class Route53Client {
     input: { Id: HostedZoneId },
     options?: RequestOptions
   ): Promise<GetHostedZoneResponse> {
-    return this.request("GET", "GetHostedZone", "/2013-04-01/hostedzone/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(29, input, options);
   }
 
   /** Updates the comment for a hosted zone. */
@@ -1305,12 +1219,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; Comment?: string },
     options?: RequestOptions
   ): Promise<GetHostedZoneResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "UpdateHostedZoneComment", "/2013-04-01/hostedzone/{Id}", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(30, input, options);
   }
 
   /** Deletes a key-signing key. */
@@ -1318,10 +1227,7 @@ export class Route53Client {
     input: { HostedZoneId: HostedZoneId; Name: KeySigningKeyName },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("DELETE", "DeleteKeySigningKey", "/2013-04-01/keysigningkey/{HostedZoneId}/{Name}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(31, input, options);
   }
 
   /** Deletes a query logging configuration. */
@@ -1329,10 +1235,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteQueryLoggingConfig", "/2013-04-01/queryloggingconfig/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(32, input, options);
   }
 
   /** Gets a query logging configuration. */
@@ -1340,10 +1243,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<GetQueryLoggingConfigResponse> {
-    return this.request("GET", "GetQueryLoggingConfig", "/2013-04-01/queryloggingconfig/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(33, input, options);
   }
 
   /** Deletes a reusable delegation set. */
@@ -1351,10 +1251,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteReusableDelegationSet", "/2013-04-01/delegationset/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(34, input, options);
   }
 
   /** Gets a reusable delegation set and its name servers. */
@@ -1362,10 +1259,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<GetReusableDelegationSetResponse> {
-    return this.request("GET", "GetReusableDelegationSet", "/2013-04-01/delegationset/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(35, input, options);
   }
 
   /** Deletes a traffic policy version. */
@@ -1373,10 +1267,7 @@ export class Route53Client {
     input: { Id: string; Version: number },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteTrafficPolicy", "/2013-04-01/trafficpolicy/{Id}/{Version}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(36, input, options);
   }
 
   /** Gets one traffic policy version. */
@@ -1384,10 +1275,7 @@ export class Route53Client {
     input: { Id: string; Version: number },
     options?: RequestOptions
   ): Promise<GetTrafficPolicyResponse> {
-    return this.request("GET", "GetTrafficPolicy", "/2013-04-01/trafficpolicy/{Id}/{Version}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(37, input, options);
   }
 
   /** Updates the comment of a traffic policy version. */
@@ -1395,12 +1283,7 @@ export class Route53Client {
     input: { Id: string; Version: number; Comment: string },
     options?: RequestOptions
   ): Promise<GetTrafficPolicyResponse> {
-    const { Id, Version, ...body } = input;
-    return this.request("POST", "UpdateTrafficPolicyComment", "/2013-04-01/trafficpolicy/{Id}/{Version}", {
-      pathParams: { Id, Version },
-      body,
-      ...options,
-    });
+    return this.call(38, input, options);
   }
 
   /** Deletes a traffic policy instance and its record sets. */
@@ -1408,10 +1291,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteTrafficPolicyInstance", "/2013-04-01/trafficpolicyinstance/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(39, input, options);
   }
 
   /** Gets a traffic policy instance. */
@@ -1419,10 +1299,7 @@ export class Route53Client {
     input: { Id: string },
     options?: RequestOptions
   ): Promise<GetTrafficPolicyInstanceResponse> {
-    return this.request("GET", "GetTrafficPolicyInstance", "/2013-04-01/trafficpolicyinstance/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(40, input, options);
   }
 
   /** Updates a traffic policy instance. */
@@ -1430,12 +1307,7 @@ export class Route53Client {
     input: { Id: string; TTL: number; TrafficPolicyId: string; TrafficPolicyVersion: number },
     options?: RequestOptions
   ): Promise<GetTrafficPolicyInstanceResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "UpdateTrafficPolicyInstance", "/2013-04-01/trafficpolicyinstance/{Id}", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(41, input, options);
   }
 
   /** Removes authorization for a VPC association. */
@@ -1443,13 +1315,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; VPC: VPC },
     options?: RequestOptions
   ): Promise<JsonObject> {
-    const { Id, ...body } = input;
-    return this.request(
-      "POST",
-      "DeleteVPCAssociationAuthorization",
-      "/2013-04-01/hostedzone/{Id}/deauthorizevpcassociation",
-      { pathParams: { Id }, body, ...options }
-    );
+    return this.call(42, input, options);
   }
 
   /** Disables DNSSEC signing in a hosted zone. */
@@ -1457,10 +1323,7 @@ export class Route53Client {
     input: { Id: HostedZoneId },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("POST", "DisableHostedZoneDNSSEC", "/2013-04-01/hostedzone/{Id}/disable-dnssec", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(43, input, options);
   }
 
   /** Disassociates a VPC from a private hosted zone. */
@@ -1468,12 +1331,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; VPC: VPC; Comment?: string },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    const { Id, ...body } = input;
-    return this.request("POST", "DisassociateVPCFromHostedZone", "/2013-04-01/hostedzone/{Id}/disassociatevpc", {
-      pathParams: { Id },
-      body,
-      ...options,
-    });
+    return this.call(44, input, options);
   }
 
   /** Enables DNSSEC signing in a hosted zone. */
@@ -1481,39 +1339,27 @@ export class Route53Client {
     input: { Id: HostedZoneId },
     options?: RequestOptions
   ): Promise<ChangeResponse> {
-    return this.request("POST", "EnableHostedZoneDNSSEC", "/2013-04-01/hostedzone/{Id}/enable-dnssec", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(45, input, options);
   }
 
   /** Gets one limit of the current account. */
   getAccountLimit(input: { Type: string }, options?: RequestOptions): Promise<GetAccountLimitResponse> {
-    return this.request("GET", "GetAccountLimit", "/2013-04-01/accountlimit/{Type}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(46, input, options);
   }
 
   /** Gets the status of a change batch. */
   getChange(input: { Id: ChangeId }, options?: RequestOptions): Promise<GetChangeResponse> {
-    return this.request("GET", "GetChange", "/2013-04-01/change/{Id}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(47, input, options);
   }
 
   /** Gets the IP ranges of the Route 53 health checkers. */
   getCheckerIpRanges(options?: RequestOptions): Promise<GetCheckerIpRangesResponse> {
-    return this.request("GET", "GetCheckerIpRanges", "/2013-04-01/checkeripranges", options ?? {});
+    return this.call(48, {}, options);
   }
 
   /** Gets DNSSEC information for a hosted zone. */
   getDnssec(input: { Id: HostedZoneId }, options?: RequestOptions): Promise<GetDNSSECResponse> {
-    return this.request("GET", "GetDNSSEC", "/2013-04-01/hostedzone/{Id}/dnssec", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(49, input, options);
   }
 
   /** Gets information about a supported geolocation. */
@@ -1521,15 +1367,12 @@ export class Route53Client {
     input: { continentcode?: string; countrycode?: string; subdivisioncode?: string } = {},
     options?: RequestOptions
   ): Promise<GetGeoLocationResponse> {
-    return this.request("GET", "GetGeoLocation", "/2013-04-01/geolocation", {
-      query: input,
-      ...options,
-    });
+    return this.call(50, input, options);
   }
 
   /** Counts the health checks of the current account. */
   getHealthCheckCount(options?: RequestOptions): Promise<GetHealthCheckCountResponse> {
-    return this.request("GET", "GetHealthCheckCount", "/2013-04-01/healthcheckcount", options ?? {});
+    return this.call(51, {}, options);
   }
 
   /** Gets the most recent failure reason of a health check. */
@@ -1537,12 +1380,7 @@ export class Route53Client {
     input: { HealthCheckId: HealthCheckId },
     options?: RequestOptions
   ): Promise<GetHealthCheckLastFailureReasonResponse> {
-    return this.request(
-      "GET",
-      "GetHealthCheckLastFailureReason",
-      "/2013-04-01/healthcheck/{HealthCheckId}/lastfailurereason",
-      { pathParams: input, ...options }
-    );
+    return this.call(52, input, options);
   }
 
   /** Gets the current status of a health check. */
@@ -1550,15 +1388,12 @@ export class Route53Client {
     input: { HealthCheckId: HealthCheckId },
     options?: RequestOptions
   ): Promise<GetHealthCheckStatusResponse> {
-    return this.request("GET", "GetHealthCheckStatus", "/2013-04-01/healthcheck/{HealthCheckId}/status", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(53, input, options);
   }
 
   /** Counts the hosted zones of the current account. */
   getHostedZoneCount(options?: RequestOptions): Promise<GetHostedZoneCountResponse> {
-    return this.request("GET", "GetHostedZoneCount", "/2013-04-01/hostedzonecount", options ?? {});
+    return this.call(54, {}, options);
   }
 
   /** Gets one limit of a hosted zone. */
@@ -1566,10 +1401,7 @@ export class Route53Client {
     input: { Id: HostedZoneId; Type: string },
     options?: RequestOptions
   ): Promise<GetHostedZoneLimitResponse> {
-    return this.request("GET", "GetHostedZoneLimit", "/2013-04-01/hostedzonelimit/{Id}/{Type}", {
-      pathParams: input,
-      ...options,
-    });
+    return this.call(55, input, options);
   }
 
   /** Gets one limit of a reusable delegation set. */
@@ -1577,22 +1409,12 @@ export class Route53Client {
     input: { Id: string; Type: string },
     options?: RequestOptions
   ): Promise<GetReusableDelegationSetLimitResponse> {
-    return this.request(
-      "GET",
-      "GetReusableDelegationSetLimit",
-      "/2013-04-01/reusabledelegationsetlimit/{Id}/{Type}",
-      { pathParams: input, ...options }
-    );
+    return this.call(56, input, options);
   }
 
   /** Counts the traffic policy instances of the current account. */
   getTrafficPolicyInstanceCount(options?: RequestOptions): Promise<GetTrafficPolicyInstanceCountResponse> {
-    return this.request(
-      "GET",
-      "GetTrafficPolicyInstanceCount",
-      "/2013-04-01/trafficpolicyinstancecount",
-      options ?? {}
-    );
+    return this.call(57, {}, options);
   }
 
   /** Lists the CIDR blocks of a collection location. */
@@ -1607,13 +1429,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListCidrBlocksResponse> {
-    const { CidrCollectionId, ...query } = input;
-    return this.request(
-      "GET",
-      "ListCidrBlocks",
-      "/2013-04-01/cidrcollection/{CidrCollectionId}/cidrblocks",
-      { pathParams: { CidrCollectionId }, query, ...options }
-    );
+    return this.call(58, input, options);
   }
 
   /** Lists the geographic locations supported for geolocation routing. */
@@ -1626,10 +1442,7 @@ export class Route53Client {
     } = {},
     options?: RequestOptions
   ): Promise<ListGeoLocationsResponse> {
-    return this.request("GET", "ListGeoLocations", "/2013-04-01/geolocations", {
-      query: input,
-      ...options,
-    });
+    return this.call(59, input, options);
   }
 
   /** Lists hosted zones in lexicographic order by domain name. */
@@ -1637,10 +1450,7 @@ export class Route53Client {
     input: { dnsname?: DNSName; hostedzoneid?: HostedZoneId; maxitems?: string } = {},
     options?: RequestOptions
   ): Promise<ListHostedZonesByNameResponse> {
-    return this.request("GET", "ListHostedZonesByName", "/2013-04-01/hostedzonesbyname", {
-      query: input,
-      ...options,
-    });
+    return this.call(60, input, options);
   }
 
   /** Lists the private hosted zones associated with one VPC. */
@@ -1653,10 +1463,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListHostedZonesByVPCResponse> {
-    return this.request("GET", "ListHostedZonesByVPC", "/2013-04-01/hostedzonesbyvpc#vpcid&vpcregion", {
-      query: input,
-      ...options,
-    });
+    return this.call(61, input, options);
   }
 
   /** Lists the resource record sets of a hosted zone. */
@@ -1674,12 +1481,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListResourceRecordSetsResponse> {
-    const { Id, ...query } = input;
-    return this.request("GET", "ListResourceRecordSets", "/2013-04-01/hostedzone/{Id}/rrset", {
-      pathParams: { Id },
-      query,
-      ...options,
-    });
+    return this.call(62, input, options);
   }
 
   /** Lists tags for up to ten health checks or hosted zones. */
@@ -1687,12 +1489,7 @@ export class Route53Client {
     input: { ResourceType: TagResourceType; ResourceIds: string[] },
     options?: RequestOptions
   ): Promise<ListTagsForResourcesResponse> {
-    const { ResourceType, ...body } = input;
-    return this.request("POST", "ListTagsForResources", "/2013-04-01/tags/{ResourceType}", {
-      pathParams: { ResourceType },
-      body,
-      ...options,
-    });
+    return this.call(63, input, options);
   }
 
   /** Lists the traffic policies of the current account. */
@@ -1700,10 +1497,7 @@ export class Route53Client {
     input: { trafficpolicyid?: string; maxitems?: string } = {},
     options?: RequestOptions
   ): Promise<ListTrafficPoliciesResponse> {
-    return this.request("GET", "ListTrafficPolicies", "/2013-04-01/trafficpolicies", {
-      query: input,
-      ...options,
-    });
+    return this.call(64, input, options);
   }
 
   /** Lists traffic policy instances of the current account. */
@@ -1716,10 +1510,7 @@ export class Route53Client {
     } = {},
     options?: RequestOptions
   ): Promise<ListTrafficPolicyInstancesResponse> {
-    return this.request("GET", "ListTrafficPolicyInstances", "/2013-04-01/trafficpolicyinstances", {
-      query: input,
-      ...options,
-    });
+    return this.call(65, input, options);
   }
 
   /** Lists traffic policy instances created in one hosted zone. */
@@ -1732,12 +1523,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListTrafficPolicyInstancesResponse> {
-    return this.request(
-      "GET",
-      "ListTrafficPolicyInstancesByHostedZone",
-      "/2013-04-01/trafficpolicyinstances/hostedzone#id",
-      { query: input, ...options }
-    );
+    return this.call(66, input, options);
   }
 
   /** Lists traffic policy instances created from one traffic policy version. */
@@ -1752,12 +1538,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<ListTrafficPolicyInstancesResponse> {
-    return this.request(
-      "GET",
-      "ListTrafficPolicyInstancesByPolicy",
-      "/2013-04-01/trafficpolicyinstances/trafficpolicy#id&version",
-      { query: input, ...options }
-    );
+    return this.call(67, input, options);
   }
 
   /** Lists all versions of one traffic policy. */
@@ -1765,12 +1546,7 @@ export class Route53Client {
     input: { Id: string; trafficpolicyversion?: string; maxitems?: string },
     options?: RequestOptions
   ): Promise<ListTrafficPolicyVersionsResponse> {
-    const { Id, ...query } = input;
-    return this.request("GET", "ListTrafficPolicyVersions", "/2013-04-01/trafficpolicies/{Id}/versions", {
-      pathParams: { Id },
-      query,
-      ...options,
-    });
+    return this.call(68, input, options);
   }
 
   /** Simulates a DNS query and returns the answer Route 53 would give. */
@@ -1785,12 +1561,7 @@ export class Route53Client {
     },
     options?: RequestOptions
   ): Promise<TestDNSAnswerResponse> {
-    return this.request(
-      "GET",
-      "TestDNSAnswer",
-      "/2013-04-01/testdnsanswer#hostedzoneid&recordname&recordtype",
-      { query: input, ...options }
-    );
+    return this.call(69, input, options);
   }
 }
 
