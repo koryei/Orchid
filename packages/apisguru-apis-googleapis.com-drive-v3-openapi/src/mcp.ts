@@ -87,10 +87,7 @@ function pathParamNames(template: string): string[] {
 }
 
 function toolNameFor(operationId: string): string {
-  return operationId
-    .replace(/[^A-Za-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .toLowerCase();
+  return operationId.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
 }
 
 function buildSchema(method: string, template: string): z.ZodTypeAny {
@@ -100,10 +97,8 @@ function buildSchema(method: string, template: string): z.ZodTypeAny {
   }
   const key = `${method} ${template}`;
   const required = new Set(REQUIRED_QUERY_PARAMS[key] ?? []);
-  for (const [, propName] of ENDPOINT_QUERY_PARAMS[key] ?? []) {
-    shape[propName] = paramSchema(propName, required.has(propName)).describe(
-      `Query parameter ${propName}`
-    );
+  for (const propName of ENDPOINT_QUERY_PARAMS[key] ?? []) {
+    shape[propName] = paramSchema(propName, required.has(propName)).describe(`Query parameter ${propName}`);
   }
   if (BODY_METHODS.has(method)) {
     shape.body = z.record(z.unknown()).optional().describe("JSON request body");
@@ -112,17 +107,13 @@ function buildSchema(method: string, template: string): z.ZodTypeAny {
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -132,9 +123,7 @@ export function createMcpTools(client: DriveClient): readonly McpTool[] {
     const template = endpoint.path;
     const schema = buildSchema(method, template);
     const pathNames = pathParamNames(template);
-    const queryNames = (ENDPOINT_QUERY_PARAMS[`${method} ${template}`] ?? []).map(
-      ([, propName]) => propName
-    );
+    const queryNames = ENDPOINT_QUERY_PARAMS[`${method} ${template}`] ?? [];
     return {
       name: toolNameFor(endpoint.operationId),
       description: `${method} ${template} — Google Drive API v3 operation ${endpoint.operationId}.`,
@@ -159,11 +148,7 @@ export function createMcpTools(client: DriveClient): readonly McpTool[] {
           }
         }
         try {
-          const result = await client.request(method, template, {
-            pathParams,
-            query,
-            body: values.body,
-          });
+          const result = await client.request(method, template, { pathParams, query, body: values.body });
           return textResult(result);
         } catch (error) {
           return errorResult(error);
@@ -181,11 +166,7 @@ export function createMcpServer(client: DriveClient): McpServer {
     version: SERVER_VERSION,
     tools,
     listTools: () =>
-      tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-      })),
+      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
