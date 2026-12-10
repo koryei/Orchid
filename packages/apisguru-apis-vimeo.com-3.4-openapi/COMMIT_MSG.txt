@@ -1,0 +1,1 @@
+feat(apisguru-apis-vimeo.com-3.4-openapi): Vimeo v3.4 SDK, MCP server, tests
