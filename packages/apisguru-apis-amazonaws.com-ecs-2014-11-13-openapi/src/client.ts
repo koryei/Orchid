@@ -9,21 +9,10 @@
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
 const TARGET_PREFIX = "AmazonEC2ContainerServiceV20141113";
 
 /** API version of the Amazon ECS JSON protocol. */
 export const API_VERSION = "2014-11-13";
-
-function targetPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
-}
 
 /** Every operation defined by the OpenAPI document, in document order. */
 export const OPERATION_IDS = [
@@ -85,15 +74,202 @@ export const OPERATION_IDS = [
   "UpdateTaskSet",
 ] as const;
 
-/** Union of all operation identifiers of the API. */
-export type OperationId = (typeof OPERATION_IDS)[number];
-
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
-  path: targetPath(operationId),
+  path: `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`,
   operationId,
 }));
+
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const parse = (text: string): unknown => {
+  if (!text) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+/** Error thrown for non-2xx responses. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/**
+ * Typed client for the Amazon ECS API.
+ *
+ * Every operation of the API is available both through the generic
+ * {@link EcsClient.request} dispatcher and as a camel-cased convenience method
+ * (see the merged interface declarations below).
+ *
+ * @example
+ * const client = new EcsClient({ region: "eu-west-1" });
+ * const { clusters } = await client.describeClusters({ clusters: ["default"] });
+ */
+export class EcsClient {
+  readonly baseUrl: string;
+  readonly region: string;
+  private readonly base: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
+  private readonly fetchFn: FetchLike;
+
+  constructor(o: ClientOptions = {}) {
+    this.region = o.region ?? "us-east-1";
+    this.baseUrl = o.baseUrl ?? `https://ecs.${this.region}.amazonaws.com`;
+    this.base = o.headers ?? {};
+    this.timeout = o.timeoutMs ?? 15_000;
+    this.retries = o.maxRetries ?? 2;
+    this.delay = o.baseDelayMs ?? 50;
+    this.fetchFn = o.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * OpenAPI paths here carry a `#X-Amz-Target=...` marker; the fragment is
+   * dropped from the request target because the operation travels in the
+   * `X-Amz-Target` header.
+   */
+  buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const origin = new URL(base);
+    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${origin.protocol}`);
+    }
+    const url = new URL((path.split("#")[0] ?? path).replace(/^\/+/, ""), `${base}/`);
+    if (url.origin !== origin.origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined && value !== null && value !== "") {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    return url;
+  }
+
+  /** Low-level typed dispatch for any operation in {@link SDK_ENDPOINTS}. */
+  async request<TOut = Record<string, unknown>>(
+    operationId: OperationId,
+    body: unknown = {},
+    o: RequestOptions = {},
+    query?: Readonly<Record<string, QueryValue>>
+  ): Promise<TOut> {
+    const url = this.buildUrl(`/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`, query);
+    const payload = JSON.stringify(body ?? {});
+
+    for (let attempt = 0; ; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forwardAbort = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forwardAbort, { once: true });
+      try {
+        const headers: Record<string, string> = {};
+        for (const [key, value] of Object.entries({ ...this.base, ...o.headers })) {
+          if (/[\r\n]/.test(value)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
+          headers[key] = value;
+        }
+        headers["Content-Type"] = "application/x-amz-json-1.1";
+        headers.Accept = "application/json";
+        headers["X-Amz-Target"] = `${TARGET_PREFIX}.${operationId}`;
+
+        const response = await this.fetchFn(url, {
+          method: "POST",
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
+        const data = parse(await response.text());
+
+        if (response.ok) {
+          return (data ?? {}) as TOut;
+        }
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await wait(
+            retryAfter > 0 && Number.isFinite(retryAfter)
+              ? Math.min(retryAfter * 1000, 2_000)
+              : this.delay * (attempt + 1)
+          );
+          continue;
+        }
+        throw new ApiError(
+          `HTTP ${response.status} for POST ${TARGET_PREFIX}.${operationId}`,
+          response.status,
+          data
+        );
+      } catch (error) {
+        if (error instanceof ApiError || attempt >= this.retries) {
+          throw error;
+        }
+        await wait(this.delay * (attempt + 1));
+      } finally {
+        clearTimeout(timer);
+        o.signal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+  }
+}
+
+/**
+ * Install one camel-cased convenience method per operation.
+ *
+ * `maxResults`/`nextToken` are mirrored into the query string, matching how the
+ * ECS JSON protocol accepts pagination.
+ */
+const proto = EcsClient.prototype as unknown as Record<string, unknown>;
+for (const operationId of OPERATION_IDS) {
+  proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: EcsClient,
+    input: Record<string, unknown> = {},
+    o: RequestOptions = {}
+  ): Promise<unknown> {
+    const query: Record<string, QueryValue> = {};
+    for (const key of ["maxResults", "nextToken"]) {
+      const value = input[key];
+      if (typeof value === "string" || typeof value === "number") {
+        query[key] = value;
+      }
+    }
+    return this.request(operationId, input, o, query);
+  };
+}
+
+/** Convenience factory mirroring `new EcsClient(options)`. */
+export function createClient(o: ClientOptions = {}): EcsClient {
+  return new EcsClient(o);
+}
+
+/** One OpenAPI operation exposed by this SDK. */
+export interface EndpointSpec {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
+
+/** Union of all operation identifiers of the API. */
+export type OperationId = (typeof OPERATION_IDS)[number];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -250,6 +426,17 @@ export interface ClusterServiceConnectDefaults {
   readonly namespace?: string;
 }
 
+/** An attachment associated with an ECS resource. */
+export interface Attachment {
+  readonly id?: string;
+  readonly type?: string;
+  readonly status?: string;
+  readonly details?: readonly KeyValuePair[];
+}
+
+/** Attachments of an ECS resource. */
+export type Attachments = readonly Attachment[];
+
 /** An Amazon ECS cluster. */
 export interface Cluster {
   readonly clusterArn?: string;
@@ -272,17 +459,6 @@ export interface Cluster {
 
 /** Clusters returned by a describe call. */
 export type Clusters = readonly Cluster[];
-
-/** An attachment associated with an ECS resource. */
-export interface Attachment {
-  readonly id?: string;
-  readonly type?: string;
-  readonly status?: string;
-  readonly details?: readonly KeyValuePair[];
-}
-
-/** Attachments of an ECS resource. */
-export type Attachments = readonly Attachment[];
 
 /** A load balancer attached to a service or task set. */
 export interface LoadBalancer {
@@ -336,6 +512,12 @@ export interface NetworkConfiguration {
   readonly awsvpcConfiguration?: AwsVpcConfiguration;
 }
 
+/** Rolling update circuit breaker settings. */
+export interface DeploymentCircuitBreaker {
+  readonly enable: boolean;
+  readonly rollback: boolean;
+}
+
 /** Deployment parameters of a service. */
 export interface DeploymentConfiguration {
   readonly maximumPercent?: number;
@@ -343,41 +525,10 @@ export interface DeploymentConfiguration {
   readonly deploymentCircuitBreaker?: DeploymentCircuitBreaker;
 }
 
-/** Rolling update circuit breaker settings. */
-export interface DeploymentCircuitBreaker {
-  readonly enable: boolean;
-  readonly rollback: boolean;
-}
-
 /** Deployment controller of a service. */
 export interface DeploymentController {
   readonly type?: string;
 }
-
-/** A deployment of a service. */
-export interface Deployment {
-  readonly id?: string;
-  readonly status?: string;
-  readonly taskDefinition?: string;
-  readonly desiredCount?: number;
-  readonly pendingCount?: number;
-  readonly runningCount?: number;
-  readonly failedTasks?: number;
-  readonly createdAt?: string;
-  readonly updatedAt?: string;
-  readonly capacityProviderStrategy?: CapacityProviderStrategy;
-  readonly launchType?: string;
-  readonly platformVersion?: string;
-  readonly platformFamily?: string;
-  readonly networkConfiguration?: NetworkConfiguration;
-  readonly rolloutState?: string;
-  readonly rolloutStateReason?: string;
-  readonly serviceConnectConfiguration?: ServiceConnectConfiguration;
-  readonly serviceConnectResources?: readonly ServiceConnectResource[];
-}
-
-/** Deployments of a service. */
-export type Deployments = readonly Deployment[];
 
 /** A Service Connect resource created for a service. */
 export interface ServiceConnectResource {
@@ -406,12 +557,10 @@ export interface ServiceConnectService {
 /** Service Connect services. */
 export type ServiceConnectServices = readonly ServiceConnectService[];
 
-/** Service Connect configuration of a service. */
-export interface ServiceConnectConfiguration {
-  readonly enabled: boolean;
-  readonly namespace?: string;
-  readonly services?: ServiceConnectServices;
-  readonly logConfiguration?: LogConfiguration;
+/** A secret referenced by a log configuration. */
+export interface Secret {
+  readonly name: string;
+  readonly valueFrom: string;
 }
 
 /** Docker log configuration. */
@@ -421,11 +570,38 @@ export interface LogConfiguration {
   readonly secretOptions?: readonly Secret[];
 }
 
-/** A secret referenced by a log configuration. */
-export interface Secret {
-  readonly name: string;
-  readonly valueFrom: string;
+/** Service Connect configuration of a service. */
+export interface ServiceConnectConfiguration {
+  readonly enabled: boolean;
+  readonly namespace?: string;
+  readonly services?: ServiceConnectServices;
+  readonly logConfiguration?: LogConfiguration;
 }
+
+/** A deployment of a service. */
+export interface Deployment {
+  readonly id?: string;
+  readonly status?: string;
+  readonly taskDefinition?: string;
+  readonly desiredCount?: number;
+  readonly pendingCount?: number;
+  readonly runningCount?: number;
+  readonly failedTasks?: number;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+  readonly capacityProviderStrategy?: CapacityProviderStrategy;
+  readonly launchType?: string;
+  readonly platformVersion?: string;
+  readonly platformFamily?: string;
+  readonly networkConfiguration?: NetworkConfiguration;
+  readonly rolloutState?: string;
+  readonly rolloutStateReason?: string;
+  readonly serviceConnectConfiguration?: ServiceConnectConfiguration;
+  readonly serviceConnectResources?: readonly ServiceConnectResource[];
+}
+
+/** Deployments of a service. */
+export type Deployments = readonly Deployment[];
 
 /** A service event emitted by the scheduler. */
 export interface ServiceEvent {
@@ -489,6 +665,21 @@ export interface NetworkBinding {
 /** Network bindings of a container. */
 export type NetworkBindings = readonly NetworkBinding[];
 
+/** A network interface attached to a task. */
+export interface NetworkInterface {
+  readonly attachmentId?: string;
+  readonly privateIpv4Address?: string;
+  readonly ipv6Address?: string;
+}
+
+/** A managed agent of a container. */
+export interface ManagedAgent {
+  readonly lastStartedAt?: string;
+  readonly name?: string;
+  readonly reason?: string;
+  readonly lastStatus?: string;
+}
+
 /** A container running as part of a task. */
 export interface Container {
   readonly containerArn?: string;
@@ -513,21 +704,6 @@ export interface Container {
 /** Containers of a task. */
 export type Containers = readonly Container[];
 
-/** A network interface attached to a task. */
-export interface NetworkInterface {
-  readonly attachmentId?: string;
-  readonly privateIpv4Address?: string;
-  readonly ipv6Address?: string;
-}
-
-/** A managed agent of a container. */
-export interface ManagedAgent {
-  readonly lastStartedAt?: string;
-  readonly name?: string;
-  readonly reason?: string;
-  readonly lastStatus?: string;
-}
-
 /** A task managed agent state change. */
 export interface ManagedAgentStateChange {
   readonly containerName: string;
@@ -538,6 +714,18 @@ export interface ManagedAgentStateChange {
 
 /** Managed agent state changes. */
 export type ManagedAgentStateChanges = readonly ManagedAgentStateChange[];
+
+/** An environment file referenced by a container override. */
+export interface EnvironmentFile {
+  readonly value: string;
+  readonly type: string;
+}
+
+/** A resource requirement of a container. */
+export interface ResourceRequirement {
+  readonly value: string;
+  readonly type: string;
+}
 
 /** Container overrides applied to a task. */
 export interface ContainerOverride {
@@ -554,16 +742,15 @@ export interface ContainerOverride {
 /** Container overrides. */
 export type ContainerOverrides = readonly ContainerOverride[];
 
-/** An environment file referenced by a container override. */
-export interface EnvironmentFile {
-  readonly value: string;
-  readonly type: string;
+/** An inference accelerator override. */
+export interface InferenceAcceleratorOverride {
+  readonly deviceName?: string;
+  readonly deviceType?: string;
 }
 
-/** A resource requirement of a container. */
-export interface ResourceRequirement {
-  readonly value: string;
-  readonly type: string;
+/** Ephemeral storage configuration. */
+export interface EphemeralStorage {
+  readonly sizeInGiB: number;
 }
 
 /** Overrides applied when running a task. */
@@ -577,16 +764,14 @@ export interface TaskOverride {
   readonly ephemeralStorage?: EphemeralStorage;
 }
 
-/** An inference accelerator override. */
-export interface InferenceAcceleratorOverride {
+/** An inference accelerator of a task. */
+export interface InferenceAccelerator {
   readonly deviceName?: string;
   readonly deviceType?: string;
 }
 
-/** Ephemeral storage configuration. */
-export interface EphemeralStorage {
-  readonly sizeInGiB: number;
-}
+/** Inference accelerators. */
+export type InferenceAccelerators = readonly InferenceAccelerator[];
 
 /** A task running on a cluster. */
 export interface Task {
@@ -630,14 +815,21 @@ export interface Task {
 /** Tasks returned by a describe call. */
 export type Tasks = readonly Task[];
 
-/** An inference accelerator of a task. */
-export interface InferenceAccelerator {
-  readonly deviceName?: string;
-  readonly deviceType?: string;
+/** A single container instance health check. */
+export interface HealthCheck {
+  readonly type?: string;
+  readonly status?: string;
+  readonly lastUpdated?: string;
+  readonly lastStatusChange?: string;
+  readonly reason?: string;
+  readonly details?: readonly KeyValuePair[];
 }
 
-/** Inference accelerators. */
-export type InferenceAccelerators = readonly InferenceAccelerator[];
+/** Health status of a container instance. */
+export interface HealthStatus {
+  readonly overallStatus?: string;
+  readonly details?: readonly HealthCheck[];
+}
 
 /** A container instance registered with a cluster. */
 export interface ContainerInstance {
@@ -663,22 +855,6 @@ export interface ContainerInstance {
 
 /** Container instances returned by a describe call. */
 export type ContainerInstances = readonly ContainerInstance[];
-
-/** Health status of a container instance. */
-export interface HealthStatus {
-  readonly overallStatus?: string;
-  readonly details?: readonly HealthCheck[];
-}
-
-/** A single container instance health check. */
-export interface HealthCheck {
-  readonly type?: string;
-  readonly status?: string;
-  readonly lastUpdated?: string;
-  readonly lastStatusChange?: string;
-  readonly reason?: string;
-  readonly details?: readonly KeyValuePair[];
-}
 
 /** A ulimit of a container definition. */
 export interface Ulimit {
@@ -755,6 +931,55 @@ export interface SystemControl {
 /** System controls of a container definition. */
 export type SystemControls = readonly SystemControl[];
 
+/** A restart policy for a container definition. */
+export interface RestartPolicy {
+  readonly enabled: boolean;
+  readonly ignoredExitCodes?: readonly number[];
+  readonly restartAttemptPeriod?: number;
+}
+
+/** Credentials of a private registry. */
+export interface RepositoryCredentials {
+  readonly credentialsParameter: string;
+}
+
+/** Linux capabilities of a container. */
+export interface KernelCapabilities {
+  readonly add?: StringList;
+  readonly drop?: StringList;
+}
+
+/** A host device exposed to a container. */
+export interface Device {
+  readonly hostPath: string;
+  readonly containerPath?: string;
+  readonly permissions?: StringList;
+}
+
+/** A tmpfs mount of a container. */
+export interface Tmpfs {
+  readonly containerPath: string;
+  readonly size: number;
+  readonly mountOptions?: StringList;
+}
+
+/** Linux-specific options of a container definition. */
+export interface LinuxParameters {
+  readonly capabilities?: KernelCapabilities;
+  readonly devices?: readonly Device[];
+  readonly initProcessEnabled?: boolean;
+  readonly sharedMemorySize?: number;
+  readonly tmpfs?: readonly Tmpfs[];
+  readonly maxSwap?: number;
+  readonly swappiness?: number;
+}
+
+/** FireLens configuration of a container definition. */
+export interface FirelensConfiguration {
+  readonly type: string;
+  readonly options?: Record<string, string>;
+}
+
 /** A container definition inside a task definition. */
 export interface ContainerDefinition {
   readonly name?: string;
@@ -804,67 +1029,6 @@ export interface ContainerDefinition {
 /** Container definitions of a task definition. */
 export type ContainerDefinitions = readonly ContainerDefinition[];
 
-/** A restart policy for a container definition. */
-export interface RestartPolicy {
-  readonly enabled: boolean;
-  readonly ignoredExitCodes?: readonly number[];
-  readonly restartAttemptPeriod?: number;
-}
-
-/** Credentials of a private registry. */
-export interface RepositoryCredentials {
-  readonly credentialsParameter: string;
-}
-
-/** Linux-specific options of a container definition. */
-export interface LinuxParameters {
-  readonly capabilities?: KernelCapabilities;
-  readonly devices?: readonly Device[];
-  readonly initProcessEnabled?: boolean;
-  readonly sharedMemorySize?: number;
-  readonly tmpfs?: readonly Tmpfs[];
-  readonly maxSwap?: number;
-  readonly swappiness?: number;
-}
-
-/** Linux capabilities of a container. */
-export interface KernelCapabilities {
-  readonly add?: StringList;
-  readonly drop?: StringList;
-}
-
-/** A host device exposed to a container. */
-export interface Device {
-  readonly hostPath: string;
-  readonly containerPath?: string;
-  readonly permissions?: StringList;
-}
-
-/** A tmpfs mount of a container. */
-export interface Tmpfs {
-  readonly containerPath: string;
-  readonly size: number;
-  readonly mountOptions?: StringList;
-}
-
-/** FireLens configuration of a container definition. */
-export interface FirelensConfiguration {
-  readonly type: string;
-  readonly options?: Record<string, string>;
-}
-
-/** A volume declared by a task definition. */
-export interface Volume {
-  readonly name?: string;
-  readonly host?: HostVolumeProperties;
-  readonly dockerVolumeConfiguration?: DockerVolumeConfiguration;
-  readonly efsVolumeConfiguration?: EFSVolumeConfiguration;
-  readonly fsxWindowsFileServerVolumeConfiguration?: FSxWindowsFileServerVolumeConfiguration;
-}
-
-/** Volumes of a task definition. */
-export type Volumes = readonly Volume[];
-
 /** Host volume properties. */
 export interface HostVolumeProperties {
   readonly sourcePath?: string;
@@ -879,6 +1043,12 @@ export interface DockerVolumeConfiguration {
   readonly labels?: Record<string, string>;
 }
 
+/** EFS authorization configuration. */
+export interface EFSAuthorizationConfig {
+  readonly accessPointId?: string;
+  readonly iam?: string;
+}
+
 /** EFS volume configuration. */
 export interface EFSVolumeConfiguration {
   readonly fileSystemId: string;
@@ -888,10 +1058,10 @@ export interface EFSVolumeConfiguration {
   readonly authorizationConfig?: EFSAuthorizationConfig;
 }
 
-/** EFS authorization configuration. */
-export interface EFSAuthorizationConfig {
-  readonly accessPointId?: string;
-  readonly iam?: string;
+/** FSx Windows file server authorization configuration. */
+export interface FSxWindowsFileServerAuthorizationConfig {
+  readonly credentialsParameter: string;
+  readonly domain: string;
 }
 
 /** FSx Windows file server volume configuration. */
@@ -901,10 +1071,29 @@ export interface FSxWindowsFileServerVolumeConfiguration {
   readonly authorizationConfig: FSxWindowsFileServerAuthorizationConfig;
 }
 
-/** FSx Windows file server authorization configuration. */
-export interface FSxWindowsFileServerAuthorizationConfig {
-  readonly credentialsParameter: string;
-  readonly domain: string;
+/** A volume declared by a task definition. */
+export interface Volume {
+  readonly name?: string;
+  readonly host?: HostVolumeProperties;
+  readonly dockerVolumeConfiguration?: DockerVolumeConfiguration;
+  readonly efsVolumeConfiguration?: EFSVolumeConfiguration;
+  readonly fsxWindowsFileServerVolumeConfiguration?: FSxWindowsFileServerVolumeConfiguration;
+}
+
+/** Volumes of a task definition. */
+export type Volumes = readonly Volume[];
+
+/** The runtime platform of a task. */
+export interface RuntimePlatform {
+  readonly cpuArchitecture?: string;
+  readonly operatingSystemFamily?: string;
+}
+
+/** Proxy configuration of a task. */
+export interface ProxyConfiguration {
+  readonly type?: string;
+  readonly containerName: string;
+  readonly properties?: readonly KeyValuePair[];
 }
 
 /** A task definition registered with the account. */
@@ -938,17 +1127,10 @@ export interface TaskDefinition {
 /** Task definitions returned by a call. */
 export type TaskDefinitionList = readonly TaskDefinition[];
 
-/** The runtime platform of a task. */
-export interface RuntimePlatform {
-  readonly cpuArchitecture?: string;
-  readonly operatingSystemFamily?: string;
-}
-
-/** Proxy configuration of a task. */
-export interface ProxyConfiguration {
-  readonly type?: string;
-  readonly containerName: string;
-  readonly properties?: readonly KeyValuePair[];
+/** Floating-point percentage scale of a task set. */
+export interface Scale {
+  readonly value?: number;
+  readonly unit?: string;
 }
 
 /** A task set in an external deployment controller service. */
@@ -979,12 +1161,6 @@ export interface TaskSet {
 
 /** Task sets returned by a call. */
 export type TaskSets = readonly TaskSet[];
-
-/** Floating-point percentage scale of a task set. */
-export interface Scale {
-  readonly value?: number;
-  readonly unit?: string;
-}
 
 /** An account setting. */
 export interface Setting {
@@ -1044,56 +1220,6 @@ export interface RequestOptions {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-/** Error thrown for non-2xx responses. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-const DEFAULT_REGION = "us-east-1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-
-/** Reject CR/LF sequences so header values cannot be injected. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-/** Arguments for the internal request helper. */
-interface CallArgs {
-  readonly operationId: OperationId;
-  readonly body: unknown;
-  readonly query?: Readonly<Record<string, QueryValue>>;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly signal?: AbortSignal;
-}
-
 /** Common reference to a cluster by short name or full ARN. */
 export interface ClusterRef {
   readonly cluster?: string;
@@ -1113,131 +1239,6 @@ export interface TaskRef extends ClusterRef {
 export interface Pagination {
   readonly maxResults?: number;
   readonly nextToken?: string;
-}
-
-/**
- * Typed client for the Amazon ECS API.
- *
- * Every operation of the API is available both through the generic
- * {@link EcsClient.request} dispatcher and as a camel-cased convenience method
- * (see the merged interface declarations below).
- *
- * @example
- * const client = new EcsClient({ region: "eu-west-1" });
- * const { clusters } = await client.describeClusters({ clusters: ["default"] });
- */
-export class EcsClient {
-  readonly baseUrl: string;
-  readonly region: string;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-
-  constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? `https://ecs.${this.region}.amazonaws.com`;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-  }
-
-  /**
-   * Build a same-origin URL for a known endpoint path.
-   *
-   * OpenAPI paths here carry a `#X-Amz-Target=...` marker; the fragment is
-   * dropped from the request target because the operation travels in the
-   * `X-Amz-Target` header.
-   */
-  buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const origin = new URL(base);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
-    }
-    const rawPath = path.split("#")[0] ?? path;
-    const url = new URL(`${base}/${rawPath.replace(/^\/+/, "")}`);
-    if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url;
-  }
-
-  /** Low-level typed dispatch for any operation in {@link SDK_ENDPOINTS}. */
-  async request<TOut = Record<string, unknown>>(
-    operationId: OperationId,
-    body: unknown = {},
-    options: RequestOptions = {},
-    query?: Readonly<Record<string, QueryValue>>
-  ): Promise<TOut> {
-    const raw = await this.call({ operationId, body, query, headers: options.headers, signal: options.signal });
-    return (raw === undefined || raw === null ? {} : raw) as TOut;
-  }
-
-  private async call(args: CallArgs): Promise<unknown> {
-    const { operationId } = args;
-    const url = this.buildUrl(targetPath(operationId), args.query);
-    const payload = JSON.stringify(args.body ?? {});
-    const extraHeaders = args.headers ?? {};
-
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      args.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Content-Type", "application/x-amz-json-1.1");
-        headers.set("Accept", "application/json");
-        headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
-
-        const response = await this.fetchFn(url, {
-          method: "POST",
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const parsed = parseBody(await response.text());
-
-        if (response.ok) {
-          return parsed;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
-          continue;
-        }
-        throw new ApiError(
-          `HTTP ${response.status} for POST ${TARGET_PREFIX}.${operationId}`,
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
-          throw error;
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        args.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-  }
 }
 
 /**
@@ -1304,33 +1305,4 @@ export interface EcsClient {
   updateServicePrimaryTaskSet(input: ServiceRef & { readonly primaryTaskSet: string }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
   updateTaskProtection(input: { readonly cluster: string; readonly tasks: StringList; readonly protectionEnabled: boolean; readonly expiresInMinutes?: number }, options?: RequestOptions): Promise<{ readonly protectedTasks?: ProtectedTasks; readonly failures?: Failures }>;
   updateTaskSet(input: { readonly cluster: string; readonly service: string; readonly taskSet: string; readonly scale: Scale }, options?: RequestOptions): Promise<{ readonly taskSet?: TaskSet }>;
-}
-
-/**
- * Install one camel-cased convenience method per operation.
- *
- * `maxResults`/`nextToken` are mirrored into the query string, matching how the
- * ECS JSON protocol accepts pagination.
- */
-const prototype = EcsClient.prototype as unknown as Record<string, unknown>;
-for (const operationId of OPERATION_IDS) {
-  prototype[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
-    this: EcsClient,
-    input: Record<string, unknown> = {},
-    options: RequestOptions = {}
-  ): Promise<unknown> {
-    const query: Record<string, QueryValue> = {};
-    for (const key of ["maxResults", "nextToken"]) {
-      const value = input[key];
-      if (typeof value === "string" || typeof value === "number") {
-        query[key] = value;
-      }
-    }
-    return this.request(operationId, input, options, query);
-  };
-}
-
-/** Convenience factory mirroring `new EcsClient(options)`. */
-export function createClient(options: ClientOptions = {}): EcsClient {
-  return new EcsClient(options);
 }
