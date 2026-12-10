@@ -4,6 +4,18 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  MAX_RESPONSE_BYTES,
+  assertNoTraversal,
+  assertSafePathSegment,
+  assertSameOrigin,
+  redactAuthPatterns,
+  redactSecrets,
+  safeRecord,
+  sanitizeCredential,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -362,13 +374,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://serverless.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -391,7 +396,7 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function encodeForm(form: Record<string, FormValue>): string | undefined {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(form)) {
+  for (const [key, value] of Object.entries(safeRecord(form))) {
     if (value === undefined || value === null) {
       continue;
     }
@@ -408,25 +413,22 @@ function encodeForm(form: Record<string, FormValue>): string | undefined {
 }
 
 function substitutePath(template: string, values: Record<string, string>): string {
+  assertNoTraversal(template);
   return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = values[name];
-    if (value === undefined || value.length === 0) {
+    if (value === undefined) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathSegment(name, value));
   });
 }
 
 function toQuery(params: Record<string, QueryValue>): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  for (const [key, value] of Object.entries(params)) {
-    out[key] = value;
-  }
-  return out;
+  return safeRecord(params);
 }
 
 function basicAuth(accountSid: string, authToken: string): string {
-  const raw = `${accountSid}:${authToken}`;
+  const raw = `${sanitizeCredential(accountSid)}:${sanitizeCredential(authToken)}`;
   const bytes = new TextEncoder().encode(raw);
   let binary = "";
   for (const byte of bytes) {
@@ -456,7 +458,7 @@ export class OrchidClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accountSid = options.accountSid;
     this.authToken = options.authToken;
-    this.headers = options.headers ?? {};
+    this.headers = safeRecord(options.headers ?? {});
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -466,16 +468,15 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
+    assertNoTraversal(relative);
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    assertSameOrigin(url, baseUrl.origin);
+    for (const [key, value] of Object.entries(safeRecord(query ?? {}))) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -1113,6 +1114,10 @@ export class OrchidClient {
     );
   }
 
+  private redact(message: string): string {
+    return redactAuthPatterns(redactSecrets(message, [this.authToken, this.accountSid]));
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -1132,7 +1137,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accountSid && this.authToken) {
@@ -1151,6 +1156,9 @@ export class OrchidClient {
           signal: controller.signal,
         });
         const text = await response.text();
+        if (text.length > MAX_RESPONSE_BYTES) {
+          throw new ApiError(`Response too large for ${method} ${path}`, response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -1170,7 +1178,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(this.redact(error instanceof Error ? error.message : String(error)));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1178,7 +1186,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

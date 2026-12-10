@@ -5,6 +5,11 @@ import {
   type ClientOptions,
   type PageParams,
 } from "./client";
+import {
+  assertSafeMcpInput,
+  redactAuthPatterns,
+  safeRecord,
+} from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,13 +49,21 @@ const SERVER_VERSION = "1.55.0";
 const PAGE_SHAPE: Record<string, z.ZodTypeAny> = {
   PageSize: z.number().int().min(1).max(1000).optional(),
   Page: z.number().int().min(0).optional(),
-  PageToken: z.string().min(1).optional(),
+  PageToken: z.string().min(1).max(1024).optional(),
 };
+
+const SEGMENT_PATTERN = /^[^/\\\u0000-\u001f\u007f]+$/;
 
 const SID = z
   .string()
   .min(1)
+  .max(128)
+  .regex(SEGMENT_PATTERN, "Must be a single URL path segment")
+  .refine((value) => value !== "." && value !== "..", "Dot segments are not allowed")
   .describe("Twilio resource SID, e.g. ZS00000000000000000000000000000000");
+
+const SHORT_TEXT = z.string().min(1).max(255);
+const OPTIONAL_TEXT = z.string().min(1).max(450);
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
@@ -61,7 +74,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactAuthPatterns(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -73,7 +87,7 @@ function buildSchema(
   pathParams: readonly string[],
   extra: Record<string, z.ZodTypeAny>
 ): z.ZodTypeAny {
-  const shape: Record<string, z.ZodTypeAny> = {};
+  const shape: Record<string, z.ZodTypeAny> = Object.create(null) as Record<string, z.ZodTypeAny>;
   for (const name of pathParams) {
     shape[name] = SID.describe(`Path parameter ${name}`);
   }
@@ -146,6 +160,7 @@ function makeTool(config: ToolConfig): McpTool {
     handler: async (input: unknown): Promise<McpToolResult> => {
       let parsed: Record<string, unknown>;
       try {
+        assertSafeMcpInput(input);
         parsed = schema.parse(input);
       } catch (error) {
         return errorResult(error);
@@ -190,7 +205,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CreateService",
       extra: {
         UniqueName: z.string().min(1).max(50),
-        FriendlyName: z.string().min(1).max(255),
+        FriendlyName: SHORT_TEXT,
         IncludeCredentials: z.boolean().optional(),
         UiEditable: z.boolean().optional(),
       },
@@ -219,7 +234,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${SERVICE}/Assets`,
       operationId: "CreateAsset",
       pathParams: ["ServiceSid"],
-      extra: { FriendlyName: z.string().min(1).max(255) },
+      extra: { FriendlyName: SHORT_TEXT },
       execute: async (v) =>
         client.createAsset(str(v, "ServiceSid"), { FriendlyName: str(v, "FriendlyName") }),
     }),
@@ -269,7 +284,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: ASSET,
       operationId: "UpdateAsset",
       pathParams: ["ServiceSid", "Sid"],
-      extra: { FriendlyName: z.string().min(1).max(255) },
+      extra: { FriendlyName: SHORT_TEXT },
       execute: async (v) =>
         client.updateAsset(str(v, "ServiceSid"), str(v, "Sid"), {
           FriendlyName: str(v, "FriendlyName"),
@@ -293,10 +308,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "CreateBuild",
       pathParams: ["ServiceSid"],
       extra: {
-        AssetVersions: z.array(z.string().min(1)).optional(),
-        Dependencies: z.string().optional(),
-        FunctionVersions: z.array(z.string().min(1)).optional(),
-        Runtime: z.string().optional(),
+        AssetVersions: z.array(z.string().min(1).max(128)).max(200).optional(),
+        Dependencies: z.string().max(4096).optional(),
+        FunctionVersions: z.array(z.string().min(1).max(128)).max(200).optional(),
+        Runtime: z.string().max(64).optional(),
       },
       execute: async (v) =>
         client.createBuild(str(v, "ServiceSid"), {
@@ -378,7 +393,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${SERVICE}/Environments/{EnvironmentSid}/Deployments`,
       operationId: "CreateDeployment",
       pathParams: ["ServiceSid", "EnvironmentSid"],
-      extra: { BuildSid: z.string().min(1).optional() },
+      extra: { BuildSid: z.string().min(1).max(128).optional() },
       execute: async (v) =>
         client.createDeployment(str(v, "ServiceSid"), str(v, "EnvironmentSid"), {
           BuildSid: strOpt(v, "BuildSid"),
@@ -402,9 +417,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "ListLog",
       pathParams: ["ServiceSid", "EnvironmentSid"],
       extra: {
-        FunctionSid: z.string().min(1).optional(),
-        StartDate: z.string().min(1).optional(),
-        EndDate: z.string().min(1).optional(),
+        FunctionSid: z.string().min(1).max(128).optional(),
+        StartDate: z.string().min(1).max(64).optional(),
+        EndDate: z.string().min(1).max(64).optional(),
         ...PAGE_SHAPE,
       },
       execute: async (v) =>
@@ -443,7 +458,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${SERVICE}/Environments/{EnvironmentSid}/Variables`,
       operationId: "CreateVariable",
       pathParams: ["ServiceSid", "EnvironmentSid"],
-      extra: { Key: z.string().min(1).max(128), Value: z.string().min(1) },
+      extra: { Key: z.string().min(1).max(128), Value: OPTIONAL_TEXT },
       execute: async (v) =>
         client.createVariable(str(v, "ServiceSid"), str(v, "EnvironmentSid"), {
           Key: str(v, "Key"),
@@ -477,7 +492,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: VARIABLE,
       operationId: "UpdateVariable",
       pathParams: ["ServiceSid", "EnvironmentSid", "Sid"],
-      extra: { Key: z.string().min(1).max(128).optional(), Value: z.string().min(1).optional() },
+      extra: { Key: z.string().min(1).max(128).optional(), Value: OPTIONAL_TEXT.optional() },
       execute: async (v) =>
         client.updateVariable(str(v, "ServiceSid"), str(v, "EnvironmentSid"), str(v, "Sid"), {
           Key: strOpt(v, "Key"),
@@ -519,7 +534,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${SERVICE}/Functions`,
       operationId: "CreateFunction",
       pathParams: ["ServiceSid"],
-      extra: { FriendlyName: z.string().min(1).max(255) },
+      extra: { FriendlyName: SHORT_TEXT },
       execute: async (v) =>
         client.createFunction(str(v, "ServiceSid"), { FriendlyName: str(v, "FriendlyName") }),
     }),
@@ -583,7 +598,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: FUNCTION,
       operationId: "UpdateFunction",
       pathParams: ["ServiceSid", "Sid"],
-      extra: { FriendlyName: z.string().min(1).max(255) },
+      extra: { FriendlyName: SHORT_TEXT },
       execute: async (v) =>
         client.updateFunction(str(v, "ServiceSid"), str(v, "Sid"), {
           FriendlyName: str(v, "FriendlyName"),
@@ -615,7 +630,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "UpdateService",
       pathParams: ["Sid"],
       extra: {
-        FriendlyName: z.string().min(1).max(255).optional(),
+        FriendlyName: SHORT_TEXT.optional(),
         IncludeCredentials: z.boolean().optional(),
         UiEditable: z.boolean().optional(),
       },
@@ -632,6 +647,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const registry = safeRecord(Object.fromEntries(tools.map((tool) => [tool.name, tool])));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -643,9 +659,9 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = registry[name];
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

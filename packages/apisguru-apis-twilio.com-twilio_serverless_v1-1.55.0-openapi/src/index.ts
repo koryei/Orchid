@@ -26,6 +26,25 @@ export {
 } from "./client";
 
 export {
+  MAX_INPUT_ARRAY,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_STRING,
+  MAX_RESPONSE_BYTES,
+  assertNoTraversal,
+  assertSafeBaseUrl,
+  assertSafeMcpInput,
+  assertSafePathSegment,
+  assertSameOrigin,
+  isDangerousKey,
+  redactAuthPatterns,
+  redactSecrets,
+  safeRecord,
+  sanitizeCredential,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./guards";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
