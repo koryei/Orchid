@@ -1,0 +1,23 @@
+{
+  "package": "apisguru-apis-azure.com-containerservice-managedclusters-2019-06-01-swagger",
+  "measuredGzipBytes": 2152,
+  "budgetBytes": 15360,
+  "summary": "All shared primitives are already minimal and spec-specific, so no extraction into @factory/core is beneficial at this size.",
+  "actions": [
+    {
+      "target": "src/client.ts",
+      "kind": "keep-inline",
+      "reason": "Path templating and retry helpers are small and used only here; moving them to @factory/core would add an import edge without shrinking the minified bundle."
+    },
+    {
+      "target": "src/mcp.ts",
+      "kind": "keep-inline",
+      "reason": "Zod schemas mirror this specification's components exactly; sharing them would pull unrelated models into every other SDK."
+    },
+    {
+      "target": "src/client.ts#interfaces",
+      "kind": "tree-shake",
+      "reason": "All exported interfaces are type-only and erased by the bundler, keeping the gzipped client far below the 15 KB ceiling."
+    }
+  ]
+}
