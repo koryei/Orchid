@@ -133,10 +133,24 @@ export class DirectoryApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** Shared path prefixes: each Directory resource root is written once. */
+const P = {
+  v1: "/admin/directory/v1",
+  cid: "/admin/directory/v1/customer/{customerId}",
+  c: "/admin/directory/v1/customer/{customer}",
+  ck: "/admin/directory/v1/customers/{customerKey}",
+  g: "/admin/directory/v1/groups",
+  gk: "/admin/directory/v1/groups/{groupKey}",
+  u: "/admin/directory/v1/users",
+  uk: "/admin/directory/v1/users/{userKey}",
+  pc: "/admin/directory/v1/{parent}/chrome",
+  n: "/admin/directory/v1/{name}",
+} as const;
+
+const RETRYABLE = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://admin.googleapis.com";
 
-function rejectHeaderInjection(value: string): string {
+function hdr(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Refusing to send a header value containing CR or LF");
   }
@@ -216,7 +230,7 @@ function parseBody(text: string): unknown {
 
 function isRetryable(err: unknown): boolean {
   if (err instanceof DirectoryApiError) {
-    return RETRYABLE_STATUS.has(err.status);
+    return RETRYABLE.has(err.status);
   }
   return err instanceof Error;
 }
@@ -243,15 +257,15 @@ export class DirectoryClient {
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
 
-  constructor(options: DirectoryClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.token = options.token;
-    this.getToken = options.getToken;
-    this.headers = options.headers ?? {};
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.timeoutMs = options.timeoutMs ?? 30_000;
+  constructor(o: DirectoryClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? DEFAULT_BASE_URL;
+    this.token = o.token;
+    this.getToken = o.getToken;
+    this.headers = o.headers ?? {};
+    this.fetchFn = o.fetch ?? globalThis.fetch;
+    this.maxRetries = o.maxRetries ?? 2;
+    this.baseDelayMs = o.baseDelayMs ?? 50;
+    this.timeoutMs = o.timeoutMs ?? 3e4;
   }
 
   /** Low-level JSON transport with retries, timeouts and abort support. */
@@ -264,28 +278,28 @@ export class DirectoryClient {
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
         }
-        const hinted =
+        await sleep(
           err instanceof DirectoryApiError && err.retryAfterMs !== undefined
             ? err.retryAfterMs
-            : this.baseDelayMs * (attempt + 1);
-        await sleep(hinted);
+            : this.baseDelayMs * (attempt + 1)
+        );
       }
     }
   }
 
+  /** Positional shorthand used by every generated operation method. */
+  private q<T>(m: string, p: string, pp?: PathParams, qy?: QueryParams, b?: unknown): Promise<T> {
+    return this.request<T>(m, p, { pathParams: pp, query: qy, body: b });
+  }
+
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
-    }
-    if (opts.headers) {
-      for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
-      }
+    for (const [key, value] of Object.entries({ ...this.headers, ...opts.headers })) {
+      headers.set(key, hdr(value));
     }
     const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
     if (bearer) {
-      headers.set("Authorization", rejectHeaderInjection(`Bearer ${bearer}`));
+      headers.set("Authorization", hdr(`Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -300,25 +314,19 @@ export class DirectoryClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-      const text = await response.text();
-      const parsed = parseBody(text);
+      const parsed = parseBody(await response.text());
       if (response.ok) {
         return parsed as T;
       }
       const error = new DirectoryApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      if (RETRYABLE.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  /** Sends a request expecting an empty response body. */
-  private async requestVoid(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(method, pathTemplate, opts);
   }
 
   // ---- chromeosdevices ----------------------------------------------------
@@ -337,31 +345,21 @@ export class DirectoryClient {
       sortOrder?: string;
     } = {}
   ): Promise<ChromeOsDevices> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/devices/chromeos", {
-      pathParams: { customerId },
-      query,
-    });
+    return this.q("GET", `${P.cid}/devices/chromeos`, { customerId }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customerId}/devices/chromeos/moveDevicesToOu` - Moves devices to an organizational unit. */
-  async chromeosMoveDevicesToOu(
+  chromeosMoveDevicesToOu(
     customerId: string,
     orgUnitPath: string,
     body: ChromeOsMoveDevicesToOu
   ): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/customer/{customerId}/devices/chromeos/moveDevicesToOu", {
-      pathParams: { customerId },
-      query: { orgUnitPath },
-      body,
-    });
+    return this.q("POST", `${P.cid}/devices/chromeos/moveDevicesToOu`, { customerId }, { orgUnitPath }, body);
   }
 
   /** `GET /admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}` - Retrieves a Chrome OS device. */
   chromeosGet(customerId: string, deviceId: string, query: { projection?: string } = {}): Promise<ChromeOsDevice> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", {
-      pathParams: { customerId, deviceId },
-      query,
-    });
+    return this.q("GET", `${P.cid}/devices/chromeos/{deviceId}`, { customerId, deviceId }, query);
   }
 
   /** `PATCH /admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}` - Patches a device. */
@@ -371,11 +369,7 @@ export class DirectoryClient {
     body: ChromeOsDevice,
     query: { projection?: string } = {}
   ): Promise<ChromeOsDevice> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", {
-      pathParams: { customerId, deviceId },
-      query,
-      body,
-    });
+    return this.q("PATCH", `${P.cid}/devices/chromeos/{deviceId}`, { customerId, deviceId }, query, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}` - Updates a device. */
@@ -385,20 +379,16 @@ export class DirectoryClient {
     body: ChromeOsDevice,
     query: { projection?: string } = {}
   ): Promise<ChromeOsDevice> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", {
-      pathParams: { customerId, deviceId },
-      query,
-      body,
-    });
+    return this.q("PUT", `${P.cid}/devices/chromeos/{deviceId}`, { customerId, deviceId }, query, body);
   }
 
   /** `GET .../chromeos/{deviceId}/commands/{commandId}` - Gets command data issued to a device. */
   commandsGet(customerId: string, deviceId: string, commandId: string): Promise<DirectoryChromeosdevicesCommand> {
-    return this.request(
-      "GET",
-      "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}/commands/{commandId}",
-      { pathParams: { customerId, deviceId, commandId } }
-    );
+    return this.q("GET", `${P.cid}/devices/chromeos/{deviceId}/commands/{commandId}`, {
+      customerId,
+      deviceId,
+      commandId,
+    });
   }
 
   /** `POST .../chromeos/{deviceId}:issueCommand` - Issues a command for the device to execute. */
@@ -407,19 +397,23 @@ export class DirectoryClient {
     deviceId: string,
     body: DirectoryChromeosdevicesIssueCommandRequest
   ): Promise<DirectoryChromeosdevicesIssueCommandResponse> {
-    return this.request(
+    return this.q(
       "POST",
-      "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}:issueCommand",
-      { pathParams: { customerId, deviceId }, body }
+      `${P.cid}/devices/chromeos/{deviceId}:issueCommand`,
+      { customerId, deviceId },
+      undefined,
+      body
     );
   }
 
   /** `POST .../chromeos/{resourceId}/action` - Takes an action that affects a Chrome OS device. */
-  async chromeosAction(customerId: string, resourceId: string, body: ChromeOsDeviceAction): Promise<void> {
-    await this.requestVoid(
+  chromeosAction(customerId: string, resourceId: string, body: ChromeOsDeviceAction): Promise<void> {
+    return this.q(
       "POST",
-      "/admin/directory/v1/customer/{customerId}/devices/chromeos/{resourceId}/action",
-      { pathParams: { customerId, resourceId }, body }
+      `${P.cid}/devices/chromeos/{resourceId}/action`,
+      { customerId, resourceId },
+      undefined,
+      body
     );
   }
 
@@ -428,11 +422,7 @@ export class DirectoryClient {
     customerId: string,
     body: BatchChangeChromeOsDeviceStatusRequest
   ): Promise<BatchChangeChromeOsDeviceStatusResponse> {
-    return this.request(
-      "POST",
-      "/admin/directory/v1/customer/{customerId}/devices/chromeos:batchChangeStatus",
-      { pathParams: { customerId }, body }
-    );
+    return this.q("POST", `${P.cid}/devices/chromeos:batchChangeStatus`, { customerId }, undefined, body);
   }
 
   // ---- mobiledevices ------------------------------------------------------
@@ -449,17 +439,12 @@ export class DirectoryClient {
       sortOrder?: string;
     } = {}
   ): Promise<MobileDevices> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/devices/mobile", {
-      pathParams: { customerId },
-      query,
-    });
+    return this.q("GET", `${P.cid}/devices/mobile`, { customerId }, query);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}` - Removes a mobile device. */
-  async mobiledevicesDelete(customerId: string, resourceId: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}", {
-      pathParams: { customerId, resourceId },
-    });
+  mobiledevicesDelete(customerId: string, resourceId: string): Promise<void> {
+    return this.q("DELETE", `${P.cid}/devices/mobile/{resourceId}`, { customerId, resourceId });
   }
 
   /** `GET /admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}` - Retrieves a mobile device. */
@@ -468,192 +453,127 @@ export class DirectoryClient {
     resourceId: string,
     query: { projection?: string } = {}
   ): Promise<MobileDevice> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}", {
-      pathParams: { customerId, resourceId },
-      query,
-    });
+    return this.q("GET", `${P.cid}/devices/mobile/{resourceId}`, { customerId, resourceId }, query);
   }
 
   /** `POST .../mobile/{resourceId}/action` - Takes an action that affects a mobile device. */
-  async mobiledevicesAction(customerId: string, resourceId: string, body: MobileDeviceAction): Promise<void> {
-    await this.requestVoid(
-      "POST",
-      "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}/action",
-      { pathParams: { customerId, resourceId }, body }
-    );
+  mobiledevicesAction(customerId: string, resourceId: string, body: MobileDeviceAction): Promise<void> {
+    return this.q("POST", `${P.cid}/devices/mobile/{resourceId}/action`, { customerId, resourceId }, undefined, body);
   }
 
   // ---- orgunits -----------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customerId}/orgunits` - Retrieves all organizational units. */
-  orgunitsList(
-    customerId: string,
-    query: { orgUnitPath?: string; type?: string } = {}
-  ): Promise<OrgUnits> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/orgunits", {
-      pathParams: { customerId },
-      query,
-    });
+  orgunitsList(customerId: string, query: { orgUnitPath?: string; type?: string } = {}): Promise<OrgUnits> {
+    return this.q("GET", `${P.cid}/orgunits`, { customerId }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customerId}/orgunits` - Adds an organizational unit. */
   orgunitsInsert(customerId: string, body: OrgUnit): Promise<OrgUnit> {
-    return this.request("POST", "/admin/directory/v1/customer/{customerId}/orgunits", {
-      pathParams: { customerId },
-      body,
-    });
+    return this.q("POST", `${P.cid}/orgunits`, { customerId }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}` - Removes an organizational unit. */
-  async orgunitsDelete(customerId: string, orgUnitPath: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", {
-      pathParams: { customerId, orgUnitPath },
-    });
+  orgunitsDelete(customerId: string, orgUnitPath: string): Promise<void> {
+    return this.q("DELETE", `${P.cid}/orgunits/{orgUnitPath}`, { customerId, orgUnitPath });
   }
 
   /** `GET /admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}` - Retrieves an organizational unit. */
   orgunitsGet(customerId: string, orgUnitPath: string): Promise<OrgUnit> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", {
-      pathParams: { customerId, orgUnitPath },
-    });
+    return this.q("GET", `${P.cid}/orgunits/{orgUnitPath}`, { customerId, orgUnitPath });
   }
 
   /** `PATCH /admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}` - Patches an organizational unit. */
   orgunitsPatch(customerId: string, orgUnitPath: string, body: OrgUnit): Promise<OrgUnit> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", {
-      pathParams: { customerId, orgUnitPath },
-      body,
-    });
+    return this.q("PATCH", `${P.cid}/orgunits/{orgUnitPath}`, { customerId, orgUnitPath }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}` - Updates an organizational unit. */
   orgunitsUpdate(customerId: string, orgUnitPath: string, body: OrgUnit): Promise<OrgUnit> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", {
-      pathParams: { customerId, orgUnitPath },
-      body,
-    });
+    return this.q("PUT", `${P.cid}/orgunits/{orgUnitPath}`, { customerId, orgUnitPath }, undefined, body);
   }
 
   // ---- schemas ------------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customerId}/schemas` - Retrieves all schemas for a customer. */
   schemasList(customerId: string): Promise<Schemas> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/schemas", {
-      pathParams: { customerId },
-    });
+    return this.q("GET", `${P.cid}/schemas`, { customerId });
   }
 
   /** `POST /admin/directory/v1/customer/{customerId}/schemas` - Creates a schema. */
   schemasInsert(customerId: string, body: Schema): Promise<Schema> {
-    return this.request("POST", "/admin/directory/v1/customer/{customerId}/schemas", {
-      pathParams: { customerId },
-      body,
-    });
+    return this.q("POST", `${P.cid}/schemas`, { customerId }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customerId}/schemas/{schemaKey}` - Deletes a schema. */
-  async schemasDelete(customerId: string, schemaKey: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", {
-      pathParams: { customerId, schemaKey },
-    });
+  schemasDelete(customerId: string, schemaKey: string): Promise<void> {
+    return this.q("DELETE", `${P.cid}/schemas/{schemaKey}`, { customerId, schemaKey });
   }
 
   /** `GET /admin/directory/v1/customer/{customerId}/schemas/{schemaKey}` - Retrieves a schema. */
   schemasGet(customerId: string, schemaKey: string): Promise<Schema> {
-    return this.request("GET", "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", {
-      pathParams: { customerId, schemaKey },
-    });
+    return this.q("GET", `${P.cid}/schemas/{schemaKey}`, { customerId, schemaKey });
   }
 
   /** `PATCH /admin/directory/v1/customer/{customerId}/schemas/{schemaKey}` - Patches a schema. */
   schemasPatch(customerId: string, schemaKey: string, body: Schema): Promise<Schema> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", {
-      pathParams: { customerId, schemaKey },
-      body,
-    });
+    return this.q("PATCH", `${P.cid}/schemas/{schemaKey}`, { customerId, schemaKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customerId}/schemas/{schemaKey}` - Updates a schema. */
   schemasUpdate(customerId: string, schemaKey: string, body: Schema): Promise<Schema> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", {
-      pathParams: { customerId, schemaKey },
-      body,
-    });
+    return this.q("PUT", `${P.cid}/schemas/{schemaKey}`, { customerId, schemaKey }, undefined, body);
   }
 
   // ---- domainAliases ------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customer}/domainaliases` - Lists the domain aliases of the customer. */
   domainAliasesList(customer: string, query: { parentDomainName?: string } = {}): Promise<DomainAliases> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/domainaliases", {
-      pathParams: { customer },
-      query,
-    });
+    return this.q("GET", `${P.c}/domainaliases`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/domainaliases` - Inserts a domain alias. */
   domainAliasesInsert(customer: string, body: DomainAlias): Promise<DomainAlias> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/domainaliases", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/domainaliases`, { customer }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}` - Deletes a domain alias. */
-  async domainAliasesDelete(customer: string, domainAliasName: string): Promise<void> {
-    await this.requestVoid(
-      "DELETE",
-      "/admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}",
-      { pathParams: { customer, domainAliasName } }
-    );
+  domainAliasesDelete(customer: string, domainAliasName: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/domainaliases/{domainAliasName}`, { customer, domainAliasName });
   }
 
   /** `GET /admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}` - Retrieves a domain alias. */
   domainAliasesGet(customer: string, domainAliasName: string): Promise<DomainAlias> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}", {
-      pathParams: { customer, domainAliasName },
-    });
+    return this.q("GET", `${P.c}/domainaliases/{domainAliasName}`, { customer, domainAliasName });
   }
 
   // ---- domains ------------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customer}/domains` - Lists the domains of the customer. */
   domainsList(customer: string): Promise<Domains2> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/domains", {
-      pathParams: { customer },
-    });
+    return this.q("GET", `${P.c}/domains`, { customer });
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/domains` - Inserts a domain of the customer. */
   domainsInsert(customer: string, body: Domains): Promise<Domains> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/domains", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/domains`, { customer }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customer}/domains/{domainName}` - Deletes a domain. */
-  async domainsDelete(customer: string, domainName: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/customer/{customer}/domains/{domainName}", {
-      pathParams: { customer, domainName },
-    });
+  domainsDelete(customer: string, domainName: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/domains/{domainName}`, { customer, domainName });
   }
 
   /** `GET /admin/directory/v1/customer/{customer}/domains/{domainName}` - Retrieves a domain. */
   domainsGet(customer: string, domainName: string): Promise<Domains> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/domains/{domainName}", {
-      pathParams: { customer, domainName },
-    });
+    return this.q("GET", `${P.c}/domains/{domainName}`, { customer, domainName });
   }
 
   // ---- resources: buildings -----------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customer}/resources/buildings` - Retrieves a list of buildings. */
   buildingsList(customer: string, query: { maxResults?: number; pageToken?: string } = {}): Promise<Buildings> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/resources/buildings", {
-      pathParams: { customer },
-      query,
-    });
+    return this.q("GET", `${P.c}/resources/buildings`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/resources/buildings` - Inserts a building. */
@@ -662,27 +582,17 @@ export class DirectoryClient {
     body: Building,
     query: { coordinatesSource?: string } = {}
   ): Promise<Building> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/resources/buildings", {
-      pathParams: { customer },
-      query,
-      body,
-    });
+    return this.q("POST", `${P.c}/resources/buildings`, { customer }, query, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}` - Deletes a building. */
-  async buildingsDelete(customer: string, buildingId: string): Promise<void> {
-    await this.requestVoid(
-      "DELETE",
-      "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}",
-      { pathParams: { customer, buildingId } }
-    );
+  buildingsDelete(customer: string, buildingId: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/resources/buildings/{buildingId}`, { customer, buildingId });
   }
 
   /** `GET /admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}` - Retrieves a building. */
   buildingsGet(customer: string, buildingId: string): Promise<Building> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", {
-      pathParams: { customer, buildingId },
-    });
+    return this.q("GET", `${P.c}/resources/buildings/{buildingId}`, { customer, buildingId });
   }
 
   /** `PATCH /admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}` - Patches a building. */
@@ -692,11 +602,7 @@ export class DirectoryClient {
     body: Building,
     query: { coordinatesSource?: string } = {}
   ): Promise<Building> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", {
-      pathParams: { customer, buildingId },
-      query,
-      body,
-    });
+    return this.q("PATCH", `${P.c}/resources/buildings/{buildingId}`, { customer, buildingId }, query, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}` - Updates a building. */
@@ -706,11 +612,7 @@ export class DirectoryClient {
     body: Building,
     query: { coordinatesSource?: string } = {}
   ): Promise<Building> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", {
-      pathParams: { customer, buildingId },
-      query,
-      body,
-    });
+    return this.q("PUT", `${P.c}/resources/buildings/{buildingId}`, { customer, buildingId }, query, body);
   }
 
   // ---- resources: calendars -----------------------------------------------
@@ -720,53 +622,43 @@ export class DirectoryClient {
     customer: string,
     query: { maxResults?: number; orderBy?: string; pageToken?: string; query?: string } = {}
   ): Promise<CalendarResources> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/resources/calendars", {
-      pathParams: { customer },
-      query,
-    });
+    return this.q("GET", `${P.c}/resources/calendars`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/resources/calendars` - Inserts a calendar resource. */
   calendarsInsert(customer: string, body: CalendarResource): Promise<CalendarResource> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/resources/calendars", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/resources/calendars`, { customer }, undefined, body);
   }
 
   /** `DELETE .../resources/calendars/{calendarResourceId}` - Deletes a calendar resource. */
-  async calendarsDelete(customer: string, calendarResourceId: string): Promise<void> {
-    await this.requestVoid(
-      "DELETE",
-      "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}",
-      { pathParams: { customer, calendarResourceId } }
-    );
+  calendarsDelete(customer: string, calendarResourceId: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/resources/calendars/{calendarResourceId}`, { customer, calendarResourceId });
   }
 
   /** `GET .../resources/calendars/{calendarResourceId}` - Retrieves a calendar resource. */
   calendarsGet(customer: string, calendarResourceId: string): Promise<CalendarResource> {
-    return this.request(
-      "GET",
-      "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}",
-      { pathParams: { customer, calendarResourceId } }
-    );
+    return this.q("GET", `${P.c}/resources/calendars/{calendarResourceId}`, { customer, calendarResourceId });
   }
 
   /** `PATCH .../resources/calendars/{calendarResourceId}` - Patches a calendar resource. */
   calendarsPatch(customer: string, calendarResourceId: string, body: CalendarResource): Promise<CalendarResource> {
-    return this.request(
+    return this.q(
       "PATCH",
-      "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}",
-      { pathParams: { customer, calendarResourceId }, body }
+      `${P.c}/resources/calendars/{calendarResourceId}`,
+      { customer, calendarResourceId },
+      undefined,
+      body
     );
   }
 
   /** `PUT .../resources/calendars/{calendarResourceId}` - Updates a calendar resource. */
   calendarsUpdate(customer: string, calendarResourceId: string, body: CalendarResource): Promise<CalendarResource> {
-    return this.request(
+    return this.q(
       "PUT",
-      "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}",
-      { pathParams: { customer, calendarResourceId }, body }
+      `${P.c}/resources/calendars/{calendarResourceId}`,
+      { customer, calendarResourceId },
+      undefined,
+      body
     );
   }
 
@@ -774,59 +666,37 @@ export class DirectoryClient {
 
   /** `GET /admin/directory/v1/customer/{customer}/resources/features` - Retrieves a list of features. */
   featuresList(customer: string, query: { maxResults?: number; pageToken?: string } = {}): Promise<Features> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/resources/features", {
-      pathParams: { customer },
-      query,
-    });
+    return this.q("GET", `${P.c}/resources/features`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/resources/features` - Inserts a feature. */
   featuresInsert(customer: string, body: Feature): Promise<Feature> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/resources/features", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/resources/features`, { customer }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customer}/resources/features/{featureKey}` - Deletes a feature. */
-  async featuresDelete(customer: string, featureKey: string): Promise<void> {
-    await this.requestVoid(
-      "DELETE",
-      "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}",
-      { pathParams: { customer, featureKey } }
-    );
+  featuresDelete(customer: string, featureKey: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/resources/features/{featureKey}`, { customer, featureKey });
   }
 
   /** `GET /admin/directory/v1/customer/{customer}/resources/features/{featureKey}` - Retrieves a feature. */
   featuresGet(customer: string, featureKey: string): Promise<Feature> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", {
-      pathParams: { customer, featureKey },
-    });
+    return this.q("GET", `${P.c}/resources/features/{featureKey}`, { customer, featureKey });
   }
 
   /** `PATCH /admin/directory/v1/customer/{customer}/resources/features/{featureKey}` - Patches a feature. */
   featuresPatch(customer: string, featureKey: string, body: Feature): Promise<Feature> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", {
-      pathParams: { customer, featureKey },
-      body,
-    });
+    return this.q("PATCH", `${P.c}/resources/features/{featureKey}`, { customer, featureKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customer}/resources/features/{featureKey}` - Updates a feature. */
   featuresUpdate(customer: string, featureKey: string, body: Feature): Promise<Feature> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", {
-      pathParams: { customer, featureKey },
-      body,
-    });
+    return this.q("PUT", `${P.c}/resources/features/{featureKey}`, { customer, featureKey }, undefined, body);
   }
 
   /** `POST .../resources/features/{oldName}/rename` - Renames a feature. */
-  async featuresRename(customer: string, oldName: string, body: FeatureRename): Promise<void> {
-    await this.requestVoid(
-      "POST",
-      "/admin/directory/v1/customer/{customer}/resources/features/{oldName}/rename",
-      { pathParams: { customer, oldName }, body }
-    );
+  featuresRename(customer: string, oldName: string, body: FeatureRename): Promise<void> {
+    return this.q("POST", `${P.c}/resources/features/{oldName}/rename`, { customer, oldName }, undefined, body);
   }
 
   // ---- roleAssignments ----------------------------------------------------
@@ -842,121 +712,78 @@ export class DirectoryClient {
       userKey?: string;
     } = {}
   ): Promise<RoleAssignments> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/roleassignments", {
-      pathParams: { customer },
-      query,
-    });
+    return this.q("GET", `${P.c}/roleassignments`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/roleassignments` - Creates a role assignment. */
   roleAssignmentsInsert(customer: string, body: RoleAssignment): Promise<RoleAssignment> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/roleassignments", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/roleassignments`, { customer }, undefined, body);
   }
 
   /** `DELETE .../roleassignments/{roleAssignmentId}` - Deletes a role assignment. */
-  async roleAssignmentsDelete(customer: string, roleAssignmentId: string): Promise<void> {
-    await this.requestVoid(
-      "DELETE",
-      "/admin/directory/v1/customer/{customer}/roleassignments/{roleAssignmentId}",
-      { pathParams: { customer, roleAssignmentId } }
-    );
+  roleAssignmentsDelete(customer: string, roleAssignmentId: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/roleassignments/{roleAssignmentId}`, { customer, roleAssignmentId });
   }
 
   /** `GET .../roleassignments/{roleAssignmentId}` - Retrieves a role assignment. */
   roleAssignmentsGet(customer: string, roleAssignmentId: string): Promise<RoleAssignment> {
-    return this.request(
-      "GET",
-      "/admin/directory/v1/customer/{customer}/roleassignments/{roleAssignmentId}",
-      { pathParams: { customer, roleAssignmentId } }
-    );
+    return this.q("GET", `${P.c}/roleassignments/{roleAssignmentId}`, { customer, roleAssignmentId });
   }
 
   // ---- roles --------------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customer}/roles` - Retrieves a paginated list of all roles. */
-  rolesList(
-    customer: string,
-    query: { maxResults?: number; pageToken?: string } = {}
-  ): Promise<Roles> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/roles", {
-      pathParams: { customer },
-      query,
-    });
+  rolesList(customer: string, query: { maxResults?: number; pageToken?: string } = {}): Promise<Roles> {
+    return this.q("GET", `${P.c}/roles`, { customer }, query);
   }
 
   /** `POST /admin/directory/v1/customer/{customer}/roles` - Creates a role. */
   rolesInsert(customer: string, body: Role): Promise<Role> {
-    return this.request("POST", "/admin/directory/v1/customer/{customer}/roles", {
-      pathParams: { customer },
-      body,
-    });
+    return this.q("POST", `${P.c}/roles`, { customer }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/customer/{customer}/roles/{roleId}` - Deletes a role. */
-  async rolesDelete(customer: string, roleId: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/customer/{customer}/roles/{roleId}", {
-      pathParams: { customer, roleId },
-    });
+  rolesDelete(customer: string, roleId: string): Promise<void> {
+    return this.q("DELETE", `${P.c}/roles/{roleId}`, { customer, roleId });
   }
 
   /** `GET /admin/directory/v1/customer/{customer}/roles/{roleId}` - Retrieves a role. */
   rolesGet(customer: string, roleId: string): Promise<Role> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/roles/{roleId}", {
-      pathParams: { customer, roleId },
-    });
+    return this.q("GET", `${P.c}/roles/{roleId}`, { customer, roleId });
   }
 
   /** `PATCH /admin/directory/v1/customer/{customer}/roles/{roleId}` - Patches a role. */
   rolesPatch(customer: string, roleId: string, body: Role): Promise<Role> {
-    return this.request("PATCH", "/admin/directory/v1/customer/{customer}/roles/{roleId}", {
-      pathParams: { customer, roleId },
-      body,
-    });
+    return this.q("PATCH", `${P.c}/roles/{roleId}`, { customer, roleId }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/customer/{customer}/roles/{roleId}` - Updates a role. */
   rolesUpdate(customer: string, roleId: string, body: Role): Promise<Role> {
-    return this.request("PUT", "/admin/directory/v1/customer/{customer}/roles/{roleId}", {
-      pathParams: { customer, roleId },
-      body,
-    });
+    return this.q("PUT", `${P.c}/roles/{roleId}`, { customer, roleId }, undefined, body);
   }
 
   // ---- privileges ---------------------------------------------------------
 
   /** `GET /admin/directory/v1/customer/{customer}/roles/ALL/privileges` - Retrieves all privileges for a customer. */
   privilegesList(customer: string): Promise<Privileges> {
-    return this.request("GET", "/admin/directory/v1/customer/{customer}/roles/ALL/privileges", {
-      pathParams: { customer },
-    });
+    return this.q("GET", `${P.c}/roles/ALL/privileges`, { customer });
   }
 
   // ---- customers ----------------------------------------------------------
 
   /** `GET /admin/directory/v1/customers/{customerKey}` - Retrieves a customer. */
   customersGet(customerKey: string): Promise<Customer> {
-    return this.request("GET", "/admin/directory/v1/customers/{customerKey}", {
-      pathParams: { customerKey },
-    });
+    return this.q("GET", P.ck, { customerKey });
   }
 
   /** `PATCH /admin/directory/v1/customers/{customerKey}` - Patches a customer. */
   customersPatch(customerKey: string, body: Customer): Promise<Customer> {
-    return this.request("PATCH", "/admin/directory/v1/customers/{customerKey}", {
-      pathParams: { customerKey },
-      body,
-    });
+    return this.q("PATCH", P.ck, { customerKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/customers/{customerKey}` - Updates a customer. */
   customersUpdate(customerKey: string, body: Customer): Promise<Customer> {
-    return this.request("PUT", "/admin/directory/v1/customers/{customerKey}", {
-      pathParams: { customerKey },
-      body,
-    });
+    return this.q("PUT", P.ck, { customerKey }, undefined, body);
   }
 
   // ---- groups -------------------------------------------------------------
@@ -974,63 +801,56 @@ export class DirectoryClient {
       userKey?: string;
     } = {}
   ): Promise<Groups> {
-    return this.request("GET", "/admin/directory/v1/groups", { query });
+    return this.q("GET", P.g, undefined, query);
   }
 
   /** `POST /admin/directory/v1/groups` - Creates a group. */
   groupsInsert(body: Group): Promise<Group> {
-    return this.request("POST", "/admin/directory/v1/groups", { body });
+    return this.q("POST", P.g, undefined, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/groups/{groupKey}` - Deletes a group. */
-  async groupsDelete(groupKey: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/groups/{groupKey}", { pathParams: { groupKey } });
+  groupsDelete(groupKey: string): Promise<void> {
+    return this.q("DELETE", P.gk, { groupKey });
   }
 
   /** `GET /admin/directory/v1/groups/{groupKey}` - Retrieves a group's properties. */
   groupsGet(groupKey: string): Promise<Group> {
-    return this.request("GET", "/admin/directory/v1/groups/{groupKey}", { pathParams: { groupKey } });
+    return this.q("GET", P.gk, { groupKey });
   }
 
   /** `PATCH /admin/directory/v1/groups/{groupKey}` - Patches a group. */
   groupsPatch(groupKey: string, body: Group): Promise<Group> {
-    return this.request("PATCH", "/admin/directory/v1/groups/{groupKey}", { pathParams: { groupKey }, body });
+    return this.q("PATCH", P.gk, { groupKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/groups/{groupKey}` - Updates a group. */
   groupsUpdate(groupKey: string, body: Group): Promise<Group> {
-    return this.request("PUT", "/admin/directory/v1/groups/{groupKey}", { pathParams: { groupKey }, body });
+    return this.q("PUT", P.gk, { groupKey }, undefined, body);
   }
 
   // ---- groups.aliases -----------------------------------------------------
 
   /** `GET /admin/directory/v1/groups/{groupKey}/aliases` - Lists all aliases for a group. */
   groupAliasesList(groupKey: string): Promise<Aliases> {
-    return this.request("GET", "/admin/directory/v1/groups/{groupKey}/aliases", { pathParams: { groupKey } });
+    return this.q("GET", `${P.gk}/aliases`, { groupKey });
   }
 
   /** `POST /admin/directory/v1/groups/{groupKey}/aliases` - Adds an alias for the group. */
   groupAliasesInsert(groupKey: string, body: Alias): Promise<Alias> {
-    return this.request("POST", "/admin/directory/v1/groups/{groupKey}/aliases", {
-      pathParams: { groupKey },
-      body,
-    });
+    return this.q("POST", `${P.gk}/aliases`, { groupKey }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/groups/{groupKey}/aliases/{alias}` - Removes an alias. */
-  async groupAliasesDelete(groupKey: string, alias: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/groups/{groupKey}/aliases/{alias}", {
-      pathParams: { groupKey, alias },
-    });
+  groupAliasesDelete(groupKey: string, alias: string): Promise<void> {
+    return this.q("DELETE", `${P.gk}/aliases/{alias}`, { groupKey, alias });
   }
 
   // ---- members ------------------------------------------------------------
 
   /** `GET /admin/directory/v1/groups/{groupKey}/hasMember/{memberKey}` - Checks group membership. */
   membersHasMember(groupKey: string, memberKey: string): Promise<MembersHasMember> {
-    return this.request("GET", "/admin/directory/v1/groups/{groupKey}/hasMember/{memberKey}", {
-      pathParams: { groupKey, memberKey },
-    });
+    return this.q("GET", `${P.gk}/hasMember/{memberKey}`, { groupKey, memberKey });
   }
 
   /** `GET /admin/directory/v1/groups/{groupKey}/members` - Retrieves a paginated list of group members. */
@@ -1038,48 +858,32 @@ export class DirectoryClient {
     groupKey: string,
     query: { includeDerivedMembership?: boolean; maxResults?: number; pageToken?: string; roles?: string } = {}
   ): Promise<Members> {
-    return this.request("GET", "/admin/directory/v1/groups/{groupKey}/members", {
-      pathParams: { groupKey },
-      query,
-    });
+    return this.q("GET", `${P.gk}/members`, { groupKey }, query);
   }
 
   /** `POST /admin/directory/v1/groups/{groupKey}/members` - Adds a user to the group. */
   membersInsert(groupKey: string, body: Member): Promise<Member> {
-    return this.request("POST", "/admin/directory/v1/groups/{groupKey}/members", {
-      pathParams: { groupKey },
-      body,
-    });
+    return this.q("POST", `${P.gk}/members`, { groupKey }, undefined, body);
   }
 
   /** `DELETE /admin/directory/v1/groups/{groupKey}/members/{memberKey}` - Removes a member. */
-  async membersDelete(groupKey: string, memberKey: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", {
-      pathParams: { groupKey, memberKey },
-    });
+  membersDelete(groupKey: string, memberKey: string): Promise<void> {
+    return this.q("DELETE", `${P.gk}/members/{memberKey}`, { groupKey, memberKey });
   }
 
   /** `GET /admin/directory/v1/groups/{groupKey}/members/{memberKey}` - Retrieves a group member. */
   membersGet(groupKey: string, memberKey: string): Promise<Member> {
-    return this.request("GET", "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", {
-      pathParams: { groupKey, memberKey },
-    });
+    return this.q("GET", `${P.gk}/members/{memberKey}`, { groupKey, memberKey });
   }
 
   /** `PATCH /admin/directory/v1/groups/{groupKey}/members/{memberKey}` - Patches a membership. */
   membersPatch(groupKey: string, memberKey: string, body: Member): Promise<Member> {
-    return this.request("PATCH", "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", {
-      pathParams: { groupKey, memberKey },
-      body,
-    });
+    return this.q("PATCH", `${P.gk}/members/{memberKey}`, { groupKey, memberKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/groups/{groupKey}/members/{memberKey}` - Updates a membership. */
   membersUpdate(groupKey: string, memberKey: string, body: Member): Promise<Member> {
-    return this.request("PUT", "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", {
-      pathParams: { groupKey, memberKey },
-      body,
-    });
+    return this.q("PUT", `${P.gk}/members/{memberKey}`, { groupKey, memberKey }, undefined, body);
   }
 
   // ---- users --------------------------------------------------------------
@@ -1101,12 +905,12 @@ export class DirectoryClient {
       viewType?: string;
     } = {}
   ): Promise<Users> {
-    return this.request("GET", "/admin/directory/v1/users", { query });
+    return this.q("GET", P.u, undefined, query);
   }
 
   /** `POST /admin/directory/v1/users` - Creates a user. */
   usersInsert(body: User, query: { resolveConflictAccount?: boolean } = {}): Promise<User> {
-    return this.request("POST", "/admin/directory/v1/users", { query, body });
+    return this.q("POST", P.u, undefined, query, body);
   }
 
   /** `POST /admin/directory/v1/users/watch` - Watches for changes in users list. */
@@ -1127,12 +931,12 @@ export class DirectoryClient {
       viewType?: string;
     } = {}
   ): Promise<Channel> {
-    return this.request("POST", "/admin/directory/v1/users/watch", { query, body });
+    return this.q("POST", `${P.u}/watch`, undefined, query, body);
   }
 
   /** `DELETE /admin/directory/v1/users/{userKey}` - Deletes a user. */
-  async usersDelete(userKey: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/users/{userKey}", { pathParams: { userKey } });
+  usersDelete(userKey: string): Promise<void> {
+    return this.q("DELETE", P.uk, { userKey });
   }
 
   /** `GET /admin/directory/v1/users/{userKey}` - Retrieves a user. */
@@ -1140,199 +944,157 @@ export class DirectoryClient {
     userKey: string,
     query: { customFieldMask?: string; projection?: string; viewType?: string } = {}
   ): Promise<User> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}", { pathParams: { userKey }, query });
+    return this.q("GET", P.uk, { userKey }, query);
   }
 
   /** `PATCH /admin/directory/v1/users/{userKey}` - Patches a user. */
   usersPatch(userKey: string, body: User): Promise<User> {
-    return this.request("PATCH", "/admin/directory/v1/users/{userKey}", { pathParams: { userKey }, body });
+    return this.q("PATCH", P.uk, { userKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/users/{userKey}` - Updates a user. */
   usersUpdate(userKey: string, body: User): Promise<User> {
-    return this.request("PUT", "/admin/directory/v1/users/{userKey}", { pathParams: { userKey }, body });
+    return this.q("PUT", P.uk, { userKey }, undefined, body);
   }
 
   // ---- users.aliases ------------------------------------------------------
 
   /** `GET /admin/directory/v1/users/{userKey}/aliases` - Lists all aliases for a user. */
   userAliasesList(userKey: string, query: { event?: string } = {}): Promise<Aliases> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/aliases", { pathParams: { userKey }, query });
+    return this.q("GET", `${P.uk}/aliases`, { userKey }, query);
   }
 
   /** `POST /admin/directory/v1/users/{userKey}/aliases` - Adds an alias. */
   userAliasesInsert(userKey: string, body: Alias): Promise<Alias> {
-    return this.request("POST", "/admin/directory/v1/users/{userKey}/aliases", { pathParams: { userKey }, body });
+    return this.q("POST", `${P.uk}/aliases`, { userKey }, undefined, body);
   }
 
   /** `POST /admin/directory/v1/users/{userKey}/aliases/watch` - Watches for alias changes. */
   userAliasesWatch(userKey: string, body: Channel, query: { event?: string } = {}): Promise<Channel> {
-    return this.request("POST", "/admin/directory/v1/users/{userKey}/aliases/watch", {
-      pathParams: { userKey },
-      query,
-      body,
-    });
+    return this.q("POST", `${P.uk}/aliases/watch`, { userKey }, query, body);
   }
 
   /** `DELETE /admin/directory/v1/users/{userKey}/aliases/{alias}` - Removes an alias. */
-  async userAliasesDelete(userKey: string, alias: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/users/{userKey}/aliases/{alias}", {
-      pathParams: { userKey, alias },
-    });
+  userAliasesDelete(userKey: string, alias: string): Promise<void> {
+    return this.q("DELETE", `${P.uk}/aliases/{alias}`, { userKey, alias });
   }
 
   // ---- asps ---------------------------------------------------------------
 
   /** `GET /admin/directory/v1/users/{userKey}/asps` - Lists the ASPs issued by a user. */
   aspsList(userKey: string): Promise<Asps> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/asps", { pathParams: { userKey } });
+    return this.q("GET", `${P.uk}/asps`, { userKey });
   }
 
   /** `DELETE /admin/directory/v1/users/{userKey}/asps/{codeId}` - Deletes an ASP. */
-  async aspsDelete(userKey: string, codeId: number): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/users/{userKey}/asps/{codeId}", {
-      pathParams: { userKey, codeId },
-    });
+  aspsDelete(userKey: string, codeId: number): Promise<void> {
+    return this.q("DELETE", `${P.uk}/asps/{codeId}`, { userKey, codeId });
   }
 
   /** `GET /admin/directory/v1/users/{userKey}/asps/{codeId}` - Gets an ASP. */
   aspsGet(userKey: string, codeId: number): Promise<Asp> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/asps/{codeId}", {
-      pathParams: { userKey, codeId },
-    });
+    return this.q("GET", `${P.uk}/asps/{codeId}`, { userKey, codeId });
   }
 
   // ---- users.makeAdmin ----------------------------------------------------
 
   /** `POST /admin/directory/v1/users/{userKey}/makeAdmin` - Makes a user a super administrator. */
-  async usersMakeAdmin(userKey: string, body: UserMakeAdmin): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/makeAdmin", {
-      pathParams: { userKey },
-      body,
-    });
+  usersMakeAdmin(userKey: string, body: UserMakeAdmin): Promise<void> {
+    return this.q("POST", `${P.uk}/makeAdmin`, { userKey }, undefined, body);
   }
 
   // ---- users.photos -------------------------------------------------------
 
   /** `DELETE /admin/directory/v1/users/{userKey}/photos/thumbnail` - Removes the user's photo. */
-  async usersPhotosDelete(userKey: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/users/{userKey}/photos/thumbnail", {
-      pathParams: { userKey },
-    });
+  usersPhotosDelete(userKey: string): Promise<void> {
+    return this.q("DELETE", `${P.uk}/photos/thumbnail`, { userKey });
   }
 
   /** `GET /admin/directory/v1/users/{userKey}/photos/thumbnail` - Retrieves the user's photo. */
   usersPhotosGet(userKey: string): Promise<UserPhoto> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/photos/thumbnail", {
-      pathParams: { userKey },
-    });
+    return this.q("GET", `${P.uk}/photos/thumbnail`, { userKey });
   }
 
   /** `PATCH /admin/directory/v1/users/{userKey}/photos/thumbnail` - Adds a photo (patch semantics). */
   usersPhotosPatch(userKey: string, body: UserPhoto): Promise<UserPhoto> {
-    return this.request("PATCH", "/admin/directory/v1/users/{userKey}/photos/thumbnail", {
-      pathParams: { userKey },
-      body,
-    });
+    return this.q("PATCH", `${P.uk}/photos/thumbnail`, { userKey }, undefined, body);
   }
 
   /** `PUT /admin/directory/v1/users/{userKey}/photos/thumbnail` - Adds a photo for the user. */
   usersPhotosUpdate(userKey: string, body: UserPhoto): Promise<UserPhoto> {
-    return this.request("PUT", "/admin/directory/v1/users/{userKey}/photos/thumbnail", {
-      pathParams: { userKey },
-      body,
-    });
+    return this.q("PUT", `${P.uk}/photos/thumbnail`, { userKey }, undefined, body);
   }
 
   // ---- users.signOut ------------------------------------------------------
 
   /** `POST /admin/directory/v1/users/{userKey}/signOut` - Signs a user out of all sessions. */
-  async usersSignOut(userKey: string): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/signOut", { pathParams: { userKey } });
+  usersSignOut(userKey: string): Promise<void> {
+    return this.q("POST", `${P.uk}/signOut`, { userKey });
   }
 
   // ---- tokens -------------------------------------------------------------
 
   /** `GET /admin/directory/v1/users/{userKey}/tokens` - Returns the tokens a user has issued. */
   tokensList(userKey: string): Promise<Tokens> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/tokens", { pathParams: { userKey } });
+    return this.q("GET", `${P.uk}/tokens`, { userKey });
   }
 
   /** `DELETE /admin/directory/v1/users/{userKey}/tokens/{clientId}` - Deletes tokens for an application. */
-  async tokensDelete(userKey: string, clientId: string): Promise<void> {
-    await this.requestVoid("DELETE", "/admin/directory/v1/users/{userKey}/tokens/{clientId}", {
-      pathParams: { userKey, clientId },
-    });
+  tokensDelete(userKey: string, clientId: string): Promise<void> {
+    return this.q("DELETE", `${P.uk}/tokens/{clientId}`, { userKey, clientId });
   }
 
   /** `GET /admin/directory/v1/users/{userKey}/tokens/{clientId}` - Gets an access token. */
   tokensGet(userKey: string, clientId: string): Promise<Token> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/tokens/{clientId}", {
-      pathParams: { userKey, clientId },
-    });
+    return this.q("GET", `${P.uk}/tokens/{clientId}`, { userKey, clientId });
   }
 
   // ---- twoStepVerification -----------------------------------------------
 
   /** `POST .../twoStepVerification/turnOff` - Turns off 2-Step Verification for a user. */
-  async twoStepVerificationTurnOff(userKey: string): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/twoStepVerification/turnOff", {
-      pathParams: { userKey },
-    });
+  twoStepVerificationTurnOff(userKey: string): Promise<void> {
+    return this.q("POST", `${P.uk}/twoStepVerification/turnOff`, { userKey });
   }
 
   // ---- users.undelete -----------------------------------------------------
 
   /** `POST /admin/directory/v1/users/{userKey}/undelete` - Undeletes a deleted user. */
-  async usersUndelete(userKey: string, body: UserUndelete): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/undelete", {
-      pathParams: { userKey },
-      body,
-    });
+  usersUndelete(userKey: string, body: UserUndelete): Promise<void> {
+    return this.q("POST", `${P.uk}/undelete`, { userKey }, undefined, body);
   }
 
   // ---- verificationCodes --------------------------------------------------
 
   /** `GET /admin/directory/v1/users/{userKey}/verificationCodes` - Lists backup verification codes. */
   verificationCodesList(userKey: string): Promise<VerificationCodes> {
-    return this.request("GET", "/admin/directory/v1/users/{userKey}/verificationCodes", {
-      pathParams: { userKey },
-    });
+    return this.q("GET", `${P.uk}/verificationCodes`, { userKey });
   }
 
   /** `POST .../verificationCodes/generate` - Generates new backup verification codes. */
-  async verificationCodesGenerate(userKey: string): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/verificationCodes/generate", {
-      pathParams: { userKey },
-    });
+  verificationCodesGenerate(userKey: string): Promise<void> {
+    return this.q("POST", `${P.uk}/verificationCodes/generate`, { userKey });
   }
 
   /** `POST .../verificationCodes/invalidate` - Invalidates the current backup verification codes. */
-  async verificationCodesInvalidate(userKey: string): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory/v1/users/{userKey}/verificationCodes/invalidate", {
-      pathParams: { userKey },
-    });
+  verificationCodesInvalidate(userKey: string): Promise<void> {
+    return this.q("POST", `${P.uk}/verificationCodes/invalidate`, { userKey });
   }
 
   // ---- print servers ------------------------------------------------------
 
   /** `DELETE /admin/directory/v1/{name}` - Deletes a print server. */
-  async printServersDelete(name: string): Promise<Empty> {
-    return this.request("DELETE", "/admin/directory/v1/{name}", { pathParams: { name } });
+  printServersDelete(name: string): Promise<Empty> {
+    return this.q("DELETE", P.n, { name });
   }
 
   /** `GET /admin/directory/v1/{name}` - Returns a print server's configuration. */
   printServersGet(name: string): Promise<PrintServer> {
-    return this.request("GET", "/admin/directory/v1/{name}", { pathParams: { name } });
+    return this.q("GET", P.n, { name });
   }
 
   /** `PATCH /admin/directory/v1/{name}` - Updates a print server's configuration. */
-  printServersPatch(
-    name: string,
-    body: PrintServer,
-    query: { updateMask?: string } = {}
-  ): Promise<PrintServer> {
-    return this.request("PATCH", "/admin/directory/v1/{name}", { pathParams: { name }, query, body });
+  printServersPatch(name: string, body: PrintServer, query: { updateMask?: string } = {}): Promise<PrintServer> {
+    return this.q("PATCH", P.n, { name }, query, body);
   }
 
   /** `GET /admin/directory/v1/{parent}/chrome/printServers` - Lists print server configurations. */
@@ -1346,18 +1108,12 @@ export class DirectoryClient {
       pageToken?: string;
     } = {}
   ): Promise<ListPrintServersResponse> {
-    return this.request("GET", "/admin/directory/v1/{parent}/chrome/printServers", {
-      pathParams: { parent },
-      query,
-    });
+    return this.q("GET", `${P.pc}/printServers`, { parent }, query);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printServers` - Creates a print server. */
   printServersCreate(parent: string, body: PrintServer): Promise<PrintServer> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printServers", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printServers`, { parent }, undefined, body);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printServers:batchCreatePrintServers` - Creates multiple print servers. */
@@ -1365,10 +1121,7 @@ export class DirectoryClient {
     parent: string,
     body: BatchCreatePrintServersRequest
   ): Promise<BatchCreatePrintServersResponse> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printServers:batchCreatePrintServers", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printServers:batchCreatePrintServers`, { parent }, undefined, body);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printServers:batchDeletePrintServers` - Deletes multiple print servers. */
@@ -1376,10 +1129,7 @@ export class DirectoryClient {
     parent: string,
     body: BatchDeletePrintServersRequest
   ): Promise<BatchDeletePrintServersResponse> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printServers:batchDeletePrintServers", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printServers:batchDeletePrintServers`, { parent }, undefined, body);
   }
 
   // ---- printers -----------------------------------------------------------
@@ -1395,34 +1145,22 @@ export class DirectoryClient {
       pageToken?: string;
     } = {}
   ): Promise<ListPrintersResponse> {
-    return this.request("GET", "/admin/directory/v1/{parent}/chrome/printers", {
-      pathParams: { parent },
-      query,
-    });
+    return this.q("GET", `${P.pc}/printers`, { parent }, query);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printers` - Creates a printer under an organizational unit. */
   printersCreate(parent: string, body: Printer): Promise<Printer> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printers", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printers`, { parent }, undefined, body);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printers:batchCreatePrinters` - Creates printers in batch. */
   printersBatchCreate(parent: string, body: BatchCreatePrintersRequest): Promise<BatchCreatePrintersResponse> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printers:batchCreatePrinters", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printers:batchCreatePrinters`, { parent }, undefined, body);
   }
 
   /** `POST /admin/directory/v1/{parent}/chrome/printers:batchDeletePrinters` - Deletes printers in batch. */
   printersBatchDelete(parent: string, body: BatchDeletePrintersRequest): Promise<BatchDeletePrintersResponse> {
-    return this.request("POST", "/admin/directory/v1/{parent}/chrome/printers:batchDeletePrinters", {
-      pathParams: { parent },
-      body,
-    });
+    return this.q("POST", `${P.pc}/printers:batchDeletePrinters`, { parent }, undefined, body);
   }
 
   /** `GET /admin/directory/v1/{parent}/chrome/printers:listPrinterModels` - Lists the supported printer models. */
@@ -1430,146 +1168,311 @@ export class DirectoryClient {
     parent: string,
     query: { filter?: string; pageSize?: number; pageToken?: string } = {}
   ): Promise<ListPrinterModelsResponse> {
-    return this.request("GET", "/admin/directory/v1/{parent}/chrome/printers:listPrinterModels", {
-      pathParams: { parent },
-      query,
-    });
+    return this.q("GET", `${P.pc}/printers:listPrinterModels`, { parent }, query);
   }
 
   // ---- channels -----------------------------------------------------------
 
   /** `POST /admin/directory_v1/channels/stop` - Stops watching resources through this channel. */
-  async channelsStop(body: Channel): Promise<void> {
-    await this.requestVoid("POST", "/admin/directory_v1/channels/stop", { body });
+  channelsStop(body: Channel): Promise<void> {
+    return this.q("POST", "/admin/directory_v1/channels/stop", undefined, undefined, body);
   }
 }
+
+/** `[method, suffix, verb]` triples grouped under one path prefix and operation group. */
+type RG = readonly [
+  prefix: string,
+  group: string,
+  ops: ReadonlyArray<readonly [m: string, s: string, v: string]>,
+];
+
+/** Compact route table: each resource prefix and operation group is written once. */
+const ROUTES: readonly RG[] = [
+  [
+    "/customer/{customerId}/devices/chromeos",
+    "chromeosdevices",
+    [
+      ["GET", "", "list"],
+      ["POST", "/moveDevicesToOu", "moveDevicesToOu"],
+      ["GET", "/{deviceId}", "get"],
+      ["PATCH", "/{deviceId}", "patch"],
+      ["PUT", "/{deviceId}", "update"],
+      ["GET", "/{deviceId}/commands/{commandId}", "commands.get"],
+      ["POST", "/{deviceId}:issueCommand", "issueCommand"],
+      ["POST", "/{resourceId}/action", "action"],
+      ["POST", ":batchChangeStatus", "batchChangeStatus"],
+    ],
+  ],
+  [
+    "/customer/{customerId}/devices/mobile",
+    "mobiledevices",
+    [
+      ["GET", "", "list"],
+      ["DELETE", "/{resourceId}", "delete"],
+      ["GET", "/{resourceId}", "get"],
+      ["POST", "/{resourceId}/action", "action"],
+    ],
+  ],
+  [
+    "/customer/{customerId}/orgunits",
+    "orgunits",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{orgUnitPath}", "delete"],
+      ["GET", "/{orgUnitPath}", "get"],
+      ["PATCH", "/{orgUnitPath}", "patch"],
+      ["PUT", "/{orgUnitPath}", "update"],
+    ],
+  ],
+  [
+    "/customer/{customerId}/schemas",
+    "schemas",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{schemaKey}", "delete"],
+      ["GET", "/{schemaKey}", "get"],
+      ["PATCH", "/{schemaKey}", "patch"],
+      ["PUT", "/{schemaKey}", "update"],
+    ],
+  ],
+  [
+    "/customer/{customer}/domainaliases",
+    "domainAliases",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{domainAliasName}", "delete"],
+      ["GET", "/{domainAliasName}", "get"],
+    ],
+  ],
+  [
+    "/customer/{customer}/domains",
+    "domains",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{domainName}", "delete"],
+      ["GET", "/{domainName}", "get"],
+    ],
+  ],
+  [
+    "/customer/{customer}/resources/buildings",
+    "buildings",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{buildingId}", "delete"],
+      ["GET", "/{buildingId}", "get"],
+      ["PATCH", "/{buildingId}", "patch"],
+      ["PUT", "/{buildingId}", "update"],
+    ],
+  ],
+  [
+    "/customer/{customer}/resources/calendars",
+    "calendars",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{calendarResourceId}", "delete"],
+      ["GET", "/{calendarResourceId}", "get"],
+      ["PATCH", "/{calendarResourceId}", "patch"],
+      ["PUT", "/{calendarResourceId}", "update"],
+    ],
+  ],
+  [
+    "/customer/{customer}/resources/features",
+    "features",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{featureKey}", "delete"],
+      ["GET", "/{featureKey}", "get"],
+      ["PATCH", "/{featureKey}", "patch"],
+      ["PUT", "/{featureKey}", "update"],
+      ["POST", "/{oldName}/rename", "rename"],
+    ],
+  ],
+  [
+    "/customer/{customer}/roleassignments",
+    "roleAssignments",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{roleAssignmentId}", "delete"],
+      ["GET", "/{roleAssignmentId}", "get"],
+    ],
+  ],
+  [
+    "/customer/{customer}/roles",
+    "roles",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["GET", "/ALL/privileges", "privileges"],
+      ["DELETE", "/{roleId}", "delete"],
+      ["GET", "/{roleId}", "get"],
+      ["PATCH", "/{roleId}", "patch"],
+      ["PUT", "/{roleId}", "update"],
+    ],
+  ],
+  [
+    "/customers/{customerKey}",
+    "customers",
+    [
+      ["GET", "", "get"],
+      ["PATCH", "", "patch"],
+      ["PUT", "", "update"],
+    ],
+  ],
+  [
+    "/groups",
+    "groups",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+    ],
+  ],
+  [
+    "/groups/{groupKey}",
+    "groups",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+      ["PATCH", "", "patch"],
+      ["PUT", "", "update"],
+    ],
+  ],
+  [
+    "/groups/{groupKey}/aliases",
+    "groupAliases",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{alias}", "delete"],
+    ],
+  ],
+  ["/groups/{groupKey}/hasMember/{memberKey}", "members", [["GET", "", "hasMember"]]],
+  [
+    "/groups/{groupKey}/members",
+    "members",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{memberKey}", "delete"],
+      ["GET", "/{memberKey}", "get"],
+      ["PATCH", "/{memberKey}", "patch"],
+      ["PUT", "/{memberKey}", "update"],
+    ],
+  ],
+  [
+    "/users",
+    "users",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+    ],
+  ],
+  ["/users/watch", "users", [["POST", "", "watch"]]],
+  [
+    "/users/{userKey}",
+    "users",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+      ["PATCH", "", "patch"],
+      ["PUT", "", "update"],
+    ],
+  ],
+  [
+    "/users/{userKey}/aliases",
+    "userAliases",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "insert"],
+      ["DELETE", "/{alias}", "delete"],
+    ],
+  ],
+  ["/users/{userKey}/aliases/watch", "userAliases", [["POST", "", "watch"]]],
+  ["/users/{userKey}/asps", "asps", [["GET", "", "list"]]],
+  [
+    "/users/{userKey}/asps/{codeId}",
+    "asps",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+    ],
+  ],
+  ["/users/{userKey}/makeAdmin", "users", [["POST", "", "makeAdmin"]]],
+  [
+    "/users/{userKey}/photos/thumbnail",
+    "photos",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+      ["PATCH", "", "patch"],
+      ["PUT", "", "update"],
+    ],
+  ],
+  ["/users/{userKey}/signOut", "users", [["POST", "", "signOut"]]],
+  ["/users/{userKey}/tokens", "tokens", [["GET", "", "list"]]],
+  [
+    "/users/{userKey}/tokens/{clientId}",
+    "tokens",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+    ],
+  ],
+  ["/users/{userKey}/twoStepVerification/turnOff", "twoStepVerification", [["POST", "", "turnOff"]]],
+  ["/users/{userKey}/undelete", "users", [["POST", "", "undelete"]]],
+  ["/users/{userKey}/verificationCodes", "verificationCodes", [["GET", "", "list"]]],
+  ["/users/{userKey}/verificationCodes/generate", "verificationCodes", [["POST", "", "generate"]]],
+  ["/users/{userKey}/verificationCodes/invalidate", "verificationCodes", [["POST", "", "invalidate"]]],
+  [
+    "/{name}",
+    "printServers",
+    [
+      ["DELETE", "", "delete"],
+      ["GET", "", "get"],
+      ["PATCH", "", "patch"],
+    ],
+  ],
+  [
+    "/{parent}/chrome/printServers",
+    "printServers",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "create"],
+      ["POST", ":batchCreatePrintServers", "batchCreate"],
+      ["POST", ":batchDeletePrintServers", "batchDelete"],
+    ],
+  ],
+  [
+    "/{parent}/chrome/printers",
+    "printers",
+    [
+      ["GET", "", "list"],
+      ["POST", "", "create"],
+      ["POST", ":batchCreatePrinters", "batchCreate"],
+      ["POST", ":batchDeletePrinters", "batchDelete"],
+      ["GET", ":listPrinterModels", "listPrinterModels"],
+    ],
+  ],
+];
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
 export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos", operationId: "directory.chromeosdevices.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/moveDevicesToOu", operationId: "directory.chromeosdevices.moveDevicesToOu" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", operationId: "directory.chromeosdevices.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", operationId: "directory.chromeosdevices.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}", operationId: "directory.chromeosdevices.update" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}/commands/{commandId}", operationId: "admin.customer.devices.chromeos.commands.get" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{deviceId}:issueCommand", operationId: "admin.customer.devices.chromeos.issueCommand" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos/{resourceId}/action", operationId: "directory.chromeosdevices.action" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/devices/chromeos:batchChangeStatus", operationId: "admin.customer.devices.chromeos.batchChangeStatus" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/devices/mobile", operationId: "directory.mobiledevices.list" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}", operationId: "directory.mobiledevices.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}", operationId: "directory.mobiledevices.get" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/devices/mobile/{resourceId}/action", operationId: "directory.mobiledevices.action" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/orgunits", operationId: "directory.orgunits.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/orgunits", operationId: "directory.orgunits.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", operationId: "directory.orgunits.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", operationId: "directory.orgunits.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", operationId: "directory.orgunits.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customerId}/orgunits/{orgUnitPath}", operationId: "directory.orgunits.update" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/schemas", operationId: "directory.schemas.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customerId}/schemas", operationId: "directory.schemas.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", operationId: "directory.schemas.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", operationId: "directory.schemas.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", operationId: "directory.schemas.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customerId}/schemas/{schemaKey}", operationId: "directory.schemas.update" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/domainaliases", operationId: "directory.domainAliases.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/domainaliases", operationId: "directory.domainAliases.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}", operationId: "directory.domainAliases.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/domainaliases/{domainAliasName}", operationId: "directory.domainAliases.get" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/domains", operationId: "directory.domains.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/domains", operationId: "directory.domains.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/domains/{domainName}", operationId: "directory.domains.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/domains/{domainName}", operationId: "directory.domains.get" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/buildings", operationId: "directory.resources.buildings.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/resources/buildings", operationId: "directory.resources.buildings.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", operationId: "directory.resources.buildings.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", operationId: "directory.resources.buildings.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", operationId: "directory.resources.buildings.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customer}/resources/buildings/{buildingId}", operationId: "directory.resources.buildings.update" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/calendars", operationId: "directory.resources.calendars.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/resources/calendars", operationId: "directory.resources.calendars.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}", operationId: "directory.resources.calendars.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}", operationId: "directory.resources.calendars.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}", operationId: "directory.resources.calendars.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customer}/resources/calendars/{calendarResourceId}", operationId: "directory.resources.calendars.update" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/features", operationId: "directory.resources.features.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/resources/features", operationId: "directory.resources.features.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", operationId: "directory.resources.features.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", operationId: "directory.resources.features.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", operationId: "directory.resources.features.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customer}/resources/features/{featureKey}", operationId: "directory.resources.features.update" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/resources/features/{oldName}/rename", operationId: "directory.resources.features.rename" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/roleassignments", operationId: "directory.roleAssignments.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/roleassignments", operationId: "directory.roleAssignments.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/roleassignments/{roleAssignmentId}", operationId: "directory.roleAssignments.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/roleassignments/{roleAssignmentId}", operationId: "directory.roleAssignments.get" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/roles", operationId: "directory.roles.list" },
-  { method: "POST", path: "/admin/directory/v1/customer/{customer}/roles", operationId: "directory.roles.insert" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/roles/ALL/privileges", operationId: "directory.privileges.list" },
-  { method: "DELETE", path: "/admin/directory/v1/customer/{customer}/roles/{roleId}", operationId: "directory.roles.delete" },
-  { method: "GET", path: "/admin/directory/v1/customer/{customer}/roles/{roleId}", operationId: "directory.roles.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customer/{customer}/roles/{roleId}", operationId: "directory.roles.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customer/{customer}/roles/{roleId}", operationId: "directory.roles.update" },
-  { method: "GET", path: "/admin/directory/v1/customers/{customerKey}", operationId: "directory.customers.get" },
-  { method: "PATCH", path: "/admin/directory/v1/customers/{customerKey}", operationId: "directory.customers.patch" },
-  { method: "PUT", path: "/admin/directory/v1/customers/{customerKey}", operationId: "directory.customers.update" },
-  { method: "GET", path: "/admin/directory/v1/groups", operationId: "directory.groups.list" },
-  { method: "POST", path: "/admin/directory/v1/groups", operationId: "directory.groups.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/groups/{groupKey}", operationId: "directory.groups.delete" },
-  { method: "GET", path: "/admin/directory/v1/groups/{groupKey}", operationId: "directory.groups.get" },
-  { method: "PATCH", path: "/admin/directory/v1/groups/{groupKey}", operationId: "directory.groups.patch" },
-  { method: "PUT", path: "/admin/directory/v1/groups/{groupKey}", operationId: "directory.groups.update" },
-  { method: "GET", path: "/admin/directory/v1/groups/{groupKey}/aliases", operationId: "directory.groups.aliases.list" },
-  { method: "POST", path: "/admin/directory/v1/groups/{groupKey}/aliases", operationId: "directory.groups.aliases.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/groups/{groupKey}/aliases/{alias}", operationId: "directory.groups.aliases.delete" },
-  { method: "GET", path: "/admin/directory/v1/groups/{groupKey}/hasMember/{memberKey}", operationId: "directory.members.hasMember" },
-  { method: "GET", path: "/admin/directory/v1/groups/{groupKey}/members", operationId: "directory.members.list" },
-  { method: "POST", path: "/admin/directory/v1/groups/{groupKey}/members", operationId: "directory.members.insert" },
-  { method: "DELETE", path: "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", operationId: "directory.members.delete" },
-  { method: "GET", path: "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", operationId: "directory.members.get" },
-  { method: "PATCH", path: "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", operationId: "directory.members.patch" },
-  { method: "PUT", path: "/admin/directory/v1/groups/{groupKey}/members/{memberKey}", operationId: "directory.members.update" },
-  { method: "GET", path: "/admin/directory/v1/users", operationId: "directory.users.list" },
-  { method: "POST", path: "/admin/directory/v1/users", operationId: "directory.users.insert" },
-  { method: "POST", path: "/admin/directory/v1/users/watch", operationId: "directory.users.watch" },
-  { method: "DELETE", path: "/admin/directory/v1/users/{userKey}", operationId: "directory.users.delete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}", operationId: "directory.users.get" },
-  { method: "PATCH", path: "/admin/directory/v1/users/{userKey}", operationId: "directory.users.patch" },
-  { method: "PUT", path: "/admin/directory/v1/users/{userKey}", operationId: "directory.users.update" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/aliases", operationId: "directory.users.aliases.list" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/aliases", operationId: "directory.users.aliases.insert" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/aliases/watch", operationId: "directory.users.aliases.watch" },
-  { method: "DELETE", path: "/admin/directory/v1/users/{userKey}/aliases/{alias}", operationId: "directory.users.aliases.delete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/asps", operationId: "directory.asps.list" },
-  { method: "DELETE", path: "/admin/directory/v1/users/{userKey}/asps/{codeId}", operationId: "directory.asps.delete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/asps/{codeId}", operationId: "directory.asps.get" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/makeAdmin", operationId: "directory.users.makeAdmin" },
-  { method: "DELETE", path: "/admin/directory/v1/users/{userKey}/photos/thumbnail", operationId: "directory.users.photos.delete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/photos/thumbnail", operationId: "directory.users.photos.get" },
-  { method: "PATCH", path: "/admin/directory/v1/users/{userKey}/photos/thumbnail", operationId: "directory.users.photos.patch" },
-  { method: "PUT", path: "/admin/directory/v1/users/{userKey}/photos/thumbnail", operationId: "directory.users.photos.update" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/signOut", operationId: "directory.users.signOut" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/tokens", operationId: "directory.tokens.list" },
-  { method: "DELETE", path: "/admin/directory/v1/users/{userKey}/tokens/{clientId}", operationId: "directory.tokens.delete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/tokens/{clientId}", operationId: "directory.tokens.get" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/twoStepVerification/turnOff", operationId: "directory.twoStepVerification.turnOff" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/undelete", operationId: "directory.users.undelete" },
-  { method: "GET", path: "/admin/directory/v1/users/{userKey}/verificationCodes", operationId: "directory.verificationCodes.list" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/verificationCodes/generate", operationId: "directory.verificationCodes.generate" },
-  { method: "POST", path: "/admin/directory/v1/users/{userKey}/verificationCodes/invalidate", operationId: "directory.verificationCodes.invalidate" },
-  { method: "DELETE", path: "/admin/directory/v1/{name}", operationId: "admin.customers.chrome.printServers.delete" },
-  { method: "GET", path: "/admin/directory/v1/{name}", operationId: "admin.customers.chrome.printServers.get" },
-  { method: "PATCH", path: "/admin/directory/v1/{name}", operationId: "admin.customers.chrome.printServers.patch" },
-  { method: "GET", path: "/admin/directory/v1/{parent}/chrome/printServers", operationId: "admin.customers.chrome.printServers.list" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printServers", operationId: "admin.customers.chrome.printServers.create" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printServers:batchCreatePrintServers", operationId: "admin.customers.chrome.printServers.batchCreatePrintServers" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printServers:batchDeletePrintServers", operationId: "admin.customers.chrome.printServers.batchDeletePrintServers" },
-  { method: "GET", path: "/admin/directory/v1/{parent}/chrome/printers", operationId: "admin.customers.chrome.printers.list" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printers", operationId: "admin.customers.chrome.printers.create" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printers:batchCreatePrinters", operationId: "admin.customers.chrome.printers.batchCreatePrinters" },
-  { method: "POST", path: "/admin/directory/v1/{parent}/chrome/printers:batchDeletePrinters", operationId: "admin.customers.chrome.printers.batchDeletePrinters" },
-  { method: "GET", path: "/admin/directory/v1/{parent}/chrome/printers:listPrinterModels", operationId: "admin.customers.chrome.printers.listPrinterModels" },
-  { method: "POST", path: "/admin/directory_v1/channels/stop", operationId: "admin.channels.stop" },
+  ...ROUTES.flatMap(([prefix, group, ops]) =>
+    ops.map(([method, suffix, verb]) => ({
+      method,
+      path: P.v1 + prefix + suffix,
+      operationId: `${group}.${verb}`,
+    }))
+  ),
+  { method: "POST", path: "/admin/directory_v1/channels/stop", operationId: "channels.stop" },
 ];
