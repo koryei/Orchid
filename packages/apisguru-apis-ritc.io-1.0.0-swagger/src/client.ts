@@ -1,3 +1,13 @@
+import {
+  SingleFlight,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  redactSecret,
+} from "./security";
+
 /**
  * Zero-dependency TypeScript SDK for the Ritc API ("Rules in the Cloud").
  *
@@ -128,6 +138,13 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /**
+   * Credential refresher invoked once for a burst of 401 responses.
+   *
+   * Concurrent callers share a single in-flight refresh (single-flight), so a
+   * token cannot be refreshed twice in parallel or leak a stale value.
+   */
+  refreshAuth?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -449,13 +466,6 @@ export interface AuthorizeUrlResponse {
 const DEFAULT_BASE_URL = "https://api.ritc.io";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -482,7 +492,7 @@ function fillPath(template: string, params: PathParams = {}): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name} (${match})`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertSafePathParam(name, value));
   });
 }
 
@@ -495,12 +505,14 @@ function fillPath(template: string, params: PathParams = {}): string {
  */
 export class RitcClient {
   readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
+  private apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshAuth: (() => Promise<string>) | undefined;
+  private readonly refreshFlight = new SingleFlight<string>();
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -510,6 +522,7 @@ export class RitcClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshAuth = options.refreshAuth;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -526,10 +539,41 @@ export class RitcClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const safeKey = assertSafeQueryKey(key);
+        url.searchParams.set(safeKey, assertSafeQueryValue(safeKey, String(value)));
       }
     }
     return url;
+  }
+
+  /** Validate a request body before it is serialised. */
+  private serializeBody(body: unknown): string {
+    assertSafeJson(body);
+    return JSON.stringify(body);
+  }
+
+  /** Mask any credential the client currently holds. */
+  private redact(input: string): string {
+    return redactSecret(input, this.apiKey === undefined ? [] : [this.apiKey]);
+  }
+
+  /**
+   * Refresh the credential at most once for a burst of concurrent callers.
+   *
+   * The single-flight guard means N parallel 401s trigger exactly one refresh
+   * call; every caller receives the same fresh token.
+   */
+  private refreshCredential(): Promise<string> {
+    const refresher = this.refreshAuth;
+    if (refresher === undefined) {
+      return Promise.reject(new Error("No credential refresher configured"));
+    }
+    return this.refreshFlight.run(async () => {
+      const next = await refresher();
+      assertSafeHeader("Authorization", next);
+      this.apiKey = next;
+      return next;
+    });
   }
 
   /** Execute any operation described by {@link SDK_ENDPOINTS}. */
@@ -541,7 +585,9 @@ export class RitcClient {
   ): Promise<T> {
     const path = fillPath(pathTemplate, params.path);
     const url = this.buildUrl(path, params.query);
+    const payload = params.body === undefined ? undefined : this.serializeBody(params.body);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -551,17 +597,19 @@ export class RitcClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          assertSafeHeader(key, value);
+          headers.set(key, value);
         }
         headers.set("Accept", "application/json");
         if (this.apiKey !== undefined && this.apiKey.length > 0) {
-          headers.set("Authorization", sanitizeHeaderValue(this.apiKey));
+          assertSafeHeader("Authorization", this.apiKey);
+          headers.set("Authorization", this.apiKey);
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (params.body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(params.body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -571,11 +619,21 @@ export class RitcClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && !refreshed && this.refreshAuth !== undefined) {
+          refreshed = true;
+          try {
+            await this.refreshCredential();
+          } catch (refreshError) {
+            const raw = refreshError instanceof Error ? refreshError.message : "credential refresh failed";
+            throw new ApiError(this.redact(raw), 401, undefined);
+          }
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

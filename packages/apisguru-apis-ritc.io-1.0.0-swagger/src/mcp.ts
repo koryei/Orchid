@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, RitcClient, type JsonObject, type RuleGroupRunInput } from "./client";
+import { MAX_PATH_PARAM_LENGTH, assertSafeJson, redactSecret } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,11 +44,22 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-ritc.io-1.0.0-swagger";
 const SERVER_VERSION = "1.0.0";
 
+/** Longest free-form string accepted by a tool schema. */
+const MAX_STRING_LENGTH = 8_192;
+
+/** Largest array accepted by a tool schema. */
+const MAX_ARRAY_LENGTH = 256;
+
+/** Largest object accepted by a tool schema. */
+const MAX_OBJECT_KEYS = 256;
+
 function idParam(description: string): z.ZodString {
-  return z.string().min(1).describe(description);
+  return z.string().min(1).max(MAX_PATH_PARAM_LENGTH).describe(description);
 }
 
-const freeObject = z.record(z.string(), z.unknown());
+const freeObject = z
+  .record(z.string(), z.unknown())
+  .refine((value) => Object.keys(value).length <= MAX_OBJECT_KEYS, { message: "Too many object keys" });
 const breakQuery = z
   .boolean()
   .optional()
@@ -97,11 +109,11 @@ const logInput = z.object({ payload: freeObject.describe("Log message payload") 
 
 const actionBody = z
   .object({
-    name: z.string().min(1).describe("Action name"),
+    name: z.string().min(1).max(MAX_STRING_LENGTH).describe("Action name"),
     channelId: z.number().int().describe("Id of channel used by action"),
-    functionId: z.string().min(1).describe("Hash id of channel function used by action"),
+    functionId: z.string().min(1).max(MAX_STRING_LENGTH).describe("Hash id of channel function used by action"),
     codes: freeObject.optional().describe("Object containing named Javascript code sets"),
-    desc: z.string().optional().describe("Action description"),
+    desc: z.string().max(MAX_STRING_LENGTH).optional().describe("Action description"),
     parameters: freeObject.optional().describe("Object containing channel-defined action parameters"),
   })
   .strict();
@@ -109,8 +121,8 @@ const actionUpdateInput = z.object({ action_id: idParam("Id of action"), body: a
 
 const appBody = z
   .object({
-    desc: z.string().optional().describe("App description"),
-    name: z.string().optional().describe("App name"),
+    desc: z.string().max(MAX_STRING_LENGTH).optional().describe("App description"),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("App name"),
   })
   .strict();
 const appUpdateInput = z.object({ app_id: idParam("Id of app"), body: appBody }).strict();
@@ -118,9 +130,9 @@ const appUpdateInput = z.object({ app_id: idParam("Id of app"), body: appBody })
 const externalCredentialsBody = z
   .object({
     authType: z.enum(["apikey", "basic", "none", "oauth2"]).optional().describe("Authentication type"),
-    channel_id: z.string().optional().describe("Id of channel"),
+    channel_id: z.string().max(MAX_STRING_LENGTH).optional().describe("Id of channel"),
     credentials: freeObject.optional().describe("Credentials payload"),
-    name: z.string().optional().describe("App external credentials api name"),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("App external credentials api name"),
   })
   .strict();
 const externalCredentialsUpdateInput = z
@@ -129,21 +141,21 @@ const externalCredentialsUpdateInput = z
 
 const ruleBody = z
   .object({
-    actionIds: z.string().optional().describe("Comma separated action ids"),
-    description: z.string().optional().describe("Rule description"),
-    name: z.string().optional().describe("Rule name"),
+    actionIds: z.string().max(MAX_STRING_LENGTH).optional().describe("Comma separated action ids"),
+    description: z.string().max(MAX_STRING_LENGTH).optional().describe("Rule description"),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("Rule name"),
     status: z.enum(["active", "inactive"]).optional(),
-    triggerIds: z.string().optional().describe("Comma separated trigger ids"),
+    triggerIds: z.string().max(MAX_STRING_LENGTH).optional().describe("Comma separated trigger ids"),
   })
   .strict();
 const ruleUpdateInput = z.object({ rule_id: idParam("Id of rule"), body: ruleBody }).strict();
 
 const channelBody = z
   .object({
-    description: z.string().optional().describe("Channel description"),
-    functions: z.array(freeObject).optional().describe("Functions of the channel"),
-    id: z.string().optional().describe("Id of channel"),
-    name: z.string().optional().describe("Channel name"),
+    description: z.string().max(MAX_STRING_LENGTH).optional().describe("Channel description"),
+    functions: z.array(freeObject).max(MAX_ARRAY_LENGTH).optional().describe("Functions of the channel"),
+    id: z.string().max(MAX_STRING_LENGTH).optional().describe("Id of channel"),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("Channel name"),
     type: freeObject.optional().describe("Type of channel: public or private"),
   })
   .strict();
@@ -154,11 +166,11 @@ const channelUpdateInput = z
 const functionBody = z
   .object({
     apiType: z.enum(["Internal", "REST", "SDK"]).optional(),
-    desc: z.string().optional().describe("Function description"),
-    endpoint: z.string().optional().describe("Function endpoint"),
+    desc: z.string().max(MAX_STRING_LENGTH).optional().describe("Function description"),
+    endpoint: z.string().max(MAX_STRING_LENGTH).optional().describe("Function endpoint"),
     httpMethod: z.enum(["DELETE", "GET", "PATCH", "POST"]).optional(),
-    name: z.string().optional().describe("Function name"),
-    requestParameters: z.array(freeObject).optional(),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("Function name"),
+    requestParameters: z.array(freeObject).max(MAX_ARRAY_LENGTH).optional(),
     responseFormat: z.enum(["Html", "Json", "Text", "Xml"]).optional(),
     type: z.enum(["action", "trigger"]).optional(),
   })
@@ -172,19 +184,19 @@ const channelFunctionCreateInput = z
 
 const orgBody = z
   .object({
-    name: z.string().min(1).describe("Org name"),
-    desc: z.string().optional().describe("Org description"),
-    type: z.string().optional().describe("Org type"),
+    name: z.string().min(1).max(MAX_STRING_LENGTH).describe("Org name"),
+    desc: z.string().max(MAX_STRING_LENGTH).optional().describe("Org description"),
+    type: z.string().max(MAX_STRING_LENGTH).optional().describe("Org type"),
   })
   .strict();
 
 const triggerBody = z
   .object({
-    name: z.string().min(1).describe("Trigger name"),
+    name: z.string().min(1).max(MAX_STRING_LENGTH).describe("Trigger name"),
     channelId: z.number().int().describe("Id of channel used by trigger"),
-    functionId: z.string().min(1).describe("Hash id of channel function used by trigger"),
+    functionId: z.string().min(1).max(MAX_STRING_LENGTH).describe("Hash id of channel function used by trigger"),
     codes: freeObject.optional().describe("Object containing named Javascript code sets"),
-    desc: z.string().optional().describe("Trigger description"),
+    desc: z.string().max(MAX_STRING_LENGTH).optional().describe("Trigger description"),
     parameters: freeObject.optional().describe("Object containing channel-defined trigger parameters"),
   })
   .strict();
@@ -195,16 +207,16 @@ const triggerUpdateInput = z
 const appUserBody = z
   .object({
     config: freeObject.optional().describe("User-defined app user configuration"),
-    name: z.string().optional().describe("Display name of App User"),
-    password: z.string().optional().describe("App User password"),
+    name: z.string().max(MAX_STRING_LENGTH).optional().describe("Display name of App User"),
+    password: z.string().max(MAX_STRING_LENGTH).optional().describe("App User password"),
   })
   .strict();
 const appUserUpdateInput = z.object({ user_id: idParam("Id of user"), body: appUserBody }).strict();
 
 const adminUserBody = z
   .object({
-    email: z.string().optional().describe("Admin User email address"),
-    password: z.string().optional().describe("Admin User password"),
+    email: z.string().max(MAX_STRING_LENGTH).optional().describe("Admin User email address"),
+    password: z.string().max(MAX_STRING_LENGTH).optional().describe("Admin User password"),
     type: z.enum(["admin", "guest"]).optional(),
   })
   .strict();
@@ -215,7 +227,7 @@ const adminUserUpdateInput = z
 const userChannelAssignInput = z
   .object({
     user_id: idParam("Id of user"),
-    channel_id: z.string().min(1).describe("Id of Channel, sent as the JSON string body"),
+    channel_id: z.string().min(1).max(MAX_PATH_PARAM_LENGTH).describe("Id of Channel, sent as the JSON string body"),
   })
   .strict();
 
@@ -232,7 +244,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecret(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -247,6 +260,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeJson(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -660,7 +674,7 @@ export function createMcpServer(client: RitcClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecret(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
