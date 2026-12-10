@@ -1,0 +1,31 @@
+export {
+  API_KEY_HEADER,
+  ApiError,
+  CLIENT_ID_HEADER,
+  DEFAULT_BASE_URL,
+  MpmsuClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type AcademicCertificate,
+  type Address,
+  type CertificateParameters,
+  type CertificateRequest,
+  type CertificateResult,
+  type ClientOptions,
+  type ConsentArtifact,
+  type ConsentData,
+  type ErrorDetail,
+  type SdkEndpoint,
+  type Subject,
+} from "./client.js";
+
+export {
+  ConsentArtifactInput,
+  MCP_TOOLS,
+  MigrationCertificateInput,
+  ProvisionalCertificateInput,
+  createMigrationCertificateTool,
+  createProvisionalCertificateTool,
+  findTool,
+  type McpTool,
+} from "./mcp.js";
