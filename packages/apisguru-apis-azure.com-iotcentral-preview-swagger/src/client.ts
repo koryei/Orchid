@@ -222,6 +222,8 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://azure.local/api/preview";
 const DEFAULT_API_VERSION = "preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_CACHED_URLS = 256;
+const SLASH = 47;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -380,6 +382,35 @@ export interface RoleParams extends CommonParams {
   roleId: string;
 }
 
+/** Immutable snapshot of a query object paired with its resolved URL. */
+interface UrlCacheEntry {
+  readonly keys: readonly string[];
+  readonly values: readonly QueryValue[];
+  readonly url: URL;
+}
+
+/** Allocation-free structural comparison of a query object against a snapshot. */
+function sameQuery(
+  keys: readonly string[],
+  values: readonly QueryValue[],
+  query: Record<string, QueryValue> | undefined
+): boolean {
+  if (query === undefined) {
+    return keys.length === 0;
+  }
+  let index = 0;
+  for (const name in query) {
+    if (!Object.hasOwn(query, name)) {
+      continue;
+    }
+    if (index >= keys.length || keys[index] !== name || values[index] !== query[name]) {
+      return false;
+    }
+    index += 1;
+  }
+  return index === keys.length;
+}
+
 /**
  * Typed client for the Azure IoT Central data plane.
  *
@@ -396,6 +427,9 @@ export class IotCentralClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly base: string;
+  private readonly urlCache: Map<string, UrlCacheEntry>;
+  private baseOrigin: string | null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -406,24 +440,52 @@ export class IotCentralClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    this.urlCache = new Map<string, UrlCacheEntry>();
+    this.baseOrigin = null;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Repeated `(path, query)` pairs return a cached `URL` instance. The
+   * returned object is shared and must be treated as read-only.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const cached = this.urlCache.get(path);
+    if (cached !== undefined && sameQuery(cached.keys, cached.values, query)) {
+      return cached.url;
+    }
+    const relative = path.charCodeAt(0) === SLASH ? path : `/${path}`;
+    const url = new URL(`${this.base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (this.baseOrigin === null) {
+      this.baseOrigin = new URL(this.base).origin;
+    }
+    if (url.origin !== this.baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    const keys: string[] = [];
+    const values: QueryValue[] = [];
+    if (query !== undefined) {
+      for (const name in query) {
+        if (!Object.hasOwn(query, name)) {
+          continue;
+        }
+        const value = query[name];
+        keys.push(name);
+        values.push(value);
+        if (value !== undefined && value !== null && value !== "") {
+          url.searchParams.set(name, String(value));
+        }
       }
     }
+    if (this.urlCache.size >= MAX_CACHED_URLS) {
+      this.urlCache.clear();
+    }
+    this.urlCache.set(path, { keys, values, url });
     return url;
   }
 
