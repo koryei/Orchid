@@ -473,6 +473,15 @@ export interface CloudError {
   readonly error?: CloudErrorBody;
 }
 
+/**
+ * Source of OAuth2 bearer tokens.
+ *
+ * Returning a fresh token whenever it is called is enough: the client
+ * single-flights concurrent refreshes, so a burst of 401 responses triggers at
+ * most one source invocation at a time.
+ */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Constructor options for {@link MySqlClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -481,14 +490,18 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Refreshing token source used on 401 and whenever `token` is absent. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504/401 and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff sleep in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -511,8 +524,20 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a single attempt exceeds the configured timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-12-01";
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
@@ -551,7 +576,7 @@ function fillPath(template: string, params: PathParams): string {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -559,10 +584,34 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
+}
+
+/** Parse `Retry-After` as delta-seconds or an HTTP-date into milliseconds. */
+function parseRetryAfter(value: string | null): number {
+  if (value === null || value.trim().length === 0) {
+    return 0;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const date = Date.parse(value);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(0, date - Date.now());
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 /**
@@ -575,21 +624,26 @@ function parseBody(text: string, ok: boolean): unknown {
 export class MySqlClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -616,6 +670,41 @@ export class MySqlClient {
       }
     }
     return url;
+  }
+
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into one call.
+   * Every caller awaiting the same generation shares the same promise, so a
+   * burst of 401 responses triggers exactly one `tokenProvider` invocation.
+   */
+  private currentToken(forceRefresh: boolean): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return Promise.resolve(this.token);
+    }
+    if (!forceRefresh && this.token !== undefined) {
+      return Promise.resolve(this.token);
+    }
+    if (this.refreshPromise === null) {
+      const provider = this.tokenProvider;
+      this.refreshPromise = Promise.resolve()
+        .then(() => provider())
+        .then((token) => {
+          this.token = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
+  }
+
+  /** Exponential backoff honouring a server hint, bounded by `maxDelayMs`. */
+  private backoff(attempt: number, retryAfterMs: number): number {
+    const exponential = this.baseDelayMs * 2 ** attempt;
+    const hinted = retryAfterMs > 0 ? Math.min(retryAfterMs, this.maxDelayMs) : exponential;
+    const jitter = Math.floor(Math.random() * (this.baseDelayMs + 1));
+    return Math.min(Math.max(hinted, exponential) + jitter, this.maxDelayMs);
   }
 
   /**
@@ -1201,8 +1290,15 @@ export class MySqlClient {
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(options.signal)) {
+        throw new DOMException("The operation was aborted", "AbortError");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       const retry = attempt < this.maxRetries;
@@ -1215,18 +1311,23 @@ export class MySqlClient {
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const token = await this.currentToken(false);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (retry && [429, 502, 503, 504].includes(response.status)) {
-          await sleep(this.retryDelay(response, attempt));
+        if (response.status === 401 && this.tokenProvider !== undefined && retry) {
+          await this.currentToken(true);
+          continue;
+        }
+        if (retry && RETRYABLE_STATUS.includes(response.status)) {
+          await sleep(this.backoff(attempt, parseRetryAfter(response.headers.get("Retry-After"))));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1234,23 +1335,25 @@ export class MySqlClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (timedOut) {
+          if (!retry) {
+            throw new TimeoutError(this.timeoutMs);
+          }
+          await sleep(this.backoff(attempt, 0));
+          continue;
+        }
+        if (isAbortError(error) || controller.signal.aborted) {
+          throw error;
+        }
         if (!retry) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(this.backoff(attempt, 0));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
