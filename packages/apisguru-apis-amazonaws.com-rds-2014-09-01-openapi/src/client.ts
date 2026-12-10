@@ -51,6 +51,16 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Minimal single-flight credential source used for bearer authentication. */
+export interface TokenSource {
+  /** Current token generation, bumped by every successful refresh. */
+  generation(): number;
+  /** Returns a usable token, refreshing (single-flight) when it is expired. */
+  getToken(): Promise<string>;
+  /** Refreshes only when no other caller refreshed since `seenGeneration`. */
+  refreshIfStale(seenGeneration: number): Promise<string>;
+}
+
 /** Configuration for {@link RdsClient}. */
 export interface RdsClientConfig {
   /** Service endpoint, defaults to `https://rds.us-east-1.amazonaws.com`. */
@@ -67,8 +77,12 @@ export interface RdsClientConfig {
   maxRetries?: number;
   /** Base retry delay in milliseconds (default 25). */
   baseDelayMs?: number;
+  /** Maximum retry delay in milliseconds (default 1000). */
+  maxDelayMs?: number;
   /** Abort signal applied to every request. */
   signal?: AbortSignal;
+  /** Bearer token source refreshed single-flight on `401` responses. */
+  tokens?: TokenSource;
 }
 
 /** Normalised result of an RDS call. */
@@ -95,6 +109,25 @@ export class RdsApiError extends Error {
     this.status = status;
     this.code = code;
     this.body = body;
+  }
+}
+
+/** Error thrown when one attempt exceeds {@link RdsClientConfig.timeoutMs}. */
+export class RdsTimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "RdsTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
+
+/** Error thrown when the caller aborts a request through an `AbortSignal`. */
+export class RdsAbortError extends Error {
+  constructor(message = "The request was aborted by the caller") {
+    super(message);
+    this.name = "RdsAbortError";
   }
 }
 
@@ -330,12 +363,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     id: "DescribeDBInstances",
     summary: "Returns information about provisioned RDS instances.",
-    params: [
-      p("DBInstanceIdentifier"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
+    params: [p("DBInstanceIdentifier"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
   },
   {
     id: "DescribeDBLogFiles",
@@ -353,12 +381,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     id: "DescribeDBParameterGroups",
     summary: "Returns a list of DBParameterGroup descriptions.",
-    params: [
-      p("DBParameterGroupName"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
+    params: [p("DBParameterGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
   },
   {
     id: "DescribeDBParameters",
@@ -374,12 +397,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     id: "DescribeDBSecurityGroups",
     summary: "Returns a list of DBSecurityGroup descriptions.",
-    params: [
-      p("DBSecurityGroupName"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
+    params: [p("DBSecurityGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
   },
   {
     id: "DescribeDBSnapshots",
@@ -396,12 +414,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     id: "DescribeDBSubnetGroups",
     summary: "Returns a list of DBSubnetGroup descriptions.",
-    params: [
-      p("DBSubnetGroupName"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
+    params: [p("DBSubnetGroupName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
   },
   {
     id: "DescribeEngineDefaultParameters",
@@ -421,12 +434,7 @@ export const OPERATIONS: readonly Operation[] = [
   {
     id: "DescribeEventSubscriptions",
     summary: "Lists all the subscription descriptions for an account.",
-    params: [
-      p("SubscriptionName"),
-      p("Filters", "list"),
-      p("MaxRecords", "num"),
-      p("Marker"),
-    ],
+    params: [p("SubscriptionName"), p("Filters", "list"), p("MaxRecords", "num"), p("Marker")],
   },
   {
     id: "DescribeEvents",
@@ -725,7 +733,10 @@ const RETRYABLE_CODES = new Set([
   "ServiceUnavailable",
   "InternalFailure",
   "InternalServerError",
+  "SlowDown",
 ]);
+
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -733,12 +744,45 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, retryAfter: string | null, baseDelayMs: number): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/**
+ * Parses a `Retry-After` header value, accepting either delay-seconds or an
+ * HTTP-date. Returns `undefined` for absent, malformed or past values.
+ */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
   }
-  return Math.min(baseDelayMs * 2 ** attempt, 1000);
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return seconds > 0 ? seconds * 1000 : undefined;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  const delta = at - now;
+  return delta > 0 ? delta : undefined;
+}
+
+function backoffMs(
+  attempt: number,
+  retryAfter: string | null,
+  baseDelayMs: number,
+  maxDelayMs: number
+): number {
+  const hinted = parseRetryAfter(retryAfter);
+  if (hinted !== undefined) {
+    return Math.min(hinted, MAX_RETRY_AFTER_MS);
+  }
+  return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
 }
 
 function parseData(text: string): unknown {
@@ -818,12 +862,19 @@ export function appendQuery(path: string, params: Record<string, ParamValue>): s
   return `${head}${separator}${qs}${tail}`;
 }
 
+interface AttemptOutcome {
+  readonly kind: "ok" | "retry" | "fatal";
+  readonly result?: RdsResult;
+  readonly error?: unknown;
+  readonly retryAfter?: string | null;
+}
+
 /**
  * Client for Amazon RDS (2014-09-01).
  *
- * Origin locking, timeouts, abort forwarding and retry with exponential
- * backoff live in {@link RdsClient.invoke}; each action method is a thin
- * typed wrapper around it.
+ * Origin locking, timeouts, abort forwarding, single-flight token refresh and
+ * retry with exponential backoff live in {@link RdsClient.invoke}; each action
+ * method is a thin typed wrapper around it.
  */
 export class RdsClient {
   private readonly baseUrl: string;
@@ -832,7 +883,10 @@ export class RdsClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokens: TokenSource | undefined;
+  private cachedToken: string | null = null;
 
   constructor(config: RdsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -845,7 +899,9 @@ export class RdsClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 25;
+    this.maxDelayMs = config.maxDelayMs ?? 1_000;
     this.signal = config.signal;
+    this.tokens = config.tokens;
   }
 
   /** Resolves an action path against the configured base URL, locked to its origin. */
@@ -883,6 +939,110 @@ export class RdsClient {
     return operation;
   }
 
+  /** Returns a cached bearer token, refreshing it single-flight when needed. */
+  async authToken(): Promise<string | null> {
+    if (this.tokens === undefined) {
+      return null;
+    }
+    if (this.cachedToken === null) {
+      this.cachedToken = await this.tokens.getToken();
+    }
+    return this.cachedToken;
+  }
+
+  /**
+   * Refreshes the bearer token after a `401`, unless another concurrent caller
+   * already refreshed it since `seenGeneration` (single-flight refresh race).
+   */
+  private async refreshToken(seenGeneration: number): Promise<void> {
+    if (this.tokens === undefined) {
+      return;
+    }
+    this.cachedToken = await this.tokens.refreshIfStale(seenGeneration);
+  }
+
+  private buildRequest(
+    verb: string,
+    body: string | undefined,
+    headers: Record<string, string>,
+    token: string | null,
+    controller: AbortController
+  ): RequestInit {
+    const merged = new Headers(this.defaultHeaders);
+    if (verb === "POST") {
+      merged.set("Content-Type", "application/x-www-form-urlencoded");
+    }
+    for (const [key, value] of Object.entries(headers)) {
+      merged.set(key, value);
+    }
+    if (token !== null) {
+      merged.set("Authorization", `Bearer ${token}`);
+    }
+    return { method: verb, headers: merged, body, signal: controller.signal };
+  }
+
+  private async attempt(
+    url: string,
+    verb: string,
+    body: string | undefined,
+    headers: Record<string, string>,
+    token: string | null,
+    external: AbortSignal | undefined
+  ): Promise<AttemptOutcome> {
+    if (isAborted(external)) {
+      return { kind: "fatal", error: new RdsAbortError() };
+    }
+    const controller = new AbortController();
+    const state = { timedOut: false };
+    const timer = setTimeout(() => {
+      state.timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const onAbort = (): void => controller.abort();
+    external?.addEventListener("abort", onAbort);
+    try {
+      const response = await this.fetchImpl(
+        url,
+        this.buildRequest(verb, body, headers, token, controller)
+      );
+      const text = await response.text();
+      if (response.ok) {
+        return {
+          kind: "ok",
+          result: {
+            status: response.status,
+            headers: response.headers,
+            text,
+            data: parseData(text),
+          },
+        };
+      }
+      const code = errorCode(text, response.status);
+      const retryable = RETRYABLE_STATUS.has(response.status) || RETRYABLE_CODES.has(code);
+      return {
+        kind: retryable ? "retry" : "fatal",
+        retryAfter: response.headers.get("Retry-After"),
+        error: new RdsApiError(
+          errorMessage(text, response.status, code),
+          response.status,
+          code,
+          text
+        ),
+      };
+    } catch (error) {
+      if (isAborted(external)) {
+        return { kind: "fatal", error: new RdsAbortError() };
+      }
+      if (state.timedOut) {
+        return { kind: "retry", error: new RdsTimeoutError(this.timeoutMs), retryAfter: null };
+      }
+      return { kind: "retry", error, retryAfter: null };
+    } finally {
+      clearTimeout(timer);
+      external?.removeEventListener("abort", onAbort);
+    }
+  }
+
   /** Invokes any RDS action by operation id over `GET` or `POST`. */
   async invoke(
     method: string,
@@ -918,57 +1078,33 @@ export class RdsClient {
     }
     const url = this.buildUrl(path);
     const external = options.signal ?? this.signal;
+    const headers = options.headers ?? {};
+    let token = await this.authToken();
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
-      try {
-        const headers = new Headers(this.defaultHeaders);
-        if (verb === "POST") {
-          headers.set("Content-Type", "application/x-www-form-urlencoded");
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, {
-          method: verb,
-          headers,
-          body,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        if (response.ok) {
-          return { status: response.status, headers: response.headers, text, data: parseData(text) };
-        }
-        const code = errorCode(text, response.status);
-        const retryable = RETRYABLE_STATUS.has(response.status) || RETRYABLE_CODES.has(code);
-        if (retryable && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, response.headers.get("Retry-After"), this.baseDelayMs));
-          continue;
-        }
-        throw new RdsApiError(
-          errorMessage(text, response.status, code),
-          response.status,
-          code,
-          text
-        );
-      } catch (error) {
-        lastError = error;
-        if (error instanceof RdsApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, null, this.baseDelayMs));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+      const generation = this.tokens?.generation() ?? 0;
+      const outcome = await this.attempt(url, verb, body, headers, token, external);
+      if (outcome.kind === "ok" && outcome.result !== undefined) {
+        return outcome.result;
       }
+      lastError = outcome.error;
+      if (outcome.kind === "fatal") {
+        const status = outcome.error instanceof RdsApiError ? outcome.error.status : 0;
+        if (status === 401 && this.tokens !== undefined && attempt < this.maxRetries) {
+          await this.refreshToken(generation);
+          token = this.cachedToken;
+          continue;
+        }
+        throw outcome.error;
+      }
+      if (attempt < this.maxRetries) {
+        await sleep(
+          backoffMs(attempt, outcome.retryAfter ?? null, this.baseDelayMs, this.maxDelayMs)
+        );
+        continue;
+      }
+      throw outcome.error;
     }
     throw lastError;
   }

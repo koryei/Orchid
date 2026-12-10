@@ -7,12 +7,15 @@ export {
   DEFAULT_REGION,
   OPERATIONS,
   OPERATION_IDS,
+  RdsAbortError,
   RdsApiError,
   RdsClient,
+  RdsTimeoutError,
   SDK_ENDPOINTS,
   actionPath,
   appendQuery,
   createClient,
+  parseRetryAfter,
   resolveSameOrigin,
 } from "./client";
 export type {
@@ -25,6 +28,7 @@ export type {
   RequestOptions,
   RdsClientConfig,
   RdsResult,
+  TokenSource,
 } from "./client";
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 export type { McpTool } from "./mcp";
