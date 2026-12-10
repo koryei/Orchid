@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  DiscoveryEngineClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type CollectUserEventParams,
+  type CommonQuery,
+  type CompleteQueryParams,
+  type CreateDataStoreParams,
+  type EndpointSpec,
+  type FetchLike,
+  type JsonObject,
+  type ListOperationsParams,
+  type PageParams,
+  type PathValue,
+  type Query,
+  type QueryValue,
+  type RequestInitOptions,
+  type RequestOptions,
+  type UpdateTargetSiteParams,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
