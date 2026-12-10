@@ -569,6 +569,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
   /** Default subscription id used to fill `{subscriptionId}`. */
@@ -606,7 +608,7 @@ const RESOURCE_GROUP_BASE = "/subscriptions/{subscriptionId}/resourceGroups/{res
 const ENVIRONMENT_BASE = `${RESOURCE_GROUP_BASE}/{name}`;
 const MULTI_ROLE_BASE = `${ENVIRONMENT_BASE}/multiRolePools/default`;
 const WORKER_POOL_BASE = `${ENVIRONMENT_BASE}/workerPools/{workerPoolName}`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -617,7 +619,16 @@ function sanitizeHeaderValue(value: string): string {
 
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%2e") || raw.includes("%2E")) {
+  const lower = raw.toLowerCase();
+  if (
+    raw.includes("..") ||
+    raw.includes("/") ||
+    raw.includes("\\") ||
+    raw.includes("\u0000") ||
+    lower.includes("%2e") ||
+    lower.includes("%2f") ||
+    lower.includes("%5c")
+  ) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -643,6 +654,30 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   }
 }
 
+/** Parse `Retry-After` (delta seconds or HTTP date) into milliseconds. */
+function parseRetryAfter(header: string | null): number | null {
+  if (header === null) {
+    return null;
+  }
+  const trimmed = header.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - Date.now());
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
 /**
  * Typed client for the Azure App Service Environments management API.
  *
@@ -659,7 +694,9 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -670,6 +707,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -684,7 +722,8 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key] === undefined && key === "subscriptionId" ? this.subscriptionId : pathParams[key];
+      const provided = pathParams[key];
+      const value = provided === undefined && key === "subscriptionId" ? this.subscriptionId : provided;
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -708,7 +747,7 @@ export class OrchidClient {
   async listEnvironments(options: RequestOptions = {}): Promise<AppServiceEnvironmentCollection> {
     return this.request<AppServiceEnvironmentCollection>(
       "GET",
-      `/subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments`,
+      "/subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments",
       {},
       { "api-version": options.apiVersion ?? this.apiVersion },
       undefined,
@@ -1063,10 +1102,7 @@ export class OrchidClient {
   }
 
   /** `GET .../{name}/operations` */
-  async listOperations(
-    params: EnvironmentParams,
-    options: RequestOptions = {}
-  ): Promise<readonly Operation[]> {
+  async listOperations(params: EnvironmentParams, options: RequestOptions = {}): Promise<readonly Operation[]> {
     return this.request<readonly Operation[]>(
       "GET",
       `${ENVIRONMENT_BASE}/operations`,
@@ -1105,10 +1141,7 @@ export class OrchidClient {
   }
 
   /** `POST .../{name}/resume` */
-  async resume<T = ResourceCollection<Resource>>(
-    params: EnvironmentParams,
-    options: RequestOptions = {}
-  ): Promise<T> {
+  async resume<T = ResourceCollection<Resource>>(params: EnvironmentParams, options: RequestOptions = {}): Promise<T> {
     return this.request<T>(
       "POST",
       `${ENVIRONMENT_BASE}/resume`,
@@ -1120,10 +1153,7 @@ export class OrchidClient {
   }
 
   /** `POST .../{name}/suspend` */
-  async suspend<T = ResourceCollection<Resource>>(
-    params: EnvironmentParams,
-    options: RequestOptions = {}
-  ): Promise<T> {
+  async suspend<T = ResourceCollection<Resource>>(params: EnvironmentParams, options: RequestOptions = {}): Promise<T> {
     return this.request<T>(
       "POST",
       `${ENVIRONMENT_BASE}/suspend`,
@@ -1332,11 +1362,29 @@ export class OrchidClient {
     );
   }
 
+  /**
+   * Resolve the bearer token. Concurrent callers share one in-flight refresh so
+   * a rotating OAuth token is only fetched once per race window.
+   */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    if (typeof this.accessToken !== "function") {
+      return this.accessToken;
     }
-    return this.accessToken;
+    if (this.tokenInFlight) {
+      return this.tokenInFlight;
+    }
+    const provider = this.accessToken;
+    const pending = (async () => provider())();
+    this.tokenInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      this.tokenInFlight = null;
+    }
+  }
+
+  private delayFor(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
   }
 
   private async request<T>(
@@ -1349,11 +1397,19 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams, query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${pathTemplate}`);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1365,20 +1421,20 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
-          return parsed as T;
+          return parseBody(text, true, response.status) as T;
         }
+        const parsed = parseBody(text, false, response.status);
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(retryAfter ?? this.delayFor(attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
@@ -1386,9 +1442,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (!timedOut && options.signal?.aborted) {
+          throw new Error(`Request aborted: ${method} ${pathTemplate}`);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.delayFor(attempt));
           continue;
         }
         throw error;
@@ -1402,14 +1461,6 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
