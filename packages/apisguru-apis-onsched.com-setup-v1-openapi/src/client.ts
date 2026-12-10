@@ -1052,6 +1052,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw lastError ?? new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1088,6 +1091,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
