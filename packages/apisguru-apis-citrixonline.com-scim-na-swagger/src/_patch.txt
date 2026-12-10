@@ -1,0 +1,17 @@
+Package notes for apisguru-apis-citrixonline.com-scim-na-swagger
+
+Spec: specs/valid/apisguru-apis-citrixonline.com-scim-na-swagger.json (OpenAPI 3.0.0, 17 operations)
+Server: https://api.citrixonline.com/identity/v1
+Auth: Authorization: Bearer <access token> (ClientOptions.accessToken)
+
+Layout
+- src/client.ts  zero-dependency SDK (fetch/URL/Headers/AbortController) + SDK_ENDPOINTS
+- src/mcp.ts     semantic MCP server + MCP_TOOLS (strict Zod schemas, executable handlers)
+- src/index.ts   public re-exports
+- test/sdk.test.ts  mock HTTP, retry, validation and MCP handler tests
+
+Guardrails implemented in the client
+- bearer token and custom headers reject CRLF sequences (header injection)
+- path keys reject separators, query/fragment markers, whitespace and dot segments
+- base URL must be http(s) and same-origin (SSRF)
+- 429/502/503/504 retried with Retry-After aware backoff, other statuses fail fast
