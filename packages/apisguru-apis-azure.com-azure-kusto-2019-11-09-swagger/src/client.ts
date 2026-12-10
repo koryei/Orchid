@@ -15,88 +15,82 @@ export interface EndpointSpec {
 /** A JSON object as returned by the Azure Resource Manager. */
 export type JsonObject = Record<string, unknown>;
 
-const CLUSTERS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters";
-const CLUSTER_PATH = `${CLUSTERS_PATH}/{clusterName}`;
-const ATTACHED_CONFIGS_PATH = `${CLUSTER_PATH}/attachedDatabaseConfigurations`;
-const ATTACHED_CONFIG_PATH = `${ATTACHED_CONFIGS_PATH}/{attachedDatabaseConfigurationName}`;
-const DATABASES_PATH = `${CLUSTER_PATH}/databases`;
-const DATABASE_PATH = `${DATABASES_PATH}/{databaseName}`;
-const DATA_CONNECTIONS_PATH = `${DATABASE_PATH}/dataConnections`;
-const DATA_CONNECTION_PATH = `${DATA_CONNECTIONS_PATH}/{dataConnectionName}`;
-const DB_PRINCIPAL_ASSIGNMENTS_PATH = `${DATABASE_PATH}/principalAssignments`;
-const DB_PRINCIPAL_ASSIGNMENT_PATH = `${DB_PRINCIPAL_ASSIGNMENTS_PATH}/{principalAssignmentName}`;
-const CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH = `${CLUSTER_PATH}/principalAssignments`;
-const CLUSTER_PRINCIPAL_ASSIGNMENT_PATH = `${CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH}/{principalAssignmentName}`;
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const PROVIDER = `${RG}/providers/Microsoft.Kusto/clusters`;
+const CLUSTER = `${PROVIDER}/{clusterName}`;
+const DATABASES = `${CLUSTER}/databases`;
+const DATABASE = `${DATABASES}/{databaseName}`;
+const DATA_CONNECTIONS = `${DATABASE}/dataConnections`;
+const DATA_CONNECTION = `${DATA_CONNECTIONS}/{dataConnectionName}`;
+const DB_ASSIGNMENTS = `${DATABASE}/principalAssignments`;
+const DB_ASSIGNMENT = `${DB_ASSIGNMENTS}/{principalAssignmentName}`;
+const CLUSTER_ASSIGNMENTS = `${CLUSTER}/principalAssignments`;
+const CLUSTER_ASSIGNMENT = `${CLUSTER_ASSIGNMENTS}/{principalAssignmentName}`;
+const ATTACHED_CONFIGS = `${CLUSTER}/attachedDatabaseConfigurations`;
+const ATTACHED_CONFIG = `${ATTACHED_CONFIGS}/{attachedDatabaseConfigurationName}`;
+const OPERATIONS = "/providers/Microsoft.Kusto/operations";
+const SUB_CLUSTERS = `${SUB}/providers/Microsoft.Kusto/clusters`;
+const SUB_SKUS = `${SUB}/providers/Microsoft.Kusto/skus`;
+const SUB_LOCATION_CHECK = `${SUB}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability`;
+
+/** Compact route table: `[method, path template, operationId]`. */
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", OPERATIONS, "Operations_List"],
+  ["GET", SUB_CLUSTERS, "Clusters_List"],
+  ["POST", SUB_LOCATION_CHECK, "Clusters_CheckNameAvailability"],
+  ["GET", SUB_SKUS, "Clusters_ListSkus"],
+  ["GET", PROVIDER, "Clusters_ListByResourceGroup"],
+  ["DELETE", CLUSTER, "Clusters_Delete"],
+  ["GET", CLUSTER, "Clusters_Get"],
+  ["PATCH", CLUSTER, "Clusters_Update"],
+  ["PUT", CLUSTER, "Clusters_CreateOrUpdate"],
+  ["GET", ATTACHED_CONFIGS, "AttachedDatabaseConfigurations_ListByCluster"],
+  ["DELETE", ATTACHED_CONFIG, "AttachedDatabaseConfigurations_Delete"],
+  ["GET", ATTACHED_CONFIG, "AttachedDatabaseConfigurations_Get"],
+  ["PUT", ATTACHED_CONFIG, "AttachedDatabaseConfigurations_CreateOrUpdate"],
+  ["POST", `${CLUSTER}/checkNameAvailability`, "Databases_CheckNameAvailability"],
+  ["POST", `${CLUSTER}/checkPrincipalAssignmentNameAvailability`, "ClusterPrincipalAssignments_CheckNameAvailability"],
+  ["GET", DATABASES, "Databases_ListByCluster"],
+  ["DELETE", DATABASE, "Databases_Delete"],
+  ["GET", DATABASE, "Databases_Get"],
+  ["PATCH", DATABASE, "Databases_Update"],
+  ["PUT", DATABASE, "Databases_CreateOrUpdate"],
+  ["POST", `${DATABASE}/addPrincipals`, "Databases_AddPrincipals"],
+  ["POST", `${DATABASE}/checkNameAvailability`, "DataConnections_CheckNameAvailability"],
+  ["POST", `${DATABASE}/checkPrincipalAssignmentNameAvailability`, "DatabasePrincipalAssignments_CheckNameAvailability"],
+  ["POST", `${DATABASE}/dataConnectionValidation`, "DataConnections_dataConnectionValidation"],
+  ["GET", DATA_CONNECTIONS, "DataConnections_ListByDatabase"],
+  ["DELETE", DATA_CONNECTION, "DataConnections_Delete"],
+  ["GET", DATA_CONNECTION, "DataConnections_Get"],
+  ["PATCH", DATA_CONNECTION, "DataConnections_Update"],
+  ["PUT", DATA_CONNECTION, "DataConnections_CreateOrUpdate"],
+  ["POST", `${DATABASE}/listPrincipals`, "Databases_ListPrincipals"],
+  ["GET", DB_ASSIGNMENTS, "DatabasePrincipalAssignments_List"],
+  ["DELETE", DB_ASSIGNMENT, "DatabasePrincipalAssignments_Delete"],
+  ["GET", DB_ASSIGNMENT, "DatabasePrincipalAssignments_Get"],
+  ["PUT", DB_ASSIGNMENT, "DatabasePrincipalAssignments_CreateOrUpdate"],
+  ["POST", `${DATABASE}/removePrincipals`, "Databases_RemovePrincipals"],
+  ["POST", `${CLUSTER}/detachFollowerDatabases`, "Clusters_DetachFollowerDatabases"],
+  ["POST", `${CLUSTER}/diagnoseVirtualNetwork`, "Clusters_DiagnoseVirtualNetwork"],
+  ["POST", `${CLUSTER}/listFollowerDatabases`, "Clusters_ListFollowerDatabases"],
+  ["GET", CLUSTER_ASSIGNMENTS, "ClusterPrincipalAssignments_List"],
+  ["DELETE", CLUSTER_ASSIGNMENT, "ClusterPrincipalAssignments_Delete"],
+  ["GET", CLUSTER_ASSIGNMENT, "ClusterPrincipalAssignments_Get"],
+  ["PUT", CLUSTER_ASSIGNMENT, "ClusterPrincipalAssignments_CreateOrUpdate"],
+  ["GET", `${CLUSTER}/skus`, "Clusters_ListSkusByResource"],
+  ["POST", `${CLUSTER}/start`, "Clusters_Start"],
+  ["POST", `${CLUSTER}/stop`, "Clusters_Stop"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Kusto/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters",
-    operationId: "Clusters_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
-    operationId: "Clusters_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus",
-    operationId: "Clusters_ListSkus",
-  },
-  { method: "GET", path: CLUSTERS_PATH, operationId: "Clusters_ListByResourceGroup" },
-  { method: "DELETE", path: CLUSTER_PATH, operationId: "Clusters_Delete" },
-  { method: "GET", path: CLUSTER_PATH, operationId: "Clusters_Get" },
-  { method: "PATCH", path: CLUSTER_PATH, operationId: "Clusters_Update" },
-  { method: "PUT", path: CLUSTER_PATH, operationId: "Clusters_CreateOrUpdate" },
-  { method: "GET", path: ATTACHED_CONFIGS_PATH, operationId: "AttachedDatabaseConfigurations_ListByCluster" },
-  { method: "DELETE", path: ATTACHED_CONFIG_PATH, operationId: "AttachedDatabaseConfigurations_Delete" },
-  { method: "GET", path: ATTACHED_CONFIG_PATH, operationId: "AttachedDatabaseConfigurations_Get" },
-  { method: "PUT", path: ATTACHED_CONFIG_PATH, operationId: "AttachedDatabaseConfigurations_CreateOrUpdate" },
-  { method: "POST", path: `${CLUSTER_PATH}/checkNameAvailability`, operationId: "Databases_CheckNameAvailability" },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/checkPrincipalAssignmentNameAvailability`,
-    operationId: "ClusterPrincipalAssignments_CheckNameAvailability",
-  },
-  { method: "GET", path: DATABASES_PATH, operationId: "Databases_ListByCluster" },
-  { method: "DELETE", path: DATABASE_PATH, operationId: "Databases_Delete" },
-  { method: "GET", path: DATABASE_PATH, operationId: "Databases_Get" },
-  { method: "PATCH", path: DATABASE_PATH, operationId: "Databases_Update" },
-  { method: "PUT", path: DATABASE_PATH, operationId: "Databases_CreateOrUpdate" },
-  { method: "POST", path: `${DATABASE_PATH}/addPrincipals`, operationId: "Databases_AddPrincipals" },
-  { method: "POST", path: `${DATABASE_PATH}/checkNameAvailability`, operationId: "DataConnections_CheckNameAvailability" },
-  {
-    method: "POST",
-    path: `${DATABASE_PATH}/checkPrincipalAssignmentNameAvailability`,
-    operationId: "DatabasePrincipalAssignments_CheckNameAvailability",
-  },
-  { method: "POST", path: `${DATABASE_PATH}/dataConnectionValidation`, operationId: "DataConnections_dataConnectionValidation" },
-  { method: "GET", path: DATA_CONNECTIONS_PATH, operationId: "DataConnections_ListByDatabase" },
-  { method: "DELETE", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Delete" },
-  { method: "GET", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Get" },
-  { method: "PATCH", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Update" },
-  { method: "PUT", path: DATA_CONNECTION_PATH, operationId: "DataConnections_CreateOrUpdate" },
-  { method: "POST", path: `${DATABASE_PATH}/listPrincipals`, operationId: "Databases_ListPrincipals" },
-  { method: "GET", path: DB_PRINCIPAL_ASSIGNMENTS_PATH, operationId: "DatabasePrincipalAssignments_List" },
-  { method: "DELETE", path: DB_PRINCIPAL_ASSIGNMENT_PATH, operationId: "DatabasePrincipalAssignments_Delete" },
-  { method: "GET", path: DB_PRINCIPAL_ASSIGNMENT_PATH, operationId: "DatabasePrincipalAssignments_Get" },
-  { method: "PUT", path: DB_PRINCIPAL_ASSIGNMENT_PATH, operationId: "DatabasePrincipalAssignments_CreateOrUpdate" },
-  { method: "POST", path: `${DATABASE_PATH}/removePrincipals`, operationId: "Databases_RemovePrincipals" },
-  { method: "POST", path: `${CLUSTER_PATH}/detachFollowerDatabases`, operationId: "Clusters_DetachFollowerDatabases" },
-  { method: "POST", path: `${CLUSTER_PATH}/diagnoseVirtualNetwork`, operationId: "Clusters_DiagnoseVirtualNetwork" },
-  { method: "POST", path: `${CLUSTER_PATH}/listFollowerDatabases`, operationId: "Clusters_ListFollowerDatabases" },
-  { method: "GET", path: CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH, operationId: "ClusterPrincipalAssignments_List" },
-  { method: "DELETE", path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, operationId: "ClusterPrincipalAssignments_Delete" },
-  { method: "GET", path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, operationId: "ClusterPrincipalAssignments_Get" },
-  { method: "PUT", path: CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, operationId: "ClusterPrincipalAssignments_CreateOrUpdate" },
-  { method: "GET", path: `${CLUSTER_PATH}/skus`, operationId: "Clusters_ListSkusByResource" },
-  { method: "POST", path: `${CLUSTER_PATH}/start`, operationId: "Clusters_Start" },
-  { method: "POST", path: `${CLUSTER_PATH}/stop`, operationId: "Clusters_Stop" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -404,16 +398,15 @@ export interface DatabasePrincipalAssignmentScope extends DatabaseScope {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-11-09";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodePathParam(value: string | number | boolean): string {
+function pathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
@@ -430,18 +423,8 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
+function isRetryable(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
 /**
@@ -475,21 +458,21 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(pathTemplate: string, pathParams: Record<string, string | number | boolean> = {}): URL {
+  buildUrl(template: string, params: object = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+    const entries = params as Record<string, string | number | boolean | undefined>;
+    const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = entries[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodePathParam(value);
+      return pathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const prefix = base.origin + base.pathname.replace(/\/+$/, "");
+    const url = new URL(prefix + (resolved.startsWith("/") ? resolved : `/${resolved}`));
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -499,428 +482,255 @@ export class OrchidClient {
 
   /** `GET /providers/Microsoft.Kusto/operations` */
   operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.Kusto/operations", {}, undefined, options);
+    return this.call("GET", OPERATIONS, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters` */
   clustersList(params: SubscriptionScope): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/clusters",
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      params
-    );
+    return this.call("GET", SUB_CLUSTERS, params);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability` */
   clustersCheckNameAvailability(
     params: SubscriptionScope & { location: string; body: JsonObject }
   ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability",
-      { subscriptionId: params.subscriptionId, location: params.location },
-      params.body,
-      params
-    );
+    return this.call("POST", SUB_LOCATION_CHECK, params, params.body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus` */
   clustersListSkus(params: SubscriptionScope): Promise<SkuDescriptionList> {
-    return this.request<SkuDescriptionList>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Kusto/skus",
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      params
-    );
+    return this.call("GET", SUB_SKUS, params);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters` */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters` */
   clustersListByResourceGroup(params: ResourceGroupScope): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>("GET", CLUSTERS_PATH, this.scopePath(params), undefined, params);
+    return this.call("GET", PROVIDER, params);
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}` */
+  /** `DELETE .../clusters/{clusterName}` */
   clustersDelete(params: ClusterScope): Promise<void> {
-    return this.request<void>("DELETE", CLUSTER_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", CLUSTER, params);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}` */
+  /** `GET .../clusters/{clusterName}` */
   clustersGet(params: ClusterScope): Promise<Cluster> {
-    return this.request<Cluster>("GET", CLUSTER_PATH, this.scopePath(params), undefined, params);
+    return this.call("GET", CLUSTER, params);
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}` */
+  /** `PATCH .../clusters/{clusterName}` */
   clustersUpdate(params: ClusterScope & { body: ClusterUpdate }): Promise<Cluster> {
-    return this.request<Cluster>("PATCH", CLUSTER_PATH, this.scopePath(params), params.body, params);
+    return this.call("PATCH", CLUSTER, params, params.body);
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters/{clusterName}` */
+  /** `PUT .../clusters/{clusterName}` */
   clustersCreateOrUpdate(params: ClusterScope & { body: Cluster }): Promise<Cluster> {
-    return this.request<Cluster>("PUT", CLUSTER_PATH, this.scopePath(params), params.body, params);
+    return this.call("PUT", CLUSTER, params, params.body);
   }
 
   /** `GET .../clusters/{clusterName}/attachedDatabaseConfigurations` */
-  attachedDatabaseConfigurationsListByCluster(
-    params: ClusterScope
-  ): Promise<AttachedDatabaseConfigurationListResult> {
-    return this.request<AttachedDatabaseConfigurationListResult>(
-      "GET",
-      ATTACHED_CONFIGS_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+  attachedDatabaseConfigurationsListByCluster(params: ClusterScope): Promise<AttachedDatabaseConfigurationListResult> {
+    return this.call("GET", ATTACHED_CONFIGS, params);
   }
 
   /** `DELETE .../attachedDatabaseConfigurations/{attachedDatabaseConfigurationName}` */
   attachedDatabaseConfigurationsDelete(params: AttachedDatabaseConfigurationScope): Promise<void> {
-    return this.request<void>("DELETE", ATTACHED_CONFIG_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", ATTACHED_CONFIG, params);
   }
 
   /** `GET .../attachedDatabaseConfigurations/{attachedDatabaseConfigurationName}` */
   attachedDatabaseConfigurationsGet(params: AttachedDatabaseConfigurationScope): Promise<AttachedDatabaseConfiguration> {
-    return this.request<AttachedDatabaseConfiguration>(
-      "GET",
-      ATTACHED_CONFIG_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", ATTACHED_CONFIG, params);
   }
 
   /** `PUT .../attachedDatabaseConfigurations/{attachedDatabaseConfigurationName}` */
   attachedDatabaseConfigurationsCreateOrUpdate(
     params: AttachedDatabaseConfigurationScope & { body: AttachedDatabaseConfiguration }
   ): Promise<AttachedDatabaseConfiguration> {
-    return this.request<AttachedDatabaseConfiguration>(
-      "PUT",
-      ATTACHED_CONFIG_PATH,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("PUT", ATTACHED_CONFIG, params, params.body);
   }
 
   /** `POST .../clusters/{clusterName}/checkNameAvailability` */
   databasesCheckNameAvailability(params: ClusterScope & { body: JsonObject }): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${CLUSTER_PATH}/checkNameAvailability`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${CLUSTER}/checkNameAvailability`, params, params.body);
   }
 
   /** `POST .../clusters/{clusterName}/checkPrincipalAssignmentNameAvailability` */
   clusterPrincipalAssignmentsCheckNameAvailability(
     params: ClusterScope & { body: JsonObject }
   ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${CLUSTER_PATH}/checkPrincipalAssignmentNameAvailability`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${CLUSTER}/checkPrincipalAssignmentNameAvailability`, params, params.body);
   }
 
   /** `GET .../clusters/{clusterName}/databases` */
   databasesListByCluster(params: ClusterScope): Promise<DatabaseListResult> {
-    return this.request<DatabaseListResult>("GET", DATABASES_PATH, this.scopePath(params), undefined, params);
+    return this.call("GET", DATABASES, params);
   }
 
-  /** `DELETE .../clusters/{clusterName}/databases/{databaseName}` */
+  /** `DELETE .../databases/{databaseName}` */
   databasesDelete(params: DatabaseScope): Promise<void> {
-    return this.request<void>("DELETE", DATABASE_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", DATABASE, params);
   }
 
-  /** `GET .../clusters/{clusterName}/databases/{databaseName}` */
+  /** `GET .../databases/{databaseName}` */
   databasesGet(params: DatabaseScope): Promise<Database> {
-    return this.request<Database>("GET", DATABASE_PATH, this.scopePath(params), undefined, params);
+    return this.call("GET", DATABASE, params);
   }
 
-  /** `PATCH .../clusters/{clusterName}/databases/{databaseName}` */
+  /** `PATCH .../databases/{databaseName}` */
   databasesUpdate(params: DatabaseScope & { body: Database }): Promise<Database> {
-    return this.request<Database>("PATCH", DATABASE_PATH, this.scopePath(params), params.body, params);
+    return this.call("PATCH", DATABASE, params, params.body);
   }
 
-  /** `PUT .../clusters/{clusterName}/databases/{databaseName}` */
+  /** `PUT .../databases/{databaseName}` */
   databasesCreateOrUpdate(params: DatabaseScope & { body: Database }): Promise<Database> {
-    return this.request<Database>("PUT", DATABASE_PATH, this.scopePath(params), params.body, params);
+    return this.call("PUT", DATABASE, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/addPrincipals` */
   databasesAddPrincipals(params: DatabaseScope & { body: DatabasePrincipalList }): Promise<DatabasePrincipalList> {
-    return this.request<DatabasePrincipalList>(
-      "POST",
-      `${DATABASE_PATH}/addPrincipals`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${DATABASE}/addPrincipals`, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/checkNameAvailability` */
   dataConnectionsCheckNameAvailability(params: DatabaseScope & { body: JsonObject }): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${DATABASE_PATH}/checkNameAvailability`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${DATABASE}/checkNameAvailability`, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/checkPrincipalAssignmentNameAvailability` */
   databasePrincipalAssignmentsCheckNameAvailability(
     params: DatabaseScope & { body: JsonObject }
   ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${DATABASE_PATH}/checkPrincipalAssignmentNameAvailability`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${DATABASE}/checkPrincipalAssignmentNameAvailability`, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/dataConnectionValidation` */
   dataConnectionsDataConnectionValidation(
     params: DatabaseScope & { body: JsonObject }
   ): Promise<DataConnectionValidationListResult> {
-    return this.request<DataConnectionValidationListResult>(
-      "POST",
-      `${DATABASE_PATH}/dataConnectionValidation`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${DATABASE}/dataConnectionValidation`, params, params.body);
   }
 
   /** `GET .../databases/{databaseName}/dataConnections` */
   dataConnectionsListByDatabase(params: DatabaseScope): Promise<DataConnectionListResult> {
-    return this.request<DataConnectionListResult>(
-      "GET",
-      DATA_CONNECTIONS_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", DATA_CONNECTIONS, params);
   }
 
   /** `DELETE .../dataConnections/{dataConnectionName}` */
   dataConnectionsDelete(params: DataConnectionScope): Promise<void> {
-    return this.request<void>("DELETE", DATA_CONNECTION_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", DATA_CONNECTION, params);
   }
 
   /** `GET .../dataConnections/{dataConnectionName}` */
   dataConnectionsGet(params: DataConnectionScope): Promise<DataConnection> {
-    return this.request<DataConnection>("GET", DATA_CONNECTION_PATH, this.scopePath(params), undefined, params);
+    return this.call("GET", DATA_CONNECTION, params);
   }
 
   /** `PATCH .../dataConnections/{dataConnectionName}` */
   dataConnectionsUpdate(params: DataConnectionScope & { body: DataConnection }): Promise<DataConnection> {
-    return this.request<DataConnection>(
-      "PATCH",
-      DATA_CONNECTION_PATH,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("PATCH", DATA_CONNECTION, params, params.body);
   }
 
   /** `PUT .../dataConnections/{dataConnectionName}` */
   dataConnectionsCreateOrUpdate(params: DataConnectionScope & { body: DataConnection }): Promise<DataConnection> {
-    return this.request<DataConnection>("PUT", DATA_CONNECTION_PATH, this.scopePath(params), params.body, params);
+    return this.call("PUT", DATA_CONNECTION, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/listPrincipals` */
   databasesListPrincipals(params: DatabaseScope): Promise<DatabasePrincipalList> {
-    return this.request<DatabasePrincipalList>(
-      "POST",
-      `${DATABASE_PATH}/listPrincipals`,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("POST", `${DATABASE}/listPrincipals`, params);
   }
 
   /** `GET .../databases/{databaseName}/principalAssignments` */
   databasePrincipalAssignmentsList(params: DatabaseScope): Promise<DatabasePrincipalAssignmentListResult> {
-    return this.request<DatabasePrincipalAssignmentListResult>(
-      "GET",
-      DB_PRINCIPAL_ASSIGNMENTS_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", DB_ASSIGNMENTS, params);
   }
 
   /** `DELETE .../principalAssignments/{principalAssignmentName}` */
   databasePrincipalAssignmentsDelete(params: DatabasePrincipalAssignmentScope): Promise<void> {
-    return this.request<void>("DELETE", DB_PRINCIPAL_ASSIGNMENT_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", DB_ASSIGNMENT, params);
   }
 
   /** `GET .../principalAssignments/{principalAssignmentName}` */
   databasePrincipalAssignmentsGet(params: DatabasePrincipalAssignmentScope): Promise<DatabasePrincipalAssignment> {
-    return this.request<DatabasePrincipalAssignment>(
-      "GET",
-      DB_PRINCIPAL_ASSIGNMENT_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", DB_ASSIGNMENT, params);
   }
 
   /** `PUT .../principalAssignments/{principalAssignmentName}` */
   databasePrincipalAssignmentsCreateOrUpdate(
     params: DatabasePrincipalAssignmentScope & { body: DatabasePrincipalAssignment }
   ): Promise<DatabasePrincipalAssignment> {
-    return this.request<DatabasePrincipalAssignment>(
-      "PUT",
-      DB_PRINCIPAL_ASSIGNMENT_PATH,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("PUT", DB_ASSIGNMENT, params, params.body);
   }
 
   /** `POST .../databases/{databaseName}/removePrincipals` */
   databasesRemovePrincipals(params: DatabaseScope & { body: DatabasePrincipalList }): Promise<DatabasePrincipalList> {
-    return this.request<DatabasePrincipalList>(
-      "POST",
-      `${DATABASE_PATH}/removePrincipals`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${DATABASE}/removePrincipals`, params, params.body);
   }
 
   /** `POST .../clusters/{clusterName}/detachFollowerDatabases` */
   clustersDetachFollowerDatabases(params: ClusterScope & { body: FollowerDatabaseDefinition }): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${CLUSTER_PATH}/detachFollowerDatabases`,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("POST", `${CLUSTER}/detachFollowerDatabases`, params, params.body);
   }
 
   /** `POST .../clusters/{clusterName}/diagnoseVirtualNetwork` */
   clustersDiagnoseVirtualNetwork(params: ClusterScope): Promise<DiagnoseVirtualNetworkResult> {
-    return this.request<DiagnoseVirtualNetworkResult>(
-      "POST",
-      `${CLUSTER_PATH}/diagnoseVirtualNetwork`,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("POST", `${CLUSTER}/diagnoseVirtualNetwork`, params);
   }
 
   /** `POST .../clusters/{clusterName}/listFollowerDatabases` */
   clustersListFollowerDatabases(params: ClusterScope): Promise<FollowerDatabaseListResult> {
-    return this.request<FollowerDatabaseListResult>(
-      "POST",
-      `${CLUSTER_PATH}/listFollowerDatabases`,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("POST", `${CLUSTER}/listFollowerDatabases`, params);
   }
 
   /** `GET .../clusters/{clusterName}/principalAssignments` */
   clusterPrincipalAssignmentsList(params: ClusterScope): Promise<ClusterPrincipalAssignmentListResult> {
-    return this.request<ClusterPrincipalAssignmentListResult>(
-      "GET",
-      CLUSTER_PRINCIPAL_ASSIGNMENTS_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", CLUSTER_ASSIGNMENTS, params);
   }
 
   /** `DELETE .../principalAssignments/{principalAssignmentName}` */
   clusterPrincipalAssignmentsDelete(params: ClusterPrincipalAssignmentScope): Promise<void> {
-    return this.request<void>("DELETE", CLUSTER_PRINCIPAL_ASSIGNMENT_PATH, this.scopePath(params), undefined, params);
+    return this.call("DELETE", CLUSTER_ASSIGNMENT, params);
   }
 
   /** `GET .../principalAssignments/{principalAssignmentName}` */
   clusterPrincipalAssignmentsGet(params: ClusterPrincipalAssignmentScope): Promise<ClusterPrincipalAssignment> {
-    return this.request<ClusterPrincipalAssignment>(
-      "GET",
-      CLUSTER_PRINCIPAL_ASSIGNMENT_PATH,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", CLUSTER_ASSIGNMENT, params);
   }
 
   /** `PUT .../principalAssignments/{principalAssignmentName}` */
   clusterPrincipalAssignmentsCreateOrUpdate(
     params: ClusterPrincipalAssignmentScope & { body: ClusterPrincipalAssignment }
   ): Promise<ClusterPrincipalAssignment> {
-    return this.request<ClusterPrincipalAssignment>(
-      "PUT",
-      CLUSTER_PRINCIPAL_ASSIGNMENT_PATH,
-      this.scopePath(params),
-      params.body,
-      params
-    );
+    return this.call("PUT", CLUSTER_ASSIGNMENT, params, params.body);
   }
 
   /** `GET .../clusters/{clusterName}/skus` */
   clustersListSkusByResource(params: ClusterScope): Promise<ListResourceSkusResult> {
-    return this.request<ListResourceSkusResult>(
-      "GET",
-      `${CLUSTER_PATH}/skus`,
-      this.scopePath(params),
-      undefined,
-      params
-    );
+    return this.call("GET", `${CLUSTER}/skus`, params);
   }
 
   /** `POST .../clusters/{clusterName}/start` */
   clustersStart(params: ClusterScope): Promise<void> {
-    return this.request<void>("POST", `${CLUSTER_PATH}/start`, this.scopePath(params), undefined, params);
+    return this.call("POST", `${CLUSTER}/start`, params);
   }
 
   /** `POST .../clusters/{clusterName}/stop` */
   clustersStop(params: ClusterScope): Promise<void> {
-    return this.request<void>("POST", `${CLUSTER_PATH}/stop`, this.scopePath(params), undefined, params);
+    return this.call("POST", `${CLUSTER}/stop`, params);
   }
 
-  private scopePath(
-    params: Partial<ClusterScope> & Partial<AttachedDatabaseConfigurationScope> & Partial<DataConnectionScope> &
-      Partial<DatabasePrincipalAssignmentScope>
-  ): Record<string, string | number | boolean> {
-    const out: Record<string, string | number | boolean> = {};
-    if (params.subscriptionId !== undefined) out["subscriptionId"] = params.subscriptionId;
-    if (params.resourceGroupName !== undefined) out["resourceGroupName"] = params.resourceGroupName;
-    if (params.clusterName !== undefined) out["clusterName"] = params.clusterName;
-    if (params.attachedDatabaseConfigurationName !== undefined) {
-      out["attachedDatabaseConfigurationName"] = params.attachedDatabaseConfigurationName;
-    }
-    if (params.databaseName !== undefined) out["databaseName"] = params.databaseName;
-    if (params.dataConnectionName !== undefined) out["dataConnectionName"] = params.dataConnectionName;
-    if (params.principalAssignmentName !== undefined) {
-      out["principalAssignmentName"] = params.principalAssignmentName;
-    }
-    return out;
+  private call<T>(method: string, template: string, params: RequestOptions, body?: unknown): Promise<T> {
+    return this.request<T>(method, template, params, body, params);
   }
 
   private async request<T>(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, string | number | boolean>,
+    template: string,
+    pathParams: object,
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams);
+    const url = this.buildUrl(template, pathParams);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -931,12 +741,12 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, headerValue(value));
         }
         headers.set("Accept", "application/json");
         const auth = this.getAuthHeader ? await this.getAuthHeader() : this.authToken;
         if (auth) {
-          headers.set("Authorization", sanitizeHeaderValue(auth));
+          headers.set("Authorization", headerValue(auth));
         }
         let payload: string | undefined;
         if (body !== undefined) {
@@ -944,23 +754,32 @@ export class OrchidClient {
           payload = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let parsed: unknown = text;
+        if (text.length === 0) {
+          parsed = undefined;
+        } else {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        }
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (isRetryable(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          const delay =
+            retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -980,15 +799,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw new Error(`Request failed: ${method} ${template}`);
   }
 }
 
