@@ -1,0 +1,19 @@
+Upload endpoint note: POST /templates  (multipart/form-data)
+
+The upload endpoint expects a single form field:
+
+  file   binary PDF content
+
+Example:
+
+  curl -X POST https://api.doqs.dev/v1/templates \
+    -H "x-api-key: $DOQS_API_KEY" \
+    -F "file=@invoice.pdf"
+
+SDK equivalent:
+
+  const client = new DoqsClient({ apiKey: process.env.DOQS_API_KEY });
+  await client.createTemplate({ filename: "invoice.pdf", data: pdfBytes });
+
+The filename is validated against ^[A-Za-z0-9._-]{1,200}$ so path traversal
+("../", absolute paths, backslashes) is rejected before the request is sent.
