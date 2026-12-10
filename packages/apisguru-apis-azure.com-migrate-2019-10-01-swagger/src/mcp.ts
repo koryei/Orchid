@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
+  stripUnsafeKeys,
   type Assessment,
   type AssessmentOptions,
   type AssessmentOptionsResultList,
@@ -59,6 +61,11 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-migrate-2019-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
+
+/** Maximum serialized size of one tool input, in characters. */
+export const MAX_TOOL_INPUT_CHARS = 1_000_000;
+/** Maximum object nesting accepted from a tool input. */
+export const MAX_TOOL_INPUT_DEPTH = 32;
 
 const PROJECTS_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/assessmentProjects";
@@ -135,6 +142,8 @@ const assessmentOptionsNameSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2019-10-01)");
 
@@ -142,6 +151,7 @@ const acceptLanguageSchema = z
   .string()
   .min(1)
   .max(64)
+  .regex(/^[A-Za-z0-9,;=.\-* ]+$/)
   .optional()
   .describe("Standard request header used by the service to respond in the appropriate language");
 
@@ -252,52 +262,56 @@ const vmUptimeSchema = z
 
 const assessmentPropertiesSchema = z
   .object({
-    azureDiskType: z.string().optional(),
-    azureHybridUseBenefit: z.string().optional(),
-    azureLocation: z.string().optional(),
-    azureOfferCode: z.string().optional(),
-    azurePricingTier: z.string().optional(),
-    azureStorageRedundancy: z.string().optional(),
-    azureVmFamilies: z.array(z.string()).optional(),
+    azureDiskType: z.string().max(260).optional(),
+    azureHybridUseBenefit: z.string().max(260).optional(),
+    azureLocation: z.string().max(260).optional(),
+    azureOfferCode: z.string().max(260).optional(),
+    azurePricingTier: z.string().max(260).optional(),
+    azureStorageRedundancy: z.string().max(260).optional(),
+    azureVmFamilies: z.array(z.string().max(260)).max(512).optional(),
     discountPercentage: z.number().optional(),
-    percentile: z.string().optional(),
-    reservedInstance: z.string().optional(),
+    percentile: z.string().max(260).optional(),
+    reservedInstance: z.string().max(260).optional(),
     scalingFactor: z.number().optional(),
-    sizingCriterion: z.string().optional(),
-    stage: z.string().optional(),
-    timeRange: z.string().optional(),
-    currency: z.string().optional(),
+    sizingCriterion: z.string().max(260).optional(),
+    stage: z.string().max(260).optional(),
+    timeRange: z.string().max(260).optional(),
+    currency: z.string().max(260).optional(),
     vmUptime: vmUptimeSchema.optional(),
   })
   .strict();
 
 const assessmentBodySchema = z
   .object({
-    eTag: z.string().optional(),
+    eTag: z.string().max(1_024).optional(),
     properties: assessmentPropertiesSchema.optional(),
   })
   .strict();
 
 const groupPropertiesSchema = z
   .object({
-    assessments: z.array(z.string()).optional(),
+    assessments: z.array(z.string().max(1_024)).max(512).optional(),
     machineCount: z.number().optional(),
   })
   .strict();
 
 const groupBodySchema = z
   .object({
-    eTag: z.string().optional(),
+    eTag: z.string().max(1_024).optional(),
     properties: groupPropertiesSchema.optional(),
   })
   .strict();
 
 const updateGroupBodySchema = z
   .object({
-    eTag: z.string().optional(),
+    eTag: z.string().max(1_024).optional(),
     properties: z
       .object({
-        machines: z.array(z.string()).optional().describe("List of machine names that are part of this group"),
+        machines: z
+          .array(z.string().max(1_024))
+          .max(512)
+          .optional()
+          .describe("List of machine names that are part of this group"),
         operationType: z.enum(["Add", "Remove"]).optional().describe("Whether to add or remove the machines"),
       })
       .strict()
@@ -307,14 +321,14 @@ const updateGroupBodySchema = z
 
 const projectBodySchema = z
   .object({
-    eTag: z.string().optional(),
-    location: z.string().optional().describe("Azure location in which project is created"),
+    eTag: z.string().max(1_024).optional(),
+    location: z.string().max(260).optional().describe("Azure location in which project is created"),
     tags: z.record(z.unknown()).optional().describe("Tags provided by Azure Tagging service"),
     properties: z
       .object({
-        assessmentSolutionId: z.string().optional(),
-        customerWorkspaceId: z.string().optional(),
-        customerWorkspaceLocation: z.string().optional(),
+        assessmentSolutionId: z.string().max(1_024).optional(),
+        customerWorkspaceId: z.string().max(1_024).optional(),
+        customerWorkspaceLocation: z.string().max(260).optional(),
         projectStatus: z.enum(["Active", "Inactive"]).optional(),
       })
       .strict()
@@ -324,19 +338,19 @@ const projectBodySchema = z
 
 const collectorBodySchema = z
   .object({
-    eTag: z.string().optional(),
+    eTag: z.string().max(1_024).optional(),
     properties: z
       .object({
-        discoverySiteId: z.string().optional().describe("The ARM id of the discovery service site"),
+        discoverySiteId: z.string().max(1_024).optional().describe("The ARM id of the discovery service site"),
         agentProperties: z
           .object({
             spnDetails: z
               .object({
-                applicationId: z.string().optional(),
-                audience: z.string().optional(),
-                authority: z.string().optional(),
-                objectId: z.string().optional(),
-                tenantId: z.string().optional(),
+                applicationId: z.string().max(260).optional(),
+                audience: z.string().max(1_024).optional(),
+                authority: z.string().max(1_024).optional(),
+                objectId: z.string().max(260).optional(),
+                tenantId: z.string().max(260).optional(),
               })
               .strict()
               .optional(),
@@ -359,12 +373,50 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
+}
+
+/** Depth of the deepest value reachable from `value`. */
+function measureDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_TOOL_INPUT_DEPTH) {
+    return depth;
+  }
+  if (value === null || typeof value !== "object") {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let deepest = depth;
+    for (const entry of value) {
+      deepest = Math.max(deepest, measureDepth(entry, depth + 1));
+    }
+    return deepest;
+  }
+  let deepest = depth;
+  for (const key of Object.keys(value)) {
+    deepest = Math.max(deepest, measureDepth((value as Record<string, unknown>)[key], depth + 1));
+  }
+  return deepest;
+}
+
+/**
+ * Reject oversized or deeply nested payloads, then drop prototype-pollution
+ * keys before the strict Zod schemas ever inspect the value.
+ */
+function sanitizeInput(input: unknown): unknown {
+  const cleaned = stripUnsafeKeys(input);
+  if (measureDepth(cleaned) > MAX_TOOL_INPUT_DEPTH) {
+    throw new Error("Tool input exceeds maximum nesting depth");
+  }
+  const serialized = JSON.stringify(cleaned ?? null);
+  if (serialized !== undefined && serialized.length > MAX_TOOL_INPUT_CHARS) {
+    throw new Error("Tool input exceeds maximum size");
+  }
+  return cleaned;
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -374,7 +426,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    parsed = schema.parse(sanitizeInput(input));
   } catch (error) {
     return errorResult(error);
   }
@@ -932,7 +984,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

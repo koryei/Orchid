@@ -629,8 +629,59 @@ const LOWER_PROJECTS_PATH = "/subscriptions/{subscriptionId}/resourcegroups/{res
 const LOWER_PROJECT_PATH = `${LOWER_PROJECTS_PATH}/{projectName}`;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
+/** Upper bound for any single path parameter before encoding. */
+const MAX_PATH_PARAM_LENGTH = 4_096;
+
+/**
+ * Bearer tokens, JWTs, opaque credentials and `key=value` secrets that must
+ * never leak through error messages, tool results or logs.
+ */
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /Bearer\s+[^\s"',;]+/gi,
+  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g,
+  /\b(?:access|refresh|id|bearer|auth)?_?token["']?\s*[=:]\s*["']?[A-Za-z0-9._~+/=-]{8,}/gi,
+  /\b(?:client_secret|api[_-]?key|apikey|password|secret)["']?\s*[=:]\s*["']?[A-Za-z0-9._~+/=-]{8,}/gi,
+];
+
+/** Replace every credential-looking fragment of `text` with `[REDACTED]`. */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  return out;
+}
+
+/** True when `key` is a prototype-pollution sink. */
+export function isUnsafeKey(key: string): boolean {
+  const normalized = key.trim().toLowerCase();
+  return normalized === "__proto__" || normalized === "constructor" || normalized === "prototype";
+}
+
+/**
+ * Deep copy `value` dropping `__proto__`, `constructor` and `prototype` keys so
+ * a hostile payload can never mutate `Object.prototype`.
+ */
+export function stripUnsafeKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripUnsafeKeys(entry));
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const source = value as Record<string, unknown>;
+  const target: Record<string, unknown> = {};
+  for (const key of Object.keys(source)) {
+    if (isUnsafeKey(key)) {
+      continue;
+    }
+    target[key] = stripUnsafeKeys(source[key]);
+  }
+  return target;
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -638,8 +689,31 @@ function sanitizeHeaderValue(value: string): string {
 
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter exceeds maximum length");
+  }
+  if (/[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error("Unsafe control character in path parameter");
+  }
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const candidates = [raw, decoded];
+  for (const candidate of candidates) {
+    const normalized = candidate.replace(/%2e/gi, ".").replace(/%2f/gi, "/").replace(/%5c/gi, "\\");
+    if (
+      normalized.includes("..") ||
+      normalized.includes("/") ||
+      normalized.includes("\\") ||
+      normalized.startsWith(".") ||
+      normalized.includes("://") ||
+      normalized.includes("@")
+    ) {
+      throw new Error("Unsafe path parameter");
+    }
   }
   return encodeURIComponent(raw);
 }
@@ -658,10 +732,15 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError("Malformed JSON response", status, redactSecrets(text));
     }
-    return text;
+    return redactSecrets(text);
   }
+}
+
+/** One in-flight token refresh, shared by every concurrent request. */
+interface TokenFlight {
+  readonly promise: Promise<string | undefined>;
 }
 
 /**
@@ -681,6 +760,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenFlight: TokenFlight | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -704,6 +784,12 @@ export class OrchidClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (!pathTemplate.startsWith("/") || pathTemplate.includes("://") || /^\/\//.test(pathTemplate)) {
+      throw new Error("Path template must be a same-origin absolute path");
+    }
+    if (/\.\.(\/|$)/.test(pathTemplate)) {
+      throw new Error("Path template must not contain traversal segments");
+    }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
       if (value === undefined || value === "") {
@@ -714,10 +800,13 @@ export class OrchidClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (isUnsafeKey(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -986,11 +1075,32 @@ export class OrchidClient {
     );
   }
 
+  /**
+   * Resolve the bearer token. Concurrent callers share a single in-flight
+   * refresh so a token endpoint is never hit twice in parallel and a rotated
+   * token can never be overwritten by a stale response.
+   */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    if (typeof this.accessToken !== "function") {
+      return this.accessToken;
     }
-    return this.accessToken;
+    if (this.tokenFlight === null) {
+      const provider = this.accessToken;
+      const flight: TokenFlight = {
+        promise: Promise.resolve()
+          .then(() => provider())
+          .then((token) => {
+            this.tokenFlight = null;
+            return token;
+          })
+          .catch((error: unknown) => {
+            this.tokenFlight = null;
+            throw error;
+          }),
+      };
+      this.tokenFlight = flight;
+    }
+    return this.tokenFlight.promise;
   }
 
   private async request<T>(
@@ -1003,7 +1113,7 @@ export class OrchidClient {
     const url = this.buildUrl(pathTemplate, pathParams, {
       "api-version": options.apiVersion ?? this.apiVersion,
     });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(stripUnsafeKeys(body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1014,7 +1124,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (options.acceptLanguage) {

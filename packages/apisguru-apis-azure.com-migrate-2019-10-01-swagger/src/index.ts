@@ -3,6 +3,9 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  isUnsafeKey,
+  redactSecrets,
+  stripUnsafeKeys,
   type Assessment,
   type AssessmentOptions,
   type AssessmentOptionsProperties,
@@ -56,6 +59,8 @@ export {
 } from "./client";
 
 export {
+  MAX_TOOL_INPUT_CHARS,
+  MAX_TOOL_INPUT_DEPTH,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
