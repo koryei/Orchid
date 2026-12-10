@@ -85,7 +85,13 @@ export class BalancePlatformApiError extends Error {
 /** Base URL of the documented test environment. */
 export const DEFAULT_BASE_URL = "https://balanceplatform-api-test.adyen.com/bcl/v2";
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+/** Status codes retried with backoff before failing. */
+export const RETRYABLE_STATUS_CODES: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+
+/** Upper bound for a single retry delay, in milliseconds. */
+export const MAX_RETRY_DELAY_MS = 2_000;
+
+const RETRYABLE_STATUS = RETRYABLE_STATUS_CODES;
 
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
@@ -119,10 +125,36 @@ function parseBody(text: string): unknown {
   }
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? 0 : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+function parseRetryAfter(header: string | null, now = Date.now()): number {
+  if (header === null || header.trim().length === 0) {
+    return 0;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  return Math.max(date - now, 0);
+}
+
+/**
+ * Delay before retry number `attempt` (zero-based).
+ *
+ * A positive `Retry-After` header wins and is clamped to
+ * {@link MAX_RETRY_DELAY_MS}; otherwise the delay grows linearly with attempts.
+ */
+export function retryDelayMs(
+  attempt: number,
+  baseDelayMs = 50,
+  retryAfter: string | null = null,
+  now = Date.now()
+): number {
+  const hinted = parseRetryAfter(retryAfter, now);
+  if (hinted > 0) {
+    return Math.min(hinted, MAX_RETRY_DELAY_MS);
   }
   return baseDelayMs * (attempt + 1);
 }
@@ -723,7 +755,13 @@ export class BalancePlatformClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
+      if (external !== undefined) {
+        if (external.aborted) {
+          controller.abort();
+        } else {
+          external.addEventListener("abort", onAbort);
+        }
+      }
       try {
         const headers = new Headers(this.defaultHeaders);
         for (const [key, value] of Object.entries(extraHeaders)) {
@@ -736,7 +774,13 @@ export class BalancePlatformClient {
         if (payload !== undefined) {
           init.body = payload;
         }
-        const response = await this.fetchImpl(url, init);
+        if (controller.signal.aborted) {
+          throw new Error("Request aborted before it was sent");
+        }
+        const response = await Promise.race([
+          this.fetchImpl(url, init),
+          abortReason(controller.signal),
+        ]);
         const text = await response.text();
         const parsed = parseBody(text);
         if (response.ok) {
@@ -746,7 +790,7 @@ export class BalancePlatformClient {
           this.tokens.invalidate();
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(retryDelayMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
         throw new BalancePlatformApiError(
@@ -759,8 +803,11 @@ export class BalancePlatformClient {
         if (error instanceof BalancePlatformApiError) {
           throw error;
         }
+        if (external?.aborted === true) {
+          throw new Error(`Request to ${redactUrl(url)} aborted by the caller`);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(retryDelayMs(attempt, 50, null));
           continue;
         }
         throw new Error(`Request to ${redactUrl(url)} failed after ${attempt + 1} attempts`);
@@ -1195,6 +1242,17 @@ export class BalancePlatformClient {
   ): Promise<void> {
     return this.request<void>("POST", "/validateBankAccountIdentification", { body, request });
   }
+}
+
+function abortReason(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const fail = (): void => reject(new Error("Request aborted"));
+    if (signal.aborted) {
+      fail();
+      return;
+    }
+    signal.addEventListener("abort", fail, { once: true });
+  });
 }
 
 /** Creates a client with the given configuration. */

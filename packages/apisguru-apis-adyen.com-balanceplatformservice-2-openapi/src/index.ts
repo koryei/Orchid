@@ -3,6 +3,8 @@ export {
   BalancePlatformApiError,
   DEFAULT_BASE_URL,
   FORBIDDEN_JSON_KEYS,
+  MAX_RETRY_DELAY_MS,
+  RETRYABLE_STATUS_CODES,
   SDK_ENDPOINTS,
   SDK_OPERATIONS,
   TokenRefresher,
@@ -13,6 +15,7 @@ export {
   fillPath,
   findHostileInput,
   redactUrl,
+  retryDelayMs,
   sanitizeJsonValue,
 } from "./client";
 
