@@ -154,7 +154,13 @@ const listScopeSchema = z
   })
   .strict();
 
-const applicationListSchema = z.object({ ...scopeShape, applicationName: applicationNameSchema, maxresults: maxResultsSchema }).strict();
+const applicationListSchema = z
+  .object({ ...scopeShape, maxresults: maxResultsSchema })
+  .strict();
+
+const packageListSchema = z
+  .object({ ...scopeShape, applicationName: applicationNameSchema, maxresults: maxResultsSchema })
+  .strict();
 
 const operationsListSchema = z.object({ apiVersion: apiVersionSchema }).strict();
 
@@ -548,7 +554,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${ACCT}/applications`,
       operationId: "Application_List",
-      inputSchema: z.object({ ...scopeShape, maxresults: maxResultsSchema }).strict(),
+      inputSchema: applicationListSchema,
       execute: async (parsed): Promise<ListApplicationsResult> =>
         client.applicationList({
           subscriptionId: parsed.subscriptionId,
@@ -630,7 +636,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${APP}/versions`,
       operationId: "ApplicationPackage_List",
-      inputSchema: applicationListSchema,
+      inputSchema: packageListSchema,
       execute: async (parsed): Promise<ListApplicationPackagesResult> =>
         client.applicationPackageList({
           subscriptionId: parsed.subscriptionId,

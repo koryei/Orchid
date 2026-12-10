@@ -15,6 +15,9 @@ export interface EndpointSpec {
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** Resolves a bearer token, performing an OAuth refresh when necessary. */
+export type TokenProvider = () => Promise<string>;
+
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
@@ -619,6 +622,10 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** OAuth token provider; concurrent callers share one in-flight refresh. */
+  getAccessToken?: TokenProvider;
+  /** Lifetime in milliseconds of a token returned by `getAccessToken` (default 60000). */
+  tokenTtlMs?: number;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -627,6 +634,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a server supplied retry delay in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -707,12 +716,14 @@ export interface ListParams {
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryAfterMs: number | null;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfterMs: number | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -779,7 +790,8 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE = [429, 502, 503, 504];
+const RETRYABLE: readonly number[] = [429, 502, 503, 504];
+const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
 
 /** Fields the dispatcher understands on top of the path parameters. */
 interface RequestParams {
@@ -790,6 +802,23 @@ interface RequestParams {
   ifMatch?: string;
   ifNoneMatch?: string;
   body?: unknown;
+}
+
+/** Parse a `Retry-After` header that may be delta-seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null || value.trim().length === 0) {
+    return null;
+  }
+  const trimmed = value.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - Date.now());
 }
 
 function sanitizeHeaderValue(value: string): string {
@@ -832,6 +861,69 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /**
+ * Single-flight OAuth token cache.
+ *
+ * Concurrent callers that find the cache cold all await the same refresh
+ * promise, so exactly one token request is ever in flight per client.
+ */
+export class TokenManager {
+  private readonly provider: TokenProvider | undefined;
+  private readonly staticToken: string | undefined;
+  private readonly ttlMs: number;
+  private token: string | null = null;
+  private expiresAt = 0;
+  private pending: Promise<string> | null = null;
+  private refreshes = 0;
+
+  constructor(staticToken?: string, provider?: TokenProvider, ttlMs = 60_000) {
+    this.staticToken = staticToken;
+    this.provider = provider;
+    this.ttlMs = ttlMs;
+  }
+
+  /** Number of completed provider invocations (observable for tests). */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  /** Drop the cached token so the next call re-runs the provider. */
+  invalidate(): void {
+    this.token = null;
+    this.expiresAt = 0;
+  }
+
+  /** Return a valid token, refreshing at most once across concurrent callers. */
+  async get(): Promise<string | undefined> {
+    if (this.provider === undefined) {
+      return this.staticToken;
+    }
+    if (this.token !== null && Date.now() < this.expiresAt) {
+      return this.token;
+    }
+    if (this.pending === null) {
+      this.pending = this.refresh();
+    }
+    try {
+      return await this.pending;
+    } finally {
+      this.pending = null;
+    }
+  }
+
+  private async refresh(): Promise<string> {
+    const provider = this.provider;
+    if (provider === undefined) {
+      throw new Error("No token provider configured");
+    }
+    const token = await provider();
+    this.refreshes += 1;
+    this.token = token;
+    this.expiresAt = Date.now() + this.ttlMs;
+    return token;
+  }
+}
+
+/**
  * Typed client for the Azure Batch Management API.
  *
  * @example
@@ -840,23 +932,25 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
+  readonly tokens: TokenManager;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokens = new TokenManager(options.accessToken, options.getAccessToken, options.tokenTtlMs);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -1154,13 +1248,17 @@ export class OrchidClient {
       "If-None-Match": params.ifNoneMatch,
     };
     const body = params.body;
-    let lastError: unknown = null;
+    const callerSignal = options.signal;
+    if (callerSignal?.aborted) {
+      throw new Error("The operation was aborted");
+    }
 
+    let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
@@ -1169,8 +1267,9 @@ export class OrchidClient {
           }
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.tokens.get();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1184,24 +1283,36 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await this.retryDelay(retryAfterMs, attempt, callerSignal);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        if (response.status === 401) {
+          this.tokens.invalidate();
+        }
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${path}`,
+          response.status,
+          parsed,
+          retryAfterMs
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
+        if (callerSignal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await this.retryDelay(null, attempt, callerSignal);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -1211,12 +1322,33 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  /** Exponential backoff honouring a server supplied `Retry-After`, abort-aware. */
+  private async retryDelay(
+    retryAfterMs: number | null,
+    attempt: number,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const backoff = this.baseDelayMs * 2 ** attempt;
+    const jitter = Math.floor(Math.random() * Math.max(1, this.baseDelayMs));
+    const delay =
+      retryAfterMs !== null && retryAfterMs > 0
+        ? Math.min(retryAfterMs, this.maxRetryDelayMs)
+        : Math.min(backoff + jitter, this.maxRetryDelayMs);
+    if (signal === undefined) {
+      await sleep(delay);
+      return;
     }
-    return this.baseDelayMs * (attempt + 1);
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = (): void => {
+        clearTimeout(timer);
+        reject(new Error("The operation was aborted"));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, delay);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
   }
 }
 
