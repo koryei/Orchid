@@ -1,0 +1,48 @@
+Microsoft NetApp Azure Resource Provider SDK (2019-06-01)
+
+Source of truth: specs/valid/apisguru-apis-azure.com-netapp-2019-06-01-swagger.json
+Server: https://management.azure.com
+
+24 operations exposed by SDK_ENDPOINTS and MCP_TOOLS:
+
+Operations
+  GET    /providers/Microsoft.NetApp/operations
+
+Locations
+  POST   /subscriptions/{subscriptionId}/providers/Microsoft.NetApp/locations/{location}/checkFilePathAvailability
+  POST   /subscriptions/{subscriptionId}/providers/Microsoft.NetApp/locations/{location}/checkNameAvailability
+
+NetApp Accounts
+  GET    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts
+  GET    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts/{accountName}
+  PUT    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts/{accountName}
+  PATCH  /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts/{accountName}
+  DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts/{accountName}
+
+Capacity Pools
+  GET    .../netAppAccounts/{accountName}/capacityPools
+  GET    .../netAppAccounts/{accountName}/capacityPools/{poolName}
+  PUT    .../netAppAccounts/{accountName}/capacityPools/{poolName}
+  PATCH  .../netAppAccounts/{accountName}/capacityPools/{poolName}
+  DELETE .../netAppAccounts/{accountName}/capacityPools/{poolName}
+
+Volumes
+  GET    .../capacityPools/{poolName}/volumes
+  GET    .../capacityPools/{poolName}/volumes/{volumeName}
+  PUT    .../capacityPools/{poolName}/volumes/{volumeName}
+  PATCH  .../capacityPools/{poolName}/volumes/{volumeName}
+  DELETE .../capacityPools/{poolName}/volumes/{volumeName}
+
+Mount Targets
+  GET    .../volumes/{volumeName}/mountTargets
+
+Snapshots
+  GET    .../volumes/{volumeName}/snapshots
+  GET    .../volumes/{volumeName}/snapshots/{snapshotName}
+  PUT    .../volumes/{volumeName}/snapshots/{snapshotName}
+  PATCH  .../volumes/{volumeName}/snapshots/{snapshotName}
+  DELETE .../volumes/{volumeName}/snapshots/{snapshotName}
+
+Every operation is implemented twice: as a typed NetAppClient method in src/client.ts
+(listed in SDK_ENDPOINTS) and as an MCP tool with a strict Zod input schema and an
+executable handler in src/mcp.ts (listed in MCP_TOOLS).

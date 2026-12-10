@@ -1,0 +1,8 @@
+  test("rejects unsupported protocols and missing path parameters", async () => {
+    const client = new NetAppClient({ baseUrl: "ftp://example.test" });
+    expect(() => client.buildUrl("/providers/Microsoft.NetApp/operations")).toThrow("Unsupported protocol");
+    const ok = new NetAppClient();
+    await expect(
+      ok.getAccount({ subscriptionId: "", resourceGroupName: "rg-1", accountName: "acct-1" })
+    ).rejects.toThrow("Missing path parameter: subscriptionId");
+  });
