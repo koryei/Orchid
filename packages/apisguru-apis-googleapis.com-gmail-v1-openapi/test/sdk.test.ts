@@ -117,7 +117,7 @@ describe("OrchidClient transport", () => {
   it("rejects header values containing CRLF", async () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Evil": "value\r\nInjected: 1" } });
-    await expect(client.usersGetProfile("me")).rejects.toThrow(/CRLF/);
+    await expect(client.usersGetProfile("me")).rejects.toThrow(/control character/);
   });
 
   it("pins every request to the configured origin and validates the protocol", () => {
@@ -129,8 +129,7 @@ describe("OrchidClient transport", () => {
     const protocolRelative = client.buildUrl("//evil.example.com/steal");
     expect(protocolRelative.origin).toBe("https://gmail.googleapis.com");
 
-    const insecure = new OrchidClient({ baseUrl: "ftp://gmail.googleapis.com" });
-    expect(() => insecure.buildUrl("/gmail/v1/users/me/profile")).toThrow(/Unsupported protocol/);
+    expect(() => new OrchidClient({ baseUrl: "ftp://gmail.googleapis.com" })).toThrow(/Unsupported protocol/);
   });
 });
 

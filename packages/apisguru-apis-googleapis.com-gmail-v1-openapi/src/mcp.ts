@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { ApiError, OrchidClient, SecurityError, assertSafePayload, type ClientOptions } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,52 +36,72 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-gmail-v1-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const paramSchemas: Record<string, z.ZodTypeAny> = {
-  userId: z
+const UNSAFE_SEGMENT = /[\\/\u0000-\u001f\u007f]|%2e|%2f|%5c|:\/\//i;
+const TOOL_NAME = /^[a-z][a-z0-9_]*$/i;
+const MAX_QUERY_STRING = 4_096;
+const MAX_QUERY_ARRAY_ITEMS = 100;
+
+function pathParam(description: string): z.ZodType<string> {
+  return z
     .string()
     .min(1)
-    .describe("The user's email address. The special value `me` indicates the authenticated user."),
-  id: z.string().min(1).describe("Immutable resource identifier from the URL path."),
-  messageId: z.string().min(1).describe("The ID of the message containing the attachment."),
-  cseEmailAddress: z.string().min(1).describe("Primary email address of the CSE identity configuration."),
-  emailAddress: z.string().min(1).describe("Email address of the CSE identity to update."),
-  keyPairId: z.string().min(1).describe("Identifier of the client-side encryption key pair."),
-  delegateEmail: z.string().min(1).describe("Email address of the delegate."),
-  forwardingEmail: z.string().min(1).describe("Forwarding address email."),
-  sendAsEmail: z.string().min(1).describe("The send-as alias email address."),
+    .max(320)
+    .refine((value) => !UNSAFE_SEGMENT.test(value), { message: "Path parameter contains unsafe characters" })
+    .describe(description);
+}
+
+function boundedQueryString(description: string): z.ZodString {
+  return z.string().max(MAX_QUERY_STRING).describe(description);
+}
+
+function boundedQueryList(description: string): z.ZodArray<z.ZodString> {
+  return z.array(z.string().min(1).max(256)).max(MAX_QUERY_ARRAY_ITEMS).describe(description);
+}
+
+const paramSchemas: Record<string, z.ZodTypeAny> = {
+  userId: pathParam("The user's email address. The special value `me` indicates the authenticated user."),
+  id: pathParam("Immutable resource identifier from the URL path."),
+  messageId: pathParam("The ID of the message containing the attachment."),
+  cseEmailAddress: pathParam("Primary email address of the CSE identity configuration."),
+  emailAddress: pathParam("Email address of the CSE identity to update."),
+  keyPairId: pathParam("Identifier of the client-side encryption key pair."),
+  delegateEmail: pathParam("Email address of the delegate."),
+  forwardingEmail: pathParam("Forwarding address email."),
+  sendAsEmail: pathParam("The send-as alias email address."),
 };
 
 const fieldSchemas: Record<string, z.ZodTypeAny> = {
   includeSpamTrash: z.boolean().describe("Include items from SPAM and TRASH in the results."),
-  maxResults: z.number().int().min(0).describe("Maximum number of items to return (default 100, max 500)."),
-  pageToken: z.string().min(1).describe("Page token to retrieve a specific page of results."),
-  q: z.string().describe("Gmail search query, same format as the Gmail search box."),
+  maxResults: z.number().int().min(0).max(500).describe("Maximum number of items to return (default 100, max 500)."),
+  pageToken: boundedQueryString("Page token to retrieve a specific page of results."),
+  q: z.string().max(2_048).describe("Gmail search query, same format as the Gmail search box."),
   format: z.enum(["minimal", "full", "raw", "metadata"]).describe("Format to return the resource in."),
-  metadataHeaders: z.array(z.string().min(1)).describe("Headers to include when format is metadata."),
-  labelIds: z.array(z.string().min(1)).describe("Only return items matching all of these label IDs."),
+  metadataHeaders: boundedQueryList("Headers to include when format is metadata."),
+  labelIds: boundedQueryList("Only return items matching all of these label IDs."),
   historyTypes: z
     .array(z.enum(["messageAdded", "messageDeleted", "labelAdded", "labelRemoved"]))
+    .max(MAX_QUERY_ARRAY_ITEMS)
     .describe("History types to be returned by the function."),
-  labelId: z.string().min(1).describe("Only return messages with a label matching the ID."),
-  startHistoryId: z.string().min(1).describe("Return history records after the specified startHistoryId."),
+  labelId: boundedQueryString("Only return messages with a label matching the ID."),
+  startHistoryId: boundedQueryString("Return history records after the specified startHistoryId."),
   deleted: z.boolean().describe("Mark the email as permanently deleted instead of TRASH."),
   internalDateSource: z.enum(["receivedTime", "dateHeader"]).describe("Source for Gmail's internal date of the message."),
   neverMarkSpam: z.boolean().describe("Ignore the spam classifier and never mark the email as SPAM."),
   processForCalendar: z.boolean().describe("Process calendar invites and add extracted meetings to the calendar."),
-  pageSize: z.number().int().min(0).describe("Number of entries to return per page."),
+  pageSize: z.number().int().min(0).max(500).describe("Number of entries to return per page."),
 };
 
 const baseShape: z.ZodRawShape = {
   alt: z.enum(["json", "media", "proto"]).describe("Data format for response.").optional(),
-  fields: z.string().describe("Selector specifying which fields to include in a partial response.").optional(),
+  fields: boundedQueryString("Selector specifying which fields to include in a partial response.").optional(),
   prettyPrint: z.boolean().describe("Returns response with indentations and line breaks.").optional(),
   quotaUser: z.string().max(40).describe("Arbitrary string for quota purposes.").optional(),
-  access_token: z.string().describe("OAuth access token.").optional(),
-  key: z.string().describe("API key that identifies your project.").optional(),
-  oauth_token: z.string().describe("OAuth 2.0 token for the current user.").optional(),
-  callback: z.string().describe("JSONP callback.").optional(),
-  uploadType: z.string().describe("Legacy upload protocol for media.").optional(),
-  upload_protocol: z.string().describe("Upload protocol for media.").optional(),
+  access_token: z.string().max(4_096).describe("OAuth access token.").optional(),
+  key: z.string().max(1_024).describe("API key that identifies your project.").optional(),
+  oauth_token: z.string().max(4_096).describe("OAuth 2.0 token for the current user.").optional(),
+  callback: z.string().max(256).describe("JSONP callback.").optional(),
+  uploadType: z.string().max(128).describe("Legacy upload protocol for media.").optional(),
+  upload_protocol: z.string().max(128).describe("Upload protocol for media.").optional(),
   xgafv: z.enum(["1", "2"]).describe("V1 error format.").optional(),
 };
 
@@ -226,7 +246,10 @@ function resolvePath(template: string, params: readonly string[], input: Record<
   for (const param of params) {
     const value = input[param];
     if (typeof value !== "string" || value.length === 0) {
-      throw new Error(`Missing required path parameter: ${param}`);
+      throw new SecurityError(`Missing required path parameter: ${param}`);
+    }
+    if (UNSAFE_SEGMENT.test(value)) {
+      throw new SecurityError("Path parameter contains unsafe characters");
     }
     path = path.replace(`{${param}}`, encodeURIComponent(value));
   }
@@ -280,16 +303,25 @@ function buildSchema(routeDef: Route): z.ZodObject<z.ZodRawShape> {
   return z.object(shape).strict();
 }
 
+/** Strip credentials from any text before it can reach a caller or a log. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/((?:access_token|oauth_token|id_token|refresh_token|key|api_key|authorization)=)[^&\s"']+/gi, "$1[REDACTED]")
+    .replace(/(ya29\.[A-Za-z0-9._-]+)/g, "[REDACTED]");
+}
+
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "OK" }] };
   }
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -307,6 +339,11 @@ function makeTool(client: OrchidClient, routeDef: Route): McpTool {
     operationId: routeDef.operationId,
     inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      try {
+        assertSafePayload(input);
+      } catch (error) {
+        return errorResult(error);
+      }
       const parsed = inputSchema.safeParse(input);
       if (!parsed.success) {
         return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -335,9 +372,12 @@ export function createMcpServer(client: OrchidClient): McpServer {
     listTools: () =>
       tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
+      if (typeof name !== "string" || !TOOL_NAME.test(name)) {
+        return { content: [{ type: "text", text: "Invalid tool name" }], isError: true };
+      }
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

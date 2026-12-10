@@ -39,6 +39,11 @@ export interface ClientOptions {
   baseUrl?: string;
   /** OAuth 2.0 access token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /**
+   * Single-flight OAuth token source. Concurrent requests share one refresh
+   * promise, so a rotating token is fetched exactly once per expiry window.
+   */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 30000). */
@@ -61,6 +66,14 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when input violates a transport security invariant. */
+export class SecurityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SecurityError";
   }
 }
 
@@ -503,6 +516,11 @@ export interface ImportQuery extends InsertQuery {
 const DEFAULT_BASE_URL = "https://gmail.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const U = "/gmail/v1/users/";
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const MAX_DEPTH = 32;
+const MAX_NODES = 20_000;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -510,13 +528,24 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Percent-encode a path segment, rejecting traversal and control characters. */
 function enc(value: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new SecurityError("Path parameter must be a non-empty string");
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new SecurityError("Path parameter contains control characters");
+  }
+  if (/[\\/]/.test(value) || /(?:^|\.)\.(?:$|[\\/])/.test(value) || /%2e|%2f|%5c/i.test(value)) {
+    throw new SecurityError("Path parameter contains a traversal sequence");
+  }
   return encodeURIComponent(value);
 }
 
+/** Reject CRLF and other control characters in a header value. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  if (CONTROL_CHARS.test(value)) {
+    throw new SecurityError("Invalid control character in header value");
   }
   return value;
 }
@@ -529,7 +558,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, "unparseable body");
     }
     return text;
   }
@@ -540,15 +569,43 @@ function appendQuery(url: URL, query: object | undefined): void {
     return;
   }
   for (const [key, value] of Object.entries(query as Record<string, QueryValue>)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      continue;
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
-        url.searchParams.append(key, String(item));
+        url.searchParams.append(key, sanitizeHeaderValue(String(item)));
       }
     } else {
-      url.searchParams.set(key, String(value));
+      url.searchParams.set(key, sanitizeHeaderValue(String(value)));
+    }
+  }
+}
+
+/** Reject prototype-polluting keys and pathological nesting/size in a JSON value. */
+export function assertSafePayload(value: unknown, depth = 0, budget = { nodes: 0 }): void {
+  if (depth > MAX_DEPTH) {
+    throw new SecurityError("Payload nesting exceeds the maximum depth");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new SecurityError("Payload exceeds the maximum node count");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1, budget);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new SecurityError(`Payload contains a forbidden key: ${key}`);
+      }
+      assertSafePayload((value as Record<string, unknown>)[key], depth + 1, budget);
     }
   }
 }
@@ -738,15 +795,23 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = options.baseUrl ?? DEFAULT_BASE_URL;
+    const parsed = new URL(base);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new SecurityError(`Unsupported protocol: ${parsed.protocol}`);
+    }
+    this.baseUrl = base;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -757,21 +822,37 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: object): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = new URL(base).origin;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== origin || url.hostname !== new URL(base).hostname) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     appendQuery(url, query);
     return url;
   }
 
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.accessToken;
+    }
+    if (this.tokenPromise === null) {
+      this.tokenPromise = this.tokenProvider().finally(() => {
+        this.tokenPromise = null;
+      });
+    }
+    return this.tokenPromise;
+  }
+
   /** Generic transport used by every typed endpoint method. */
   async call<T>(method: string, path: string, opts: CallOptions = {}): Promise<T> {
     const url = this.buildUrl(path, opts.query);
+    if (opts.body !== undefined) {
+      assertSafePayload(opts.body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -782,15 +863,19 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.resolveToken();
+        if (token) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         let body: string | undefined;
         if (opts.body !== undefined) {
           body = JSON.stringify(opts.body);
+          if (body.length > MAX_BODY_BYTES) {
+            throw new SecurityError("Request body exceeds the maximum size");
+          }
           headers.set("Content-Type", opts.contentType ?? "application/json");
         }
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
@@ -805,7 +890,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
