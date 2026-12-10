@@ -3,6 +3,9 @@
  * (`apisguru-apis-fec.gov-1.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Operations are table-driven: one compact `OPS` table feeds both the
+ * `SDK_ENDPOINTS` manifest and the typed methods installed on the prototype,
+ * which keeps the minified gzipped bundle small.
  *
  * Hardened against SSRF origin override, path traversal in path parameters,
  * prototype pollution via query bags, CRLF/header injection, and auth token
@@ -26,145 +29,117 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/audit-case/", operationId: "get_audit-case_" },
-  { method: "GET", path: "/audit-category/", operationId: "get_audit-category_" },
-  { method: "GET", path: "/audit-primary-category/", operationId: "get_audit-primary-category_" },
-  { method: "GET", path: "/calendar-dates/", operationId: "get_calendar-dates_" },
-  { method: "GET", path: "/calendar-dates/export/", operationId: "get_calendar-dates_export_" },
-  { method: "GET", path: "/candidate/{candidate_id}/", operationId: "get_candidate_candidate_id_" },
-  { method: "GET", path: "/candidate/{candidate_id}/committees/", operationId: "get_candidate_candidate_id_committees_" },
-  {
-    method: "GET",
-    path: "/candidate/{candidate_id}/committees/history/",
-    operationId: "get_candidate_candidate_id_committees_history_",
-  },
-  {
-    method: "GET",
-    path: "/candidate/{candidate_id}/committees/history/{cycle}/",
-    operationId: "get_candidate_candidate_id_committees_history_cycle_",
-  },
-  { method: "GET", path: "/candidate/{candidate_id}/filings/", operationId: "get_candidate_candidate_id_filings_" },
-  { method: "GET", path: "/candidate/{candidate_id}/history/", operationId: "get_candidate_candidate_id_history_" },
-  {
-    method: "GET",
-    path: "/candidate/{candidate_id}/history/{cycle}/",
-    operationId: "get_candidate_candidate_id_history_cycle_",
-  },
-  { method: "GET", path: "/candidate/{candidate_id}/totals/", operationId: "get_candidate_candidate_id_totals_" },
-  { method: "GET", path: "/candidates/", operationId: "get_candidates_" },
-  { method: "GET", path: "/candidates/search/", operationId: "get_candidates_search_" },
-  { method: "GET", path: "/candidates/totals/", operationId: "get_candidates_totals_" },
-  { method: "GET", path: "/candidates/totals/aggregates/", operationId: "get_candidates_totals_aggregates_" },
-  { method: "GET", path: "/candidates/totals/by_office/", operationId: "get_candidates_totals_by_office_" },
-  { method: "GET", path: "/candidates/totals/by_office/by_party/", operationId: "get_candidates_totals_by_office_by_party_" },
-  { method: "GET", path: "/committee/{committee_id}/", operationId: "get_committee_committee_id_" },
-  { method: "GET", path: "/committee/{committee_id}/candidates/", operationId: "get_committee_committee_id_candidates_" },
-  {
-    method: "GET",
-    path: "/committee/{committee_id}/candidates/history/",
-    operationId: "get_committee_committee_id_candidates_history_",
-  },
-  {
-    method: "GET",
-    path: "/committee/{committee_id}/candidates/history/{cycle}/",
-    operationId: "get_committee_committee_id_candidates_history_cycle_",
-  },
-  { method: "GET", path: "/committee/{committee_id}/filings/", operationId: "get_committee_committee_id_filings_" },
-  { method: "GET", path: "/committee/{committee_id}/history/", operationId: "get_committee_committee_id_history_" },
-  {
-    method: "GET",
-    path: "/committee/{committee_id}/history/{cycle}/",
-    operationId: "get_committee_committee_id_history_cycle_",
-  },
-  { method: "GET", path: "/committee/{committee_id}/reports/", operationId: "get_committee_committee_id_reports_" },
-  { method: "GET", path: "/committee/{committee_id}/totals/", operationId: "get_committee_committee_id_totals_" },
-  { method: "GET", path: "/committees/", operationId: "get_committees_" },
-  { method: "GET", path: "/communication_costs/", operationId: "get_communication_costs_" },
-  { method: "GET", path: "/communication_costs/aggregates/", operationId: "get_communication_costs_aggregates_" },
-  { method: "GET", path: "/communication_costs/by_candidate/", operationId: "get_communication_costs_by_candidate_" },
-  {
-    method: "GET",
-    path: "/communication_costs/totals/by_candidate/",
-    operationId: "get_communication_costs_totals_by_candidate_",
-  },
-  { method: "GET", path: "/efile/filings/", operationId: "get_efile_filings_" },
-  { method: "GET", path: "/efile/reports/house-senate/", operationId: "get_efile_reports_house-senate_" },
-  { method: "GET", path: "/efile/reports/pac-party/", operationId: "get_efile_reports_pac-party_" },
-  { method: "GET", path: "/efile/reports/presidential/", operationId: "get_efile_reports_presidential_" },
-  { method: "GET", path: "/election-dates/", operationId: "get_election-dates_" },
-  { method: "GET", path: "/electioneering/", operationId: "get_electioneering_" },
-  { method: "GET", path: "/electioneering/aggregates/", operationId: "get_electioneering_aggregates_" },
-  { method: "GET", path: "/electioneering/by_candidate/", operationId: "get_electioneering_by_candidate_" },
-  { method: "GET", path: "/electioneering/totals/by_candidate/", operationId: "get_electioneering_totals_by_candidate_" },
-  { method: "GET", path: "/elections/", operationId: "get_elections_" },
-  { method: "GET", path: "/elections/search/", operationId: "get_elections_search_" },
-  { method: "GET", path: "/elections/summary/", operationId: "get_elections_summary_" },
-  { method: "GET", path: "/filings/", operationId: "get_filings_" },
-  { method: "GET", path: "/legal/search/", operationId: "get_legal_search_" },
-  { method: "GET", path: "/names/audit_candidates/", operationId: "get_names_audit_candidates_" },
-  { method: "GET", path: "/names/audit_committees/", operationId: "get_names_audit_committees_" },
-  { method: "GET", path: "/names/candidates/", operationId: "get_names_candidates_" },
-  { method: "GET", path: "/names/committees/", operationId: "get_names_committees_" },
-  { method: "GET", path: "/operations-log/", operationId: "get_operations-log_" },
-  { method: "GET", path: "/presidential/contributions/by_candidate/", operationId: "get_presidential_contributions_by_candidate_" },
-  { method: "GET", path: "/presidential/contributions/by_size/", operationId: "get_presidential_contributions_by_size_" },
-  { method: "GET", path: "/presidential/contributions/by_state/", operationId: "get_presidential_contributions_by_state_" },
-  { method: "GET", path: "/presidential/coverage_end_date/", operationId: "get_presidential_coverage_end_date_" },
-  { method: "GET", path: "/presidential/financial_summary/", operationId: "get_presidential_financial_summary_" },
-  { method: "GET", path: "/rad-analyst/", operationId: "get_rad-analyst_" },
-  { method: "GET", path: "/reporting-dates/", operationId: "get_reporting-dates_" },
-  { method: "GET", path: "/reports/{entity_type}/", operationId: "get_reports_entity_type_" },
-  { method: "GET", path: "/schedules/schedule_a/", operationId: "get_schedules_schedule_a_" },
-  { method: "GET", path: "/schedules/schedule_a/by_employer/", operationId: "get_schedules_schedule_a_by_employer_" },
-  { method: "GET", path: "/schedules/schedule_a/by_occupation/", operationId: "get_schedules_schedule_a_by_occupation_" },
-  { method: "GET", path: "/schedules/schedule_a/by_size/", operationId: "get_schedules_schedule_a_by_size_" },
-  {
-    method: "GET",
-    path: "/schedules/schedule_a/by_size/by_candidate/",
-    operationId: "get_schedules_schedule_a_by_size_by_candidate_",
-  },
-  { method: "GET", path: "/schedules/schedule_a/by_state/", operationId: "get_schedules_schedule_a_by_state_" },
-  {
-    method: "GET",
-    path: "/schedules/schedule_a/by_state/by_candidate/",
-    operationId: "get_schedules_schedule_a_by_state_by_candidate_",
-  },
-  {
-    method: "GET",
-    path: "/schedules/schedule_a/by_state/by_candidate/totals/",
-    operationId: "get_schedules_schedule_a_by_state_by_candidate_totals_",
-  },
-  { method: "GET", path: "/schedules/schedule_a/by_state/totals/", operationId: "get_schedules_schedule_a_by_state_totals_" },
-  { method: "GET", path: "/schedules/schedule_a/by_zip/", operationId: "get_schedules_schedule_a_by_zip_" },
-  { method: "GET", path: "/schedules/schedule_a/efile/", operationId: "get_schedules_schedule_a_efile_" },
-  { method: "GET", path: "/schedules/schedule_a/{sub_id}/", operationId: "get_schedules_schedule_a_sub_id_" },
-  { method: "GET", path: "/schedules/schedule_b/", operationId: "get_schedules_schedule_b_" },
-  { method: "GET", path: "/schedules/schedule_b/by_purpose/", operationId: "get_schedules_schedule_b_by_purpose_" },
-  { method: "GET", path: "/schedules/schedule_b/by_recipient/", operationId: "get_schedules_schedule_b_by_recipient_" },
-  { method: "GET", path: "/schedules/schedule_b/by_recipient_id/", operationId: "get_schedules_schedule_b_by_recipient_id_" },
-  { method: "GET", path: "/schedules/schedule_b/efile/", operationId: "get_schedules_schedule_b_efile_" },
-  { method: "GET", path: "/schedules/schedule_b/{sub_id}/", operationId: "get_schedules_schedule_b_sub_id_" },
-  { method: "GET", path: "/schedules/schedule_c/", operationId: "get_schedules_schedule_c_" },
-  { method: "GET", path: "/schedules/schedule_c/{sub_id}/", operationId: "get_schedules_schedule_c_sub_id_" },
-  { method: "GET", path: "/schedules/schedule_d/", operationId: "get_schedules_schedule_d_" },
-  { method: "GET", path: "/schedules/schedule_d/{sub_id}/", operationId: "get_schedules_schedule_d_sub_id_" },
-  { method: "GET", path: "/schedules/schedule_e/", operationId: "get_schedules_schedule_e_" },
-  { method: "GET", path: "/schedules/schedule_e/by_candidate/", operationId: "get_schedules_schedule_e_by_candidate_" },
-  { method: "GET", path: "/schedules/schedule_e/efile/", operationId: "get_schedules_schedule_e_efile_" },
-  {
-    method: "GET",
-    path: "/schedules/schedule_e/totals/by_candidate/",
-    operationId: "get_schedules_schedule_e_totals_by_candidate_",
-  },
-  { method: "GET", path: "/schedules/schedule_f/", operationId: "get_schedules_schedule_f_" },
-  { method: "GET", path: "/schedules/schedule_f/{sub_id}/", operationId: "get_schedules_schedule_f_sub_id_" },
-  { method: "GET", path: "/state-election-office/", operationId: "get_state-election-office_" },
-  { method: "GET", path: "/totals/by_entity/", operationId: "get_totals_by_entity_" },
-  { method: "GET", path: "/totals/inaugural_committees/by_contributor/", operationId: "get_totals_inaugural_committees_by_contributor_" },
-  { method: "GET", path: "/totals/{entity_type}/", operationId: "get_totals_entity_type_" },
+/** Query-string bag accepted by every SDK method. */
+export type QueryBag = Record<string, QueryValue>;
+
+/** Path-parameter bag rendered into templated endpoint paths. */
+export type PathBag = Record<string, string | number>;
+
+/** Compact operation descriptor: exported method name plus OpenAPI path. */
+type Op = readonly [name: string, path: string];
+
+/** Every operation of the OpenAPI document, in document order. */
+const OPS: readonly Op[] = [
+  ["getAuditCase", "/audit-case/"],
+  ["getAuditCategory", "/audit-category/"],
+  ["getAuditPrimaryCategory", "/audit-primary-category/"],
+  ["getCalendarDates", "/calendar-dates/"],
+  ["getCalendarDatesExport", "/calendar-dates/export/"],
+  ["getCandidate", "/candidate/{candidate_id}/"],
+  ["getCandidateCommittees", "/candidate/{candidate_id}/committees/"],
+  ["getCandidateCommitteeHistory", "/candidate/{candidate_id}/committees/history/"],
+  ["getCandidateCommitteeHistoryByCycle", "/candidate/{candidate_id}/committees/history/{cycle}/"],
+  ["getCandidateFilings", "/candidate/{candidate_id}/filings/"],
+  ["getCandidateHistory", "/candidate/{candidate_id}/history/"],
+  ["getCandidateHistoryByCycle", "/candidate/{candidate_id}/history/{cycle}/"],
+  ["getCandidateTotals", "/candidate/{candidate_id}/totals/"],
+  ["getCandidates", "/candidates/"],
+  ["getCandidatesSearch", "/candidates/search/"],
+  ["getCandidatesTotals", "/candidates/totals/"],
+  ["getCandidatesTotalsAggregates", "/candidates/totals/aggregates/"],
+  ["getCandidatesTotalsByOffice", "/candidates/totals/by_office/"],
+  ["getCandidatesTotalsByOfficeByParty", "/candidates/totals/by_office/by_party/"],
+  ["getCommittee", "/committee/{committee_id}/"],
+  ["getCommitteeCandidates", "/committee/{committee_id}/candidates/"],
+  ["getCommitteeCandidatesHistory", "/committee/{committee_id}/candidates/history/"],
+  ["getCommitteeCandidatesHistoryByCycle", "/committee/{committee_id}/candidates/history/{cycle}/"],
+  ["getCommitteeFilings", "/committee/{committee_id}/filings/"],
+  ["getCommitteeHistory", "/committee/{committee_id}/history/"],
+  ["getCommitteeHistoryByCycle", "/committee/{committee_id}/history/{cycle}/"],
+  ["getCommitteeReports", "/committee/{committee_id}/reports/"],
+  ["getCommitteeTotals", "/committee/{committee_id}/totals/"],
+  ["getCommittees", "/committees/"],
+  ["getCommunicationCosts", "/communication_costs/"],
+  ["getCommunicationCostsAggregates", "/communication_costs/aggregates/"],
+  ["getCommunicationCostsByCandidate", "/communication_costs/by_candidate/"],
+  ["getCommunicationCostsTotalsByCandidate", "/communication_costs/totals/by_candidate/"],
+  ["getEfileFilings", "/efile/filings/"],
+  ["getEfileReportsHouseSenate", "/efile/reports/house-senate/"],
+  ["getEfileReportsPacParty", "/efile/reports/pac-party/"],
+  ["getEfileReportsPresidential", "/efile/reports/presidential/"],
+  ["getElectionDates", "/election-dates/"],
+  ["getElectioneering", "/electioneering/"],
+  ["getElectioneeringAggregates", "/electioneering/aggregates/"],
+  ["getElectioneeringByCandidate", "/electioneering/by_candidate/"],
+  ["getElectioneeringTotalsByCandidate", "/electioneering/totals/by_candidate/"],
+  ["getElections", "/elections/"],
+  ["getElectionsSearch", "/elections/search/"],
+  ["getElectionsSummary", "/elections/summary/"],
+  ["getFilings", "/filings/"],
+  ["getLegalSearch", "/legal/search/"],
+  ["getNamesAuditCandidates", "/names/audit_candidates/"],
+  ["getNamesAuditCommittees", "/names/audit_committees/"],
+  ["getNamesCandidates", "/names/candidates/"],
+  ["getNamesCommittees", "/names/committees/"],
+  ["getOperationsLog", "/operations-log/"],
+  ["getPresidentialContributionsByCandidate", "/presidential/contributions/by_candidate/"],
+  ["getPresidentialContributionsBySize", "/presidential/contributions/by_size/"],
+  ["getPresidentialContributionsByState", "/presidential/contributions/by_state/"],
+  ["getPresidentialCoverageEndDate", "/presidential/coverage_end_date/"],
+  ["getPresidentialFinancialSummary", "/presidential/financial_summary/"],
+  ["getRadAnalyst", "/rad-analyst/"],
+  ["getReportingDates", "/reporting-dates/"],
+  ["getReports", "/reports/{entity_type}/"],
+  ["getScheduleA", "/schedules/schedule_a/"],
+  ["getScheduleAByEmployer", "/schedules/schedule_a/by_employer/"],
+  ["getScheduleAByOccupation", "/schedules/schedule_a/by_occupation/"],
+  ["getScheduleABySize", "/schedules/schedule_a/by_size/"],
+  ["getScheduleABySizeByCandidate", "/schedules/schedule_a/by_size/by_candidate/"],
+  ["getScheduleAByState", "/schedules/schedule_a/by_state/"],
+  ["getScheduleAByStateByCandidate", "/schedules/schedule_a/by_state/by_candidate/"],
+  ["getScheduleAByStateByCandidateTotals", "/schedules/schedule_a/by_state/by_candidate/totals/"],
+  ["getScheduleAByStateTotals", "/schedules/schedule_a/by_state/totals/"],
+  ["getScheduleAByZip", "/schedules/schedule_a/by_zip/"],
+  ["getScheduleAEfile", "/schedules/schedule_a/efile/"],
+  ["getScheduleABySubId", "/schedules/schedule_a/{sub_id}/"],
+  ["getScheduleB", "/schedules/schedule_b/"],
+  ["getScheduleBByPurpose", "/schedules/schedule_b/by_purpose/"],
+  ["getScheduleBByRecipient", "/schedules/schedule_b/by_recipient/"],
+  ["getScheduleBByRecipientId", "/schedules/schedule_b/by_recipient_id/"],
+  ["getScheduleBEfile", "/schedules/schedule_b/efile/"],
+  ["getScheduleBBySubId", "/schedules/schedule_b/{sub_id}/"],
+  ["getScheduleC", "/schedules/schedule_c/"],
+  ["getScheduleCBySubId", "/schedules/schedule_c/{sub_id}/"],
+  ["getScheduleD", "/schedules/schedule_d/"],
+  ["getScheduleDBySubId", "/schedules/schedule_d/{sub_id}/"],
+  ["getScheduleE", "/schedules/schedule_e/"],
+  ["getScheduleEByCandidate", "/schedules/schedule_e/by_candidate/"],
+  ["getScheduleEEfile", "/schedules/schedule_e/efile/"],
+  ["getScheduleETotalsByCandidate", "/schedules/schedule_e/totals/by_candidate/"],
+  ["getScheduleF", "/schedules/schedule_f/"],
+  ["getScheduleFBySubId", "/schedules/schedule_f/{sub_id}/"],
+  ["getStateElectionOffice", "/state-election-office/"],
+  ["getTotalsByEntity", "/totals/by_entity/"],
+  ["getTotalsInauguralCommitteesByContributor", "/totals/inaugural_committees/by_contributor/"],
+  ["getTotals", "/totals/{entity_type}/"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([, path]) => ({
+  method: "GET",
+  path,
+  operationId: `get${path}`.replace(/[{}]/g, "").replace(/\//g, "_"),
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -251,6 +226,9 @@ function bodyMessage(body: unknown): string {
   return "";
 }
 
+/** Signature of one generated SDK method. */
+type Operation = (this: OrchidClient, ...args: unknown[]) => Promise<Page>;
+
 /**
  * Typed client for the OpenFEC API.
  *
@@ -267,6 +245,25 @@ export class OrchidClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private readonly tokenProvider: TokenProvider | null;
+
+  static {
+    const proto = OrchidClient.prototype as unknown as Record<string, Operation>;
+    for (const [name, path] of OPS) {
+      const names = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
+      proto[name] = function (this: OrchidClient, ...args: unknown[]): Promise<Page> {
+        const query = (args[names.length] ?? {}) as QueryBag;
+        const options = (args[names.length + 1] ?? {}) as RequestOptions;
+        const params: PathBag = {};
+        names.forEach((param, index) => {
+          const value = args[index];
+          if (typeof value === "string" || typeof value === "number") {
+            params[param] = value;
+          }
+        });
+        return this.request<Page>("GET", path, this.withKey(query), params, options);
+      };
+    }
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -338,716 +335,6 @@ export class OrchidClient {
     }
     assertNoControlChars(key, "API key");
     return { ...query, api_key: key };
-  }
-
-  /** `GET /audit-case/` */
-  getAuditCase(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/audit-case/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /audit-category/` */
-  getAuditCategory(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/audit-category/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /audit-primary-category/` */
-  getAuditPrimaryCategory(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/audit-primary-category/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /calendar-dates/` */
-  getCalendarDates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/calendar-dates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /calendar-dates/export/` */
-  getCalendarDatesExport(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/calendar-dates/export/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidate/{candidate_id}/` */
-  getCandidate(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/candidate/{candidate_id}/", this.withKey(query), { candidate_id: candidateId }, options);
-  }
-
-  /** `GET /candidate/{candidate_id}/committees/` */
-  getCandidateCommittees(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/committees/",
-      this.withKey(query),
-      { candidate_id: candidateId },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/committees/history/` */
-  getCandidateCommitteeHistory(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/committees/history/",
-      this.withKey(query),
-      { candidate_id: candidateId },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/committees/history/{cycle}/` */
-  getCandidateCommitteeHistoryByCycle(
-    candidateId: string,
-    cycle: number,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/committees/history/{cycle}/",
-      this.withKey(query),
-      { candidate_id: candidateId, cycle },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/filings/` */
-  getCandidateFilings(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/filings/",
-      this.withKey(query),
-      { candidate_id: candidateId },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/history/` */
-  getCandidateHistory(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/history/",
-      this.withKey(query),
-      { candidate_id: candidateId },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/history/{cycle}/` */
-  getCandidateHistoryByCycle(
-    candidateId: string,
-    cycle: number,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/history/{cycle}/",
-      this.withKey(query),
-      { candidate_id: candidateId, cycle },
-      options
-    );
-  }
-
-  /** `GET /candidate/{candidate_id}/totals/` */
-  getCandidateTotals(
-    candidateId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/candidate/{candidate_id}/totals/",
-      this.withKey(query),
-      { candidate_id: candidateId },
-      options
-    );
-  }
-
-  /** `GET /candidates/` */
-  getCandidates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidates/search/` */
-  getCandidatesSearch(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/search/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidates/totals/` */
-  getCandidatesTotals(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/totals/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidates/totals/aggregates/` */
-  getCandidatesTotalsAggregates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/totals/aggregates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidates/totals/by_office/` */
-  getCandidatesTotalsByOffice(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/totals/by_office/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /candidates/totals/by_office/by_party/` */
-  getCandidatesTotalsByOfficeByParty(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/candidates/totals/by_office/by_party/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /committee/{committee_id}/` */
-  getCommittee(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/committee/{committee_id}/", this.withKey(query), { committee_id: committeeId }, options);
-  }
-
-  /** `GET /committee/{committee_id}/candidates/` */
-  getCommitteeCandidates(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/candidates/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/candidates/history/` */
-  getCommitteeCandidatesHistory(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/candidates/history/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/candidates/history/{cycle}/` */
-  getCommitteeCandidatesHistoryByCycle(
-    committeeId: string,
-    cycle: number,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/candidates/history/{cycle}/",
-      this.withKey(query),
-      { committee_id: committeeId, cycle },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/filings/` */
-  getCommitteeFilings(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/filings/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/history/` */
-  getCommitteeHistory(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/history/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/history/{cycle}/` */
-  getCommitteeHistoryByCycle(
-    committeeId: string,
-    cycle: number,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/history/{cycle}/",
-      this.withKey(query),
-      { committee_id: committeeId, cycle },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/reports/` */
-  getCommitteeReports(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/reports/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committee/{committee_id}/totals/` */
-  getCommitteeTotals(
-    committeeId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/committee/{committee_id}/totals/",
-      this.withKey(query),
-      { committee_id: committeeId },
-      options
-    );
-  }
-
-  /** `GET /committees/` */
-  getCommittees(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/committees/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /communication_costs/` */
-  getCommunicationCosts(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/communication_costs/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /communication_costs/aggregates/` */
-  getCommunicationCostsAggregates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/communication_costs/aggregates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /communication_costs/by_candidate/` */
-  getCommunicationCostsByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/communication_costs/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /communication_costs/totals/by_candidate/` */
-  getCommunicationCostsTotalsByCandidate(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/communication_costs/totals/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /efile/filings/` */
-  getEfileFilings(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/efile/filings/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /efile/reports/house-senate/` */
-  getEfileReportsHouseSenate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/efile/reports/house-senate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /efile/reports/pac-party/` */
-  getEfileReportsPacParty(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/efile/reports/pac-party/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /efile/reports/presidential/` */
-  getEfileReportsPresidential(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/efile/reports/presidential/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /election-dates/` */
-  getElectionDates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/election-dates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /electioneering/` */
-  getElectioneering(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/electioneering/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /electioneering/aggregates/` */
-  getElectioneeringAggregates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/electioneering/aggregates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /electioneering/by_candidate/` */
-  getElectioneeringByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/electioneering/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /electioneering/totals/by_candidate/` */
-  getElectioneeringTotalsByCandidate(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/electioneering/totals/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /elections/` */
-  getElections(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/elections/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /elections/search/` */
-  getElectionsSearch(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/elections/search/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /elections/summary/` */
-  getElectionsSummary(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/elections/summary/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /filings/` */
-  getFilings(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/filings/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /legal/search/` */
-  getLegalSearch(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/legal/search/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /names/audit_candidates/` */
-  getNamesAuditCandidates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/names/audit_candidates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /names/audit_committees/` */
-  getNamesAuditCommittees(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/names/audit_committees/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /names/candidates/` */
-  getNamesCandidates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/names/candidates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /names/committees/` */
-  getNamesCommittees(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/names/committees/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /operations-log/` */
-  getOperationsLog(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/operations-log/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /presidential/contributions/by_candidate/` */
-  getPresidentialContributionsByCandidate(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/presidential/contributions/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /presidential/contributions/by_size/` */
-  getPresidentialContributionsBySize(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/presidential/contributions/by_size/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /presidential/contributions/by_state/` */
-  getPresidentialContributionsByState(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/presidential/contributions/by_state/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /presidential/coverage_end_date/` */
-  getPresidentialCoverageEndDate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/presidential/coverage_end_date/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /presidential/financial_summary/` */
-  getPresidentialFinancialSummary(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/presidential/financial_summary/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /rad-analyst/` */
-  getRadAnalyst(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/rad-analyst/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /reporting-dates/` */
-  getReportingDates(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/reporting-dates/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /reports/{entity_type}/` */
-  getReports(
-    entityType: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/reports/{entity_type}/", this.withKey(query), { entity_type: entityType }, options);
-  }
-
-  /** `GET /schedules/schedule_a/` */
-  getScheduleA(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_employer/` */
-  getScheduleAByEmployer(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_employer/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_occupation/` */
-  getScheduleAByOccupation(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_occupation/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_size/` */
-  getScheduleABySize(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_size/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_size/by_candidate/` */
-  getScheduleABySizeByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_size/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_state/` */
-  getScheduleAByState(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_state/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_state/by_candidate/` */
-  getScheduleAByStateByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_state/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_state/by_candidate/totals/` */
-  getScheduleAByStateByCandidateTotals(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_a/by_state/by_candidate/totals/",
-      this.withKey(query),
-      {},
-      options
-    );
-  }
-
-  /** `GET /schedules/schedule_a/by_state/totals/` */
-  getScheduleAByStateTotals(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_state/totals/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/by_zip/` */
-  getScheduleAByZip(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/by_zip/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/efile/` */
-  getScheduleAEfile(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_a/efile/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_a/{sub_id}/` */
-  getScheduleABySubId(
-    subId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_a/{sub_id}/",
-      this.withKey(query),
-      { sub_id: subId },
-      options
-    );
-  }
-
-  /** `GET /schedules/schedule_b/` */
-  getScheduleB(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_b/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_b/by_purpose/` */
-  getScheduleBByPurpose(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_b/by_purpose/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_b/by_recipient/` */
-  getScheduleBByRecipient(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_b/by_recipient/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_b/by_recipient_id/` */
-  getScheduleBByRecipientId(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_b/by_recipient_id/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_b/efile/` */
-  getScheduleBEfile(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_b/efile/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_b/{sub_id}/` */
-  getScheduleBBySubId(
-    subId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_b/{sub_id}/",
-      this.withKey(query),
-      { sub_id: subId },
-      options
-    );
-  }
-
-  /** `GET /schedules/schedule_c/` */
-  getScheduleC(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_c/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_c/{sub_id}/` */
-  getScheduleCBySubId(
-    subId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_c/{sub_id}/",
-      this.withKey(query),
-      { sub_id: subId },
-      options
-    );
-  }
-
-  /** `GET /schedules/schedule_d/` */
-  getScheduleD(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_d/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_d/{sub_id}/` */
-  getScheduleDBySubId(
-    subId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_d/{sub_id}/",
-      this.withKey(query),
-      { sub_id: subId },
-      options
-    );
-  }
-
-  /** `GET /schedules/schedule_e/` */
-  getScheduleE(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_e/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_e/by_candidate/` */
-  getScheduleEByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_e/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_e/efile/` */
-  getScheduleEEfile(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_e/efile/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_e/totals/by_candidate/` */
-  getScheduleETotalsByCandidate(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_e/totals/by_candidate/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_f/` */
-  getScheduleF(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/schedules/schedule_f/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /schedules/schedule_f/{sub_id}/` */
-  getScheduleFBySubId(
-    subId: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>(
-      "GET",
-      "/schedules/schedule_f/{sub_id}/",
-      this.withKey(query),
-      { sub_id: subId },
-      options
-    );
-  }
-
-  /** `GET /state-election-office/` */
-  getStateElectionOffice(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/state-election-office/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /totals/by_entity/` */
-  getTotalsByEntity(query: Record<string, QueryValue> = {}, options: RequestOptions = {}): Promise<Page> {
-    return this.request<Page>("GET", "/totals/by_entity/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /totals/inaugural_committees/by_contributor/` */
-  getTotalsInauguralCommitteesByContributor(
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/totals/inaugural_committees/by_contributor/", this.withKey(query), {}, options);
-  }
-
-  /** `GET /totals/{entity_type}/` */
-  getTotals(
-    entityType: string,
-    query: Record<string, QueryValue> = {},
-    options: RequestOptions = {}
-  ): Promise<Page> {
-    return this.request<Page>("GET", "/totals/{entity_type}/", this.withKey(query), { entity_type: entityType }, options);
   }
 
   private async requestHeaders(): Promise<Headers> {
@@ -1133,6 +420,122 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed methods installed from {@link OPS} (100% OpenAPI parity). */
+export interface OrchidClient {
+  getAuditCase(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getAuditCategory(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getAuditPrimaryCategory(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCalendarDates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCalendarDatesExport(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidate(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidateCommittees(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidateCommitteeHistory(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidateCommitteeHistoryByCycle(
+    candidateId: string,
+    cycle: number,
+    query?: QueryBag,
+    options?: RequestOptions
+  ): Promise<Page>;
+  getCandidateFilings(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidateHistory(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidateHistoryByCycle(
+    candidateId: string,
+    cycle: number,
+    query?: QueryBag,
+    options?: RequestOptions
+  ): Promise<Page>;
+  getCandidateTotals(candidateId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidatesSearch(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidatesTotals(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidatesTotalsAggregates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidatesTotalsByOffice(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCandidatesTotalsByOfficeByParty(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommittee(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeCandidates(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeCandidatesHistory(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeCandidatesHistoryByCycle(
+    committeeId: string,
+    cycle: number,
+    query?: QueryBag,
+    options?: RequestOptions
+  ): Promise<Page>;
+  getCommitteeFilings(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeHistory(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeHistoryByCycle(
+    committeeId: string,
+    cycle: number,
+    query?: QueryBag,
+    options?: RequestOptions
+  ): Promise<Page>;
+  getCommitteeReports(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommitteeTotals(committeeId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommittees(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommunicationCosts(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommunicationCostsAggregates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommunicationCostsByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getCommunicationCostsTotalsByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getEfileFilings(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getEfileReportsHouseSenate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getEfileReportsPacParty(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getEfileReportsPresidential(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectionDates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectioneering(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectioneeringAggregates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectioneeringByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectioneeringTotalsByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElections(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectionsSearch(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getElectionsSummary(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getFilings(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getLegalSearch(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getNamesAuditCandidates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getNamesAuditCommittees(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getNamesCandidates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getNamesCommittees(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getOperationsLog(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getPresidentialContributionsByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getPresidentialContributionsBySize(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getPresidentialContributionsByState(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getPresidentialCoverageEndDate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getPresidentialFinancialSummary(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getRadAnalyst(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getReportingDates(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getReports(entityType: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleA(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByEmployer(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByOccupation(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleABySize(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleABySizeByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByState(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByStateByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByStateByCandidateTotals(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByStateTotals(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAByZip(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleAEfile(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleABySubId(subId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleB(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleBByPurpose(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleBByRecipient(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleBByRecipientId(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleBEfile(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleBBySubId(subId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleC(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleCBySubId(subId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleD(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleDBySubId(subId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleE(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleEByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleEEfile(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleETotalsByCandidate(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleF(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getScheduleFBySubId(subId: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getStateElectionOffice(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getTotalsByEntity(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getTotalsInauguralCommitteesByContributor(query?: QueryBag, options?: RequestOptions): Promise<Page>;
+  getTotals(entityType: string, query?: QueryBag, options?: RequestOptions): Promise<Page>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
