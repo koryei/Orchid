@@ -1,0 +1,13 @@
+Reference fragment mirroring the parity assertion in test/parity.test.ts:
+
+  MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`).sort()
+    === SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`).sort()
+
+The Azure Network Interfaces OpenAPI document (2016-09-01) defines 7 operations:
+  GET    /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkInterfaces
+  GET    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces
+  DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}
+  GET    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}
+  PUT    /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}
+  POST   /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}/effectiveNetworkSecurityGroups
+  POST   /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkInterfaces/{networkInterfaceName}/effectiveRouteTable
