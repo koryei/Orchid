@@ -1,0 +1,18 @@
+{
+  "name": "@orchid/apisguru-apis-mastercard.com-maws-1.1.0-swagger",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
