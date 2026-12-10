@@ -1,0 +1,7 @@
+Path template constants used by test/sdk.test.ts when asserting endpoint parity:
+
+CIRCUIT_PATH =
+  /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}
+
+CIRCUIT (concrete example) =
+  /subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Network/expressRouteCircuits/c1
