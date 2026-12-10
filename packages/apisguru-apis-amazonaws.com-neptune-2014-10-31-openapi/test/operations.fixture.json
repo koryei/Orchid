@@ -1,0 +1,3257 @@
+[
+ {
+  "path": "/#Action=AddRoleToDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "RoleArn",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "FeatureName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=AddSourceIdentifierToSubscription",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=AddTagsToResource",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "ResourceName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ApplyPendingMaintenanceAction",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "ResourceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ApplyAction",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "OptInType",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CopyDBClusterParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SourceDBClusterParameterGroupIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBClusterParameterGroupIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBClusterParameterGroupDescription",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CopyDBClusterSnapshot",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SourceDBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "KmsKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreSignedUrl",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CopyTags",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CopyDBParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SourceDBParameterGroupIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBParameterGroupIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBParameterGroupDescription",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "AvailabilityZones",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "BackupRetentionPeriod",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "CharacterSetName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CopyTagsToSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "DatabaseName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Engine",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Port",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "MasterUsername",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MasterUserPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredBackupWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredMaintenanceWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ReplicationSourceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "StorageEncrypted",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "KmsKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreSignedUrl",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EnableCloudwatchLogsExports",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ServerlessV2ScalingConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   },
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBClusterEndpoint",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterEndpointIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EndpointType",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StaticMembers",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "ExcludedMembers",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBClusterParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBParameterGroupFamily",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Description",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBClusterSnapshot",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBInstance",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBInstanceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AllocatedStorage",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBInstanceClass",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Engine",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MasterUsername",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MasterUserPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSecurityGroups",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "AvailabilityZone",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredMaintenanceWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "BackupRetentionPeriod",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "PreferredBackupWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Port",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "MultiAZ",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AutoMinorVersionUpgrade",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "LicenseModel",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Iops",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CharacterSetName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PubliclyAccessible",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StorageType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TdeCredentialArn",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TdeCredentialPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StorageEncrypted",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "KmsKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Domain",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CopyTagsToSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "MonitoringInterval",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "MonitoringRoleArn",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DomainIAMRoleName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PromotionTier",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "Timezone",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EnablePerformanceInsights",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "PerformanceInsightsKMSKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableCloudwatchLogsExports",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBParameterGroupFamily",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Description",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateDBSubnetGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBSubnetGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupDescription",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SubnetIds",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateEventSubscription",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SnsTopicArn",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EventCategories",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "SourceIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Enabled",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=CreateGlobalCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceDBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Engine",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "StorageEncrypted",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SkipFinalSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "FinalDBSnapshotIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBClusterEndpoint",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterEndpointIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBClusterParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBClusterSnapshot",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBInstance",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBInstanceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SkipFinalSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "FinalDBSnapshotIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteDBSubnetGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBSubnetGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteEventSubscription",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DeleteGlobalCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusterEndpoints",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterEndpointIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusterParameterGroups",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusterParameters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Source",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusterSnapshotAttributes",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusterSnapshots",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBClusterSnapshotIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SnapshotType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "IncludeShared",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "IncludePublic",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBClusters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBEngineVersions",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "Engine",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBParameterGroupFamily",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DefaultOnly",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ListSupportedCharacterSets",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ListSupportedTimezones",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBInstances",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBInstanceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBParameterGroups",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBParameters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Source",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeDBSubnetGroups",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeEngineDefaultClusterParameters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupFamily",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeEngineDefaultParameters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupFamily",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeEventCategories",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SourceType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeEventSubscriptions",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeEvents",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SourceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StartTime",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EndTime",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Duration",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "EventCategories",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeGlobalClusters",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeOrderableDBInstanceOptions",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "Engine",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBInstanceClass",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "LicenseModel",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Vpc",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribePendingMaintenanceActions",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "ResourceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Marker",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MaxRecords",
+    "required": false,
+    "types": [
+     "integer",
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=DescribeValidDBInstanceModifications",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBInstanceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=FailoverDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDBInstanceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=FailoverGlobalCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TargetDbClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ListTagsForResource",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "ResourceName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Filters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "NewDBClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ApplyImmediately",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "BackupRetentionPeriod",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Port",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "MasterUserPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredBackupWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredMaintenanceWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "CloudwatchLogsExportConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AllowMajorVersionUpgrade",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "DBInstanceParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "CopyTagsToSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ServerlessV2ScalingConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBClusterEndpoint",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterEndpointIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EndpointType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StaticMembers",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "ExcludedMembers",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBClusterParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Parameters",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBClusterSnapshotAttribute",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterSnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AttributeName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ValuesToAdd",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "ValuesToRemove",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBInstance",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBInstanceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AllocatedStorage",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBInstanceClass",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSecurityGroups",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "ApplyImmediately",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "MasterUserPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "BackupRetentionPeriod",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "PreferredBackupWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PreferredMaintenanceWindow",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "MultiAZ",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AllowMajorVersionUpgrade",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "AutoMinorVersionUpgrade",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "LicenseModel",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Iops",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "NewDBInstanceIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "StorageType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TdeCredentialArn",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TdeCredentialPassword",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CACertificateIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Domain",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CopyTagsToSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "MonitoringInterval",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBPortNumber",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "PubliclyAccessible",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "MonitoringRoleArn",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DomainIAMRoleName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "PromotionTier",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EnablePerformanceInsights",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "PerformanceInsightsKMSKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "CloudwatchLogsExportConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Parameters",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyDBSubnetGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBSubnetGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupDescription",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SubnetIds",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyEventSubscription",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SnsTopicArn",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EventCategories",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Enabled",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ModifyGlobalCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "NewGlobalClusterIdentifier",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "AllowMajorVersionUpgrade",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=PromoteReadReplicaDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RebootDBInstance",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBInstanceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ForceFailover",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RemoveFromGlobalCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "GlobalClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DbClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RemoveRoleFromDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "RoleArn",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "FeatureName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RemoveSourceIdentifierFromSubscription",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "SubscriptionName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RemoveTagsFromResource",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "ResourceName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "TagKeys",
+    "required": true,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ResetDBClusterParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ResetAllParameters",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Parameters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=ResetDBParameterGroup",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBParameterGroupName",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "ResetAllParameters",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Parameters",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RestoreDBClusterFromSnapshot",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "AvailabilityZones",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SnapshotIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Engine",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EngineVersion",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "Port",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DatabaseName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "KmsKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EnableCloudwatchLogsExports",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "CopyTagsToSnapshot",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ServerlessV2ScalingConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=RestoreDBClusterToPointInTime",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "RestoreType",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "SourceDBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "RestoreToTime",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "UseLatestRestorableTime",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "Port",
+    "required": false,
+    "types": [
+     "integer"
+    ]
+   },
+   {
+    "name": "DBSubnetGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "OptionGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "VpcSecurityGroupIds",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "Tags",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "KmsKeyId",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "EnableIAMDatabaseAuthentication",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "EnableCloudwatchLogsExports",
+    "required": false,
+    "types": [
+     "array"
+    ]
+   },
+   {
+    "name": "DBClusterParameterGroupName",
+    "required": false,
+    "types": [
+     "string"
+    ]
+   },
+   {
+    "name": "DeletionProtection",
+    "required": false,
+    "types": [
+     "boolean"
+    ]
+   },
+   {
+    "name": "ServerlessV2ScalingConfiguration",
+    "required": false,
+    "types": [
+     "object"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=StartDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ },
+ {
+  "path": "/#Action=StopDBCluster",
+  "methods": [
+   "GET",
+   "POST"
+  ],
+  "params": [
+   {
+    "name": "DBClusterIdentifier",
+    "required": true,
+    "types": [
+     "string"
+    ]
+   }
+  ]
+ }
+]
