@@ -6,6 +6,11 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
+  sanitizeHeader,
+  stripDangerousKeys,
+  type AccessToken,
+  type AccessTokenSource,
   type AnsweringBody,
   type ApiErrorBody,
   type BrowseLocationParams,
@@ -55,6 +60,7 @@ export {
   type SearchResult,
   type SpokespersonsParams,
   type StringItem,
+  type TokenProvider,
 } from "./client";
 
 export {

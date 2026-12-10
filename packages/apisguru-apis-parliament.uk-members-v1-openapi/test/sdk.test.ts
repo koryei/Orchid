@@ -150,13 +150,13 @@ describe("OrchidClient", () => {
     await expect(client.listPolicyInterests({ signal: controller.signal })).rejects.toThrow("aborted");
   });
 
-  test("rejects unsupported base URL protocols and CRLF header injection", async () => {
+  test("rejects unsupported base URL protocols and CRLF header injection", () => {
     expect(() => new OrchidClient({ baseUrl: "ftp://example.test" }).buildUrl("/api/Members/1")).toThrow(
       "Unsupported protocol"
     );
-    const { fetch } = mockFetch(() => json([]));
-    const client = new OrchidClient({ fetch, headers: { "X-Evil": "a\r\nb" } });
-    await expect(client.listPolicyInterests()).rejects.toThrow("Invalid CRLF sequence in header value");
+    expect(() => new OrchidClient({ headers: { "X-Evil": "a\r\nb" } })).toThrow(
+      "Invalid CRLF sequence in header value"
+    );
   });
 
   test("rejects path traversal in path parameters", async () => {

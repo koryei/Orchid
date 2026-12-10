@@ -2,10 +2,13 @@
  * Semantic MCP server for the UK Parliament Members API.
  *
  * Every tool is bound to exactly one OpenAPI operation with a strict Zod
- * input schema and an executable handler wired to the SDK client.
+ * input schema and an executable handler wired to the SDK client. Schemas are
+ * bounded (length, range, array size) and reject control characters so hostile
+ * payloads cannot cause ReDoS, deep-nesting denial of service or CRLF
+ * injection, and every error result is redacted before it leaves the server.
  */
 import { z } from "zod";
-import { ApiError, OrchidClient } from "./client";
+import { ApiError, OrchidClient, redactSecrets } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,8 +45,29 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-parliament.uk-members-v1-openapi";
 const SERVER_VERSION = "1.0.0";
 
-const idSchema = z.number().int().positive().describe("Numeric identifier from the Members API");
-const electionIdSchema = z.number().int().positive().describe("Election identifier");
+/** Longest free-text value accepted by any tool (keeps payloads bounded). */
+const MAX_TEXT_LENGTH = 256;
+/** Longest identifier array accepted by any tool. */
+const MAX_ARRAY_LENGTH = 200;
+/** Longest error message echoed back to a caller. */
+const MAX_ERROR_LENGTH = 512;
+
+const CONTROL_FREE = /^[^\u0000-\u001f\u007f]*$/;
+
+function boundedText(max: number = MAX_TEXT_LENGTH): z.ZodString {
+  return z
+    .string()
+    .max(max)
+    .regex(CONTROL_FREE, { message: "Must not contain control characters" });
+}
+
+const idSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER)
+  .describe("Numeric identifier from the Members API");
+const electionIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("Election identifier");
 const houseSchema = z.number().int().min(1).max(2).describe("House: 1 = Commons, 2 = Lords");
 const locationTypeSchema = z
   .number()
@@ -56,9 +80,11 @@ const cropTypeSchema = z.number().int().min(0).max(3).describe("Portrait crop mo
 const dateSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(CONTROL_FREE, { message: "Must not contain control characters" })
   .describe("ISO-8601 date-time string, e.g. 2024-01-31T00:00:00Z");
-const pageSchema = z.number().int().min(0).describe("Zero-based page index");
-const skipSchema = z.number().int().min(0).describe("Records to skip from the first result");
+const pageSchema = z.number().int().min(0).max(1_000_000).describe("Zero-based page index");
+const skipSchema = z.number().int().min(0).max(1_000_000).describe("Records to skip from the first result");
 const takeSchema = z.number().int().min(1).max(20).describe("Records to return (maximum 20)");
 
 function textResult(data: unknown): McpToolResult {
@@ -70,13 +96,21 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function safeMessage(message: string): string {
+  const redacted = redactSecrets(message);
+  return redacted.length > MAX_ERROR_LENGTH ? `${redacted.slice(0, MAX_ERROR_LENGTH)}[truncated]` : redacted;
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  let message = "Unknown error";
+  if (error instanceof ApiError) {
+    message = `${error.status}: ${error.message}`;
+  } else if (error instanceof Error) {
+    message = error.message;
+  } else if (typeof error === "string") {
+    message = error;
+  }
+  return { content: [{ type: "text", text: safeMessage(message) }], isError: true };
 }
 
 function tool<Schema extends z.ZodTypeAny>(spec: {
@@ -98,7 +132,7 @@ function tool<Schema extends z.ZodTypeAny>(spec: {
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = spec.inputSchema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(parsed.error);
+        return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ") || "Invalid input"));
       }
       try {
         return textResult(await spec.run(parsed.data));
@@ -119,7 +153,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Location/Browse/{locationType}/{locationName}",
       operationId: "browseLocation",
-      inputSchema: z.object({ locationType: locationTypeSchema, locationName: z.string().min(1) }).strict(),
+      inputSchema: z.object({ locationType: locationTypeSchema, locationName: boundedText() }).strict(),
       run: (input) => client.browseLocation(input),
     }),
     tool({
@@ -129,7 +163,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: "/api/Location/Constituency/Search",
       operationId: "searchConstituencies",
       inputSchema: z
-        .object({ searchText: z.string().optional(), skip: skipSchema.optional(), take: takeSchema.optional() })
+        .object({ searchText: boundedText().optional(), skip: skipSchema.optional(), take: takeSchema.optional() })
         .strict(),
       run: (input) => client.searchConstituencies(input),
     }),
@@ -204,7 +238,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "searchLordsInterestsRegister",
       inputSchema: z
         .object({
-          searchTerm: z.string().optional(),
+          searchTerm: boundedText().optional(),
           page: pageSchema.optional(),
           includeDeleted: z.boolean().optional(),
         })
@@ -217,7 +251,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/LordsInterests/Staff",
       operationId: "searchLordsInterestsStaff",
-      inputSchema: z.object({ searchTerm: z.string().optional(), page: pageSchema.optional() }).strict(),
+      inputSchema: z.object({ searchTerm: boundedText().optional(), page: pageSchema.optional() }).strict(),
       run: (input) => client.searchLordsInterestsStaff(input),
     }),
     tool({
@@ -226,7 +260,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Members/History",
       operationId: "getMemberHistory",
-      inputSchema: z.object({ ids: z.array(idSchema).min(1).optional() }).strict(),
+      inputSchema: z.object({ ids: z.array(idSchema).min(1).max(MAX_ARRAY_LENGTH).optional() }).strict(),
       run: (input) => client.getMemberHistory(input),
     }),
     tool({
@@ -238,24 +272,24 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "searchMembers",
       inputSchema: z
         .object({
-          Name: z.string().optional(),
-          Location: z.string().optional(),
-          PostTitle: z.string().optional(),
-          PartyId: z.number().int().optional(),
+          Name: boundedText().optional(),
+          Location: boundedText().optional(),
+          PostTitle: boundedText().optional(),
+          PartyId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
           House: houseSchema.optional(),
-          ConstituencyId: z.number().int().optional(),
-          NameStartsWith: z.string().optional(),
-          Gender: z.string().optional(),
+          ConstituencyId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          NameStartsWith: boundedText().optional(),
+          Gender: boundedText(64).optional(),
           MembershipStartedSince: dateSchema.optional(),
           "MembershipEnded.MembershipEndedSince": dateSchema.optional(),
-          "MembershipEnded.MembershipEndReasonIds": z.array(z.number().int()).optional(),
+          "MembershipEnded.MembershipEndReasonIds": z.array(z.number().int()).max(MAX_ARRAY_LENGTH).optional(),
           "MembershipInDateRange.WasMemberOnOrAfter": dateSchema.optional(),
           "MembershipInDateRange.WasMemberOnOrBefore": dateSchema.optional(),
           "MembershipInDateRange.WasMemberOfHouse": houseSchema.optional(),
           IsEligible: z.boolean().optional(),
           IsCurrentMember: z.boolean().optional(),
-          PolicyInterestId: z.number().int().optional(),
-          Experience: z.string().optional(),
+          PolicyInterestId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          Experience: boundedText().optional(),
           skip: skipSchema.optional(),
           take: takeSchema.optional(),
         })
@@ -270,7 +304,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "searchHistoricalMembers",
       inputSchema: z
         .object({
-          name: z.string().optional(),
+          name: boundedText().optional(),
           dateToSearchFor: dateSchema.optional(),
           skip: skipSchema.optional(),
           take: takeSchema.optional(),
@@ -476,7 +510,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Posts/GovernmentPosts",
       operationId: "listGovernmentPosts",
-      inputSchema: z.object({ departmentId: z.number().int().optional() }).strict(),
+      inputSchema: z.object({ departmentId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
       run: (input) => client.listGovernmentPosts(input),
     }),
     tool({
@@ -485,7 +519,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Posts/OppositionPosts",
       operationId: "listOppositionPosts",
-      inputSchema: z.object({ departmentId: z.number().int().optional() }).strict(),
+      inputSchema: z.object({ departmentId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
       run: (input) => client.listOppositionPosts(input),
     }),
     tool({
@@ -503,7 +537,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Posts/Spokespersons",
       operationId: "listSpokespersons",
-      inputSchema: z.object({ partyId: z.number().int().optional() }).strict(),
+      inputSchema: z.object({ partyId: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
       run: (input) => client.listSpokespersons(input),
     }),
     tool({
@@ -512,7 +546,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Reference/AnsweringBodies",
       operationId: "listAnsweringBodies",
-      inputSchema: z.object({ id: z.number().int().optional(), nameContains: z.string().optional() }).strict(),
+      inputSchema: z
+        .object({
+          id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          nameContains: boundedText().optional(),
+        })
+        .strict(),
       run: (input) => client.listAnsweringBodies(input),
     }),
     tool({
@@ -521,7 +560,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: "/api/Reference/Departments",
       operationId: "listReferenceDepartments",
-      inputSchema: z.object({ id: z.number().int().optional(), nameContains: z.string().optional() }).strict(),
+      inputSchema: z
+        .object({
+          id: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          nameContains: boundedText().optional(),
+        })
+        .strict(),
       run: (input) => client.listReferenceDepartments(input),
     }),
     tool({
@@ -548,6 +592,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((entry) => [entry.name, entry]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -559,9 +604,9 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: entry.inputSchema,
       })),
     callTool: async (name, input) => {
-      const found = tools.find((entry) => entry.name === name);
+      const found = byName.get(name);
       if (!found) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${safeMessage(name)}` }], isError: true };
       }
       return found.handler(input);
     },
