@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  SoftwareUpdateConfigurationMachineRunsClient,
+  createClient,
+  type AutomationErrorResponse,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type GetMachineRunByIdParams,
+  type JobNavigation,
+  type ListMachineRunsFilters,
+  type ListMachineRunsParams,
+  type QueryValue,
+  type RequestOptions,
+  type SoftwareUpdateConfigurationMachineRun,
+  type SoftwareUpdateConfigurationMachineRunListResult,
+  type UpdateConfigurationMachineRunProperties,
+  type UpdateConfigurationNavigation,
+} from "./client";
+
+export {
+  MACHINE_RUN_LIST_RESPONSE_SCHEMA,
+  MACHINE_RUN_RESPONSE_SCHEMA,
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
