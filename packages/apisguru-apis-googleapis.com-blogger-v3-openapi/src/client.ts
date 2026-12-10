@@ -178,12 +178,17 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** Provider of a short-lived OAuth access token. */
+export type AccessTokenProvider = () => Promise<string>;
+
 /** Constructor options for {@link BloggerClient}. */
 export interface ClientOptions {
   /** API root, defaults to the server of the OpenAPI document. */
   baseUrl?: string;
   /** OAuth bearer token sent as `Authorization`. */
   accessToken?: string;
+  /** Short-lived OAuth token provider, single-flight across concurrent calls. */
+  getAccessToken?: AccessTokenProvider;
   /** API key sent as `X-Goog-Api-Key`. */
   apiKey?: string;
   /** Extra headers merged into every request. */
@@ -683,6 +688,15 @@ type UrlQueryValue = QueryValue | readonly string[];
 
 const DEFAULT_BASE_URL = "https://blogger.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_DEPTH = 12;
+const MAX_BODY_BYTES = 1_000_000;
+const MAX_PATH_PARAM_LENGTH = 1024;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const CRLF_OR_CONTROL = /[\r\n\u0000\u000b\u000c\u2028\u2029]/;
+const ENCODED_CRLF = /%0d|%0a/i;
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 function commonQuery(params: CommonParams): Record<string, QueryValue> {
   return {
@@ -700,25 +714,74 @@ function commonQuery(params: CommonParams): Record<string, QueryValue> {
   };
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/**
+ * Reject CRLF, control characters and percent-encoded line breaks so a header
+ * value can never smuggle a second header or split the request.
+ */
+export function sanitizeHeaderValue(value: string): string {
+  if (CRLF_OR_CONTROL.test(value) || ENCODED_CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+/**
+ * Reject traversal, absolute paths, encoded separators, control characters and
+ * over-long values before a path parameter is percent-encoded into the URL.
+ */
+export function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error("Path parameter too long");
   }
-  if (/[\r\n]/.test(raw)) {
+  if (
+    raw.includes("..") ||
+    raw.includes("/") ||
+    raw.includes("\\") ||
+    ENCODED_TRAVERSAL.test(raw) ||
+    CONTROL_CHARS.test(raw)
+  ) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+/**
+ * Reject keys that could pollute a prototype (`__proto__`, `constructor`,
+ * `prototype`) at any depth, and guard against pathologically deep payloads.
+ */
+export function assertSafeStructure(value: unknown, depth = 0): void {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeStructure(item, depth + 1);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
+    assertSafeStructure((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+/** Serialize a request body after rejecting prototype-pollution payloads. */
+export function serializeBody(body: unknown): string {
+  assertSafeStructure(body);
+  const text = JSON.stringify(body);
+  if (text !== undefined && text.length > MAX_BODY_BYTES) {
+    throw new Error("Request body too large");
+  }
+  return text ?? "null";
 }
 
 function sleep(ms: number): Promise<void> {
@@ -741,6 +804,46 @@ function parseBody(text: string, ok: boolean, allowText: boolean): unknown {
   }
 }
 
+/** Truncate a server-supplied string so error bodies cannot blow up logs. */
+function truncate(value: string, max = 500): string {
+  return value.length > max ? `${value.slice(0, max)}[truncated]` : value;
+}
+
+/** Extract a short, non-sensitive message from an error body. */
+function describeErrorBody(body: unknown): string {
+  if (typeof body === "string") {
+    return truncate(body);
+  }
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    const error = record["error"];
+    if (error && typeof error === "object") {
+      const message = (error as Record<string, unknown>)["message"];
+      if (typeof message === "string") {
+        return truncate(message);
+      }
+    }
+    const message = record["message"];
+    if (typeof message === "string") {
+      return truncate(message);
+    }
+  }
+  return "request failed";
+}
+
+/** Strip bearer tokens, api keys and credentials out of an error message. */
+export function redactError(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : String(error);
+  const message = raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/(access_token|oauth_token|api[_-]?key|key)=[^&\s]+/gi, "$1=[redacted]")
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[redacted]")
+    .slice(0, 300);
+  const safe = new Error(message);
+  safe.name = error instanceof Error ? error.name : "Error";
+  return safe;
+}
+
 /**
  * Typed client for the Blogger API v3.
  *
@@ -751,22 +854,42 @@ function parseBody(text: string, ok: boolean, allowText: boolean): unknown {
 export class BloggerClient {
   readonly baseUrl: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: AccessTokenProvider | undefined;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.getAccessToken;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Resolve the bearer token, de-duplicating concurrent refreshes so a burst of
+   * parallel requests performs exactly one refresh (OAuth refresh mutex).
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return this.accessToken;
+    }
+    if (!this.pendingToken) {
+      const refresh = this.tokenProvider();
+      this.pendingToken = refresh.finally(() => {
+        this.pendingToken = null;
+      });
+    }
+    return this.pendingToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -779,6 +902,9 @@ export class BloggerClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Embedded credentials are not allowed in the base URL");
+    }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -789,17 +915,20 @@ export class BloggerClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || !url.pathname.startsWith(`${basePath}${relative.split("?")[0]}`)) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value === undefined || value === null || value === "") continue;
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          url.searchParams.append(key, sanitizeHeaderValue(String(item)));
         }
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -1343,6 +1472,7 @@ export class BloggerClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    const payload = body === undefined ? undefined : serializeBody(body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1353,19 +1483,23 @@ export class BloggerClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (!HEADER_NAME.test(key)) {
+            throw new Error(`Invalid header name: ${truncate(key, 80)}`);
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         if (this.apiKey !== undefined) {
           headers.set("X-Goog-Api-Key", sanitizeHeaderValue(this.apiKey));
         }
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.accessToken}`));
+        const token = await this.resolveToken();
+        if (token !== undefined) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -1379,7 +1513,10 @@ export class BloggerClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const message = redactError(
+          new Error(`HTTP ${response.status} for ${method} ${path}: ${describeErrorBody(parsed)}`)
+        ).message;
+        throw new ApiError(message, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1389,7 +1526,7 @@ export class BloggerClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1397,7 +1534,7 @@ export class BloggerClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError);
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
