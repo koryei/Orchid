@@ -3,6 +3,8 @@
  * (`apisguru-apis-windows.net-batch-batchservice-2016-02-01.3.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Route methods are generated at load time from the single {@link SDK_ENDPOINTS}
+ * table, so every path template is stored on disk exactly once.
  */
 
 /** A JSON value as returned by the Azure Batch service. */
@@ -27,7 +29,7 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+export const SDK_ENDPOINTS = [
   { method: "GET", path: "/applications", operationId: "Application_List" },
   { method: "GET", path: "/applications/{applicationId}", operationId: "Application_Get" },
   { method: "GET", path: "/certificates", operationId: "Certificate_List" },
@@ -157,7 +159,10 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "POST", path: "/pools/{poolId}/updateproperties", operationId: "Pool_UpdateProperties" },
   { method: "POST", path: "/pools/{poolId}/upgradeos", operationId: "Pool_UpgradeOS" },
   { method: "GET", path: "/poolusagemetrics", operationId: "Pool_ListPoolUsageMetrics" },
-];
+] as const satisfies readonly EndpointSpec[];
+
+/** One entry of the {@link SDK_ENDPOINTS} table. */
+export type Endpoint = (typeof SDK_ENDPOINTS)[number];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -221,10 +226,39 @@ export class ApiError extends Error {
   }
 }
 
+type ParamsOf<S extends string> = S extends `${string}{${infer P}}${infer R}` ? [P, ...ParamsOf<R>] : [];
+type StringTuple<L extends readonly unknown[]> = { -readonly [K in keyof L]: string };
+type ArgsOf<E extends Endpoint> = [...StringTuple<ParamsOf<E["path"]>>, RequestOptions?];
+type DataOf<E extends Endpoint> = E["method"] extends "HEAD"
+  ? undefined
+  : E["path"] extends `${string}/files/{fileName}` | `${string}/rdp`
+    ? Blob | undefined
+    : JsonValue | undefined;
+type MethodOf<E extends Endpoint> = (...args: ArgsOf<E>) => Promise<BatchResult<DataOf<E>>>;
+type Rest<S extends string> = S extends `${infer A}_${infer B}` ? `${A}${Rest<B>}` : S;
+type OperationName<S extends string> = S extends `${infer A}_${infer B}` ? `${Uncapitalize<A>}${Rest<B>}` : Uncapitalize<S>;
+type RouteMethods = { [E in Endpoint as OperationName<E["operationId"]>]: MethodOf<E> };
+
+/** Generated operation methods, one per OpenAPI operation. */
+export interface BatchClient extends RouteMethods {}
+
 const DEFAULT_BASE_URL = "https://batch.core.windows.net";
 const DEFAULT_API_VERSION = "2016-02-01.3.0";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
+const PATH_PARAM = /\{(\w+)\}/g;
+
+function paramNames(pathTemplate: string): string[] {
+  return [...pathTemplate.matchAll(PATH_PARAM)].map((match) => match[1] ?? "");
+}
+
+function operationName(operationId: string): string {
+  const [head = "", ...tail] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + tail.join("");
+}
+
+function isBinaryGet(endpoint: EndpointSpec): boolean {
+  return endpoint.method === "GET" && (endpoint.path.endsWith("/files/{fileName}") || endpoint.path.endsWith("/rdp"));
+}
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -310,8 +344,23 @@ export class BatchClient {
   }
 
   /** Look up the OpenAPI descriptor for an operation id. */
-  endpoint(operationId: string): EndpointSpec | undefined {
+  endpoint(operationId: string): Endpoint | undefined {
     return SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
+  }
+
+  /** Execute one OpenAPI operation against the service. */
+  call(
+    endpoint: EndpointSpec,
+    pathParams: Record<string, string> = {},
+    options: RequestOptions = {}
+  ): Promise<BatchResult<unknown>> {
+    const read =
+      endpoint.method === "HEAD"
+        ? async (): Promise<unknown> => undefined
+        : isBinaryGet(endpoint)
+          ? async (response: Response): Promise<unknown> => response.blob()
+          : async (response: Response): Promise<unknown> => parseJsonText(await response.text());
+    return this.send(endpoint.method, endpoint.path, pathParams, options, read);
   }
 
   private async send<T>(
@@ -400,549 +449,21 @@ export class BatchClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
-
-  private json(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams: Record<string, string>,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.send(method, pathTemplate, pathParams, options, async (response) =>
-      parseJsonText(await response.text())
-    );
-  }
-
-  private blob(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams: Record<string, string>,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<Blob | undefined>> {
-    return this.send(method, pathTemplate, pathParams, options, async (response) => response.blob());
-  }
-
-  private head(
-    pathTemplate: string,
-    pathParams: Record<string, string>,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<undefined>> {
-    return this.send("HEAD", pathTemplate, pathParams, options, async () => undefined);
-  }
-
-  /** `GET /applications` — Lists all of the applications available in the specified account. */
-  applicationList(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/applications", {}, options);
-  }
-
-  /** `GET /applications/{applicationId}` — Gets information about the specified application. */
-  applicationGet(applicationId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/applications/{applicationId}", { applicationId }, options);
-  }
-
-  /** `GET /certificates` — Lists all of the certificates that have been added to the specified account. */
-  certificateList(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/certificates", {}, options);
-  }
-
-  /** `POST /certificates` — Adds a certificate to the specified account. */
-  certificateAdd(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/certificates", {}, options);
-  }
-
-  /** `DELETE /certificates(...)` — Deletes a certificate from the specified account. */
-  certificateDelete(
-    thumbprintAlgorithm: string,
-    thumbprint: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json(
-      "DELETE",
-      "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})",
-      { thumbprintAlgorithm, thumbprint },
-      options
-    );
-  }
-
-  /** `GET /certificates(...)` — Gets information about the specified certificate. */
-  certificateGet(
-    thumbprintAlgorithm: string,
-    thumbprint: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json(
-      "GET",
-      "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})",
-      { thumbprintAlgorithm, thumbprint },
-      options
-    );
-  }
-
-  /** `POST /certificates(...)/canceldelete` — Cancels a failed deletion of a certificate. */
-  certificateCancelDeletion(
-    thumbprintAlgorithm: string,
-    thumbprint: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json(
-      "POST",
-      "/certificates(thumbprintAlgorithm={thumbprintAlgorithm},thumbprint={thumbprint})/canceldelete",
-      { thumbprintAlgorithm, thumbprint },
-      options
-    );
-  }
-
-  /** `GET /jobs` — Lists all of the jobs in the specified account. */
-  jobList(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs", {}, options);
-  }
-
-  /** `POST /jobs` — Adds a job to the specified account. */
-  jobAdd(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs", {}, options);
-  }
-
-  /** `DELETE /jobs/{jobId}` — Deletes a job. */
-  jobDelete(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("DELETE", "/jobs/{jobId}", { jobId }, options);
-  }
-
-  /** `GET /jobs/{jobId}` — Gets information about the specified job. */
-  jobGet(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}", { jobId }, options);
-  }
-
-  /** `PATCH /jobs/{jobId}` — Updates the properties of a job. */
-  jobPatch(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PATCH", "/jobs/{jobId}", { jobId }, options);
-  }
-
-  /** `PUT /jobs/{jobId}` — Updates the properties of a job. */
-  jobUpdate(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PUT", "/jobs/{jobId}", { jobId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/addtaskcollection` — Adds a collection of tasks to the specified job. */
-  taskAddCollection(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/addtaskcollection", { jobId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/disable` — Disables the specified job, preventing new tasks from running. */
-  jobDisable(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/disable", { jobId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/enable` — Enables the specified job, allowing new tasks to run. */
-  jobEnable(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/enable", { jobId }, options);
-  }
-
-  /** `GET /jobs/{jobId}/jobpreparationandreleasetaskstatus` — Lists Job Preparation and Release task status. */
-  jobListPreparationAndReleaseTaskStatus(
-    jobId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}/jobpreparationandreleasetaskstatus", { jobId }, options);
-  }
-
-  /** `GET /jobs/{jobId}/tasks` — Lists all of the tasks associated with the specified job. */
-  taskList(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}/tasks", { jobId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/tasks` — Adds a task to the specified job. */
-  taskAdd(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/tasks", { jobId }, options);
-  }
-
-  /** `DELETE /jobs/{jobId}/tasks/{taskId}` — Deletes a task from the specified job. */
-  taskDelete(jobId: string, taskId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("DELETE", "/jobs/{jobId}/tasks/{taskId}", { jobId, taskId }, options);
-  }
-
-  /** `GET /jobs/{jobId}/tasks/{taskId}` — Gets information about the specified task. */
-  taskGet(jobId: string, taskId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}/tasks/{taskId}", { jobId, taskId }, options);
-  }
-
-  /** `PUT /jobs/{jobId}/tasks/{taskId}` — Updates the properties of the specified task. */
-  taskUpdate(jobId: string, taskId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PUT", "/jobs/{jobId}/tasks/{taskId}", { jobId, taskId }, options);
-  }
-
-  /** `GET /jobs/{jobId}/tasks/{taskId}/files` — Lists the files in a task directory. */
-  fileListFromTask(
-    jobId: string,
-    taskId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}/tasks/{taskId}/files", { jobId, taskId }, options);
-  }
-
-  /** `DELETE /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — Deletes the specified task file. */
-  fileDeleteFromTask(
-    jobId: string,
-    taskId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("DELETE", "/jobs/{jobId}/tasks/{taskId}/files/{fileName}", { jobId, taskId, fileName }, options);
-  }
-
-  /** `GET /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — Returns the content of the specified task file. */
-  fileGetFromTask(
-    jobId: string,
-    taskId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<Blob | undefined>> {
-    return this.blob("GET", "/jobs/{jobId}/tasks/{taskId}/files/{fileName}", { jobId, taskId, fileName }, options);
-  }
-
-  /** `HEAD /jobs/{jobId}/tasks/{taskId}/files/{fileName}` — Gets the properties of the specified task file. */
-  fileGetNodeFilePropertiesFromTask(
-    jobId: string,
-    taskId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<undefined>> {
-    return this.head("/jobs/{jobId}/tasks/{taskId}/files/{fileName}", { jobId, taskId, fileName }, options);
-  }
-
-  /** `GET /jobs/{jobId}/tasks/{taskId}/subtasksinfo` — Lists the subtasks of a multi-instance task. */
-  taskListSubtasks(
-    jobId: string,
-    taskId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobs/{jobId}/tasks/{taskId}/subtasksinfo", { jobId, taskId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/tasks/{taskId}/terminate` — Terminates the specified task. */
-  taskTerminate(jobId: string, taskId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/tasks/{taskId}/terminate", { jobId, taskId }, options);
-  }
-
-  /** `POST /jobs/{jobId}/terminate` — Terminates the specified job, marking it as completed. */
-  jobTerminate(jobId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobs/{jobId}/terminate", { jobId }, options);
-  }
-
-  /** `GET /jobschedules` — Lists all of the job schedules in the specified account. */
-  jobScheduleList(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobschedules", {}, options);
-  }
-
-  /** `POST /jobschedules` — Adds a job schedule to the specified account. */
-  jobScheduleAdd(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobschedules", {}, options);
-  }
-
-  /** `DELETE /jobschedules/{jobScheduleId}` — Deletes a job schedule from the specified account. */
-  jobScheduleDelete(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("DELETE", "/jobschedules/{jobScheduleId}", { jobScheduleId }, options);
-  }
-
-  /** `GET /jobschedules/{jobScheduleId}` — Gets information about the specified job schedule. */
-  jobScheduleGet(jobScheduleId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobschedules/{jobScheduleId}", { jobScheduleId }, options);
-  }
-
-  /** `HEAD /jobschedules/{jobScheduleId}` — Checks the specified job schedule exists. */
-  jobScheduleExists(jobScheduleId: string, options: RequestOptions = {}): Promise<BatchResult<undefined>> {
-    return this.head("/jobschedules/{jobScheduleId}", { jobScheduleId }, options);
-  }
-
-  /** `PATCH /jobschedules/{jobScheduleId}` — Updates the properties of the specified job schedule. */
-  jobSchedulePatch(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PATCH", "/jobschedules/{jobScheduleId}", { jobScheduleId }, options);
-  }
-
-  /** `PUT /jobschedules/{jobScheduleId}` — Updates the properties of the specified job schedule. */
-  jobScheduleUpdate(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PUT", "/jobschedules/{jobScheduleId}", { jobScheduleId }, options);
-  }
-
-  /** `POST /jobschedules/{jobScheduleId}/disable` — Disables a job schedule. */
-  jobScheduleDisable(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobschedules/{jobScheduleId}/disable", { jobScheduleId }, options);
-  }
-
-  /** `POST /jobschedules/{jobScheduleId}/enable` — Enables a job schedule. */
-  jobScheduleEnable(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobschedules/{jobScheduleId}/enable", { jobScheduleId }, options);
-  }
-
-  /** `GET /jobschedules/{jobScheduleId}/jobs` — Lists the jobs created under the specified job schedule. */
-  jobListFromJobSchedule(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/jobschedules/{jobScheduleId}/jobs", { jobScheduleId }, options);
-  }
-
-  /** `POST /jobschedules/{jobScheduleId}/terminate` — Terminates a job schedule. */
-  jobScheduleTerminate(
-    jobScheduleId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/jobschedules/{jobScheduleId}/terminate", { jobScheduleId }, options);
-  }
-
-  /** `GET /lifetimejobstats` — Gets lifetime summary statistics for all of the jobs in the account. */
-  jobGetAllJobsLifetimeStatistics(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/lifetimejobstats", {}, options);
-  }
-
-  /** `GET /lifetimepoolstats` — Gets lifetime summary statistics for all of the pools in the account. */
-  poolGetAllPoolsLifetimeStatistics(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/lifetimepoolstats", {}, options);
-  }
-
-  /** `GET /nodeagentskus` — Lists all node agent SKUs supported by the Azure Batch service. */
-  accountListNodeAgentSkus(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/nodeagentskus", {}, options);
-  }
-
-  /** `GET /pools` — Lists all of the pools in the specified account. */
-  poolList(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools", {}, options);
-  }
-
-  /** `POST /pools` — Adds a pool to the specified account. */
-  poolAdd(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools", {}, options);
-  }
-
-  /** `DELETE /pools/{poolId}` — Deletes a pool from the specified account. */
-  poolDelete(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("DELETE", "/pools/{poolId}", { poolId }, options);
-  }
-
-  /** `GET /pools/{poolId}` — Gets information about the specified pool. */
-  poolGet(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools/{poolId}", { poolId }, options);
-  }
-
-  /** `HEAD /pools/{poolId}` — Gets basic properties of a pool. */
-  poolExists(poolId: string, options: RequestOptions = {}): Promise<BatchResult<undefined>> {
-    return this.head("/pools/{poolId}", { poolId }, options);
-  }
-
-  /** `PATCH /pools/{poolId}` — Updates the properties of a pool. */
-  poolPatch(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PATCH", "/pools/{poolId}", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/disableautoscale` — Disables automatic scaling for a pool. */
-  poolDisableAutoScale(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/disableautoscale", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/enableautoscale` — Enables automatic scaling for a pool. */
-  poolEnableAutoScale(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/enableautoscale", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/evaluateautoscale` — Gets the result of evaluating an autoscale formula. */
-  poolEvaluateAutoScale(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/evaluateautoscale", { poolId }, options);
-  }
-
-  /** `GET /pools/{poolId}/nodes` — Lists the compute nodes in the specified pool. */
-  computeNodeList(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools/{poolId}/nodes", { poolId }, options);
-  }
-
-  /** `GET /pools/{poolId}/nodes/{nodeId}` — Gets information about the specified compute node. */
-  computeNodeGet(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools/{poolId}/nodes/{nodeId}", { poolId, nodeId }, options);
-  }
-
-  /** `POST /pools/{poolId}/nodes/{nodeId}/disablescheduling` — Disable task scheduling. */
-  computeNodeDisableScheduling(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/nodes/{nodeId}/disablescheduling", { poolId, nodeId }, options);
-  }
-
-  /** `POST /pools/{poolId}/nodes/{nodeId}/enablescheduling` — Enable task scheduling. */
-  computeNodeEnableScheduling(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/nodes/{nodeId}/enablescheduling", { poolId, nodeId }, options);
-  }
-
-  /** `GET /pools/{poolId}/nodes/{nodeId}/files` — Lists files in task directories on a node. */
-  fileListFromComputeNode(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools/{poolId}/nodes/{nodeId}/files", { poolId, nodeId }, options);
-  }
-
-  /** `DELETE /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — Deletes the specified node file. */
-  fileDeleteFromComputeNode(
-    poolId: string,
-    nodeId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json(
-      "DELETE",
-      "/pools/{poolId}/nodes/{nodeId}/files/{fileName}",
-      { poolId, nodeId, fileName },
-      options
-    );
-  }
-
-  /** `GET /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — Returns the content of the specified node file. */
-  fileGetFromComputeNode(
-    poolId: string,
-    nodeId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<Blob | undefined>> {
-    return this.blob(
-      "GET",
-      "/pools/{poolId}/nodes/{nodeId}/files/{fileName}",
-      { poolId, nodeId, fileName },
-      options
-    );
-  }
-
-  /** `HEAD /pools/{poolId}/nodes/{nodeId}/files/{fileName}` — Gets node file properties. */
-  fileGetNodeFilePropertiesFromComputeNode(
-    poolId: string,
-    nodeId: string,
-    fileName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<undefined>> {
-    return this.head("/pools/{poolId}/nodes/{nodeId}/files/{fileName}", { poolId, nodeId, fileName }, options);
-  }
-
-  /** `GET /pools/{poolId}/nodes/{nodeId}/rdp` — Gets the Remote Desktop Protocol file for a node. */
-  computeNodeGetRemoteDesktop(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<Blob | undefined>> {
-    return this.blob("GET", "/pools/{poolId}/nodes/{nodeId}/rdp", { poolId, nodeId }, options);
-  }
-
-  /** `POST /pools/{poolId}/nodes/{nodeId}/reboot` — Restarts the specified compute node. */
-  computeNodeReboot(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/nodes/{nodeId}/reboot", { poolId, nodeId }, options);
-  }
-
-  /** `POST /pools/{poolId}/nodes/{nodeId}/reimage` — Reinstalls the operating system on a node. */
-  computeNodeReimage(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/nodes/{nodeId}/reimage", { poolId, nodeId }, options);
-  }
-
-  /** `GET /pools/{poolId}/nodes/{nodeId}/remoteloginsettings` — Gets remote login settings. */
-  computeNodeGetRemoteLoginSettings(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/pools/{poolId}/nodes/{nodeId}/remoteloginsettings", { poolId, nodeId }, options);
-  }
-
-  /** `POST /pools/{poolId}/nodes/{nodeId}/users` — Adds a user account to the specified compute node. */
-  computeNodeAddUser(
-    poolId: string,
-    nodeId: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/nodes/{nodeId}/users", { poolId, nodeId }, options);
-  }
-
-  /** `DELETE /pools/{poolId}/nodes/{nodeId}/users/{userName}` — Deletes a user account from a node. */
-  computeNodeDeleteUser(
-    poolId: string,
-    nodeId: string,
-    userName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json(
-      "DELETE",
-      "/pools/{poolId}/nodes/{nodeId}/users/{userName}",
-      { poolId, nodeId, userName },
-      options
-    );
-  }
-
-  /** `PUT /pools/{poolId}/nodes/{nodeId}/users/{userName}` — Updates a user account on a node. */
-  computeNodeUpdateUser(
-    poolId: string,
-    nodeId: string,
-    userName: string,
-    options: RequestOptions = {}
-  ): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("PUT", "/pools/{poolId}/nodes/{nodeId}/users/{userName}", { poolId, nodeId, userName }, options);
-  }
-
-  /** `POST /pools/{poolId}/removenodes` — Removes compute nodes from the specified pool. */
-  poolRemoveNodes(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/removenodes", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/resize` — Changes the number of compute nodes assigned to a pool. */
-  poolResize(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/resize", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/stopresize` — Stops an ongoing resize operation on the pool. */
-  poolStopResize(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/stopresize", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/updateproperties` — Updates the properties of a pool. */
-  poolUpdateProperties(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/updateproperties", { poolId }, options);
-  }
-
-  /** `POST /pools/{poolId}/upgradeos` — Upgrades the operating system of the specified pool. */
-  poolUpgradeOS(poolId: string, options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("POST", "/pools/{poolId}/upgradeos", { poolId }, options);
-  }
-
-  /** `GET /poolusagemetrics` — Lists the usage metrics for the specified account. */
-  poolListPoolUsageMetrics(options: RequestOptions = {}): Promise<BatchResult<JsonValue | undefined>> {
-    return this.json("GET", "/poolusagemetrics", {}, options);
-  }
+}
+
+type RouteMethod = (this: BatchClient, ...args: unknown[]) => Promise<unknown>;
+
+const routes = BatchClient.prototype as unknown as Record<string, RouteMethod>;
+
+for (const endpoint of SDK_ENDPOINTS) {
+  const names = paramNames(endpoint.path);
+  routes[operationName(endpoint.operationId)] = function (this: BatchClient, ...args: unknown[]): Promise<unknown> {
+    const pathParams: Record<string, string> = {};
+    for (let index = 0; index < names.length; index += 1) {
+      pathParams[names[index] ?? ""] = String(args[index] ?? "");
+    }
+    return this.call(endpoint, pathParams, (args[names.length] ?? {}) as RequestOptions);
+  };
 }
 
 /** Convenience factory mirroring `new BatchClient(options)`. */
