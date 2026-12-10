@@ -45,8 +45,25 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to any single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
+  /** OAuth-style token source enabling single-flight refresh on 401 (default none). */
+  tokens?: TokenProvider;
+  /** Scope key used for token lookups and single-flight refresh (default "default"). */
+  tokenScope?: string;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+}
+
+/**
+ * OAuth-style token source. `refresh` may be called concurrently by many
+ * in-flight requests: {@link OrchidClient} guarantees a single-flight call.
+ */
+export interface TokenProvider {
+  /** Current token for a scope, or `undefined` when none is cached. */
+  getToken(scope: string): string | undefined | Promise<string | undefined>;
+  /** Exchange a refresh token for a fresh access token. */
+  refresh(scope: string): Promise<string>;
 }
 
 /** Per-call options. */
@@ -64,6 +81,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when every attempt of a request exceeded `timeoutMs`. */
+export class TimeoutError extends ApiError {
+  readonly timeoutMs: number;
+
+  constructor(message: string, timeoutMs: number) {
+    super(message, 408, { timeoutMs });
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -741,6 +769,37 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Parse `Retry-After` as delay-seconds or an HTTP date. */
+function retryAfterMs(response: Response): number | undefined {
+  const raw = response.headers.get("Retry-After");
+  if (raw === null || raw.trim() === "") {
+    return undefined;
+  }
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds * 1000;
+  }
+  const at = Date.parse(raw);
+  if (Number.isFinite(at)) {
+    return Math.max(0, at - Date.now());
+  }
+  return undefined;
+}
+
+function parseBody(text: string, ok: boolean): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (ok) {
+      throw new ApiError("Malformed JSON response", 200, text);
+    }
+    return text;
+  }
+}
+
 /**
  * Typed client for the College Football Data API.
  *
@@ -755,7 +814,12 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly tokens: TokenProvider | undefined;
+  private readonly tokenScope: string;
   private readonly fetchFn: FetchLike;
+  private readonly tokenCache = new Map<string, string>();
+  private readonly flights = new Map<string, Promise<string>>();
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -764,6 +828,9 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.tokens = options.tokens;
+    this.tokenScope = options.tokenScope ?? "default";
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -786,13 +853,34 @@ export class OrchidClient {
   }
 
   /** Dispatch an arbitrary operation by method and path. */
-  call<T>(
-    method: string,
-    path: string,
-    query?: QueryParams,
-    options: RequestOptions = {}
-  ): Promise<T> {
+  call<T>(method: string, path: string, query?: QueryParams, options: RequestOptions = {}): Promise<T> {
     return this.request<T>(method, path, query ?? {}, options);
+  }
+
+  /** Refresh the OAuth token for this client's scope with single-flight semantics. */
+  refreshToken(): Promise<string> {
+    const provider = this.tokens;
+    const scope = this.tokenScope;
+    const inFlight = this.flights.get(scope);
+    if (inFlight) {
+      return inFlight;
+    }
+    if (!provider) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    const flight = provider.refresh(scope).then(
+      (token) => {
+        this.tokenCache.set(scope, token);
+        this.flights.delete(scope);
+        return token;
+      },
+      (error: unknown) => {
+        this.flights.delete(scope);
+        throw error;
+      }
+    );
+    this.flights.set(scope, flight);
+    return flight;
   }
 
   /** `GET /calendar` — calendar of weeks by season. */
@@ -1127,10 +1215,7 @@ export class OrchidClient {
   }
 
   /** `GET /rankings` — historical polls and rankings. */
-  getRankings(
-    p: { year: number; week?: number; seasonType?: string },
-    o: RequestOptions = {}
-  ): Promise<RankingWeek[]> {
+  getRankings(p: { year: number; week?: number; seasonType?: string }, o: RequestOptions = {}): Promise<RankingWeek[]> {
     return this.get<RankingWeek[]>("/rankings", p, o);
   }
 
@@ -1289,73 +1374,115 @@ export class OrchidClient {
     return this.request<T>("GET", path, query, options);
   }
 
-  private async request<T>(
+  private async currentToken(): Promise<string | undefined> {
+    const provider = this.tokens;
+    if (!provider) {
+      return undefined;
+    }
+    const cached = this.tokenCache.get(this.tokenScope);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const token = await provider.getToken(this.tokenScope);
+    if (token !== undefined) {
+      this.tokenCache.set(this.tokenScope, token);
+    }
+    return token;
+  }
+
+  private async attempt(
     method: string,
     path: string,
-    query: QueryParams,
+    url: URL,
+    token: string | undefined,
     options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, query);
-
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, safeHeader(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.apiKey !== undefined && this.apiKey.length > 0) {
-          headers.set("Authorization", safeHeader(`Bearer ${this.apiKey}`));
-        }
-
-        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        let body: unknown;
-        if (text.length > 0) {
-          try {
-            body = JSON.parse(text);
-          } catch {
-            if (response.ok) {
-              throw new ApiError("Malformed JSON response", 200, text);
-            }
-            body = text;
-          }
-        }
-
-        if (response.ok) {
-          return body as T;
-        }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+  ): Promise<Response> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const forwardAbort = (): void => controller.abort();
+    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    if (options.signal?.aborted) {
+      controller.abort();
+    }
+    try {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(key, safeHeader(value));
       }
+      headers.set("Accept", "application/json");
+      const bearer = token ?? this.apiKey;
+      if (bearer !== undefined && bearer.length > 0) {
+        headers.set("Authorization", safeHeader(`Bearer ${bearer}`));
+      }
+      return await this.fetchFn(url, { method, headers, signal: controller.signal });
+    } catch (error) {
+      if (timedOut) {
+        throw new TimeoutError(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`, this.timeoutMs);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", forwardAbort);
     }
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  private async request<T>(method: string, path: string, query: QueryParams, options: RequestOptions): Promise<T> {
+    if (options.signal?.aborted) {
+      throw new Error(`Request aborted before dispatch for ${method} ${path}`);
     }
-    return this.baseDelayMs * (attempt + 1);
+    const url = this.buildUrl(path, query);
+    let attempt = 0;
+    let refreshed = false;
+
+    for (;;) {
+      const token = await this.currentToken();
+      let response: Response;
+      try {
+        response = await this.attempt(method, path, url, token, options);
+      } catch (error) {
+        const canRetry = attempt < this.maxRetries && options.signal?.aborted !== true;
+        if (canRetry) {
+          attempt += 1;
+          await sleep(Math.min(this.baseDelayMs * attempt, this.maxDelayMs));
+          continue;
+        }
+        throw error;
+      }
+
+      let text: string;
+      try {
+        text = await response.text();
+      } catch (error) {
+        if (attempt < this.maxRetries) {
+          attempt += 1;
+          await sleep(Math.min(this.baseDelayMs * attempt, this.maxDelayMs));
+          continue;
+        }
+        throw error;
+      }
+
+      if (response.ok) {
+        return parseBody(text, true) as T;
+      }
+
+      const body = parseBody(text, false);
+      if (response.status === 401 && this.tokens && !refreshed) {
+        refreshed = true;
+        await this.refreshToken();
+        continue;
+      }
+      if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        attempt += 1;
+        const wait = retryAfterMs(response) ?? this.baseDelayMs * attempt;
+        await sleep(Math.min(wait, this.maxDelayMs));
+        continue;
+      }
+      throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
+    }
   }
 }
 

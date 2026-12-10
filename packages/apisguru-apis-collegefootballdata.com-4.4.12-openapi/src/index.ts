@@ -2,6 +2,7 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type ClientOptions,
   type Conference,
@@ -51,6 +52,7 @@ export {
   type TeamSRSRating,
   type TeamSeasonStat,
   type TeamTalent,
+  type TokenProvider,
   type Venue,
   type Week,
 } from "./client";

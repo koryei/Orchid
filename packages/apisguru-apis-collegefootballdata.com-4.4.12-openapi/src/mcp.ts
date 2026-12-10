@@ -52,7 +52,14 @@ const excludeGarbageTime = z
   .describe("Filter to remove garbage time plays from calculations");
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  let text: string;
+  if (typeof data === "string") {
+    text = data;
+  } else if (data === undefined) {
+    text = "";
+  } else {
+    text = JSON.stringify(data);
+  }
   return { content: [{ type: "text", text }] };
 }
 
