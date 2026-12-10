@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-1password.com-events-1.2.0-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the 1Password Events API.",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
