@@ -145,6 +145,9 @@ export const SDK_ENDPOINTS = [
 /** Union of every operation identifier of the API. */
 export type OperationId = (typeof SDK_ENDPOINTS)[number]["operationId"];
 
+/** Union of the camelCase client method names generated for the API. */
+export type MethodName = Uncapitalize<OperationId>;
+
 /** One entry of {@link SDK_ENDPOINTS}. */
 export type Endpoint = (typeof SDK_ENDPOINTS)[number];
 
@@ -202,7 +205,8 @@ export class ApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE = [429, 500, 502, 503, 504];
+const OPTION_KEYS = new Set(["query", "body", "headers", "signal"]);
 
 /** Reject CR/LF so header values cannot be injected. */
 function sanitizeHeaderValue(value: string): string {
@@ -266,6 +270,18 @@ export interface OperationRequest {
   readonly signal?: AbortSignal;
 }
 
+/** Signature shared by every generated operation method. */
+export type OperationMethod = (...args: unknown[]) => Promise<JsonObject>;
+
+/**
+ * Typed client for the Amazon Lex V2 Models API.
+ *
+ * Every operation of {@link SDK_ENDPOINTS} is exposed as a camelCase method
+ * (`DescribeBot` becomes `describeBot`); the signatures below are generated
+ * from the OpenAPI operation identifiers.
+ */
+export interface LexModelsV2Client extends Record<MethodName, OperationMethod> {}
+
 /**
  * Typed client for the Amazon Lex V2 Models API.
  *
@@ -290,6 +306,12 @@ export class LexModelsV2Client {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+
+    const methods = this as unknown as Record<string, OperationMethod>;
+    SDK_ENDPOINTS.forEach((endpoint, index) => {
+      const id = endpoint.operationId;
+      methods[id.charAt(0).toLowerCase() + id.slice(1)] = (...args: unknown[]) => this.invoke(index, args);
+    });
   }
 
   /**
@@ -341,552 +363,41 @@ export class LexModelsV2Client {
     return (await this.call({ ...options, endpoint, pathParams: options.path })) as T;
   }
 
-  /** Dispatch the operation at `index` of {@link SDK_ENDPOINTS}. */
-  private async dispatch<T = JsonObject>(index: number, options: OperationRequest): Promise<T> {
+  /**
+   * Dispatch the operation at `index` of {@link SDK_ENDPOINTS}.
+   *
+   * Arguments are folded into one request descriptor: the first argument is
+   * the path parameter record when the endpoint path has placeholders, and
+   * every remaining key that is not a call option is treated as a query
+   * parameter (matching the `(path, query, options)` calling convention).
+   */
+  private async invoke<T = JsonObject>(index: number, args: readonly unknown[]): Promise<T> {
     const endpoint: EndpointSpec | undefined = SDK_ENDPOINTS[index];
     if (!endpoint) {
       throw new Error(`Unknown endpoint index: ${index}`);
     }
-    return (await this.call({ ...options, endpoint, pathParams: options.path })) as T;
-  }
-
-  // ---- Custom vocabulary -------------------------------------------------
-
-  batchCreateCustomVocabularyItem(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(0, { ...request, path });
-  }
-
-  batchDeleteCustomVocabularyItem(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(1, { ...request, path });
-  }
-
-  batchUpdateCustomVocabularyItem(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(2, { ...request, path });
-  }
-
-  // ---- Bot locale --------------------------------------------------------
-
-  describeBotLocale(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(3, { ...options, path });
-  }
-
-  buildBotLocale(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(4, { ...options, path });
-  }
-
-  updateBotLocale(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(5, { ...request, path });
-  }
-
-  deleteBotLocale(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(6, { ...options, path });
-  }
-
-  // ---- Bots --------------------------------------------------------------
-
-  listBots(request: RequestOptions<PaginationQuery> = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(7, { ...request, ...options });
-  }
-
-  createBot(request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(8, request);
-  }
-
-  listBotAliases(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(9, { ...request, ...options, path });
-  }
-
-  createBotAlias(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(10, { ...request, path });
-  }
-
-  listBotLocales(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(11, { ...request, ...options, path });
-  }
-
-  createBotLocale(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(12, { ...request, path });
-  }
-
-  listBotVersions(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(13, { ...request, ...options, path });
-  }
-
-  createBotVersion(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(14, { ...request, path });
-  }
-
-  // ---- Exports -----------------------------------------------------------
-
-  listExports(request: RequestOptions<PaginationQuery> = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(15, { ...request, ...options });
-  }
-
-  createExport(request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(16, request);
-  }
-
-  // ---- Intents -----------------------------------------------------------
-
-  listIntents(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(17, { ...request, ...options, path });
-  }
-
-  createIntent(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(18, { ...request, path });
-  }
-
-  // ---- Resource policy ---------------------------------------------------
-
-  describeResourcePolicy(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(19, { ...options, path });
-  }
-
-  createResourcePolicy(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(20, { ...request, path });
-  }
-
-  updateResourcePolicy(
-    path: PathParams,
-    request: RequestOptions<{ expectedRevisionId?: string }>
-  ): Promise<JsonObject> {
-    return this.dispatch(21, { ...request, path });
-  }
-
-  deleteResourcePolicy(
-    path: PathParams,
-    query: { expectedRevisionId?: string } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(22, { ...options, path, query });
-  }
-
-  createResourcePolicyStatement(
-    path: PathParams,
-    request: RequestOptions<{ expectedRevisionId?: string }>
-  ): Promise<JsonObject> {
-    return this.dispatch(23, { ...request, path });
-  }
-
-  // ---- Slots -------------------------------------------------------------
-
-  listSlots(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(24, { ...request, ...options, path });
-  }
-
-  createSlot(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(25, { ...request, path });
-  }
-
-  // ---- Slot types --------------------------------------------------------
-
-  listSlotTypes(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(26, { ...request, ...options, path });
-  }
-
-  createSlotType(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(27, { ...request, path });
-  }
-
-  // ---- Test sets and uploads ---------------------------------------------
-
-  createTestSetDiscrepancyReport(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(28, { ...request, path });
-  }
-
-  createUploadUrl(options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(29, options);
-  }
-
-  // ---- Bot lifecycle -----------------------------------------------------
-
-  describeBot(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(30, { ...options, path });
-  }
-
-  updateBot(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(31, { ...request, path });
-  }
-
-  deleteBot(
-    path: PathParams,
-    query: { skipResourceInUseCheck?: boolean } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(32, { ...options, path, query });
-  }
-
-  describeBotAlias(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(33, { ...options, path });
-  }
-
-  updateBotAlias(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(34, { ...request, path });
-  }
-
-  deleteBotAlias(
-    path: PathParams,
-    query: { skipResourceInUseCheck?: boolean } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(35, { ...options, path, query });
-  }
-
-  describeBotVersion(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(36, { ...options, path });
-  }
-
-  deleteBotVersion(
-    path: PathParams,
-    query: { skipResourceInUseCheck?: boolean } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(37, { ...options, path, query });
-  }
-
-  deleteCustomVocabulary(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(38, { ...options, path });
-  }
-
-  // ---- Exports and imports -----------------------------------------------
-
-  describeExport(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(39, { ...options, path });
-  }
-
-  updateExport(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(40, { ...request, path });
-  }
-
-  deleteExport(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(41, { ...options, path });
-  }
-
-  describeImport(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(42, { ...options, path });
-  }
-
-  deleteImport(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(43, { ...options, path });
-  }
-
-  // ---- Intents -----------------------------------------------------------
-
-  describeIntent(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(44, { ...options, path });
-  }
-
-  updateIntent(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(45, { ...request, path });
-  }
-
-  deleteIntent(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(46, { ...options, path });
-  }
-
-  deleteResourcePolicyStatement(
-    path: PathParams,
-    query: { expectedRevisionId?: string } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(47, { ...options, path, query });
-  }
-
-  // ---- Slots -------------------------------------------------------------
-
-  describeSlot(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(48, { ...options, path });
-  }
-
-  updateSlot(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(49, { ...request, path });
-  }
-
-  deleteSlot(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(50, { ...options, path });
-  }
-
-  // ---- Slot types --------------------------------------------------------
-
-  describeSlotType(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(51, { ...options, path });
-  }
-
-  updateSlotType(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(52, { ...request, path });
-  }
-
-  deleteSlotType(
-    path: PathParams,
-    query: { skipResourceInUseCheck?: boolean } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(53, { ...options, path, query });
-  }
-
-  // ---- Test sets ---------------------------------------------------------
-
-  describeTestSet(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(54, { ...options, path });
-  }
-
-  updateTestSet(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(55, { ...request, path });
-  }
-
-  deleteTestSet(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(56, { ...options, path });
-  }
-
-  // ---- Utterances and recommendations ------------------------------------
-
-  deleteUtterances(
-    path: PathParams,
-    query: { localeId?: string; sessionId?: string } = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(57, { ...options, path, query });
-  }
-
-  describeBotRecommendation(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(58, { ...options, path });
-  }
-
-  updateBotRecommendation(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(59, { ...request, path });
-  }
-
-  describeCustomVocabularyMetadata(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(60, { ...options, path });
-  }
-
-  // ---- Test executions and generations -----------------------------------
-
-  describeTestExecution(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(61, { ...options, path });
-  }
-
-  describeTestSetDiscrepancyReport(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(62, { ...options, path });
-  }
-
-  describeTestSetGeneration(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(63, { ...options, path });
-  }
-
-  getTestExecutionArtifactsUrl(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(64, { ...options, path });
-  }
-
-  // ---- Aggregated utterances ---------------------------------------------
-
-  listAggregatedUtterances(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(65, { ...request, ...options, path });
-  }
-
-  // ---- Bot recommendations -----------------------------------------------
-
-  listBotRecommendations(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(66, { ...request, ...options, path });
-  }
-
-  startBotRecommendation(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(67, { ...request, path });
-  }
-
-  // ---- Built-ins ---------------------------------------------------------
-
-  listBuiltInIntents(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(68, { ...request, ...options, path });
-  }
-
-  listBuiltInSlotTypes(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(69, { ...request, ...options, path });
-  }
-
-  // ---- Custom vocabulary items -------------------------------------------
-
-  listCustomVocabularyItems(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(70, { ...request, ...options, path });
-  }
-
-  // ---- Imports -----------------------------------------------------------
-
-  listImports(request: RequestOptions<PaginationQuery> = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(71, { ...request, ...options });
-  }
-
-  startImport(request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(72, request);
-  }
-
-  // ---- Analytics ---------------------------------------------------------
-
-  listIntentMetrics(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(73, { ...request, ...options, path });
-  }
-
-  listIntentPaths(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(74, { ...request, path });
-  }
-
-  listIntentStageMetrics(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(75, { ...request, ...options, path });
-  }
-
-  listRecommendedIntents(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(76, { ...request, ...options, path });
-  }
-
-  listSessionAnalyticsData(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(77, { ...request, ...options, path });
-  }
-
-  listSessionMetrics(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(78, { ...request, ...options, path });
-  }
-
-  // ---- Tags --------------------------------------------------------------
-
-  listTagsForResource(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(79, { ...options, path });
-  }
-
-  tagResource(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(80, { ...request, path });
-  }
-
-  // ---- Test execution results --------------------------------------------
-
-  listTestExecutionResultItems(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(81, { ...request, ...options, path });
-  }
-
-  listTestExecutions(
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(82, { ...request, ...options });
-  }
-
-  listTestSetRecords(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(83, { ...request, ...options, path });
-  }
-
-  listTestSets(request: RequestOptions<PaginationQuery> = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(84, { ...request, ...options });
-  }
-
-  listUtteranceAnalyticsData(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(85, { ...request, ...options, path });
-  }
-
-  listUtteranceMetrics(
-    path: PathParams,
-    request: RequestOptions<PaginationQuery> = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(86, { ...request, ...options, path });
-  }
-
-  searchAssociatedTranscripts(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(87, { ...request, path });
-  }
-
-  startTestExecution(path: PathParams, request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(88, { ...request, path });
-  }
-
-  startTestSetGeneration(request: RequestOptions): Promise<JsonObject> {
-    return this.dispatch(89, request);
-  }
-
-  stopBotRecommendation(path: PathParams, options: CallOptions = {}): Promise<JsonObject> {
-    return this.dispatch(90, { ...options, path });
-  }
-
-  untagResource(
-    path: PathParams,
-    query: { tagKeys: readonly string[] },
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.dispatch(91, { ...options, path, query });
+    const hasPath = endpoint.path.includes("{");
+    const pathParams = hasPath ? (args[0] as PathParams) : undefined;
+    const merged: Record<string, unknown> = {};
+    for (const part of hasPath ? args.slice(1) : args) {
+      Object.assign(merged, part);
+    }
+    const query: Record<string, QueryValue> = {};
+    for (const key of Object.keys(merged)) {
+      if (!OPTION_KEYS.has(key)) {
+        query[key] = merged[key] as QueryValue;
+        delete merged[key];
+      }
+    }
+    const explicitQuery = merged.query as Query | undefined;
+    return (await this.call({
+      endpoint,
+      pathParams,
+      query: explicitQuery ? { ...query, ...explicitQuery } : query,
+      body: merged.body,
+      headers: merged.headers as Readonly<Record<string, string>> | undefined,
+      signal: merged.signal as AbortSignal | undefined,
+    })) as T;
   }
 
   // ---- Transport ---------------------------------------------------------
@@ -923,7 +434,7 @@ export class LexModelsV2Client {
         if (response.ok) {
           return parsed === undefined ? {} : parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
