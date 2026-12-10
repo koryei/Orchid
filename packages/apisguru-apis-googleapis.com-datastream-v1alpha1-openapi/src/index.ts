@@ -1,0 +1,46 @@
+/**
+ * Public entry point of the Datastream SDK & MCP server package.
+ */
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type CommonQuery,
+  type ConnectionProfile,
+  type EndpointSpec,
+  type FetchLike,
+  type FetchStaticIpsResponse,
+  type JsonObject,
+  type ListConnectionProfilesResponse,
+  type ListLocationsResponse,
+  type ListOperationsResponse,
+  type ListPrivateConnectionsResponse,
+  type ListRoutesResponse,
+  type ListStreamObjectsResponse,
+  type ListStreamsResponse,
+  type Location,
+  type Operation,
+  type PagedResponse,
+  type PrivateConnection,
+  type QueryValue,
+  type RequestOptions,
+  type Route,
+  type StartBackfillJobResponse,
+  type Status,
+  type StopBackfillJobResponse,
+  type Stream,
+  type StreamObject,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
