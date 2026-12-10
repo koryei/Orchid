@@ -4,551 +4,31 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
-
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}";
-const CLUSTER_COLLECTION = `${SUBSCRIPTION_PATH}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters`;
-const CLUSTER_PATH = `${CLUSTER_COLLECTION}/{clusterName}`;
-const DATABASE_PATH = `${CLUSTER_PATH}/databases/{databaseName}`;
-const DATA_CONNECTION_PATH = `${DATABASE_PATH}/dataConnections/{dataConnectionName}`;
-const ATTACHED_DATABASE_CONFIGURATION_PATH = `${CLUSTER_PATH}/attachedDatabaseConfigurations/{attachedDatabaseConfigurationName}`;
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Kusto/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/clusters`,
-    operationId: "Clusters_List",
-  },
-  {
-    method: "POST",
-    path: `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability`,
-    operationId: "Clusters_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/skus`,
-    operationId: "Clusters_ListSkus",
-  },
-  {
-    method: "GET",
-    path: CLUSTER_COLLECTION,
-    operationId: "Clusters_ListByResourceGroup",
-  },
-  { method: "DELETE", path: CLUSTER_PATH, operationId: "Clusters_Delete" },
-  { method: "GET", path: CLUSTER_PATH, operationId: "Clusters_Get" },
-  { method: "PATCH", path: CLUSTER_PATH, operationId: "Clusters_Update" },
-  { method: "PUT", path: CLUSTER_PATH, operationId: "Clusters_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${CLUSTER_PATH}/attachedDatabaseConfigurations`,
-    operationId: "AttachedDatabaseConfigurations_ListByCluster",
-  },
-  {
-    method: "DELETE",
-    path: ATTACHED_DATABASE_CONFIGURATION_PATH,
-    operationId: "AttachedDatabaseConfigurations_Delete",
-  },
-  {
-    method: "GET",
-    path: ATTACHED_DATABASE_CONFIGURATION_PATH,
-    operationId: "AttachedDatabaseConfigurations_Get",
-  },
-  {
-    method: "PUT",
-    path: ATTACHED_DATABASE_CONFIGURATION_PATH,
-    operationId: "AttachedDatabaseConfigurations_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/checkNameAvailability`,
-    operationId: "Databases_CheckNameAvailability",
-  },
-  { method: "GET", path: `${CLUSTER_PATH}/databases`, operationId: "Databases_ListByCluster" },
-  { method: "DELETE", path: DATABASE_PATH, operationId: "Databases_Delete" },
-  { method: "GET", path: DATABASE_PATH, operationId: "Databases_Get" },
-  { method: "PATCH", path: DATABASE_PATH, operationId: "Databases_Update" },
-  { method: "PUT", path: DATABASE_PATH, operationId: "Databases_CreateOrUpdate" },
-  { method: "POST", path: `${DATABASE_PATH}/addPrincipals`, operationId: "Databases_AddPrincipals" },
-  {
-    method: "POST",
-    path: `${DATABASE_PATH}/checkNameAvailability`,
-    operationId: "DataConnections_CheckNameAvailability",
-  },
-  {
-    method: "POST",
-    path: `${DATABASE_PATH}/dataConnectionValidation`,
-    operationId: "DataConnections_dataConnectionValidation",
-  },
-  {
-    method: "GET",
-    path: `${DATABASE_PATH}/dataConnections`,
-    operationId: "DataConnections_ListByDatabase",
-  },
-  { method: "DELETE", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Delete" },
-  { method: "GET", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Get" },
-  { method: "PATCH", path: DATA_CONNECTION_PATH, operationId: "DataConnections_Update" },
-  { method: "PUT", path: DATA_CONNECTION_PATH, operationId: "DataConnections_CreateOrUpdate" },
-  { method: "POST", path: `${DATABASE_PATH}/listPrincipals`, operationId: "Databases_ListPrincipals" },
-  { method: "POST", path: `${DATABASE_PATH}/removePrincipals`, operationId: "Databases_RemovePrincipals" },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/detachFollowerDatabases`,
-    operationId: "Clusters_DetachFollowerDatabases",
-  },
-  {
-    method: "POST",
-    path: `${CLUSTER_PATH}/listFollowerDatabases`,
-    operationId: "Clusters_ListFollowerDatabases",
-  },
-  { method: "GET", path: `${CLUSTER_PATH}/skus`, operationId: "Clusters_ListSkusByResource" },
-  { method: "POST", path: `${CLUSTER_PATH}/start`, operationId: "Clusters_Start" },
-  { method: "POST", path: `${CLUSTER_PATH}/stop`, operationId: "Clusters_Stop" },
-];
-
-/** Provisioned state of a resource. */
-export type ProvisioningState = "Running" | "Creating" | "Deleting" | "Succeeded" | "Failed" | "Moving";
-
-/** Lifecycle state of a Kusto cluster. */
-export type ClusterState =
-  | "Creating"
-  | "Unavailable"
-  | "Running"
-  | "Deleting"
-  | "Deleted"
-  | "Stopping"
-  | "Stopped"
-  | "Starting"
-  | "Updating";
-
-/** Pricing tier of an Azure SKU. */
-export type AzureSkuTier = "Basic" | "Standard";
-
-/** Known Azure SKU names accepted by the Kusto resource provider. */
-export type AzureSkuName =
-  | "Standard_DS13_v2+1TB_PS"
-  | "Standard_DS13_v2+2TB_PS"
-  | "Standard_DS14_v2+3TB_PS"
-  | "Standard_DS14_v2+4TB_PS"
-  | "Standard_D13_v2"
-  | "Standard_D14_v2"
-  | "Standard_L8s"
-  | "Standard_L16s"
-  | "Standard_D11_v2"
-  | "Standard_D12_v2"
-  | "Standard_L4s"
-  | "Dev(No SLA)_Standard_D11_v2";
-
-/** Default principals modification kind for attached databases. */
-export type DefaultPrincipalsModificationKind = "Union" | "Replace" | "None";
-
-/** Role granted to a database principal. */
-export type DatabasePrincipalRole = "Admin" | "Ingestor" | "Monitor" | "User" | "UnrestrictedViewers" | "Viewer";
-
-/** Kind of a database principal. */
-export type DatabasePrincipalType = "App" | "Group" | "User";
-
-/** Supported message data formats for ingestion. */
-export type DataFormat =
-  | "MULTIJSON"
-  | "JSON"
-  | "CSV"
-  | "TSV"
-  | "SCSV"
-  | "SOHSV"
-  | "PSV"
-  | "TXT"
-  | "RAW"
-  | "SINGLEJSON"
-  | "AVRO"
-  | "TSVE";
-
-/** Kind of a data connection endpoint. */
-export type DataConnectionKind = "EventHub" | "EventGrid" | "IotHub";
-
-/** Kind of a Kusto database. */
-export type DatabaseKind = "ReadWrite" | "ReadOnlyFollowing";
-
-/** Identity type attached to a cluster. */
-export type IdentityType = "None" | "SystemAssigned";
-
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Value accepted as a path parameter. */
-export type PathValue = string | number | boolean;
-
-/** Constructor options for {@link KustoClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
-  baseUrl?: string;
-  /** Subscription id used to fill `{subscriptionId}` path parameters. */
-  subscriptionId?: string;
-  /** Default `api-version` query parameter value. */
-  apiVersion?: string;
-  /** Bearer token sent in the `Authorization` header. */
-  accessToken?: string | (() => string | Promise<string>);
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  readonly signal?: AbortSignal;
-  readonly apiVersion?: string;
-}
-
-/** An ARM tracked resource header. */
-export interface Resource {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
-
-/** An ARM proxy resource header with a location. */
-export interface ProxyResource extends Resource {
-  readonly location?: string;
-}
-
-/** Azure SKU definition. */
-export interface AzureSku {
-  readonly name: AzureSkuName | string;
-  readonly tier: AzureSkuTier;
-  readonly capacity?: number;
-}
-
-/** Properties of a key vault key used for encryption. */
-export interface KeyVaultProperties {
-  readonly keyName: string;
-  readonly keyVersion: string;
-  readonly keyVaultUri: string;
-}
-
-/** Optimized autoscale definition. */
-export interface OptimizedAutoscale {
-  readonly version: number;
-  readonly isEnabled: boolean;
-  readonly minimum: number;
-  readonly maximum: number;
-}
-
-/** Tenant id trusted by the cluster. */
-export interface TrustedExternalTenant {
-  readonly value?: string;
-}
-
-/** Virtual network definition. */
-export interface VirtualNetworkConfiguration {
-  readonly subnetId: string;
-  readonly enginePublicIpId: string;
-  readonly dataManagementPublicIpId: string;
-}
-
-/** Availability zones of a cluster. */
-export type Zones = readonly string[];
-
-/** Identity for the resource. */
-export interface Identity {
-  readonly principalId?: string;
-  readonly tenantId?: string;
-  readonly type: IdentityType;
-  readonly userAssignedIdentities?: Record<string, { readonly clientId?: string; readonly principalId?: string }>;
-}
-
-/** Kusto cluster properties. */
-export interface ClusterProperties {
-  readonly dataIngestionUri?: string;
-  readonly enableDiskEncryption?: boolean;
-  readonly enableStreamingIngest?: boolean;
-  readonly keyVaultProperties?: KeyVaultProperties;
-  readonly optimizedAutoscale?: OptimizedAutoscale;
-  readonly provisioningState?: ProvisioningState;
-  readonly state?: ClusterState;
-  readonly trustedExternalTenants?: readonly TrustedExternalTenant[];
-  readonly uri?: string;
-  readonly virtualNetworkConfiguration?: VirtualNetworkConfiguration;
-}
-
-/** Class representing a Kusto cluster. */
-export interface Cluster extends Resource {
-  readonly location: string;
-  readonly tags?: Record<string, string>;
-  readonly sku: AzureSku;
-  readonly identity?: Identity;
-  readonly properties?: ClusterProperties;
-  readonly zones?: Zones;
-}
-
-/** Class representing an update to a Kusto cluster. */
-export interface ClusterUpdate extends Resource {
-  readonly location?: string;
-  readonly tags?: Record<string, string>;
-  readonly sku?: AzureSku;
-  readonly identity?: Identity;
-  readonly properties?: ClusterProperties;
-}
-
-/** The list Kusto clusters operation response. */
-export interface ClusterListResult {
-  readonly value?: readonly Cluster[];
-}
-
-/** Attached database configuration properties. */
-export interface AttachedDatabaseConfigurationProperties {
-  readonly attachedDatabaseNames?: readonly string[];
-  readonly clusterResourceId: string;
-  readonly databaseName: string;
-  readonly defaultPrincipalsModificationKind: DefaultPrincipalsModificationKind;
-  readonly provisioningState?: ProvisioningState;
-}
-
-/** Class representing an attached database configuration. */
-export interface AttachedDatabaseConfiguration extends ProxyResource {
-  readonly properties?: AttachedDatabaseConfigurationProperties;
-}
-
-/** The list attached database configurations operation response. */
-export interface AttachedDatabaseConfigurationListResult {
-  readonly value?: readonly AttachedDatabaseConfiguration[];
-}
-
-/** Database statistics. */
-export interface DatabaseStatistics {
-  readonly size?: number;
-}
-
-/** Properties of a read-write database. */
-export interface ReadWriteDatabaseProperties {
-  readonly hotCachePeriod?: string;
-  readonly provisioningState?: ProvisioningState;
-  readonly softDeletePeriod?: string;
-  readonly statistics?: DatabaseStatistics;
-}
-
-/** Properties of a read-only following database. */
-export interface ReadOnlyFollowingDatabaseProperties {
-  readonly attachedDatabaseConfigurationName?: string;
-  readonly hotCachePeriod?: string;
-  readonly leaderClusterResourceId?: string;
-  readonly principalsModificationKind?: DefaultPrincipalsModificationKind;
-  readonly provisioningState?: ProvisioningState;
-  readonly softDeletePeriod?: string;
-  readonly statistics?: DatabaseStatistics;
-}
-
-/** Class representing a Kusto database. */
-export interface Database extends ProxyResource {
-  readonly kind?: DatabaseKind;
-  readonly properties?: ReadWriteDatabaseProperties | ReadOnlyFollowingDatabaseProperties;
-}
-
-/** The list Kusto databases operation response. */
-export interface DatabaseListResult {
-  readonly value?: readonly Database[];
-}
-
-/** A database principal entity. */
-export interface DatabasePrincipal {
-  readonly appId?: string;
-  readonly email?: string;
-  readonly fqn?: string;
-  readonly name: string;
-  readonly role: DatabasePrincipalRole;
-  readonly tenantName?: string;
-  readonly type: DatabasePrincipalType;
-}
-
-/** Request payload for adding or removing database principals. */
-export interface DatabasePrincipalListRequest {
-  readonly value?: readonly DatabasePrincipal[];
-}
-
-/** Response payload for database principal operations. */
-export interface DatabasePrincipalListResult {
-  readonly value?: readonly DatabasePrincipal[];
-}
-
-/** Properties shared by every data connection. */
-export interface DataConnectionProperties {
-  readonly consumerGroup?: string;
-  readonly dataFormat?: DataFormat;
-  readonly eventHubResourceId?: string;
-  readonly mappingRuleName?: string;
-  readonly tableName?: string;
-}
-
-/** Event hub connection properties. */
-export interface EventHubConnectionProperties extends DataConnectionProperties {
-  readonly eventSystemProperties?: readonly string[];
-}
-
-/** Event grid connection properties. */
-export interface EventGridConnectionProperties extends DataConnectionProperties {
-  readonly storageAccountResourceId?: string;
-}
-
-/** Iot hub connection properties. */
-export interface IotHubConnectionProperties extends DataConnectionProperties {
-  readonly eventSystemProperties?: readonly string[];
-  readonly iotHubResourceId?: string;
-  readonly sharedAccessPolicyName?: string;
-}
-
-/** Class representing a data connection. */
-export interface DataConnection extends ProxyResource {
-  readonly kind: DataConnectionKind;
-  readonly properties?: EventHubConnectionProperties | EventGridConnectionProperties | IotHubConnectionProperties;
-}
-
-/** The list Kusto data connections operation response. */
-export interface DataConnectionListResult {
-  readonly value?: readonly DataConnection[];
-}
-
-/** Data connection validation request. */
-export interface DataConnectionValidation {
-  readonly dataConnectionName?: string;
-  readonly properties?: DataConnection;
-}
-
-/** Result of a data connection validation. */
-export interface DataConnectionValidationResult {
-  readonly errorMessage?: string;
-}
-
-/** The list Kusto data connection validation result. */
-export interface DataConnectionValidationListResult {
-  readonly value?: readonly DataConnectionValidationResult[];
-}
-
-/** Cluster name availability request body. */
-export interface ClusterCheckNameRequest {
-  readonly name: string;
-  readonly type: "Microsoft.Kusto/clusters";
-}
-
-/** Database name availability request body. */
-export interface CheckNameRequest {
-  readonly name: string;
-  readonly type: "Microsoft.Kusto/clusters/databases" | "Microsoft.Kusto/clusters/attachedDatabaseConfigurations";
-}
-
-/** Data connection name availability request body. */
-export interface DataConnectionCheckNameRequest {
-  readonly name: string;
-  readonly type: "Microsoft.Kusto/clusters/databases/dataConnections";
-}
-
-/** The result returned from a check name availability request. */
-export interface CheckNameResult {
-  readonly message?: string;
-  readonly name?: string;
-  readonly nameAvailable?: boolean;
-  readonly reason?: "Invalid" | "AlreadyExists";
-}
-
-/** A follower database request. */
-export interface FollowerDatabaseDefinition {
-  readonly attachedDatabaseConfigurationName: string;
-  readonly clusterResourceId: string;
-  readonly databaseName?: string;
-}
-
-/** The list Kusto follower database operation response. */
-export interface FollowerDatabaseListResult {
-  readonly value?: readonly FollowerDatabaseDefinition[];
-}
-
-/** A REST API operation. */
-export interface Operation {
-  readonly display?: {
-    readonly description?: string;
-    readonly operation?: string;
-    readonly provider?: string;
-    readonly resource?: string;
-  };
-  readonly name?: string;
-  readonly origin?: string;
-  readonly properties?: Record<string, unknown>;
-}
-
-/** Result of the request to list REST API operations. */
-export interface OperationListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly Operation[];
-}
-
-/** Locations and zones information for a SKU. */
-export interface SkuLocationInfoItem {
-  readonly location: string;
-  readonly zones?: readonly string[];
-}
-
-/** Kusto SKU description of a given resource type. */
-export interface SkuDescription {
-  readonly locationInfo?: readonly SkuLocationInfoItem[];
-  readonly locations?: readonly string[];
-  readonly name?: string;
-  readonly resourceType?: string;
-  readonly restrictions?: readonly Record<string, unknown>[];
-  readonly tier?: string;
-}
-
-/** The list of SKU descriptions. */
-export interface SkuDescriptionList {
-  readonly value?: readonly SkuDescription[];
-}
-
-/** Azure capacity definition. */
-export interface AzureCapacity {
-  readonly default: number;
-  readonly maximum: number;
-  readonly minimum: number;
-  readonly scaleType: "automatic" | "manual" | "none";
-}
-
-/** Azure resource SKU definition. */
-export interface AzureResourceSku {
-  readonly capacity?: AzureCapacity;
-  readonly resourceType?: string;
-  readonly sku?: AzureSku;
-}
-
-/** List of available SKUs for a Kusto cluster. */
-export interface ListResourceSkusResult {
-  readonly value?: readonly AzureResourceSku[];
-}
-
-/** An error response from Kusto. */
-export interface CloudErrorBody {
-  readonly code?: string;
-  readonly details?: readonly CloudErrorBody[];
-  readonly message?: string;
-  readonly target?: string;
-}
-
-/** An error response from Kusto. */
-export interface CloudError {
-  readonly error?: CloudErrorBody;
-}
+import type {
+  AttachedDatabaseConfiguration,
+  AttachedDatabaseConfigurationListResult,
+  CheckNameResult,
+  ClientOptions,
+  Cluster,
+  ClusterListResult,
+  DataConnection,
+  DataConnectionListResult,
+  DataConnectionValidationListResult,
+  Database,
+  DatabaseListResult,
+  DatabasePrincipalListResult,
+  EndpointSpec,
+  FetchLike,
+  FollowerDatabaseListResult,
+  ListResourceSkusResult,
+  OperationListResult,
+  PathValue,
+  QueryValue,
+  RequestOptions,
+  SkuDescriptionList,
+} from "./types.js";
+
+export type * from "./types.js";
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -563,69 +43,107 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-09-07";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_DECODE_PASSES = 3;
-const MAX_PAYLOAD_DEPTH = 32;
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "constructor"]);
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const S = "/subscriptions/{subscriptionId}";
+const RG = `${S}/resourceGroups/{resourceGroupName}`;
+const P = "/providers/Microsoft.Kusto";
+const C = `${RG}${P}/clusters`;
+const CL = `${C}/{clusterName}`;
+const DB = `${CL}/databases/{databaseName}`;
+const DC = `${DB}/dataConnections/{dataConnectionName}`;
+const ADC = `${CL}/attachedDatabaseConfigurations/{attachedDatabaseConfigurationName}`;
 
-/** Reject CRLF and control characters so headers cannot be split or injected. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** `[method, path, operationId]` for every operation in the OpenAPI document. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${P}/operations`, "Operations_List"],
+  ["GET", `${S}${P}/clusters`, "Clusters_List"],
+  ["POST", `${S}${P}/locations/{location}/checkNameAvailability`, "Clusters_CheckNameAvailability"],
+  ["GET", `${S}${P}/skus`, "Clusters_ListSkus"],
+  ["GET", C, "Clusters_ListByResourceGroup"],
+  ["DELETE", CL, "Clusters_Delete"],
+  ["GET", CL, "Clusters_Get"],
+  ["PATCH", CL, "Clusters_Update"],
+  ["PUT", CL, "Clusters_CreateOrUpdate"],
+  ["GET", `${CL}/attachedDatabaseConfigurations`, "AttachedDatabaseConfigurations_ListByCluster"],
+  ["DELETE", ADC, "AttachedDatabaseConfigurations_Delete"],
+  ["GET", ADC, "AttachedDatabaseConfigurations_Get"],
+  ["PUT", ADC, "AttachedDatabaseConfigurations_CreateOrUpdate"],
+  ["POST", `${CL}/checkNameAvailability`, "Databases_CheckNameAvailability"],
+  ["GET", `${CL}/databases`, "Databases_ListByCluster"],
+  ["DELETE", DB, "Databases_Delete"],
+  ["GET", DB, "Databases_Get"],
+  ["PATCH", DB, "Databases_Update"],
+  ["PUT", DB, "Databases_CreateOrUpdate"],
+  ["POST", `${DB}/addPrincipals`, "Databases_AddPrincipals"],
+  ["POST", `${DB}/checkNameAvailability`, "DataConnections_CheckNameAvailability"],
+  ["POST", `${DB}/dataConnectionValidation`, "DataConnections_dataConnectionValidation"],
+  ["GET", `${DB}/dataConnections`, "DataConnections_ListByDatabase"],
+  ["DELETE", DC, "DataConnections_Delete"],
+  ["GET", DC, "DataConnections_Get"],
+  ["PATCH", DC, "DataConnections_Update"],
+  ["PUT", DC, "DataConnections_CreateOrUpdate"],
+  ["POST", `${DB}/listPrincipals`, "Databases_ListPrincipals"],
+  ["POST", `${DB}/removePrincipals`, "Databases_RemovePrincipals"],
+  ["POST", `${CL}/detachFollowerDatabases`, "Clusters_DetachFollowerDatabases"],
+  ["POST", `${CL}/listFollowerDatabases`, "Clusters_ListFollowerDatabases"],
+  ["GET", `${CL}/skus`, "Clusters_ListSkusByResource"],
+  ["POST", `${CL}/start`, "Clusters_Start"],
+  ["POST", `${CL}/stop`, "Clusters_Stop"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-09-07";
+const RETRYABLE = [429, 502, 503, 504];
+const FORBIDDEN = ["__proto__", "prototype", "constructor"];
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** Reject CRLF, control characters and non-token names before a header is set. */
+function header(value: string, name = false): string {
+  if (name ? !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(value) : /[\r\n]/.test(value)) {
+    throw new Error(name ? "Invalid header name" : "Invalid CRLF sequence");
   }
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid control character in header value");
+  if (!name && CONTROL.test(value)) {
+    throw new Error("Invalid control character");
   }
   return value;
 }
 
-/** Reject header names that are not RFC 7230 tokens. */
-function sanitizeHeaderName(name: string): string {
-  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
-}
-
-/** Decode percent-encoding repeatedly so double/triple encoded traversal is caught. */
-function decodeRepeatedly(raw: string): string {
-  let current = raw;
-  for (let pass = 0; pass < MAX_DECODE_PASSES; pass += 1) {
+/** Reject traversal, separators, encoded separators and control characters in path values. */
+function pathParam(value: PathValue): string {
+  const raw = String(value);
+  let decoded = raw;
+  for (let pass = 0; pass < 3; pass += 1) {
     let next: string;
     try {
-      next = decodeURIComponent(current);
+      next = decodeURIComponent(decoded);
     } catch {
-      return current;
+      break;
     }
-    if (next === current) {
-      return current;
+    if (next === decoded) {
+      break;
     }
-    current = next;
+    decoded = next;
   }
-  return current;
-}
-
-/** Reject traversal, separators, encoded separators and control characters in path values. */
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  const decoded = decodeRepeatedly(raw);
   for (const candidate of [raw, decoded]) {
     if (candidate.includes("..") || candidate.includes("/") || candidate.includes("\\")) {
       throw new Error("Unsafe path parameter");
     }
   }
-  if (CONTROL_CHARS.test(decoded) || /%2f|%5c|%2e|%00/i.test(decoded)) {
+  if (CONTROL.test(decoded) || /%2f|%5c|%2e|%00/i.test(decoded)) {
     throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
 
 /** Reject prototype-polluting keys and hostile nesting before a payload is serialized. */
-function assertSafePayload(value: unknown, depth = 0): void {
-  if (depth > MAX_PAYLOAD_DEPTH) {
+function safePayload(value: unknown, depth = 0): void {
+  if (depth > 32) {
     throw new Error("Payload nesting too deep");
   }
   if (value === null || typeof value !== "object") {
@@ -633,7 +151,7 @@ function assertSafePayload(value: unknown, depth = 0): void {
   }
   if (Array.isArray(value)) {
     for (const item of value) {
-      assertSafePayload(item, depth + 1);
+      safePayload(item, depth + 1);
     }
     return;
   }
@@ -642,39 +160,22 @@ function assertSafePayload(value: unknown, depth = 0): void {
     throw new Error("Unsupported payload object type");
   }
   for (const key of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(key)) {
+    if (FORBIDDEN.includes(key)) {
       throw new Error("Prototype pollution key rejected");
     }
-    assertSafePayload((value as Record<string, unknown>)[key], depth + 1);
+    safePayload((value as Record<string, unknown>)[key], depth + 1);
   }
 }
 
 /** Remove a secret from any string that may end up in an error message or log. */
-function redactSecret(text: string, secret: string | undefined): string {
-  if (!secret || secret.length === 0) {
-    return text;
-  }
-  return text.split(secret).join("[REDACTED]");
+function redact(text: string, secret: string | undefined): string {
+  return secret ? text.split(secret).join("[REDACTED]") : text;
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -685,52 +186,73 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
  * const clusters = await client.clustersList();
  */
 export class KustoClient {
+  /** API root used for every request. */
   readonly baseUrl: string;
+  /** Subscription id filling `{subscriptionId}` path parameters. */
   readonly subscriptionId: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private inflightToken: Promise<string | undefined> | null = null;
+  /* Internals use short names to keep the minified bundle small. */
+  private readonly v: string;
+  private readonly a: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
+  private p: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.v = options.apiVersion ?? API_VERSION;
+    this.a = options.accessToken;
+    this.h = options.headers ?? {};
+    this.t = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   *
+   * Path values may be given as a record keyed by placeholder name (public
+   * form) or as a positional array matching the template placeholders in
+   * order, where `{subscriptionId}` is always taken from the client.
+   */
   buildUrl(
     pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
+    pathParams: Record<string, PathValue> | readonly PathValue[] = {},
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+      throw new Error("Unsupported protocol");
     }
     if (base.username !== "" || base.password !== "") {
       throw new Error("Base URL must not contain credentials");
     }
-    if (/[\\\s]/.test(this.baseUrl) || CONTROL_CHARS.test(this.baseUrl)) {
+    if (/[\\\s]/.test(this.baseUrl) || CONTROL.test(this.baseUrl)) {
       throw new Error("Unsafe base URL");
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value =
-        key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
-      if (value === undefined || value === "") {
+    const positional = Array.isArray(pathParams) ? (pathParams as readonly PathValue[]) : null;
+    let index = 0;
+    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
+      let value: PathValue | undefined;
+      if (positional) {
+        if (key === "subscriptionId") {
+          value = this.subscriptionId;
+        } else {
+          value = positional[index];
+          index += 1;
+        }
+      } else {
+        const record = pathParams as Record<string, PathValue>;
+        value = key === "subscriptionId" && record[key] === undefined ? this.subscriptionId : record[key];
+      }
+      if (value == null || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return pathParam(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
@@ -738,17 +260,14 @@ export class KustoClient {
       throw new Error("Unsafe path template");
     }
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (!url.pathname.startsWith(basePath)) {
-      throw new Error("URL path escaped base path (SSRF blocked)");
+    if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
+      throw new Error("URL escaped base origin");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN.includes(key)) {
         throw new Error("Prototype pollution key rejected");
       }
-      if (value !== undefined && value !== null && value !== "") {
+      if (value != null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
@@ -756,576 +275,360 @@ export class KustoClient {
   }
 
   /** `GET /providers/Microsoft.Kusto/operations` - list available operations. */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.Kusto/operations", {}, undefined, options);
+  async operationsList(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.call<OperationListResult>("GET", `${P}/operations`, [], o);
   }
 
   /** `GET .../Microsoft.Kusto/clusters` - list all clusters within a subscription. */
-  async clustersList(options: RequestOptions = {}): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/clusters`,
-      {},
-      undefined,
-      options
-    );
+  async clustersList(o: RequestOptions = {}): Promise<ClusterListResult> {
+    return this.call<ClusterListResult>("GET", `${S}${P}/clusters`, [], o);
   }
 
   /** `POST .../locations/{location}/checkNameAvailability` - check cluster name availability. */
-  async clustersCheckNameAvailability(
-    location: string,
-    body: ClusterCheckNameRequest,
-    options: RequestOptions = {}
-  ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/locations/{location}/checkNameAvailability`,
-      { location },
-      body,
-      options
-    );
+  async clustersCheckNameAvailability(loc: string, body: unknown, o: RequestOptions = {}): Promise<CheckNameResult> {
+    return this.call<CheckNameResult>("POST", `${S}${P}/locations/{location}/checkNameAvailability`, [loc], o, body);
   }
 
   /** `GET .../Microsoft.Kusto/skus` - list eligible SKUs for the resource provider. */
-  async clustersListSkus(options: RequestOptions = {}): Promise<SkuDescriptionList> {
-    return this.request<SkuDescriptionList>(
-      "GET",
-      `${SUBSCRIPTION_PATH}/providers/Microsoft.Kusto/skus`,
-      {},
-      undefined,
-      options
-    );
+  async clustersListSkus(o: RequestOptions = {}): Promise<SkuDescriptionList> {
+    return this.call<SkuDescriptionList>("GET", `${S}${P}/skus`, [], o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../clusters` - list clusters in a resource group. */
-  async clustersListByResourceGroup(
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ClusterListResult> {
-    return this.request<ClusterListResult>("GET", CLUSTER_COLLECTION, { resourceGroupName }, undefined, options);
+  async clustersListByResourceGroup(rg: string, o: RequestOptions = {}): Promise<ClusterListResult> {
+    return this.call<ClusterListResult>("GET", C, [rg], o);
   }
 
   /** `DELETE .../clusters/{clusterName}` - delete a cluster (long running). */
-  async clustersDelete(resourceGroupName: string, clusterName: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", CLUSTER_PATH, { resourceGroupName, clusterName }, undefined, options);
+  async clustersDelete(rg: string, cn: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", CL, [rg, cn], o);
   }
 
   /** `GET .../clusters/{clusterName}` - get a cluster. */
-  async clustersGet(resourceGroupName: string, clusterName: string, options: RequestOptions = {}): Promise<Cluster> {
-    return this.request<Cluster>("GET", CLUSTER_PATH, { resourceGroupName, clusterName }, undefined, options);
+  async clustersGet(rg: string, cn: string, o: RequestOptions = {}): Promise<Cluster> {
+    return this.call<Cluster>("GET", CL, [rg, cn], o);
   }
 
   /** `PATCH .../clusters/{clusterName}` - update a cluster (long running). */
-  async clustersUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    body: ClusterUpdate,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.request<Cluster>("PATCH", CLUSTER_PATH, { resourceGroupName, clusterName }, body, options);
+  async clustersUpdate(rg: string, cn: string, body: unknown, o: RequestOptions = {}): Promise<Cluster> {
+    return this.call<Cluster>("PATCH", CL, [rg, cn], o, body);
   }
 
   /** `PUT .../clusters/{clusterName}` - create or update a cluster (long running). */
-  async clustersCreateOrUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    body: Cluster,
-    options: RequestOptions = {}
-  ): Promise<Cluster> {
-    return this.request<Cluster>("PUT", CLUSTER_PATH, { resourceGroupName, clusterName }, body, options);
+  async clustersCreateOrUpdate(rg: string, cn: string, body: unknown, o: RequestOptions = {}): Promise<Cluster> {
+    return this.call<Cluster>("PUT", CL, [rg, cn], o, body);
   }
 
   /** `GET .../clusters/{clusterName}/attachedDatabaseConfigurations` - list attached configurations. */
   async attachedDatabaseConfigurationsListByCluster(
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    o: RequestOptions = {}
   ): Promise<AttachedDatabaseConfigurationListResult> {
-    return this.request<AttachedDatabaseConfigurationListResult>(
+    return this.call<AttachedDatabaseConfigurationListResult>(
       "GET",
-      `${CLUSTER_PATH}/attachedDatabaseConfigurations`,
-      { resourceGroupName, clusterName },
-      undefined,
-      options
+      `${CL}/attachedDatabaseConfigurations`,
+      [rg, cn],
+      o
     );
   }
 
   /** `DELETE .../attachedDatabaseConfigurations/{name}` - delete an attached configuration (long running). */
-  async attachedDatabaseConfigurationsDelete(
-    resourceGroupName: string,
-    clusterName: string,
-    attachedDatabaseConfigurationName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      ATTACHED_DATABASE_CONFIGURATION_PATH,
-      { resourceGroupName, clusterName, attachedDatabaseConfigurationName },
-      undefined,
-      options
-    );
+  async attachedDatabaseConfigurationsDelete(rg: string, cn: string, adc: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", ADC, [rg, cn, adc], o);
   }
 
   /** `GET .../attachedDatabaseConfigurations/{name}` - get an attached configuration. */
   async attachedDatabaseConfigurationsGet(
-    resourceGroupName: string,
-    clusterName: string,
-    attachedDatabaseConfigurationName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    adc: string,
+    o: RequestOptions = {}
   ): Promise<AttachedDatabaseConfiguration> {
-    return this.request<AttachedDatabaseConfiguration>(
-      "GET",
-      ATTACHED_DATABASE_CONFIGURATION_PATH,
-      { resourceGroupName, clusterName, attachedDatabaseConfigurationName },
-      undefined,
-      options
-    );
+    return this.call<AttachedDatabaseConfiguration>("GET", ADC, [rg, cn, adc], o);
   }
 
   /** `PUT .../attachedDatabaseConfigurations/{name}` - create or update an attached configuration (long running). */
   async attachedDatabaseConfigurationsCreateOrUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    attachedDatabaseConfigurationName: string,
-    body: AttachedDatabaseConfiguration,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    adc: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<AttachedDatabaseConfiguration> {
-    return this.request<AttachedDatabaseConfiguration>(
-      "PUT",
-      ATTACHED_DATABASE_CONFIGURATION_PATH,
-      { resourceGroupName, clusterName, attachedDatabaseConfigurationName },
-      body,
-      options
-    );
+    return this.call<AttachedDatabaseConfiguration>("PUT", ADC, [rg, cn, adc], o, body);
   }
 
   /** `POST .../clusters/{clusterName}/checkNameAvailability` - check database name availability. */
-  async databasesCheckNameAvailability(
-    resourceGroupName: string,
-    clusterName: string,
-    body: CheckNameRequest,
-    options: RequestOptions = {}
-  ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${CLUSTER_PATH}/checkNameAvailability`,
-      { resourceGroupName, clusterName },
-      body,
-      options
-    );
+  async databasesCheckNameAvailability(rg: string, cn: string, body: unknown, o: RequestOptions = {}): Promise<CheckNameResult> {
+    return this.call<CheckNameResult>("POST", `${CL}/checkNameAvailability`, [rg, cn], o, body);
   }
 
   /** `GET .../clusters/{clusterName}/databases` - list databases of a cluster. */
-  async databasesListByCluster(
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
-  ): Promise<DatabaseListResult> {
-    return this.request<DatabaseListResult>(
-      "GET",
-      `${CLUSTER_PATH}/databases`,
-      { resourceGroupName, clusterName },
-      undefined,
-      options
-    );
+  async databasesListByCluster(rg: string, cn: string, o: RequestOptions = {}): Promise<DatabaseListResult> {
+    return this.call<DatabaseListResult>("GET", `${CL}/databases`, [rg, cn], o);
   }
 
   /** `DELETE .../databases/{databaseName}` - delete a database (long running). */
-  async databasesDelete(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      DATABASE_PATH,
-      { resourceGroupName, clusterName, databaseName },
-      undefined,
-      options
-    );
+  async databasesDelete(rg: string, cn: string, db: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", DB, [rg, cn, db], o);
   }
 
   /** `GET .../databases/{databaseName}` - get a database. */
-  async databasesGet(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    return this.request<Database>(
-      "GET",
-      DATABASE_PATH,
-      { resourceGroupName, clusterName, databaseName },
-      undefined,
-      options
-    );
+  async databasesGet(rg: string, cn: string, db: string, o: RequestOptions = {}): Promise<Database> {
+    return this.call<Database>("GET", DB, [rg, cn, db], o);
   }
 
   /** `PATCH .../databases/{databaseName}` - update a database (long running). */
-  async databasesUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: Database,
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    return this.request<Database>(
-      "PATCH",
-      DATABASE_PATH,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+  async databasesUpdate(rg: string, cn: string, db: string, body: unknown, o: RequestOptions = {}): Promise<Database> {
+    return this.call<Database>("PATCH", DB, [rg, cn, db], o, body);
   }
 
   /** `PUT .../databases/{databaseName}` - create or update a database (long running). */
   async databasesCreateOrUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: Database,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<Database> {
-    return this.request<Database>(
-      "PUT",
-      DATABASE_PATH,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+    return this.call<Database>("PUT", DB, [rg, cn, db], o, body);
   }
 
   /** `POST .../databases/{databaseName}/addPrincipals` - add database principals. */
   async databasesAddPrincipals(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: DatabasePrincipalListRequest,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    return this.request<DatabasePrincipalListResult>(
-      "POST",
-      `${DATABASE_PATH}/addPrincipals`,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+    return this.call<DatabasePrincipalListResult>("POST", `${DB}/addPrincipals`, [rg, cn, db], o, body);
   }
 
   /** `POST .../databases/{databaseName}/checkNameAvailability` - check data connection name availability. */
   async dataConnectionsCheckNameAvailability(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: DataConnectionCheckNameRequest,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<CheckNameResult> {
-    return this.request<CheckNameResult>(
-      "POST",
-      `${DATABASE_PATH}/checkNameAvailability`,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+    return this.call<CheckNameResult>("POST", `${DB}/checkNameAvailability`, [rg, cn, db], o, body);
   }
 
   /** `POST .../databases/{databaseName}/dataConnectionValidation` - validate data connection parameters. */
   async dataConnectionsValidate(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: DataConnectionValidation,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<DataConnectionValidationListResult> {
-    return this.request<DataConnectionValidationListResult>(
-      "POST",
-      `${DATABASE_PATH}/dataConnectionValidation`,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+    return this.call<DataConnectionValidationListResult>("POST", `${DB}/dataConnectionValidation`, [rg, cn, db], o, body);
   }
 
   /** `GET .../databases/{databaseName}/dataConnections` - list data connections. */
   async dataConnectionsListByDatabase(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    o: RequestOptions = {}
   ): Promise<DataConnectionListResult> {
-    return this.request<DataConnectionListResult>(
-      "GET",
-      `${DATABASE_PATH}/dataConnections`,
-      { resourceGroupName, clusterName, databaseName },
-      undefined,
-      options
-    );
+    return this.call<DataConnectionListResult>("GET", `${DB}/dataConnections`, [rg, cn, db], o);
   }
 
   /** `DELETE .../dataConnections/{dataConnectionName}` - delete a data connection (long running). */
-  async dataConnectionsDelete(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    dataConnectionName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      DATA_CONNECTION_PATH,
-      { resourceGroupName, clusterName, databaseName, dataConnectionName },
-      undefined,
-      options
-    );
+  async dataConnectionsDelete(rg: string, cn: string, db: string, dc: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", DC, [rg, cn, db, dc], o);
   }
 
   /** `GET .../dataConnections/{dataConnectionName}` - get a data connection. */
   async dataConnectionsGet(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    dataConnectionName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    dc: string,
+    o: RequestOptions = {}
   ): Promise<DataConnection> {
-    return this.request<DataConnection>(
-      "GET",
-      DATA_CONNECTION_PATH,
-      { resourceGroupName, clusterName, databaseName, dataConnectionName },
-      undefined,
-      options
-    );
+    return this.call<DataConnection>("GET", DC, [rg, cn, db, dc], o);
   }
 
   /** `PATCH .../dataConnections/{dataConnectionName}` - update a data connection (long running). */
   async dataConnectionsUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    dataConnectionName: string,
-    body: DataConnection,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    dc: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<DataConnection> {
-    return this.request<DataConnection>(
-      "PATCH",
-      DATA_CONNECTION_PATH,
-      { resourceGroupName, clusterName, databaseName, dataConnectionName },
-      body,
-      options
-    );
+    return this.call<DataConnection>("PATCH", DC, [rg, cn, db, dc], o, body);
   }
 
   /** `PUT .../dataConnections/{dataConnectionName}` - create or update a data connection (long running). */
   async dataConnectionsCreateOrUpdate(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    dataConnectionName: string,
-    body: DataConnection,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    dc: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<DataConnection> {
-    return this.request<DataConnection>(
-      "PUT",
-      DATA_CONNECTION_PATH,
-      { resourceGroupName, clusterName, databaseName, dataConnectionName },
-      body,
-      options
-    );
+    return this.call<DataConnection>("PUT", DC, [rg, cn, db, dc], o, body);
   }
 
   /** `POST .../databases/{databaseName}/listPrincipals` - list database principals. */
   async databasesListPrincipals(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    o: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    return this.request<DatabasePrincipalListResult>(
-      "POST",
-      `${DATABASE_PATH}/listPrincipals`,
-      { resourceGroupName, clusterName, databaseName },
-      undefined,
-      options
-    );
+    return this.call<DatabasePrincipalListResult>("POST", `${DB}/listPrincipals`, [rg, cn, db], o);
   }
 
   /** `POST .../databases/{databaseName}/removePrincipals` - remove database principals. */
   async databasesRemovePrincipals(
-    resourceGroupName: string,
-    clusterName: string,
-    databaseName: string,
-    body: DatabasePrincipalListRequest,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    db: string,
+    body: unknown,
+    o: RequestOptions = {}
   ): Promise<DatabasePrincipalListResult> {
-    return this.request<DatabasePrincipalListResult>(
-      "POST",
-      `${DATABASE_PATH}/removePrincipals`,
-      { resourceGroupName, clusterName, databaseName },
-      body,
-      options
-    );
+    return this.call<DatabasePrincipalListResult>("POST", `${DB}/removePrincipals`, [rg, cn, db], o, body);
   }
 
   /** `POST .../clusters/{clusterName}/detachFollowerDatabases` - detach follower databases (long running). */
-  async clustersDetachFollowerDatabases(
-    resourceGroupName: string,
-    clusterName: string,
-    body: FollowerDatabaseDefinition,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<unknown>(
-      "POST",
-      `${CLUSTER_PATH}/detachFollowerDatabases`,
-      { resourceGroupName, clusterName },
-      body,
-      options
-    );
+  async clustersDetachFollowerDatabases(rg: string, cn: string, body: unknown, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("POST", `${CL}/detachFollowerDatabases`, [rg, cn], o, body);
   }
 
   /** `POST .../clusters/{clusterName}/listFollowerDatabases` - list follower databases. */
   async clustersListFollowerDatabases(
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    o: RequestOptions = {}
   ): Promise<FollowerDatabaseListResult> {
-    return this.request<FollowerDatabaseListResult>(
-      "POST",
-      `${CLUSTER_PATH}/listFollowerDatabases`,
-      { resourceGroupName, clusterName },
-      undefined,
-      options
-    );
+    return this.call<FollowerDatabaseListResult>("POST", `${CL}/listFollowerDatabases`, [rg, cn], o);
   }
 
   /** `GET .../clusters/{clusterName}/skus` - list SKUs available for a cluster. */
   async clustersListSkusByResource(
-    resourceGroupName: string,
-    clusterName: string,
-    options: RequestOptions = {}
+    rg: string,
+    cn: string,
+    o: RequestOptions = {}
   ): Promise<ListResourceSkusResult> {
-    return this.request<ListResourceSkusResult>(
-      "GET",
-      `${CLUSTER_PATH}/skus`,
-      { resourceGroupName, clusterName },
-      undefined,
-      options
-    );
+    return this.call<ListResourceSkusResult>("GET", `${CL}/skus`, [rg, cn], o);
   }
 
   /** `POST .../clusters/{clusterName}/start` - start a cluster (long running). */
-  async clustersStart(resourceGroupName: string, clusterName: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${CLUSTER_PATH}/start`, { resourceGroupName, clusterName }, undefined, options);
+  async clustersStart(rg: string, cn: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("POST", `${CL}/start`, [rg, cn], o);
   }
 
   /** `POST .../clusters/{clusterName}/stop` - stop a cluster (long running). */
-  async clustersStop(resourceGroupName: string, clusterName: string, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("POST", `${CLUSTER_PATH}/stop`, { resourceGroupName, clusterName }, undefined, options);
+  async clustersStop(rg: string, cn: string, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("POST", `${CL}/stop`, [rg, cn], o);
   }
 
   /** Resolve the bearer token at most once per concurrent refresh wave (no thundering herd). */
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken !== "function") {
-      return this.accessToken;
+  private async token(): Promise<string | undefined> {
+    if (typeof this.a !== "function") {
+      return this.a;
     }
-    if (this.inflightToken === null) {
-      const pending = Promise.resolve()
-        .then(() => (this.accessToken as () => string | Promise<string>)())
+    if (this.p === null) {
+      this.p = Promise.resolve()
+        .then(() => (this.a as () => string | Promise<string>)())
         .then(
-          (token) => {
-            this.inflightToken = null;
-            return token;
+          (value) => {
+            this.p = null;
+            return value;
           },
           (error: unknown) => {
-            this.inflightToken = null;
+            this.p = null;
             throw error;
           }
         );
-      this.inflightToken = pending;
     }
-    return this.inflightToken;
+    return this.p;
   }
 
-  private async request<T>(
+  private async call<T>(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    body: unknown,
-    options: RequestOptions
+    path: string,
+    params: readonly PathValue[],
+    o: RequestOptions,
+    body?: unknown
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const url = this.buildUrl(path, params, { "api-version": o.apiVersion ?? this.v });
     if (body !== undefined) {
-      assertSafePayload(body);
+      safePayload(body);
     }
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.r; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.t);
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       let token: string | undefined;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.h)) {
+          headers.set(header(key, true), header(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        token = await this.resolveToken();
+        token = await this.token();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", header(`Bearer ${token}`));
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        let parsed: unknown = text;
+        if (text === "") {
+          parsed = undefined;
+        } else {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", response.status, text);
+            }
+          }
+        }
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.r) {
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.d * (attempt + 1));
           continue;
         }
-        throw new ApiError(
-          redactSecret(`HTTP ${response.status} for ${method} ${pathTemplate}`, token),
-          response.status,
-          parsed
-        );
+        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`, token), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.r) {
+          await sleep(this.d * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
-        throw new Error(redactSecret(`${message} (${method} ${pathTemplate})`, token));
+        throw new Error(
+          redact(`${error instanceof Error ? error.message : "Request failed"} (${method} ${path})`, token)
+        );
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw new Error(`Request failed: ${method} ${path}`);
   }
 }
 
