@@ -10,3 +10,9 @@ specs/quarantine/
 __pycache__/
 
 keys.env
+.venv/
+TELEMETRY.json
+SIDECAR_LIVE.md
+FINAL_RECEIPT.md
+packages/_workflows/
+packages/*/fixtures/
