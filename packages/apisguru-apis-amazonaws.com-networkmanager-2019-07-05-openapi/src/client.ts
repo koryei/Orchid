@@ -5,6 +5,10 @@
  * AbortController. Requests follow the AWS REST-JSON protocol: the HTTP verb
  * and path come from the OpenAPI document, path/query parameters travel in the
  * URL and the request payload is a JSON body.
+ *
+ * Every operation method is installed from {@link SDK_ENDPOINTS} at load time,
+ * so the endpoint table is the single source of truth for dispatch, typings and
+ * the MCP server.
  */
 import { appendQuery, fillPath, resolveSameOrigin, type QueryParams } from "./http";
 
@@ -64,7 +68,7 @@ const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
  * Every operation of the OpenAPI document, in specification order, paired with
  * the HTTP method and path template it is dispatched on.
  */
-export const SDK_ENDPOINTS: EndpointSpec[] = [
+export const SDK_ENDPOINTS = [
   { method: "POST", path: "/attachments/{attachmentId}/accept", operationId: "AcceptAttachment" },
   { method: "POST", path: "/global-networks/{globalNetworkId}/connect-peer-associations", operationId: "AssociateConnectPeer" },
   { method: "GET", path: "/global-networks/{globalNetworkId}/connect-peer-associations", operationId: "GetConnectPeerAssociations" },
@@ -150,10 +154,10 @@ export const SDK_ENDPOINTS: EndpointSpec[] = [
   { method: "POST", path: "/global-networks/{globalNetworkId}/route-analyses", operationId: "StartRouteAnalysis" },
   { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
   { method: "PATCH", path: "/global-networks/{globalNetworkId}/network-resources/{resourceArn}/metadata", operationId: "UpdateNetworkResourceMetadata" },
-];
+] as const;
 
 /** Identifier of one operation. */
-export type OperationId = string;
+export type OperationId = (typeof SDK_ENDPOINTS)[number]["operationId"];
 
 /** Request payload of an operation, keyed by its OpenAPI parameter names. */
 export interface OperationRequest extends JsonObject {
@@ -167,6 +171,22 @@ export interface OperationRequest extends JsonObject {
 
 /** Result of an operation: the parsed JSON response body. */
 export type OperationResult = JsonObject;
+
+/** Signature shared by every operation method. */
+export type OperationMethod = (
+  input?: OperationRequest,
+  options?: RequestOptions
+) => Promise<OperationResult>;
+
+/** `GetDevices` -> `getDevices`. */
+type LowerFirst<S extends string> = S extends `${infer Head}${infer Tail}`
+  ? `${Lowercase<Head>}${Tail}`
+  : S;
+
+/** Method surface of the SDK, derived from {@link SDK_ENDPOINTS}. */
+export type NetworkManagerOperations = {
+  [Id in OperationId as LowerFirst<Id>]: OperationMethod;
+};
 
 function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
@@ -211,7 +231,8 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * Client for AWS Network Manager.
  *
  * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin wrapper.
+ * backoff) live in one place so each endpoint method stays a thin wrapper
+ * installed from the endpoint table.
  */
 export class NetworkManagerClient {
   private readonly baseUrl: string;
@@ -318,437 +339,35 @@ export class NetworkManagerClient {
     input: OperationRequest = {},
     options?: RequestOptions
   ): Promise<OperationResult> {
-    const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
+    const endpoint = findEndpoint(operationId);
     if (endpoint === undefined) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     return this.request(endpoint.method, endpoint.path, input, options);
   }
-
-  /** Accepts a core network attachment request. */
-  acceptAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("AcceptAttachment", input, options);
-  }
-
-  /** Associates a core network Connect peer with a device and optionally a link. */
-  associateConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("AssociateConnectPeer", input, options);
-  }
-
-  /** Returns information about core network Connect peer associations. */
-  getConnectPeerAssociations(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetConnectPeerAssociations", input, options);
-  }
-
-  /** Associates a customer gateway with a device and optionally a link. */
-  associateCustomerGateway(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("AssociateCustomerGateway", input, options);
-  }
-
-  /** Gets association information for customer gateways. */
-  getCustomerGatewayAssociations(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetCustomerGatewayAssociations", input, options);
-  }
-
-  /** Associates a link to a device. */
-  associateLink(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("AssociateLink", input, options);
-  }
-
-  /** Gets the link associations for a device or a link. */
-  getLinkAssociations(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetLinkAssociations", input, options);
-  }
-
-  /** Associates a transit gateway Connect peer with a device and optionally a link. */
-  associateTransitGatewayConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("AssociateTransitGatewayConnectPeer", input, options);
-  }
-
-  /** Gets transit gateway Connect peer associations in a global network. */
-  getTransitGatewayConnectPeerAssociations(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetTransitGatewayConnectPeerAssociations", input, options);
-  }
-
-  /** Creates a core network Connect attachment from an existing VPC attachment. */
-  createConnectAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateConnectAttachment", input, options);
-  }
-
-  /** Creates a core network Connect peer for a Connect attachment. */
-  createConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateConnectPeer", input, options);
-  }
-
-  /** Returns a list of core network Connect peers. */
-  listConnectPeers(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListConnectPeers", input, options);
-  }
-
-  /** Creates a connection between two devices. */
-  createConnection(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateConnection", input, options);
-  }
-
-  /** Gets information about one or more connections in a global network. */
-  getConnections(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetConnections", input, options);
-  }
-
-  /** Creates a core network as part of a global network. */
-  createCoreNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateCoreNetwork", input, options);
-  }
-
-  /** Returns a list of owned and shared core networks. */
-  listCoreNetworks(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListCoreNetworks", input, options);
-  }
-
-  /** Creates a device in a global network. */
-  createDevice(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateDevice", input, options);
-  }
-
-  /** Gets information about one or more devices in a global network. */
-  getDevices(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetDevices", input, options);
-  }
-
-  /** Creates a new, empty global network. */
-  createGlobalNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateGlobalNetwork", input, options);
-  }
-
-  /** Describes one or more global networks. */
-  describeGlobalNetworks(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DescribeGlobalNetworks", input, options);
-  }
-
-  /** Creates a link for a site. */
-  createLink(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateLink", input, options);
-  }
-
-  /** Gets information about one or more links in a global network. */
-  getLinks(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetLinks", input, options);
-  }
-
-  /** Creates a site in a global network. */
-  createSite(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateSite", input, options);
-  }
-
-  /** Gets information about one or more sites in a global network. */
-  getSites(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetSites", input, options);
-  }
-
-  /** Creates a site-to-site VPN attachment on an edge location of a core network. */
-  createSiteToSiteVpnAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateSiteToSiteVpnAttachment", input, options);
-  }
-
-  /** Creates a transit gateway peering connection. */
-  createTransitGatewayPeering(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateTransitGatewayPeering", input, options);
-  }
-
-  /** Creates a transit gateway route table attachment. */
-  createTransitGatewayRouteTableAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateTransitGatewayRouteTableAttachment", input, options);
-  }
-
-  /** Creates a VPC attachment on an edge location of a core network. */
-  createVpcAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("CreateVpcAttachment", input, options);
-  }
-
-  /** Deletes an attachment. */
-  deleteAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteAttachment", input, options);
-  }
-
-  /** Deletes a Connect peer. */
-  deleteConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteConnectPeer", input, options);
-  }
-
-  /** Returns information about a core network Connect peer. */
-  getConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetConnectPeer", input, options);
-  }
-
-  /** Deletes the specified connection in a global network. */
-  deleteConnection(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteConnection", input, options);
-  }
-
-  /** Updates the information for an existing connection. */
-  updateConnection(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateConnection", input, options);
-  }
-
-  /** Deletes a core network along with all core network policies. */
-  deleteCoreNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteCoreNetwork", input, options);
-  }
-
-  /** Returns information about the LIVE policy for a core network. */
-  getCoreNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetCoreNetwork", input, options);
-  }
-
-  /** Updates the description of a core network. */
-  updateCoreNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateCoreNetwork", input, options);
-  }
-
-  /** Deletes a policy version from a core network. */
-  deleteCoreNetworkPolicyVersion(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteCoreNetworkPolicyVersion", input, options);
-  }
-
-  /** Deletes an existing device. */
-  deleteDevice(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteDevice", input, options);
-  }
-
-  /** Updates the details for an existing device. */
-  updateDevice(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateDevice", input, options);
-  }
-
-  /** Deletes an existing global network. */
-  deleteGlobalNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteGlobalNetwork", input, options);
-  }
-
-  /** Updates an existing global network. */
-  updateGlobalNetwork(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateGlobalNetwork", input, options);
-  }
-
-  /** Deletes an existing link. */
-  deleteLink(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteLink", input, options);
-  }
-
-  /** Updates the details for an existing link. */
-  updateLink(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateLink", input, options);
-  }
-
-  /** Deletes an existing peering connection. */
-  deletePeering(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeletePeering", input, options);
-  }
-
-  /** Deletes a resource policy for the specified resource. */
-  deleteResourcePolicy(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteResourcePolicy", input, options);
-  }
-
-  /** Returns information about a resource policy. */
-  getResourcePolicy(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetResourcePolicy", input, options);
-  }
-
-  /** Creates or updates a resource policy. */
-  putResourcePolicy(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("PutResourcePolicy", input, options);
-  }
-
-  /** Deletes an existing site. */
-  deleteSite(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeleteSite", input, options);
-  }
-
-  /** Updates the information for an existing site. */
-  updateSite(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateSite", input, options);
-  }
-
-  /** Deregisters a transit gateway from a global network. */
-  deregisterTransitGateway(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DeregisterTransitGateway", input, options);
-  }
-
-  /** Disassociates a core network Connect peer from a device and link. */
-  disassociateConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DisassociateConnectPeer", input, options);
-  }
-
-  /** Disassociates a customer gateway from a device and a link. */
-  disassociateCustomerGateway(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DisassociateCustomerGateway", input, options);
-  }
-
-  /** Disassociates an existing device from a link. */
-  disassociateLink(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DisassociateLink", input, options);
-  }
-
-  /** Disassociates a transit gateway Connect peer from a device and link. */
-  disassociateTransitGatewayConnectPeer(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("DisassociateTransitGatewayConnectPeer", input, options);
-  }
-
-  /** Executes a change set on a core network. */
-  executeCoreNetworkChangeSet(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ExecuteCoreNetworkChangeSet", input, options);
-  }
-
-  /** Returns information about a core network Connect attachment. */
-  getConnectAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetConnectAttachment", input, options);
-  }
-
-  /** Returns information about a core network change event. */
-  getCoreNetworkChangeEvents(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetCoreNetworkChangeEvents", input, options);
-  }
-
-  /** Returns a change set between the LIVE core network policy and a submitted policy. */
-  getCoreNetworkChangeSet(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetCoreNetworkChangeSet", input, options);
-  }
-
-  /** Returns details about a core network policy. */
-  getCoreNetworkPolicy(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetCoreNetworkPolicy", input, options);
-  }
-
-  /** Creates a new, immutable version of a core network policy. */
-  putCoreNetworkPolicy(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("PutCoreNetworkPolicy", input, options);
-  }
-
-  /** Gets the count of network resources, by resource type, for a global network. */
-  getNetworkResourceCounts(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetNetworkResourceCounts", input, options);
-  }
-
-  /** Gets the network resource relationships for a global network. */
-  getNetworkResourceRelationships(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetNetworkResourceRelationships", input, options);
-  }
-
-  /** Describes the network resources for a global network. */
-  getNetworkResources(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetNetworkResources", input, options);
-  }
-
-  /** Gets the network routes of a global network. */
-  getNetworkRoutes(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetNetworkRoutes", input, options);
-  }
-
-  /** Gets the network telemetry of a global network. */
-  getNetworkTelemetry(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetNetworkTelemetry", input, options);
-  }
-
-  /** Gets information about a route analysis. */
-  getRouteAnalysis(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetRouteAnalysis", input, options);
-  }
-
-  /** Returns information about a site-to-site VPN attachment. */
-  getSiteToSiteVpnAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetSiteToSiteVpnAttachment", input, options);
-  }
-
-  /** Returns information about a transit gateway peering. */
-  getTransitGatewayPeering(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetTransitGatewayPeering", input, options);
-  }
-
-  /** Gets information about transit gateway registrations in a global network. */
-  getTransitGatewayRegistrations(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetTransitGatewayRegistrations", input, options);
-  }
-
-  /** Registers a transit gateway in a global network. */
-  registerTransitGateway(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("RegisterTransitGateway", input, options);
-  }
-
-  /** Returns information about a transit gateway route table attachment. */
-  getTransitGatewayRouteTableAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetTransitGatewayRouteTableAttachment", input, options);
-  }
-
-  /** Returns information about a VPC attachment. */
-  getVpcAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("GetVpcAttachment", input, options);
-  }
-
-  /** Updates a VPC attachment. */
-  updateVpcAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateVpcAttachment", input, options);
-  }
-
-  /** Returns a list of core network attachments. */
-  listAttachments(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListAttachments", input, options);
-  }
-
-  /** Returns a list of core network policy versions. */
-  listCoreNetworkPolicyVersions(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListCoreNetworkPolicyVersions", input, options);
-  }
-
-  /** Gets the Service Linked Role deployment status of an organization. */
-  listOrganizationServiceAccessStatus(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListOrganizationServiceAccessStatus", input, options);
-  }
-
-  /** Enables the Network Manager service for an organization. */
-  startOrganizationServiceAccessUpdate(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("StartOrganizationServiceAccessUpdate", input, options);
-  }
-
-  /** Lists the peerings for a core network. */
-  listPeerings(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListPeerings", input, options);
-  }
-
-  /** Lists the tags for a specified resource. */
-  listTagsForResource(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("ListTagsForResource", input, options);
-  }
-
-  /** Tags a specified resource. */
-  tagResource(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("TagResource", input, options);
-  }
-
-  /** Rejects a core network attachment request. */
-  rejectAttachment(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("RejectAttachment", input, options);
-  }
-
-  /** Restores a previous policy version as a new core network policy version. */
-  restoreCoreNetworkPolicyVersion(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("RestoreCoreNetworkPolicyVersion", input, options);
-  }
-
-  /** Starts analyzing the routing path between a source and a destination. */
-  startRouteAnalysis(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("StartRouteAnalysis", input, options);
-  }
-
-  /** Removes tags from a specified resource. */
-  untagResource(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UntagResource", input, options);
-  }
-
-  /** Updates the resource metadata for a global network. */
-  updateNetworkResourceMetadata(input: OperationRequest = {}, options?: RequestOptions): Promise<OperationResult> {
-    return this.call("UpdateNetworkResourceMetadata", input, options);
-  }
+}
+
+/** The operation methods of {@link NetworkManagerClient}, installed from the endpoint table. */
+export interface NetworkManagerClient extends NetworkManagerOperations {}
+
+const operationMethods = NetworkManagerClient.prototype as unknown as Record<
+  string,
+  OperationMethod
+>;
+for (const endpoint of SDK_ENDPOINTS) {
+  const { operationId, method, path } = endpoint;
+  operationMethods[LowerFirstName(operationId)] = function (
+    this: NetworkManagerClient,
+    input: OperationRequest = {},
+    options?: RequestOptions
+  ): Promise<OperationResult> {
+    return this.request(method, path, input, options);
+  };
+}
+
+/** Runtime counterpart of the {@link LowerFirst} type. */
+function LowerFirstName(operationId: string): string {
+  return operationId.charAt(0).toLowerCase() + operationId.slice(1);
 }
 
 /** Creates a client with the given configuration. */
