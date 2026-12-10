@@ -73,6 +73,8 @@ export {
   type TrainingType,
 } from "./client";
 
+export { createTokenSource, type TokenResult, type TokenSource } from "./auth";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,

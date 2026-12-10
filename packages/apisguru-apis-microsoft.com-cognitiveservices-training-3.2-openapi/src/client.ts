@@ -575,6 +575,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function blob(data: BinaryPayload): Blob {
   if (data instanceof Blob) {
     return data;
@@ -1018,6 +1024,9 @@ export class OrchidClient {
   }
 
   private async call<T>(method: string, path: string, options: CallOptions): Promise<T> {
+    if (options.signal?.aborted) {
+      throw abortError();
+    }
     const url = this.buildUrl(path, options.query);
     for (let attempt = 0; ; attempt += 1) {
       const ctrl = new AbortController();
@@ -1068,6 +1077,9 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
+        if (options.signal?.aborted) {
+          throw error;
+        }
         if (error instanceof ApiError || attempt >= this.retries) {
           throw error;
         }
