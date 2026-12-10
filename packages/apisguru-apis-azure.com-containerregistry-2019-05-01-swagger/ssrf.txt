@@ -1,0 +1,5 @@
+URL safety
+OrchidClient.buildUrl always resolves against the configured base URL origin, so an
+absolute-looking path ("//host/path" or "https://host/path") cannot redirect a request
+to another host. Only http: and https: protocols are accepted, and path segments are
+percent-encoded before interpolation.

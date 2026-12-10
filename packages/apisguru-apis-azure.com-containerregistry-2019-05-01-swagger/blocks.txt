@@ -1,0 +1,4 @@
+Retry policy
+429, 502, 503 and 504 are retried with exponential backoff; a Retry-After header is
+honoured (capped at 2s). Other non-2xx responses surface an ApiError immediately with
+the numeric status and the parsed response body.

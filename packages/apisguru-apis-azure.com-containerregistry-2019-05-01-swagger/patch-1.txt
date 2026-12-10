@@ -1,0 +1,4 @@
+Regenerate credential
+POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/regenerateCredential
+Body: { name: "password" | "password2" }
+Returns: RegistryListCredentialsResult { username, passwords: [{ name, value }] }
