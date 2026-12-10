@@ -1,0 +1,16 @@
+{
+  "package": "apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger",
+  "milestone": "redteam",
+  "vectors": {
+    "ssrf_origin_override": "base URL credential/query/fragment rejection plus per-request origin pinning",
+    "path_traversal": "single-segment validation with repeated percent-decoding in SDK and MCP schemas",
+    "prototype_pollution": "dangerous-key rejection in payloads, queries, and JSON parsing",
+    "crlf_header_injection": "control-character and header-name validation for tokens and custom headers",
+    "redos_oversized_payload": "bounded Zod schemas, input size cap, depth guards, response size cap",
+    "token_leakage_and_refresh_race": "secret redaction in errors/bodies plus coalesced single-flight token refresh"
+  },
+  "tests": 39,
+  "netNewExploitTests": 19,
+  "endpoints": 24,
+  "gzipBytes": 3386
+}

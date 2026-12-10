@@ -18,6 +18,7 @@ import {
   type TroubleshootingResult,
   type VerificationIPFlowResult,
 } from "./client";
+import { assertSafePayload, encodeSegment, redactSecret } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -54,6 +55,15 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-networkwatcher-2019-08-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Upper bound on a serialized MCP tool input (denial-of-service guard). */
+export const MAX_MCP_INPUT_CHARS = 256 * 1024;
+
+/** Upper bound on an individual MCP string field. */
+export const MAX_MCP_STRING_LENGTH = 8192;
+
+/** Upper bound on an MCP array field. */
+export const MAX_MCP_ARRAY_LENGTH = 256;
+
 const SUBSCRIPTION_WATCHERS = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers";
 const WATCHERS =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers";
@@ -62,25 +72,49 @@ const CAPTURES = `${WATCHER}/packetCaptures`;
 const CAPTURE = `${CAPTURES}/{packetCaptureName}`;
 
 // ---------------------------------------------------------------------------
+// Bounded primitive schemas (no backtracking regexes, so no ReDoS surface)
+// ---------------------------------------------------------------------------
+
+function pathSegment(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(512)
+    .refine(
+      (value) => {
+        try {
+          encodeSegment(value, label);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `${label} must be a single path segment without traversal sequences` }
+    );
+}
+
+function boundedString(max = MAX_MCP_STRING_LENGTH): z.ZodString {
+  return z.string().max(max);
+}
+
+// ---------------------------------------------------------------------------
 // Shared parameter schemas
 // ---------------------------------------------------------------------------
 
-const apiVersionSchema = z
-  .string()
+const apiVersionSchema = boundedString(64)
   .min(1)
   .optional()
   .describe("Client API version query parameter, e.g. 2019-08-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
+const subscriptionIdSchema = pathSegment("subscriptionId").describe(
+  "Subscription credentials that uniquely identify the Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+const resourceGroupNameSchema = pathSegment("resourceGroupName").describe("The name of the resource group");
 
-const networkWatcherNameSchema = z.string().min(1).describe("The name of the network watcher");
+const networkWatcherNameSchema = pathSegment("networkWatcherName").describe("The name of the network watcher");
 
-const packetCaptureNameSchema = z.string().min(1).describe("The name of the packet capture session");
+const packetCaptureNameSchema = pathSegment("packetCaptureName").describe("The name of the packet capture session");
 
 const subscriptionSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -120,18 +154,18 @@ const captureSchema = z
 const directionSchema = z.enum(["Inbound", "Outbound"]).describe("The direction of the traffic");
 
 const tagsBodySchema = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags") })
+  .object({ tags: z.record(boundedString(1024)).optional().describe("Resource tags") })
   .strict()
   .describe("Tags object for patch operations");
 
 const networkWatcherBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
-    etag: z.string().optional(),
+    id: boundedString(2048).optional(),
+    location: boundedString(256).optional(),
+    name: boundedString(256).optional(),
+    tags: z.record(boundedString(1024)).optional(),
+    type: boundedString(256).optional(),
+    etag: boundedString(256).optional(),
     properties: z
       .object({
         provisioningState: z.enum(["Succeeded", "Updating", "Deleting", "Failed"]).optional(),
@@ -144,10 +178,14 @@ const networkWatcherBodySchema = z
 
 const availableProvidersListBodySchema = z
   .object({
-    azureLocations: z.array(z.string()).optional().describe("A list of Azure regions"),
-    country: z.string().optional().describe("The country for available providers list"),
-    state: z.string().optional().describe("The state for available providers list"),
-    city: z.string().optional().describe("The city or town for available providers list"),
+    azureLocations: z
+      .array(boundedString(256))
+      .max(MAX_MCP_ARRAY_LENGTH)
+      .optional()
+      .describe("A list of Azure regions"),
+    country: boundedString(256).optional().describe("The country for available providers list"),
+    state: boundedString(256).optional().describe("The state for available providers list"),
+    city: boundedString(256).optional().describe("The city or town for available providers list"),
   })
   .strict()
   .describe("Constraints that determine the list of available Internet service providers");
@@ -156,25 +194,25 @@ const azureReachabilityReportBodySchema = z
   .object({
     providerLocation: z
       .object({
-        country: z.string().min(1),
-        state: z.string().optional(),
-        city: z.string().optional(),
+        country: boundedString(256).min(1),
+        state: boundedString(256).optional(),
+        city: boundedString(256).optional(),
       })
       .strict(),
-    startTime: z.string().min(1).describe("The start time for the Azure reachability report"),
-    endTime: z.string().min(1).describe("The end time for the Azure reachability report"),
-    azureLocations: z.array(z.string()).optional(),
-    providers: z.array(z.string()).optional(),
+    startTime: boundedString(128).min(1).describe("The start time for the Azure reachability report"),
+    endTime: boundedString(128).min(1).describe("The end time for the Azure reachability report"),
+    azureLocations: z.array(boundedString(256)).max(MAX_MCP_ARRAY_LENGTH).optional(),
+    providers: z.array(boundedString(256)).max(MAX_MCP_ARRAY_LENGTH).optional(),
   })
   .strict()
   .describe("Geographic and time constraints for Azure reachability report");
 
 const flowLogInformationBodySchema = z
   .object({
-    targetResourceId: z.string().min(1),
+    targetResourceId: boundedString(2048).min(1),
     properties: z
       .object({
-        storageId: z.string().min(1),
+        storageId: boundedString(2048).min(1),
         enabled: z.boolean(),
         retentionPolicy: z
           .object({ days: z.number().int().optional(), enabled: z.boolean().optional() })
@@ -191,9 +229,9 @@ const flowLogInformationBodySchema = z
         networkWatcherFlowAnalyticsConfiguration: z
           .object({
             enabled: z.boolean(),
-            workspaceId: z.string().optional(),
-            workspaceRegion: z.string().optional(),
-            workspaceResourceId: z.string().optional(),
+            workspaceId: boundedString(2048).optional(),
+            workspaceRegion: boundedString(256).optional(),
+            workspaceResourceId: boundedString(2048).optional(),
             trafficAnalyticsInterval: z.number().int().optional(),
           })
           .strict(),
@@ -207,13 +245,13 @@ const flowLogInformationBodySchema = z
 const connectivityBodySchema = z
   .object({
     source: z
-      .object({ resourceId: z.string().min(1), port: z.number().int().optional() })
+      .object({ resourceId: boundedString(2048).min(1), port: z.number().int().optional() })
       .strict(),
     destination: z
       .object({
-        address: z.string().optional(),
+        address: boundedString(256).optional(),
         port: z.number().int().optional(),
-        resourceId: z.string().optional(),
+        resourceId: boundedString(2048).optional(),
       })
       .strict(),
     protocol: z.enum(["Tcp", "Http", "Https", "Icmp"]).optional(),
@@ -222,8 +260,15 @@ const connectivityBodySchema = z
         HTTPConfiguration: z
           .object({
             method: z.enum(["Get"]).optional(),
-            headers: z.array(z.object({ name: z.string().optional(), value: z.string().optional() }).strict()).optional(),
-            validStatusCodes: z.array(z.number().int()).optional(),
+            headers: z
+              .array(
+                z
+                  .object({ name: boundedString(256).optional(), value: boundedString(1024).optional() })
+                  .strict()
+              )
+              .max(MAX_MCP_ARRAY_LENGTH)
+              .optional(),
+            validStatusCodes: z.array(z.number().int()).max(MAX_MCP_ARRAY_LENGTH).optional(),
           })
           .strict()
           .optional(),
@@ -236,34 +281,35 @@ const connectivityBodySchema = z
 
 const ipFlowVerifyBodySchema = z
   .object({
-    targetResourceId: z.string().min(1),
+    targetResourceId: boundedString(2048).min(1),
     direction: directionSchema,
     protocol: z.enum(["TCP", "UDP"]),
-    localPort: z.string().min(1),
-    remotePort: z.string().min(1),
-    localIPAddress: z.string().min(1),
-    remoteIPAddress: z.string().min(1),
-    targetNicResourceId: z.string().optional(),
+    localPort: boundedString(64).min(1),
+    remotePort: boundedString(64).min(1),
+    localIPAddress: boundedString(64).min(1),
+    remoteIPAddress: boundedString(64).min(1),
+    targetNicResourceId: boundedString(2048).optional(),
   })
   .strict()
   .describe("Parameters that define the IP flow to be verified");
 
 const networkConfigurationDiagnosticBodySchema = z
   .object({
-    targetResourceId: z.string().min(1),
+    targetResourceId: boundedString(2048).min(1),
     profiles: z
       .array(
         z
           .object({
             direction: directionSchema,
-            protocol: z.string().min(1),
-            source: z.string().min(1),
-            destination: z.string().min(1),
-            destinationPort: z.string().min(1),
+            protocol: boundedString(64).min(1),
+            source: boundedString(256).min(1),
+            destination: boundedString(256).min(1),
+            destinationPort: boundedString(64).min(1),
           })
           .strict()
       )
-      .min(1),
+      .min(1)
+      .max(MAX_MCP_ARRAY_LENGTH),
     verbosityLevel: z.enum(["Normal", "Minimum", "Full"]).optional(),
   })
   .strict()
@@ -271,10 +317,10 @@ const networkConfigurationDiagnosticBodySchema = z
 
 const nextHopBodySchema = z
   .object({
-    targetResourceId: z.string().min(1),
-    sourceIPAddress: z.string().min(1),
-    destinationIPAddress: z.string().min(1),
-    targetNicResourceId: z.string().optional(),
+    targetResourceId: boundedString(2048).min(1),
+    sourceIPAddress: boundedString(64).min(1),
+    destinationIPAddress: boundedString(64).min(1),
+    targetNicResourceId: boundedString(2048).optional(),
   })
   .strict()
   .describe("Parameters that define the source and destination endpoint");
@@ -283,12 +329,14 @@ const packetCaptureBodySchema = z
   .object({
     properties: z
       .object({
-        target: z.string().min(1).describe("The ID of the targeted resource, only VM is currently supported"),
+        target: boundedString(2048)
+          .min(1)
+          .describe("The ID of the targeted resource, only VM is currently supported"),
         storageLocation: z
           .object({
-            storageId: z.string().optional(),
-            storagePath: z.string().optional(),
-            filePath: z.string().optional(),
+            storageId: boundedString(2048).optional(),
+            storagePath: boundedString(2048).optional(),
+            filePath: boundedString(2048).optional(),
           })
           .strict(),
         bytesToCapturePerPacket: z.number().int().optional(),
@@ -299,13 +347,14 @@ const packetCaptureBodySchema = z
             z
               .object({
                 protocol: z.enum(["TCP", "UDP", "Any"]).optional(),
-                localIPAddress: z.string().optional(),
-                localPort: z.string().optional(),
-                remoteIPAddress: z.string().optional(),
-                remotePort: z.string().optional(),
+                localIPAddress: boundedString(64).optional(),
+                localPort: boundedString(64).optional(),
+                remoteIPAddress: boundedString(64).optional(),
+                remotePort: boundedString(64).optional(),
               })
               .strict()
           )
+          .max(MAX_MCP_ARRAY_LENGTH)
           .optional(),
       })
       .strict(),
@@ -314,17 +363,21 @@ const packetCaptureBodySchema = z
   .describe("Parameters that define the create packet capture operation");
 
 const targetResourceIdBodySchema = z
-  .object({ targetResourceId: z.string().min(1) })
+  .object({ targetResourceId: boundedString(2048).min(1) })
   .strict()
   .describe("Parameters that reference a target resource by id");
 
 const troubleshootingBodySchema = z
   .object({
-    targetResourceId: z.string().min(1),
+    targetResourceId: boundedString(2048).min(1),
     properties: z
       .object({
-        storageId: z.string().min(1).describe("The ID for the storage account to save the troubleshoot result"),
-        storagePath: z.string().min(1).describe("The path to the blob to save the troubleshoot result in"),
+        storageId: boundedString(2048)
+          .min(1)
+          .describe("The ID for the storage account to save the troubleshoot result"),
+        storagePath: boundedString(2048)
+          .min(1)
+          .describe("The path to the blob to save the troubleshoot result in"),
       })
       .strict(),
   })
@@ -333,9 +386,9 @@ const troubleshootingBodySchema = z
 
 const topologyBodySchema = z
   .object({
-    targetResourceGroupName: z.string().optional(),
-    targetVirtualNetwork: z.object({ id: z.string().optional() }).strict().optional(),
-    targetSubnet: z.object({ id: z.string().optional() }).strict().optional(),
+    targetResourceGroupName: boundedString(256).optional(),
+    targetVirtualNetwork: z.object({ id: boundedString(2048).optional() }).strict().optional(),
+    targetSubnet: z.object({ id: boundedString(2048).optional() }).strict().optional(),
   })
   .strict()
   .describe("Parameters that define the representation of topology");
@@ -356,17 +409,43 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, secret?: string): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    const text = redactSecret(`Invalid input: ${detail.join("; ")}`, secret);
+    return { content: [{ type: "text", text: text.slice(0, 2048) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecret(message, secret).slice(0, 2048);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
+}
+
+function guardInput(input: unknown): string | null {
+  if (typeof input === "string") {
+    return input.length > MAX_MCP_INPUT_CHARS ? "MCP input too large" : null;
+  }
+  if (input === null || typeof input !== "object") {
+    return null;
+  }
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input);
+  } catch {
+    return "MCP input is not serializable";
+  }
+  if (serialized.length > MAX_MCP_INPUT_CHARS) {
+    return "MCP input too large";
+  }
+  try {
+    assertSafePayload(input, "mcp input");
+  } catch (error) {
+    return error instanceof Error ? error.message : "MCP input rejected";
+  }
+  return null;
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -374,6 +453,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const rejected = guardInput(input);
+  if (rejected !== null) {
+    return { content: [{ type: "text", text: rejected }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -880,7 +963,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${name.slice(0, 128)}` }], isError: true };
       }
       return tool.handler(input);
     },
