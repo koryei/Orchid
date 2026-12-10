@@ -45,19 +45,25 @@ const SERVER_VERSION = "1.0.0";
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 
+/** Keys that could pollute an object prototype if copied blindly. */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const safeRecord = <Value extends z.ZodTypeAny>(value: Value, description: string) =>
+  z
+    .record(z.string().refine((key) => !UNSAFE_KEYS.has(key), "unsafe object key"), value)
+    .optional()
+    .describe(description);
+
 /**
  * Strict input schema shared by every tool: path placeholders, query-string
  * parameters, an optional JSON body and optional request headers.
  */
 export const toolInputSchema = z
   .object({
-    path: z
-      .record(z.string(), scalar)
-      .optional()
-      .describe("Values for {placeholder} segments of the endpoint path"),
-    query: z.record(z.string(), scalar).optional().describe("Query-string parameters"),
+    path: safeRecord(scalar, "Values for {placeholder} segments of the endpoint path"),
+    query: safeRecord(scalar, "Query-string parameters"),
     body: z.unknown().optional().describe("JSON request body"),
-    headers: z.record(z.string(), z.string()).optional().describe("Additional request headers"),
+    headers: safeRecord(z.string(), "Additional request headers"),
   })
   .strict();
 
@@ -85,11 +91,7 @@ export function toToolName(operationId: string): string {
   return cleaned.length > 0 ? cleaned : "operation";
 }
 
-async function executeTool(
-  client: OrchidClient,
-  endpoint: EndpointSpec,
-  input: unknown
-): Promise<McpToolResult> {
+async function executeTool(client: OrchidClient, endpoint: EndpointSpec, input: unknown): Promise<McpToolResult> {
   const parsed = toolInputSchema.safeParse(input ?? {});
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -142,14 +144,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     tools,
-    listTools: () =>
-      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+    listTools: () => tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
