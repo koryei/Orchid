@@ -170,10 +170,19 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, timeouts and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
+  /** Bearer token sent as `Authorization: Bearer <token>`. */
+  token?: string;
+  /**
+   * Single-flight token refresher invoked once per stale token when the API
+   * answers 401. Concurrent requests share the same in-flight promise.
+   */
+  refreshToken?: (staleToken: string | undefined) => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -188,6 +197,21 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when every attempt exceeded the per-attempt timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+  readonly method: string;
+  readonly path: string;
+
+  constructor(timeoutMs: number, method: string, path: string) {
+    super(`Request timed out after ${timeoutMs}ms: ${method} ${path}`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
+    this.method = method;
+    this.path = path;
   }
 }
 
@@ -222,6 +246,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Parse `Retry-After` as delta-seconds or an HTTP-date; null when unusable. */
+export function parseRetryAfter(value: string | null | undefined, now: number = Date.now()): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.max(0, Number(trimmed) * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - now);
 }
 
 function parseBody(text: string, ok: boolean, contentType: string): unknown {
@@ -260,6 +303,11 @@ function appendQuery(url: URL, query: FilterParams | undefined): void {
   }
 }
 
+/** Network-level failures that are safe to retry (fetch rejects with TypeError). */
+function isRetryableNetworkError(error: unknown): boolean {
+  return error instanceof TypeError;
+}
+
 /**
  * Typed client for the Intellifi Brain Web API.
  *
@@ -275,7 +323,11 @@ export class BrainClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly refreshFn: ((staleToken: string | undefined) => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
+  private token: string | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? resolveServerUrl();
@@ -285,7 +337,43 @@ export class BrainClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.token = options.token;
+    this.refreshFn = options.refreshToken;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Current bearer token, if any. */
+  get accessToken(): string | undefined {
+    return this.token;
+  }
+
+  /**
+   * Refresh the bearer token exactly once even when many requests race.
+   * A caller holding an already-replaced token receives the fresh one.
+   */
+  async refreshAccessToken(staleToken?: string): Promise<string> {
+    if (this.token !== undefined && this.token !== staleToken) {
+      return this.token;
+    }
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const refresh = this.refreshFn;
+    if (refresh === undefined) {
+      throw new ApiError("Unauthorized: no token refresher configured", 401, undefined);
+    }
+    const inFlight = (async (): Promise<string> => {
+      try {
+        const next = await refresh(staleToken);
+        this.token = next;
+        return next;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+    this.refreshInFlight = inFlight;
+    return inFlight;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -795,6 +883,39 @@ export class BrainClient {
     return this.call(endpoint.method, endpoint.path, options);
   }
 
+  private buildHeaders(extra: Record<string, string> | undefined, token: string | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    for (const [key, value] of Object.entries(extra ?? {})) {
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    if (this.apiKey !== undefined) {
+      headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
+    }
+    if (token !== undefined) {
+      headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+    }
+    if (this.sessionCookie !== undefined) {
+      headers.set("Cookie", sanitizeHeaderValue(`brain.sid=${this.sessionCookie}`));
+    }
+    headers.set("Accept", "application/json");
+    return headers;
+  }
+
+  private backoff(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
+  }
+
+  private retryDelay(response: Response | undefined, attempt: number): number {
+    const retryAfter = parseRetryAfter(response?.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return Math.min(retryAfter, this.maxDelayMs);
+    }
+    return this.backoff(attempt);
+  }
+
   private async request<T>(
     method: string,
     pathTemplate: string,
@@ -803,28 +924,24 @@ export class BrainClient {
   ): Promise<T> {
     const path = fillPath(pathTemplate, options.path);
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    let attempt = 0;
+    let authRetried = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      }
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const token = this.token;
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey !== undefined) {
-          headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
-        }
-        if (this.sessionCookie !== undefined) {
-          headers.set("Cookie", sanitizeHeaderValue(`brain.sid=${this.sessionCookie}`));
-        }
-        headers.set("Accept", "application/json");
+        const headers = this.buildHeaders(options.headers, token);
 
         let body: string | FormData | undefined;
         if (options.form !== undefined) {
@@ -846,8 +963,14 @@ export class BrainClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.refreshFn !== undefined && !authRetried) {
+          authRetried = true;
+          await this.refreshAccessToken(token);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
+          attempt += 1;
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -855,9 +978,20 @@ export class BrainClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (options.signal?.aborted === true) {
+          throw error;
+        }
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            await sleep(this.backoff(attempt));
+            attempt += 1;
+            continue;
+          }
+          throw new TimeoutError(this.timeoutMs, method, path);
+        }
+        if (isRetryableNetworkError(error) && attempt < this.maxRetries) {
+          await sleep(this.backoff(attempt));
+          attempt += 1;
           continue;
         }
         throw error;
@@ -866,19 +1000,6 @@ export class BrainClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
