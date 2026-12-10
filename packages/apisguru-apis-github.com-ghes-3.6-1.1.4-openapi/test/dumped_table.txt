@@ -1,0 +1,4 @@
+Reference dump of the paths of
+specs/valid/apisguru-apis-github.com-ghes-3.6-1.1.4-openapi.json.
+Superseded by src/endpoint_table.ts, which test/generate.test.ts verifies
+against the specification line by line.
