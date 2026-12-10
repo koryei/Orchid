@@ -1,0 +1,13 @@
+Verification notes for apisguru-apis-googleapis.com-sheets-v4-openapi (sdk-mcp)
+================================================================================
+
+Acceptance command:
+  node scripts/verify_milestone.mjs --pkg apisguru-apis-googleapis.com-sheets-v4-openapi \
+    --milestone sdk-mcp --spec specs/valid/apisguru-apis-googleapis.com-sheets-v4-openapi.json
+
+Result: ok
+  endpoints     17   (100% parity in SDK_ENDPOINTS and MCP_TOOLS)
+  tests         26 passing, 0 failing, 0 skipped
+  src LOC       992
+  gzipped SDK   2149 bytes  (limit < 15360)
+  raw bundle    8346 bytes
