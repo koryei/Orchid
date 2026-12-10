@@ -1,0 +1,57 @@
+export {
+  ApiError,
+  DEFAULT_API_VERSION,
+  DEFAULT_BASE_URL,
+  MapsManagementClient,
+  SDK_ENDPOINTS,
+  createClient,
+} from "./client.js";
+
+export type {
+  AccountListPath,
+  AccountPath,
+  AzureError,
+  ClientOptions,
+  ErrorDetail,
+  MapsAccount,
+  MapsAccountCreateParameters,
+  MapsAccountKeys,
+  MapsAccountProperties,
+  MapsAccountUpdateParameters,
+  MapsAccountsList,
+  MapsAccountsMoveRequest,
+  MapsKeySpecification,
+  Operation,
+  OperationDisplay,
+  OperationsList,
+  RequestOptions,
+  RetryOptions,
+  SdkEndpoint,
+  Sku,
+  SubscriptionPath,
+} from "./client.js";
+
+export {
+  AccountPathInput,
+  CreateOrUpdateAccountInput,
+  ListByResourceGroupInput,
+  ListBySubscriptionInput,
+  ListOperationsInput,
+  MCP_TOOLS,
+  MoveAccountsInput,
+  RegenerateKeysInput,
+  UpdateAccountInput,
+  createCreateOrUpdateAccountTool,
+  createDeleteAccountTool,
+  createGetAccountTool,
+  createListByResourceGroupTool,
+  createListBySubscriptionTool,
+  createListKeysTool,
+  createListOperationsTool,
+  createMoveAccountsTool,
+  createRegenerateKeysTool,
+  createUpdateAccountTool,
+  findTool,
+} from "./mcp.js";
+
+export type { AnyMcpTool, McpTool } from "./mcp.js";
