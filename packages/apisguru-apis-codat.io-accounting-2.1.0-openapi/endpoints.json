@@ -1,0 +1,5051 @@
+{
+ "securitySchemes": {
+  "auth_header": {
+   "description": "The word \"Basic\" followed by a space and your API Key, base64 encoded, which can be found [here](https://app.codat.io/developers/api-keys)",
+   "in": "header",
+   "name": "Authorization",
+   "type": "apiKey"
+  }
+ },
+ "servers": [
+  {
+   "description": "Production",
+   "url": "https://api.codat.io"
+  }
+ ],
+ "rows": [
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/accountTransactions",
+   "operationId": "list-account-transactions",
+   "summary": "List account transactions",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/accountTransactions/{accountTransactionId}",
+   "operationId": "get-account-transaction",
+   "summary": "Get account transaction",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountTransactionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bankAccounts",
+   "operationId": "list-bank-accounts",
+   "summary": "List bank accounts",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bankAccounts/{accountId}",
+   "operationId": "get-bank-account",
+   "summary": "Get bank account",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bankAccounts/{accountId}/bankTransactions",
+   "operationId": "list-bank-account-transactions",
+   "summary": "List bank transactions for bank account",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bills/{billId}/attachments",
+   "operationId": "get-bill-attachments",
+   "summary": "List bill attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bills/{billId}/attachments/{attachmentId}",
+   "operationId": "get-bill-attachment",
+   "summary": "Get bill attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/bills/{billId}/attachments/{attachmentId}/download",
+   "operationId": "download-bill-attachment",
+   "summary": "Download bill attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/customers/{customerId}/attachments",
+   "operationId": "get-customer-attachments",
+   "summary": "List customer attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "customerId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/customers/{customerId}/attachments/{attachmentId}",
+   "operationId": "get-customer-attachment",
+   "summary": "Get customer attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "customerId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/customers/{customerId}/attachments/{attachmentId}/download",
+   "operationId": "download-customer-attachment",
+   "summary": "Download customer attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "customerId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directCosts",
+   "operationId": "get-direct-costs",
+   "summary": "List direct costs",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directCosts/{directCostId}",
+   "operationId": "get-direct-cost",
+   "summary": "Get direct cost",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directCostId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directCosts/{directCostId}/attachments",
+   "operationId": "list-direct-cost-attachments",
+   "summary": "List direct cost attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directCostId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directCosts/{directCostId}/attachments/{attachmentId}",
+   "operationId": "get-direct-cost-attachment",
+   "summary": "Get direct cost attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directCostId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directCosts/{directCostId}/attachments/{attachmentId}/download",
+   "operationId": "download-direct-cost-attachment",
+   "summary": "Download direct cost attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directCostId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directIncomes",
+   "operationId": "get-direct-incomes",
+   "summary": "Get direct incomes",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directIncomes/{directIncomeId}",
+   "operationId": "get-direct-income",
+   "summary": "Get direct income",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directIncomeId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directIncomes/{directIncomeId}/attachments",
+   "operationId": "list-direct-income-attachments",
+   "summary": "List direct income attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directIncomeId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directIncomes/{directIncomeId}/attachments/{attachmentId}",
+   "operationId": "get-direct-income-attachment",
+   "summary": "Get direct income attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directIncomeId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/directIncomes/{directIncomeId}/attachments/{attachmentId}/download",
+   "operationId": "download-direct-income-attachment",
+   "summary": "Download direct income attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directIncomeId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/invoices/{invoiceId}/attachments",
+   "operationId": "get-invoice-attachments",
+   "summary": "Get invoice attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/invoices/{invoiceId}/attachments/{attachmentId}",
+   "operationId": "get-invoice-attachment",
+   "summary": "Get invoice attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/invoices/{invoiceId}/attachments/{attachmentId}/download",
+   "operationId": "download-invoice-attachment",
+   "summary": "Download invoice attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/suppliers/{supplierId}/attachments",
+   "operationId": "list-supplier-attachments",
+   "summary": "List supplier attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "supplierId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/suppliers/{supplierId}/attachments/{attachmentId}",
+   "operationId": "get-supplier-attachment",
+   "summary": "Get supplier attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "supplierId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/suppliers/{supplierId}/attachments/{attachmentId}/download",
+   "operationId": "download-supplier-attachment",
+   "summary": "Download supplier attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "supplierId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "attachmentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/transfers",
+   "operationId": "list-transfers",
+   "summary": "List transfers",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/data/transfers/{transferId}",
+   "operationId": "get-transfer",
+   "summary": "Get transfer",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "transferId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/bankAccounts",
+   "operationId": "get-create-update-bankAccounts-model",
+   "summary": "Get create/update bank account model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/bankAccounts/{accountId}/bankTransactions",
+   "operationId": "get-create-bank-account-model",
+   "summary": "List push options for bank account bank transactions",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/billCreditNotes",
+   "operationId": "get-create-update-billCreditNotes-model",
+   "summary": "Get create/update bill credit note model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/billPayments",
+   "operationId": "get-create-billPayments-model",
+   "summary": "Get create bill payment model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/bills",
+   "operationId": "get-create-update-bills-model",
+   "summary": "Get create/update bill model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/chartOfAccounts",
+   "operationId": "get-create-chartOfAccounts-model",
+   "summary": "Get create account model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/creditNotes",
+   "operationId": "get-create-update-creditNotes-model",
+   "summary": "Get create/update credit note model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/customers",
+   "operationId": "get-create-update-customers-model",
+   "summary": "Get create/update customer model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/directCosts",
+   "operationId": "get-create-directCosts-model",
+   "summary": "Get create direct cost model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/directIncomes",
+   "operationId": "get-create-directIncomes-model",
+   "summary": "Get create direct income model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/invoices",
+   "operationId": "get-create-update-invoices-model",
+   "summary": "Get create/update invoice model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/items",
+   "operationId": "get-create-items-model",
+   "summary": "Get create item model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/journalEntries",
+   "operationId": "get-create-journalEntries-model",
+   "summary": "Get create journal entry model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/journals",
+   "operationId": "get-create-journals-model",
+   "summary": "Get create journal model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/payments",
+   "operationId": "get-create-payments-model",
+   "summary": "Get create payment model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/purchaseOrders",
+   "operationId": "get-create-update-purchaseOrders-model",
+   "summary": "Get create/update purchase order model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/suppliers",
+   "operationId": "get-create-update-suppliers-model",
+   "summary": "Get create/update supplier model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/connections/{connectionId}/options/transfers",
+   "operationId": "get-create-transfers-model",
+   "summary": "Get create transfer model",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/accounts",
+   "operationId": "create-account",
+   "summary": "Create account",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bankAccounts",
+   "operationId": "create-bank-account",
+   "summary": "Create bank account",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "allowSyncOnPushComplete",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bankAccounts/{accountId}/bankTransactions",
+   "operationId": "create-bank-transactions",
+   "summary": "Create bank transactions",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "allowSyncOnPushComplete",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bankAccounts/{bankAccountId}",
+   "operationId": "update-bank-account",
+   "summary": "Update bank account",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "bankAccountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/billCreditNotes",
+   "operationId": "create-bill-credit-note",
+   "summary": "Create bill credit note",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/billCreditNotes/{billCreditNoteId}",
+   "operationId": "update-bill-credit-note",
+   "summary": "Update bill credit note",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "billCreditNoteId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/billPayments",
+   "operationId": "create-bill-payment",
+   "summary": "Create bill payments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/billPayments/{billPaymentId}",
+   "operationId": "delete-billPayment",
+   "summary": "Delete bill payment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "billPaymentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bills",
+   "operationId": "create-bill",
+   "summary": "Create bill",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bills/{billId}",
+   "operationId": "update-bill",
+   "summary": "Update bill",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bills/{billId}",
+   "operationId": "delete-bill",
+   "summary": "Delete bill",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/bills/{billId}/attachments",
+   "operationId": "upload-bill-attachments",
+   "summary": "Upload bill attachments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [
+    "multipart/form-data"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/creditNotes",
+   "operationId": "create-credit-note",
+   "summary": "Create credit note",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/creditNotes/{creditNoteId}",
+   "operationId": "update-credit-note",
+   "summary": "Update creditNote",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "creditNoteId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/customers",
+   "operationId": "create-customer",
+   "summary": "Create customer",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/customers/{customerId}",
+   "operationId": "update-customer",
+   "summary": "Update customer",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "customerId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/directCosts",
+   "operationId": "create-direct-cost",
+   "summary": "Create direct cost",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/directCosts/{directCostId}/attachment",
+   "operationId": "upload-direct-cost-attachment",
+   "summary": "Upload direct cost attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directCostId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [
+    "multipart/form-data"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/directIncomes",
+   "operationId": "create-direct-income",
+   "summary": "Create direct income",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/directIncomes/{directIncomeId}/attachment",
+   "operationId": "upload-direct-income-attachment",
+   "summary": "Create direct income attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "directIncomeId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [
+    "multipart/form-data"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/invoices",
+   "operationId": "create-invoice",
+   "summary": "Create invoice",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/invoices/{invoiceId}",
+   "operationId": "update-invoice",
+   "summary": "Update invoice",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/invoices/{invoiceId}",
+   "operationId": "delete-invoice",
+   "summary": "Delete invoice",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/invoices/{invoiceId}/attachment",
+   "operationId": "upload-invoice-attachment",
+   "summary": "Push invoice attachment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [
+    "multipart/form-data"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": []
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/items",
+   "operationId": "create-item",
+   "summary": "Create item",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/journalEntries",
+   "operationId": "create-journal-entry",
+   "summary": "Create journal entry",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "DELETE",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/journalEntries/{journalEntryId}",
+   "operationId": "delete-journal-entry",
+   "summary": "Delete journal entry",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "journalEntryId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/journals",
+   "operationId": "push-journal",
+   "summary": "Create journal",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/payments",
+   "operationId": "create-payment",
+   "summary": "Create payment",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/purchaseOrders",
+   "operationId": "create-purchase-order",
+   "summary": "Create purchase order",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/purchaseOrders/{purchaseOrderId}",
+   "operationId": "update-purchase-order",
+   "summary": "Update purchase order",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "purchaseOrderId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/suppliers",
+   "operationId": "create-supplier",
+   "summary": "Create suppliers",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "PUT",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/suppliers/{supplierId}",
+   "operationId": "put-supplier",
+   "summary": "Update supplier",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "supplierId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "timeoutInMinutes",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "forceUpdate",
+     "in": "query",
+     "required": false,
+     "type": "boolean"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/connections/{connectionId}/push/transfers",
+   "operationId": "create-transfer",
+   "summary": "Create transfer",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "connectionId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [
+    "application/json"
+   ],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/accounts",
+   "operationId": "list-accounts",
+   "summary": "List accounts",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/accounts/{accountId}",
+   "operationId": "get-account",
+   "summary": "Get account",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/bankAccounts/{accountId}",
+   "operationId": "get-all-bank-account",
+   "summary": "Get bank account",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/bankAccounts/{accountId}/transactions",
+   "operationId": "list-bank-transactions",
+   "summary": "List all bank transactions",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "accountId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/billCreditNotes",
+   "operationId": "list-bill-credit-notes",
+   "summary": "List bill credit notes",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/billCreditNotes/{billCreditNoteId}",
+   "operationId": "get-bill-credit-note",
+   "summary": "Get bill credit note",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "billCreditNoteId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/billPayments",
+   "operationId": "list-bill-payments",
+   "summary": "List bill payments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/billPayments/{billPaymentId}",
+   "operationId": "get-bill-payments",
+   "summary": "Get bill payment",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "billPaymentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/bills",
+   "operationId": "list-bills",
+   "summary": "List bills",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/bills/{billId}",
+   "operationId": "get-bill",
+   "summary": "Get bill",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "billId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/creditNotes",
+   "operationId": "list-credit-notes",
+   "summary": "List credit notes",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/creditNotes/{creditNoteId}",
+   "operationId": "get-credit-note",
+   "summary": "Get credit note",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "creditNoteId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/customers",
+   "operationId": "get-customers",
+   "summary": "List customers",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/customers/{customerId}",
+   "operationId": "get-customer",
+   "summary": "Get customer",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "customerId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/financials/balanceSheet",
+   "operationId": "get-balance-sheet",
+   "summary": "Get balance sheet",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "periodLength",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "periodsToCompare",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "startMonth",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/financials/cashFlowStatement",
+   "operationId": "get-cash-flow-statement",
+   "summary": "Get cash flow statement",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "periodLength",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "periodsToCompare",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "startMonth",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/financials/profitAndLoss",
+   "operationId": "get-profit-and-loss",
+   "summary": "Get profit and loss",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "periodLength",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "periodsToCompare",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "startMonth",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/info",
+   "operationId": "get-company-info",
+   "summary": "Get company info",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/companies/{companyId}/data/info",
+   "operationId": "post-sync-info",
+   "summary": "Refresh company info",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/invoices",
+   "operationId": "list-invoices",
+   "summary": "List invoices",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/invoices/{invoiceId}",
+   "operationId": "get-invoice",
+   "summary": "Get invoice",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/invoices/{invoiceId}/pdf",
+   "operationId": "Download-invoice-pdf",
+   "summary": "Get invoice as PDF",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "invoiceId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/octet-stream"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/items",
+   "operationId": "list-items",
+   "summary": "List items",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/items/{itemId}",
+   "operationId": "get-item",
+   "summary": "Get item",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "itemId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/journalEntries",
+   "operationId": "list-journal-entries",
+   "summary": "List journal entries",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/journalEntries/{journalEntryId}",
+   "operationId": "get-journal-entry",
+   "summary": "Get journal entry",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "journalEntryId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/journals",
+   "operationId": "list-journals",
+   "summary": "List journals",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/journals/{journalId}",
+   "operationId": "get-journal",
+   "summary": "Get journal",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "journalId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/paymentMethods",
+   "operationId": "list-payment-methods",
+   "summary": "List all payment methods",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/paymentMethods/{paymentMethodId}",
+   "operationId": "get-payment-method",
+   "summary": "Get payment method",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "paymentMethodId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/payments",
+   "operationId": "list-payments",
+   "summary": "List payments",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/payments/{paymentId}",
+   "operationId": "get-payment",
+   "summary": "Get payment",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "paymentId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/purchaseOrders",
+   "operationId": "list-purchase-orders",
+   "summary": "List purchase orders",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/purchaseOrders/{purchaseOrderId}",
+   "operationId": "get-purchase-order",
+   "summary": "Get purchase order",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "purchaseOrderId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/salesOrders",
+   "operationId": "list-sales-orders",
+   "summary": "List sales orders",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/salesOrders/{salesOrderId}",
+   "operationId": "get-sales-order",
+   "summary": "Get sales order",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "salesOrderId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/suppliers",
+   "operationId": "list-suppliers",
+   "summary": "List suppliers",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/suppliers/{supplierId}",
+   "operationId": "get-supplier",
+   "summary": "Get supplier",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "supplierId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/taxRates",
+   "operationId": "list-tax-rates",
+   "summary": "List all tax rates",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/taxRates/{taxRateId}",
+   "operationId": "get-tax-rate",
+   "summary": "Get tax rate",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "taxRateId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/trackingCategories",
+   "operationId": "list-tracking-categories",
+   "summary": "List tracking categories",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "page",
+     "in": "query",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "name": "pageSize",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "query",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "orderBy",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/data/trackingCategories/{trackingCategoryId}",
+   "operationId": "get-tracking-category",
+   "summary": "Get tracking categories",
+   "deprecated": true,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "trackingCategoryId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/reports/agedCreditor",
+   "operationId": "get-aged-creditors-report",
+   "summary": "Aged creditors report",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "reportDate",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "numberOfPeriods",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "periodLengthDays",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/reports/agedCreditor/available",
+   "operationId": "is-aged-creditors-report-available",
+   "summary": "Aged creditors report available",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/reports/agedDebtor",
+   "operationId": "get-aged-debtors-report",
+   "summary": "Aged debtors report",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "name": "reportDate",
+     "in": "query",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "name": "numberOfPeriods",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "name": "periodLengthDays",
+     "in": "query",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  },
+  {
+   "method": "GET",
+   "path": "/companies/{companyId}/reports/agedDebtor/available",
+   "operationId": "is-aged-debtor-report-available",
+   "summary": "Aged debtors report available",
+   "deprecated": false,
+   "params": [
+    {
+     "name": "companyId",
+     "in": "path",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "bodyContentTypes": [],
+   "bodyRequired": false,
+   "responses": [
+    {
+     "code": "200",
+     "contentTypes": [
+      "application/json"
+     ]
+    }
+   ]
+  }
+ ]
+}
