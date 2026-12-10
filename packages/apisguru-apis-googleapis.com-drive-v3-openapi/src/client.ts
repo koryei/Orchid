@@ -5,6 +5,15 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  assertSameOrigin,
+  encodePathParam,
+} from "./harden";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -415,6 +424,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://www.googleapis.com/drive/v3";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const HTTP_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 
 /**
  * Space-separated query parameter names per operation key (`METHOD /path`),
@@ -494,13 +504,6 @@ const SYSTEM_PARAMS: readonly (readonly [string, string])[] = [
   ["uploadType", "uploadType"],
 ];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -521,14 +524,16 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function encodePath(template: string, values: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const raw = values[name];
-    if (raw === undefined || raw === "") {
-      throw new Error(`Missing required path parameter: ${name}`);
-    }
-    return encodeURIComponent(raw);
-  });
+function normalizeBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  const parsed = new URL(trimmed);
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL userinfo is not allowed (SSRF blocked)");
+  }
+  return trimmed;
 }
 
 /** Arguments accepted by {@link DriveClient.request}. */
@@ -545,6 +550,7 @@ export interface CallOptions {
  */
 export class DriveClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly accessToken: string | undefined;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -554,7 +560,9 @@ export class DriveClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const rawBase = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(rawBase);
+    this.origin = new URL(this.baseUrl).origin;
     this.accessToken = options.accessToken;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
@@ -566,17 +574,15 @@ export class DriveClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const normalized = path.startsWith("/") ? path : `/${path}`;
+    const url = new URL(`${this.baseUrl}${normalized}`);
+    assertSameOrigin(url, this.origin);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const raw = String(value);
+        assertSafeQueryKey(key);
+        assertSafeQueryValue(key, raw);
+        url.searchParams.set(key, raw);
       }
     }
     return url;
@@ -588,8 +594,14 @@ export class DriveClient {
     if (!HTTP_METHODS.has(httpMethod)) {
       throw new Error(`Unsupported HTTP method: ${method}`);
     }
-    const path = encodePath(pathTemplate, options.pathParams ?? {});
-    const provided: Record<string, unknown> = { ...(options.query ?? {}) };
+    const path = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) =>
+      encodePathParam(name, (options.pathParams ?? {})[name] ?? "")
+    );
+    const source = (options.query ?? {}) as Record<string, unknown>;
+    for (const key of Object.keys(source)) {
+      assertSafeQueryKey(key);
+    }
+    const provided: Record<string, unknown> = { ...source };
     const query: Record<string, QueryValue> = {};
     for (const [paramName, propName] of SYSTEM_PARAMS) {
       const value = provided[propName] as QueryValue;
@@ -606,6 +618,9 @@ export class DriveClient {
     if (this.apiKey !== undefined && query.key === undefined) {
       query.key = this.apiKey;
     }
+    if (options.body !== undefined && typeof options.body === "object" && options.body !== null) {
+      assertSafeJson(options.body);
+    }
     return this.send<T>(httpMethod, path, query, options.body, options.signal);
   }
 
@@ -620,6 +635,9 @@ export class DriveClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (signal?.aborted) {
+        throw new Error("Request aborted");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -627,7 +645,7 @@ export class DriveClient {
       try {
         const headers = new Headers();
         for (const [headerName, headerValue] of Object.entries(this.headers)) {
-          headers.set(headerName, sanitizeHeaderValue(headerValue));
+          headers.set(headerName, assertSafeHeaderValue(headerName, headerValue));
         }
         headers.set("Accept", "application/json");
         let payload: string | undefined;
@@ -636,7 +654,10 @@ export class DriveClient {
           headers.set("Content-Type", "application/json");
         }
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set(
+            "Authorization",
+            `Bearer ${assertSafeHeaderValue("Authorization", this.accessToken)}`
+          );
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -655,7 +676,7 @@ export class DriveClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || signal?.aborted) {
           throw error;
         }
         lastError = error;

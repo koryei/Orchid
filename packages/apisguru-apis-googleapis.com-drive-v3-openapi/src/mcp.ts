@@ -1,5 +1,13 @@
 import { z } from "zod";
 import { ApiError, DriveClient, ENDPOINT_QUERY_PARAMS, SDK_ENDPOINTS } from "./client";
+import {
+  MAX_JSON_DEPTH,
+  MAX_VALUE_LENGTH,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeQueryKey,
+  redactSecrets,
+} from "./harden";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -72,14 +80,27 @@ const REQUIRED_QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
 
 const BODY_METHODS = new Set<string>(["POST", "PUT", "PATCH", "DELETE"]);
 
+const MAX_PAGE_SIZE = 1000;
+
+const CONTROL_CHARS = /[\u0000\r\n]/;
+
+/** Bounded string schema: no control characters, no NUL, bounded length. */
+function safeString(required: boolean): z.ZodTypeAny {
+  const sized = required ? z.string().min(1).max(MAX_VALUE_LENGTH) : z.string().max(MAX_VALUE_LENGTH);
+  const bounded = sized.refine((value) => !CONTROL_CHARS.test(value), {
+    message: "control characters are not allowed",
+  });
+  return required ? bounded : bounded.optional();
+}
+
 function paramSchema(name: string, required: boolean): z.ZodTypeAny {
   if (BOOLEAN_PARAMS.has(name)) {
     return z.boolean().optional();
   }
   if (INTEGER_PARAMS.has(name)) {
-    return z.number().int().optional();
+    return z.number().int().nonnegative().max(MAX_PAGE_SIZE).optional();
   }
-  return required ? z.string().min(1) : z.string().optional();
+  return safeString(required);
 }
 
 function pathParamNames(template: string): string[] {
@@ -87,33 +108,73 @@ function pathParamNames(template: string): string[] {
 }
 
 function toolNameFor(operationId: string): string {
-  return operationId.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toLowerCase();
+  return operationId
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
 }
+
+function isSafePlainObject(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  try {
+    assertSafeJson(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Bounded, prototype-pollution-safe JSON object schema for request bodies. */
+const BODY_SCHEMA: z.ZodTypeAny = z
+  .unknown()
+  .refine(isSafePlainObject, {
+    message: `body must be a plain object, prototype-pollution free and at most ${MAX_JSON_DEPTH} levels deep`,
+  })
+  .optional();
 
 function buildSchema(method: string, template: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(template)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(MAX_VALUE_LENGTH)
+      .refine((value) => !CONTROL_CHARS.test(value), {
+        message: "control characters are not allowed",
+      })
+      .describe(`Path parameter ${name}`);
   }
   const key = `${method} ${template}`;
   const required = new Set(REQUIRED_QUERY_PARAMS[key] ?? []);
   for (const propName of ENDPOINT_QUERY_PARAMS[key] ?? []) {
-    shape[propName] = paramSchema(propName, required.has(propName)).describe(`Query parameter ${propName}`);
+    assertSafeQueryKey(propName);
+    shape[propName] = paramSchema(propName, required.has(propName)).describe(
+      `Query parameter ${propName}`
+    );
   }
   if (BODY_METHODS.has(method)) {
-    shape.body = z.record(z.unknown()).optional().describe("JSON request body");
+    shape.body = BODY_SCHEMA.describe("JSON request body");
   }
   return z.object(shape).strict();
 }
 
 function textResult(data: unknown): McpToolResult {
-  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
+  return {
+    content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }],
+  };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const flattened = raw.replace(/[\r\n]+/g, " ");
+  const message = redactSecrets(assertSafeHeaderValue("error", flattened));
   const status = error instanceof ApiError ? error.status : 0;
-  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
+  return {
+    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    isError: true,
+  };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
@@ -148,7 +209,11 @@ export function createMcpTools(client: DriveClient): readonly McpTool[] {
           }
         }
         try {
-          const result = await client.request(method, template, { pathParams, query, body: values.body });
+          const result = await client.request(method, template, {
+            pathParams,
+            query,
+            body: values.body,
+          });
           return textResult(result);
         } catch (error) {
           return errorResult(error);
@@ -166,7 +231,11 @@ export function createMcpServer(client: DriveClient): McpServer {
     version: SERVER_VERSION,
     tools,
     listTools: () =>
-      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+      tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {

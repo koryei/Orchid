@@ -46,6 +46,20 @@ export {
 } from "./client";
 
 export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_VALUE_LENGTH,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafeOriginValue,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  assertSameOrigin,
+  encodePathParam,
+  redactSecrets,
+} from "./harden";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
