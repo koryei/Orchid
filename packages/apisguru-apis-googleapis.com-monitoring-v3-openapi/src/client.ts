@@ -108,12 +108,17 @@ export type JsonObject = { readonly [key: string]: unknown };
 /** Any JSON value. */
 export type JsonValue = string | number | boolean | null | JsonObject | readonly JsonValue[];
 
+/** Supplies (and refreshes) an OAuth 2.0 access token. Concurrent callers share one in-flight refresh. */
+export type AccessTokenProvider = () => Promise<string> | string;
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the OpenAPI server `https://monitoring.googleapis.com`. */
   baseUrl?: string;
   /** Optional OAuth 2.0 bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /** Optional single-flight OAuth token provider used when no `accessToken` is cached. */
+  accessTokenProvider?: AccessTokenProvider;
   /** Optional API key sent as the `key` query parameter. */
   apiKey?: string;
   /** Extra headers merged into every request. */
@@ -124,6 +129,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to a `Retry-After` delay in milliseconds (default 2000). */
+  maxRetryAfterMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -145,6 +152,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Raised when a request exceeds `timeoutMs` or the caller aborts it before it starts. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs} ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -468,6 +486,10 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -488,6 +510,25 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Math.round(Number(trimmed) * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - now);
+}
+
 /**
  * Typed client for the Google Cloud Monitoring API v3.
  *
@@ -497,23 +538,66 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
+  private readonly accessTokenProvider: AccessTokenProvider | undefined;
+  private refreshInFlight: Promise<string> | null = null;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryAfterMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accessToken = options.accessToken;
+    this.accessTokenProvider = options.accessTokenProvider;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Number of token refreshes currently in flight (0 or 1) — the single-flight invariant. */
+  get pendingRefreshes(): number {
+    return this.refreshInFlight === null ? 0 : 1;
+  }
+
+  /** Drop the cached token so the next request refreshes it. */
+  invalidateAccessToken(): void {
+    this.accessToken = undefined;
+  }
+
+  /**
+   * Resolve the bearer token, collapsing concurrent callers onto one refresh.
+   * A failed refresh clears the shared promise so later callers can retry.
+   */
+  async getAccessToken(): Promise<string | undefined> {
+    if (this.accessToken !== undefined) {
+      return this.accessToken;
+    }
+    if (this.accessTokenProvider === undefined) {
+      return undefined;
+    }
+    if (this.refreshInFlight === null) {
+      const provider = this.accessTokenProvider;
+      const pending = (async (): Promise<string> => provider())();
+      this.refreshInFlight = pending;
+      try {
+        const token = await pending;
+        this.accessToken = token;
+        return token;
+      } finally {
+        if (this.refreshInFlight === pending) {
+          this.refreshInFlight = null;
+        }
+      }
+    }
+    return this.refreshInFlight;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -1010,8 +1094,19 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(options.signal)) {
+        throw new TimeoutError(this.timeoutMs);
+      }
+      const token = await this.getAccessToken();
+      if (isAborted(options.signal)) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const state: { timedOut: boolean } = { timedOut: false };
+      const timer = setTimeout(() => {
+        state.timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1020,8 +1115,8 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         let payload: string | undefined;
         if (init.body !== undefined) {
@@ -1041,6 +1136,10 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.accessTokenProvider !== undefined && attempt < this.maxRetries) {
+          this.invalidateAccessToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
@@ -1050,9 +1149,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (state.timedOut) {
+          throw new TimeoutError(this.timeoutMs);
+        }
+        if (isAborted(options.signal)) {
+          throw error instanceof Error ? error : new Error("Request aborted by caller");
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.backoffDelay(attempt));
           continue;
         }
         throw error;
@@ -1068,12 +1173,16 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  private backoffDelay(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxRetryAfterMs);
+  }
+
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null && retryAfter > 0) {
+      return Math.min(retryAfter, this.maxRetryAfterMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoffDelay(attempt);
   }
 }
 
