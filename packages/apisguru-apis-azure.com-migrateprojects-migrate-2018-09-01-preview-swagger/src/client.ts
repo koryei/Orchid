@@ -12,119 +12,37 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const BASE =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}";
+const OPS_PATH = "/providers/Microsoft.Migrate/operations";
+
+const ep = (method: string, path: string, operationId: string): EndpointSpec => ({ method, path, operationId });
+
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Migrate/operations", operationId: "Operations_List" },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}",
-    operationId: "MigrateProjects_DeleteMigrateProject",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}",
-    operationId: "MigrateProjects_GetMigrateProject",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}",
-    operationId: "MigrateProjects_PatchMigrateProject",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}",
-    operationId: "MigrateProjects_PutMigrateProject",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/databaseInstances",
-    operationId: "DatabaseInstances_EnumerateDatabaseInstances",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/databaseInstances/{databaseInstanceName}",
-    operationId: "DatabaseInstances_GetDatabaseInstance",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/databases",
-    operationId: "Databases_EnumerateDatabases",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/databases/{databaseName}",
-    operationId: "Databases_GetDatabase",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/machines",
-    operationId: "Machines_EnumerateMachines",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/machines/{machineName}",
-    operationId: "Machines_GetMachine",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/migrateEvents",
-    operationId: "Events_EnumerateEvents",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/migrateEvents/{eventName}",
-    operationId: "Events_DeleteEvent",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/migrateEvents/{eventName}",
-    operationId: "Events_GetEvent",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/refreshSummary",
-    operationId: "MigrateProjects_RefreshMigrateProjectSummary",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/registerTool",
-    operationId: "MigrateProjects_RegisterTool",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions",
-    operationId: "Solutions_EnumerateSolutions",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}",
-    operationId: "Solutions_DeleteSolution",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}",
-    operationId: "Solutions_GetSolution",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}",
-    operationId: "Solutions_PatchSolution",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}",
-    operationId: "Solutions_PutSolution",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}/cleanupData",
-    operationId: "Solutions_CleanupSolutionData",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}/solutions/{solutionName}/getConfig",
-    operationId: "Solutions_GetConfig",
-  },
+  ep("GET", OPS_PATH, "Operations_List"),
+  ep("DELETE", BASE, "MigrateProjects_DeleteMigrateProject"),
+  ep("GET", BASE, "MigrateProjects_GetMigrateProject"),
+  ep("PATCH", BASE, "MigrateProjects_PatchMigrateProject"),
+  ep("PUT", BASE, "MigrateProjects_PutMigrateProject"),
+  ep("GET", `${BASE}/databaseInstances`, "DatabaseInstances_EnumerateDatabaseInstances"),
+  ep("GET", `${BASE}/databaseInstances/{databaseInstanceName}`, "DatabaseInstances_GetDatabaseInstance"),
+  ep("GET", `${BASE}/databases`, "Databases_EnumerateDatabases"),
+  ep("GET", `${BASE}/databases/{databaseName}`, "Databases_GetDatabase"),
+  ep("GET", `${BASE}/machines`, "Machines_EnumerateMachines"),
+  ep("GET", `${BASE}/machines/{machineName}`, "Machines_GetMachine"),
+  ep("GET", `${BASE}/migrateEvents`, "Events_EnumerateEvents"),
+  ep("DELETE", `${BASE}/migrateEvents/{eventName}`, "Events_DeleteEvent"),
+  ep("GET", `${BASE}/migrateEvents/{eventName}`, "Events_GetEvent"),
+  ep("POST", `${BASE}/refreshSummary`, "MigrateProjects_RefreshMigrateProjectSummary"),
+  ep("POST", `${BASE}/registerTool`, "MigrateProjects_RegisterTool"),
+  ep("GET", `${BASE}/solutions`, "Solutions_EnumerateSolutions"),
+  ep("DELETE", `${BASE}/solutions/{solutionName}`, "Solutions_DeleteSolution"),
+  ep("GET", `${BASE}/solutions/{solutionName}`, "Solutions_GetSolution"),
+  ep("PATCH", `${BASE}/solutions/{solutionName}`, "Solutions_PatchSolution"),
+  ep("PUT", `${BASE}/solutions/{solutionName}`, "Solutions_PutSolution"),
+  ep("POST", `${BASE}/solutions/{solutionName}/cleanupData`, "Solutions_CleanupSolutionData"),
+  ep("POST", `${BASE}/solutions/{solutionName}/getConfig`, "Solutions_GetConfig"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -482,9 +400,7 @@ export interface DatabaseMigrateEventProperties extends MigrateEventProperties {
 }
 
 /** Any migrate event properties instance discriminated by `instanceType`. */
-export type AnyMigrateEventProperties =
-  | MachineMigrateEventProperties
-  | DatabaseMigrateEventProperties;
+export type AnyMigrateEventProperties = MachineMigrateEventProperties | DatabaseMigrateEventProperties;
 
 /** Migrate event REST resource. */
 export interface MigrateEvent {
@@ -602,50 +518,27 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-09-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
 
-const OPERATIONS_PATH = "/providers/Microsoft.Migrate/operations";
-const PROJECT_BASE =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Migrate/migrateProjects/{migrateProjectName}";
-
-function sanitizeHeaderValue(value: string): string {
+const sanitizeHeaderValue = (value: string): string => {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
+};
 
-function sanitizePathParam(value: PathValue): string {
+const sanitizePathParam = (value: PathValue): string => {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  if (/\.\.|[/\\]/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
-}
+};
 
-function projectPath(params: ProjectParams): Record<string, PathValue> {
-  return {
-    subscriptionId: params.subscriptionId,
-    resourceGroupName: params.resourceGroupName,
-    migrateProjectName: params.migrateProjectName,
-  };
-}
-
-function pageQuery(page: PageOptions): Record<string, QueryValue> {
-  return {
-    continuationToken: page.continuationToken,
-    pageSize: page.pageSize,
-  };
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -669,24 +562,12 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly acceptLanguage: string | undefined;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly opts: ClientOptions;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
+    this.opts = options;
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.acceptLanguage = options.acceptLanguage;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -707,9 +588,7 @@ export class OrchidClient {
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(base.origin + base.pathname.replace(/\/+$/, "") + (resolved.startsWith("/") ? resolved : `/${resolved}`));
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -721,213 +600,181 @@ export class OrchidClient {
     return url;
   }
 
+  private static scope(params: ProjectParams, extra: Record<string, PathValue> = {}): Record<string, PathValue> {
+    return {
+      subscriptionId: params.subscriptionId,
+      resourceGroupName: params.resourceGroupName,
+      migrateProjectName: params.migrateProjectName,
+      ...extra,
+    };
+  }
+
+  private static page(page: PageOptions): Record<string, QueryValue> {
+    return { continuationToken: page.continuationToken, pageSize: page.pageSize };
+  }
+
   /** `GET /providers/Microsoft.Migrate/operations` - list supported REST API operations. */
-  async operationsList(options: RequestOptions = {}): Promise<OperationResultList> {
-    return this.call<OperationResultList>("GET", OPERATIONS_PATH, {}, {}, options);
+  operationsList(options: RequestOptions = {}): Promise<OperationResultList> {
+    return this.call("GET", OPS_PATH, {}, {}, options);
   }
 
   /** `DELETE .../migrateProjects/{migrateProjectName}` - delete the migrate project. */
-  async migrateProjectsDelete(params: ProjectParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>("DELETE", PROJECT_BASE, projectPath(params), {}, options);
+  migrateProjectsDelete(params: ProjectParams, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", BASE, OrchidClient.scope(params), {}, options);
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}` - get a migrate project. */
-  async migrateProjectsGet(params: ProjectParams, options: RequestOptions = {}): Promise<MigrateProject> {
-    return this.call<MigrateProject>("GET", PROJECT_BASE, projectPath(params), {}, options);
+  migrateProjectsGet(params: ProjectParams, options: RequestOptions = {}): Promise<MigrateProject> {
+    return this.call("GET", BASE, OrchidClient.scope(params), {}, options);
   }
 
   /** `PATCH .../migrateProjects/{migrateProjectName}` - partially update a migrate project. */
-  async migrateProjectsPatch(
+  migrateProjectsPatch(
     params: ProjectParams,
     body: MigrateProject,
     options: RequestOptions = {}
   ): Promise<MigrateProject> {
-    return this.call<MigrateProject>("PATCH", PROJECT_BASE, projectPath(params), {}, options, body);
+    return this.call("PATCH", BASE, OrchidClient.scope(params), {}, options, body);
   }
 
   /** `PUT .../migrateProjects/{migrateProjectName}` - create or update a migrate project. */
-  async migrateProjectsPut(
+  migrateProjectsPut(
     params: ProjectParams,
     body: MigrateProject,
     options: RequestOptions = {}
   ): Promise<MigrateProject> {
-    return this.call<MigrateProject>("PUT", PROJECT_BASE, projectPath(params), {}, options, body);
+    return this.call("PUT", BASE, OrchidClient.scope(params), {}, options, body);
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}/databaseInstances` - list database instances. */
-  async databaseInstancesEnumerate(
+  databaseInstancesEnumerate(
     params: ProjectParams,
     page: PageOptions = {}
   ): Promise<DatabaseInstanceCollection> {
-    return this.call<DatabaseInstanceCollection>(
-      "GET",
-      `${PROJECT_BASE}/databaseInstances`,
-      projectPath(params),
-      pageQuery(page),
-      page
-    );
+    return this.call("GET", `${BASE}/databaseInstances`, OrchidClient.scope(params), OrchidClient.page(page), page);
   }
 
   /** `GET .../databaseInstances/{databaseInstanceName}` - get a database instance. */
-  async databaseInstancesGet(
-    params: DatabaseInstanceParams,
-    options: RequestOptions = {}
-  ): Promise<DatabaseInstance> {
-    return this.call<DatabaseInstance>(
+  databaseInstancesGet(params: DatabaseInstanceParams, options: RequestOptions = {}): Promise<DatabaseInstance> {
+    return this.call(
       "GET",
-      `${PROJECT_BASE}/databaseInstances/{databaseInstanceName}`,
-      { ...projectPath(params), databaseInstanceName: params.databaseInstanceName },
+      `${BASE}/databaseInstances/{databaseInstanceName}`,
+      OrchidClient.scope(params, { databaseInstanceName: params.databaseInstanceName }),
       {},
       options
     );
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}/databases` - list databases. */
-  async databasesEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<DatabaseCollection> {
-    return this.call<DatabaseCollection>(
-      "GET",
-      `${PROJECT_BASE}/databases`,
-      projectPath(params),
-      pageQuery(page),
-      page
-    );
+  databasesEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<DatabaseCollection> {
+    return this.call("GET", `${BASE}/databases`, OrchidClient.scope(params), OrchidClient.page(page), page);
   }
 
   /** `GET .../databases/{databaseName}` - get a database. */
-  async databasesGet(params: DatabaseParams, options: RequestOptions = {}): Promise<Database> {
-    return this.call<Database>(
+  databasesGet(params: DatabaseParams, options: RequestOptions = {}): Promise<Database> {
+    return this.call(
       "GET",
-      `${PROJECT_BASE}/databases/{databaseName}`,
-      { ...projectPath(params), databaseName: params.databaseName },
+      `${BASE}/databases/{databaseName}`,
+      OrchidClient.scope(params, { databaseName: params.databaseName }),
       {},
       options
     );
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}/machines` - list machines. */
-  async machinesEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<MachineCollection> {
-    return this.call<MachineCollection>(
-      "GET",
-      `${PROJECT_BASE}/machines`,
-      projectPath(params),
-      pageQuery(page),
-      page
-    );
+  machinesEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<MachineCollection> {
+    return this.call("GET", `${BASE}/machines`, OrchidClient.scope(params), OrchidClient.page(page), page);
   }
 
   /** `GET .../machines/{machineName}` - get a machine. */
-  async machinesGet(params: MachineParams, options: RequestOptions = {}): Promise<Machine> {
-    return this.call<Machine>(
+  machinesGet(params: MachineParams, options: RequestOptions = {}): Promise<Machine> {
+    return this.call(
       "GET",
-      `${PROJECT_BASE}/machines/{machineName}`,
-      { ...projectPath(params), machineName: params.machineName },
+      `${BASE}/machines/{machineName}`,
+      OrchidClient.scope(params, { machineName: params.machineName }),
       {},
       options
     );
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}/migrateEvents` - list migrate events. */
-  async eventsEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<EventCollection> {
-    return this.call<EventCollection>(
-      "GET",
-      `${PROJECT_BASE}/migrateEvents`,
-      projectPath(params),
-      pageQuery(page),
-      page
-    );
+  eventsEnumerate(params: ProjectParams, page: PageOptions = {}): Promise<EventCollection> {
+    return this.call("GET", `${BASE}/migrateEvents`, OrchidClient.scope(params), OrchidClient.page(page), page);
   }
 
   /** `DELETE .../migrateEvents/{eventName}` - delete a migrate event. */
-  async eventsDelete(params: EventParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
+  eventsDelete(params: EventParams, options: RequestOptions = {}): Promise<void> {
+    return this.call(
       "DELETE",
-      `${PROJECT_BASE}/migrateEvents/{eventName}`,
-      { ...projectPath(params), eventName: params.eventName },
+      `${BASE}/migrateEvents/{eventName}`,
+      OrchidClient.scope(params, { eventName: params.eventName }),
       {},
       options
     );
   }
 
   /** `GET .../migrateEvents/{eventName}` - get a migrate event. */
-  async eventsGet(params: EventParams, options: RequestOptions = {}): Promise<MigrateEvent> {
-    return this.call<MigrateEvent>(
+  eventsGet(params: EventParams, options: RequestOptions = {}): Promise<MigrateEvent> {
+    return this.call(
       "GET",
-      `${PROJECT_BASE}/migrateEvents/{eventName}`,
-      { ...projectPath(params), eventName: params.eventName },
+      `${BASE}/migrateEvents/{eventName}`,
+      OrchidClient.scope(params, { eventName: params.eventName }),
       {},
       options
     );
   }
 
   /** `POST .../migrateProjects/{migrateProjectName}/refreshSummary` - refresh project summary. */
-  async migrateProjectsRefreshSummary(
+  migrateProjectsRefreshSummary(
     params: ProjectParams,
     body: RefreshSummaryInput,
     options: RequestOptions = {}
   ): Promise<RefreshSummaryResult> {
-    return this.call<RefreshSummaryResult>(
-      "POST",
-      `${PROJECT_BASE}/refreshSummary`,
-      projectPath(params),
-      {},
-      options,
-      body
-    );
+    return this.call("POST", `${BASE}/refreshSummary`, OrchidClient.scope(params), {}, options, body);
   }
 
   /** `POST .../migrateProjects/{migrateProjectName}/registerTool` - register a tool. */
-  async migrateProjectsRegisterTool(
+  migrateProjectsRegisterTool(
     params: ProjectParams,
     body: RegisterToolInput,
     options: RequestOptions = {}
   ): Promise<RegistrationResult> {
-    return this.call<RegistrationResult>(
-      "POST",
-      `${PROJECT_BASE}/registerTool`,
-      projectPath(params),
-      {},
-      options,
-      body
-    );
+    return this.call("POST", `${BASE}/registerTool`, OrchidClient.scope(params), {}, options, body);
   }
 
   /** `GET .../migrateProjects/{migrateProjectName}/solutions` - list solutions. */
-  async solutionsEnumerate(params: ProjectParams, options: RequestOptions = {}): Promise<SolutionsCollection> {
-    return this.call<SolutionsCollection>("GET", `${PROJECT_BASE}/solutions`, projectPath(params), {}, options);
+  solutionsEnumerate(params: ProjectParams, options: RequestOptions = {}): Promise<SolutionsCollection> {
+    return this.call("GET", `${BASE}/solutions`, OrchidClient.scope(params), {}, options);
   }
 
   /** `DELETE .../solutions/{solutionName}` - delete a solution. */
-  async solutionsDelete(params: SolutionParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
+  solutionsDelete(params: SolutionParams, options: RequestOptions = {}): Promise<void> {
+    return this.call(
       "DELETE",
-      `${PROJECT_BASE}/solutions/{solutionName}`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options
     );
   }
 
   /** `GET .../solutions/{solutionName}` - get a solution. */
-  async solutionsGet(params: SolutionParams, options: RequestOptions = {}): Promise<Solution> {
-    return this.call<Solution>(
+  solutionsGet(params: SolutionParams, options: RequestOptions = {}): Promise<Solution> {
+    return this.call(
       "GET",
-      `${PROJECT_BASE}/solutions/{solutionName}`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options
     );
   }
 
   /** `PATCH .../solutions/{solutionName}` - partially update a solution. */
-  async solutionsPatch(
-    params: SolutionParams,
-    body: Solution,
-    options: RequestOptions = {}
-  ): Promise<Solution> {
-    return this.call<Solution>(
+  solutionsPatch(params: SolutionParams, body: Solution, options: RequestOptions = {}): Promise<Solution> {
+    return this.call(
       "PATCH",
-      `${PROJECT_BASE}/solutions/{solutionName}`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options,
       body
@@ -935,11 +782,11 @@ export class OrchidClient {
   }
 
   /** `PUT .../solutions/{solutionName}` - create or update a solution. */
-  async solutionsPut(params: SolutionParams, body: Solution, options: RequestOptions = {}): Promise<Solution> {
-    return this.call<Solution>(
+  solutionsPut(params: SolutionParams, body: Solution, options: RequestOptions = {}): Promise<Solution> {
+    return this.call(
       "PUT",
-      `${PROJECT_BASE}/solutions/{solutionName}`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options,
       body
@@ -947,32 +794,25 @@ export class OrchidClient {
   }
 
   /** `POST .../solutions/{solutionName}/cleanupData` - cleanup solution data. */
-  async solutionsCleanupData(params: SolutionParams, options: RequestOptions = {}): Promise<void> {
-    return this.call<void>(
+  solutionsCleanupData(params: SolutionParams, options: RequestOptions = {}): Promise<void> {
+    return this.call(
       "POST",
-      `${PROJECT_BASE}/solutions/{solutionName}/cleanupData`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}/cleanupData`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options
     );
   }
 
   /** `POST .../solutions/{solutionName}/getConfig` - get the solution config. */
-  async solutionsGetConfig(params: SolutionParams, options: RequestOptions = {}): Promise<SolutionConfig> {
-    return this.call<SolutionConfig>(
+  solutionsGetConfig(params: SolutionParams, options: RequestOptions = {}): Promise<SolutionConfig> {
+    return this.call(
       "POST",
-      `${PROJECT_BASE}/solutions/{solutionName}/getConfig`,
-      { ...projectPath(params), solutionName: params.solutionName },
+      `${BASE}/solutions/{solutionName}/getConfig`,
+      OrchidClient.scope(params, { solutionName: params.solutionName }),
       {},
       options
     );
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
   }
 
   private async call<T>(
@@ -985,26 +825,29 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams, {
       ...query,
-      "api-version": options.apiVersion ?? this.apiVersion,
+      "api-version": options.apiVersion ?? this.opts.apiVersion ?? DEFAULT_API_VERSION,
     });
-    let lastError: unknown = null;
+    const timeoutMs = this.opts.timeoutMs ?? 15_000;
+    const maxRetries = this.opts.maxRetries ?? 2;
+    const baseDelayMs = this.opts.baseDelayMs ?? 50;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.opts.headers ?? {})) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        const language = options.acceptLanguage ?? this.acceptLanguage;
+        const language = options.acceptLanguage ?? this.opts.acceptLanguage;
         if (language) {
           headers.set("Accept-Language", sanitizeHeaderValue(language));
         }
-        const token = await this.resolveToken();
+        const accessToken = this.opts.accessToken;
+        const token = typeof accessToken === "function" ? await accessToken() : accessToken;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -1026,39 +869,22 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
+        const error = new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        if (!RETRYABLE.includes(response.status) || attempt >= maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * (attempt + 1));
+      } catch (error) {
+        if (error instanceof ApiError || attempt >= maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
