@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-azure.com-network-virtualnetworkgateway-2018-11-01-swagger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the Azure Network Management API (virtual network gateways, 2018-11-01).",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
