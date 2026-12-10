@@ -1,0 +1,66 @@
+export {
+  DEFAULT_BASE_URL,
+  DEFAULT_REGION,
+  OPERATION_IDS,
+  ResourceGroupsTaggingClient,
+  SDK_ENDPOINTS,
+  SERVICE_TARGET_PREFIX,
+  TaggingApiError,
+  createClient,
+} from "./client";
+
+export { appendQuery } from "./query";
+export { resolveSameOrigin } from "./url";
+
+export type {
+  AmazonResourceType,
+  ComplianceDetails,
+  DescribeReportCreationInput,
+  DescribeReportCreationOutput,
+  EndpointSpec,
+  ErrorCode,
+  ErrorMessage,
+  FailedResourcesMap,
+  FailureInfo,
+  GetComplianceSummaryInput,
+  GetComplianceSummaryOutput,
+  GetResourcesInput,
+  GetResourcesOutput,
+  GetTagKeysInput,
+  GetTagKeysOutput,
+  GetTagValuesInput,
+  GetTagValuesOutput,
+  GroupByAttribute,
+  JsonObject,
+  LastUpdated,
+  OperationId,
+  PaginationToken,
+  Region,
+  RequestOptions,
+  ResourceARN,
+  ResourceGroupsTaggingClientConfig,
+  ResourceTagMapping,
+  S3Bucket,
+  S3Location,
+  StartReportCreationInput,
+  StartReportCreationOutput,
+  Status,
+  StatusCode,
+  Summary,
+  Tag,
+  TagFilter,
+  TagKey,
+  TagList,
+  TagMap,
+  TagResourcesInput,
+  TagResourcesOutput,
+  TagValue,
+  TargetId,
+  TargetIdType,
+  UntagResourcesInput,
+  UntagResourcesOutput,
+} from "./client";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+
+export type { McpTool } from "./mcp";
