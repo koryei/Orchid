@@ -1,0 +1,1 @@
+raw=8277 gzip=2486 budget=5120 (sub5kb gate, esbuild ESM minify + gzip level 9)

@@ -12,66 +12,73 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const ROOT = "/providers/Microsoft.ServiceBus";
-const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus";
-const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus";
-const NS = `${RG}/namespaces/{namespaceName}`;
-const NS_RULES = `${NS}/AuthorizationRules`;
-const NS_RULE = `${NS_RULES}/{authorizationRuleName}`;
-const QUEUES = `${NS}/queues`;
-const QUEUE = `${QUEUES}/{queueName}`;
-const QUEUE_RULES = `${QUEUE}/authorizationRules`;
-const QUEUE_RULE = `${QUEUE_RULES}/{authorizationRuleName}`;
-const TOPICS = `${NS}/topics`;
-const TOPIC = `${TOPICS}/{topicName}`;
-const TOPIC_RULES = `${TOPIC}/authorizationRules`;
-const TOPIC_RULE = `${TOPIC_RULES}/{authorizationRuleName}`;
-const SUBSCRIPTIONS = `${TOPIC}/subscriptions`;
-const SUBSCRIPTION = `${SUBSCRIPTIONS}/{subscriptionName}`;
+const M = "/providers/Microsoft.ServiceBus";
+const Q = "/subscriptions/{subscriptionId}";
+const G = "/resourceGroups/{resourceGroupName}";
+const R = `${Q}${G}${M}`;
+const S = `${Q}${M}`;
+const N = `${R}/namespaces/{namespaceName}`;
+const ar = "/authorizationRules/{authorizationRuleName}";
+const NR = `${N}/AuthorizationRules/{authorizationRuleName}`;
+const QU = `${N}/queues`;
+const QR = `${QU}/{queueName}`;
+const QRn = `${QR}${ar}`;
+const TP = `${N}/topics`;
+const TR = `${TP}/{topicName}`;
+const TRn = `${TR}${ar}`;
+const SB = `${TR}/subscriptions`;
+const SBn = `${SB}/{subscriptionName}`;
+
+/** Compact `[method, path, operationId]` route table. */
+const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
+  ["GET", `${M}/operations`, "Operations_List"],
+  ["POST", `${S}/CheckNameAvailability`, "Namespaces_CheckNameAvailability"],
+  ["GET", `${S}/namespaces`, "Namespaces_ListBySubscription"],
+  ["GET", `${R}/namespaces`, "Namespaces_ListByResourceGroup"],
+  ["DELETE", N, "Namespaces_Delete"],
+  ["GET", N, "Namespaces_Get"],
+  ["PATCH", N, "Namespaces_Update"],
+  ["PUT", N, "Namespaces_CreateOrUpdate"],
+  ["GET", `${N}/AuthorizationRules`, "Namespaces_ListAuthorizationRules"],
+  ["DELETE", NR, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", NR, "Namespaces_GetAuthorizationRule"],
+  ["PUT", NR, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${NR}/listKeys`, "Namespaces_ListKeys"],
+  ["POST", `${NR}/regenerateKeys`, "Namespaces_RegenerateKeys"],
+  ["GET", QU, "Queues_ListAll"],
+  ["DELETE", QR, "Queues_Delete"],
+  ["GET", QR, "Queues_Get"],
+  ["PUT", QR, "Queues_CreateOrUpdate"],
+  ["GET", `${QR}/authorizationRules`, "Queues_ListAuthorizationRules"],
+  ["DELETE", QRn, "Queues_DeleteAuthorizationRule"],
+  ["GET", QRn, "Queues_GetAuthorizationRule"],
+  ["POST", QRn, "Queues_PostAuthorizationRule"],
+  ["PUT", QRn, "Queues_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${QRn}/ListKeys`, "Queues_ListKeys"],
+  ["POST", `${QRn}/regenerateKeys`, "Queues_RegenerateKeys"],
+  ["GET", TP, "Topics_ListAll"],
+  ["DELETE", TR, "Topics_Delete"],
+  ["GET", TR, "Topics_Get"],
+  ["PUT", TR, "Topics_CreateOrUpdate"],
+  ["GET", `${TR}/authorizationRules`, "Topics_ListAuthorizationRules"],
+  ["DELETE", TRn, "Topics_DeleteAuthorizationRule"],
+  ["GET", TRn, "Topics_GetAuthorizationRule"],
+  ["POST", TRn, "Topics_PostAuthorizationRule"],
+  ["PUT", TRn, "Topics_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${TRn}/ListKeys`, "Topics_ListKeys"],
+  ["POST", `${TRn}/regenerateKeys`, "Topics_RegenerateKeys"],
+  ["GET", SB, "Subscriptions_ListAll"],
+  ["DELETE", SBn, "Subscriptions_Delete"],
+  ["GET", SBn, "Subscriptions_Get"],
+  ["PUT", SBn, "Subscriptions_CreateOrUpdate"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: `${ROOT}/operations`, operationId: "Operations_List" },
-  { method: "POST", path: `${SUB}/CheckNameAvailability`, operationId: "Namespaces_CheckNameAvailability" },
-  { method: "GET", path: `${SUB}/namespaces`, operationId: "Namespaces_ListBySubscription" },
-  { method: "GET", path: `${RG}/namespaces`, operationId: "Namespaces_ListByResourceGroup" },
-  { method: "DELETE", path: NS, operationId: "Namespaces_Delete" },
-  { method: "GET", path: NS, operationId: "Namespaces_Get" },
-  { method: "PATCH", path: NS, operationId: "Namespaces_Update" },
-  { method: "PUT", path: NS, operationId: "Namespaces_CreateOrUpdate" },
-  { method: "GET", path: NS_RULES, operationId: "Namespaces_ListAuthorizationRules" },
-  { method: "DELETE", path: NS_RULE, operationId: "Namespaces_DeleteAuthorizationRule" },
-  { method: "GET", path: NS_RULE, operationId: "Namespaces_GetAuthorizationRule" },
-  { method: "PUT", path: NS_RULE, operationId: "Namespaces_CreateOrUpdateAuthorizationRule" },
-  { method: "POST", path: `${NS_RULE}/listKeys`, operationId: "Namespaces_ListKeys" },
-  { method: "POST", path: `${NS_RULE}/regenerateKeys`, operationId: "Namespaces_RegenerateKeys" },
-  { method: "GET", path: QUEUES, operationId: "Queues_ListAll" },
-  { method: "DELETE", path: QUEUE, operationId: "Queues_Delete" },
-  { method: "GET", path: QUEUE, operationId: "Queues_Get" },
-  { method: "PUT", path: QUEUE, operationId: "Queues_CreateOrUpdate" },
-  { method: "GET", path: QUEUE_RULES, operationId: "Queues_ListAuthorizationRules" },
-  { method: "DELETE", path: QUEUE_RULE, operationId: "Queues_DeleteAuthorizationRule" },
-  { method: "GET", path: QUEUE_RULE, operationId: "Queues_GetAuthorizationRule" },
-  { method: "POST", path: QUEUE_RULE, operationId: "Queues_PostAuthorizationRule" },
-  { method: "PUT", path: QUEUE_RULE, operationId: "Queues_CreateOrUpdateAuthorizationRule" },
-  { method: "POST", path: `${QUEUE_RULE}/ListKeys`, operationId: "Queues_ListKeys" },
-  { method: "POST", path: `${QUEUE_RULE}/regenerateKeys`, operationId: "Queues_RegenerateKeys" },
-  { method: "GET", path: TOPICS, operationId: "Topics_ListAll" },
-  { method: "DELETE", path: TOPIC, operationId: "Topics_Delete" },
-  { method: "GET", path: TOPIC, operationId: "Topics_Get" },
-  { method: "PUT", path: TOPIC, operationId: "Topics_CreateOrUpdate" },
-  { method: "GET", path: TOPIC_RULES, operationId: "Topics_ListAuthorizationRules" },
-  { method: "DELETE", path: TOPIC_RULE, operationId: "Topics_DeleteAuthorizationRule" },
-  { method: "GET", path: TOPIC_RULE, operationId: "Topics_GetAuthorizationRule" },
-  { method: "POST", path: TOPIC_RULE, operationId: "Topics_PostAuthorizationRule" },
-  { method: "PUT", path: TOPIC_RULE, operationId: "Topics_CreateOrUpdateAuthorizationRule" },
-  { method: "POST", path: `${TOPIC_RULE}/ListKeys`, operationId: "Topics_ListKeys" },
-  { method: "POST", path: `${TOPIC_RULE}/regenerateKeys`, operationId: "Topics_RegenerateKeys" },
-  { method: "GET", path: SUBSCRIPTIONS, operationId: "Subscriptions_ListAll" },
-  { method: "DELETE", path: SUBSCRIPTION, operationId: "Subscriptions_Delete" },
-  { method: "GET", path: SUBSCRIPTION, operationId: "Subscriptions_Get" },
-  { method: "PUT", path: SUBSCRIPTION, operationId: "Subscriptions_CreateOrUpdate" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -412,7 +419,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-08-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -480,18 +487,14 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(pathTemplate: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    const pp = pathParams as Record<string, PathValue>;
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value =
-        key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
+      const value = key === "subscriptionId" && pp[key] === undefined ? this.subscriptionId : pp[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -512,430 +515,281 @@ export class OrchidClient {
   }
 
   /** `GET /providers/Microsoft.ServiceBus/operations` — list available operations. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.call<OperationListResult>("GET", `${ROOT}/operations`, {}, undefined, options);
+  async listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.call<OperationListResult>("GET", `${M}/operations`, {}, o);
   }
 
   /** `POST .../CheckNameAvailability` — check namespace name availability. */
   async checkNameAvailability(
     params: SubscriptionScope,
     body: CheckNameAvailability,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<CheckNameAvailabilityResult> {
-    return this.call<CheckNameAvailabilityResult>(
-      "POST",
-      `${SUB}/CheckNameAvailability`,
-      { subscriptionId: params.subscriptionId },
-      body,
-      options
-    );
+    return this.call<CheckNameAvailabilityResult>("POST", `${S}/CheckNameAvailability`, params, o, body);
   }
 
   /** `GET .../providers/Microsoft.ServiceBus/namespaces` — namespaces of a subscription. */
   async listNamespacesBySubscription(
     params: SubscriptionScope,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<NamespaceListResult> {
-    return this.call<NamespaceListResult>(
-      "GET",
-      `${SUB}/namespaces`,
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      options
-    );
+    return this.call<NamespaceListResult>("GET", `${S}/namespaces`, params, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../namespaces` — namespaces of a resource group. */
   async listNamespacesByResourceGroup(
     params: ResourceGroupScope,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<NamespaceListResult> {
-    return this.call<NamespaceListResult>(
-      "GET",
-      `${RG}/namespaces`,
-      { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
-      undefined,
-      options
-    );
+    return this.call<NamespaceListResult>("GET", `${R}/namespaces`, params, o);
   }
 
   /** `DELETE .../namespaces/{namespaceName}` — delete a namespace. */
-  async deleteNamespace(params: NamespaceParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", NS, this.nsPath(params), undefined, options);
+  async deleteNamespace(params: NamespaceParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", N, params, o);
   }
 
   /** `GET .../namespaces/{namespaceName}` — get a namespace. */
-  async getNamespace(params: NamespaceParams, options: RequestOptions = {}): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("GET", NS, this.nsPath(params), undefined, options);
+  async getNamespace(params: NamespaceParams, o: RequestOptions = {}): Promise<NamespaceResource> {
+    return this.call<NamespaceResource>("GET", N, params, o);
   }
 
   /** `PATCH .../namespaces/{namespaceName}` — update a namespace. */
   async updateNamespace(
     params: NamespaceParams,
     body: NamespaceUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("PATCH", NS, this.nsPath(params), body, options);
+    return this.call<NamespaceResource>("PATCH", N, params, o, body);
   }
 
   /** `PUT .../namespaces/{namespaceName}` — create or update a namespace. */
   async createOrUpdateNamespace(
     params: NamespaceParams,
     body: NamespaceCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<NamespaceResource> {
-    return this.call<NamespaceResource>("PUT", NS, this.nsPath(params), body, options);
+    return this.call<NamespaceResource>("PUT", N, params, o, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/AuthorizationRules` — list namespace rules. */
   async listNamespaceAuthorizationRules(
     params: NamespaceParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>(
-      "GET",
-      NS_RULES,
-      this.nsPath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${N}/AuthorizationRules`, params, o);
   }
 
   /** `DELETE .../AuthorizationRules/{authorizationRuleName}` — delete a namespace rule. */
-  async deleteNamespaceAuthorizationRule(params: NamespaceRuleParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", NS_RULE, this.nsRulePath(params), undefined, options);
+  async deleteNamespaceAuthorizationRule(params: NamespaceRuleParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", NR, params, o);
   }
 
   /** `GET .../AuthorizationRules/{authorizationRuleName}` — get a namespace rule. */
   async getNamespaceAuthorizationRule(
     params: NamespaceRuleParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "GET",
-      NS_RULE,
-      this.nsRulePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("GET", NR, params, o);
   }
 
   /** `PUT .../AuthorizationRules/{authorizationRuleName}` — create or update a namespace rule. */
   async createOrUpdateNamespaceAuthorizationRule(
     params: NamespaceRuleParams,
     body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "PUT",
-      NS_RULE,
-      this.nsRulePath(params),
-      body,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("PUT", NR, params, o, body);
   }
 
   /** `POST .../AuthorizationRules/{authorizationRuleName}/listKeys` — namespace keys. */
-  async listNamespaceKeys(params: NamespaceRuleParams, options: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${NS_RULE}/listKeys`, this.nsRulePath(params), undefined, options);
+  async listNamespaceKeys(params: NamespaceRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
+    return this.call<ResourceListKeys>("POST", `${NR}/listKeys`, params, o);
   }
 
   /** `POST .../AuthorizationRules/{authorizationRuleName}/regenerateKeys` — regenerate namespace keys. */
   async regenerateNamespaceKeys(
     params: NamespaceRuleParams,
     body: RegenerateKeysParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>(
-      "POST",
-      `${NS_RULE}/regenerateKeys`,
-      this.nsRulePath(params),
-      body,
-      options
-    );
+    return this.call<ResourceListKeys>("POST", `${NR}/regenerateKeys`, params, o, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/queues` — list queues. */
-  async listQueues(params: NamespaceParams, options: RequestOptions = {}): Promise<QueueListResult> {
-    return this.call<QueueListResult>("GET", QUEUES, this.nsPath(params), undefined, options);
+  async listQueues(params: NamespaceParams, o: RequestOptions = {}): Promise<QueueListResult> {
+    return this.call<QueueListResult>("GET", QU, params, o);
   }
 
   /** `DELETE .../queues/{queueName}` — delete a queue. */
-  async deleteQueue(params: QueueParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", QUEUE, this.queuePath(params), undefined, options);
+  async deleteQueue(params: QueueParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", QR, params, o);
   }
 
   /** `GET .../queues/{queueName}` — get a queue. */
-  async getQueue(params: QueueParams, options: RequestOptions = {}): Promise<QueueResource> {
-    return this.call<QueueResource>("GET", QUEUE, this.queuePath(params), undefined, options);
+  async getQueue(params: QueueParams, o: RequestOptions = {}): Promise<QueueResource> {
+    return this.call<QueueResource>("GET", QR, params, o);
   }
 
   /** `PUT .../queues/{queueName}` — create or update a queue. */
   async createOrUpdateQueue(
     params: QueueParams,
     body: QueueCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<QueueResource> {
-    return this.call<QueueResource>("PUT", QUEUE, this.queuePath(params), body, options);
+    return this.call<QueueResource>("PUT", QR, params, o, body);
   }
 
   /** `GET .../queues/{queueName}/authorizationRules` — list queue rules. */
   async listQueueAuthorizationRules(
     params: QueueParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>(
-      "GET",
-      QUEUE_RULES,
-      this.queuePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${QR}/authorizationRules`, params, o);
   }
 
   /** `DELETE .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteQueueAuthorizationRule(params: QueueRuleParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", QUEUE_RULE, this.queueRulePath(params), undefined, options);
+  async deleteQueueAuthorizationRule(params: QueueRuleParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", QRn, params, o);
   }
 
   /** `GET .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
   async getQueueAuthorizationRule(
     params: QueueRuleParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "GET",
-      QUEUE_RULE,
-      this.queueRulePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("GET", QRn, params, o);
   }
 
   /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
   async postQueueAuthorizationRule(
     params: QueueRuleParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "POST",
-      QUEUE_RULE,
-      this.queueRulePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("POST", QRn, params, o);
   }
 
   /** `PUT .../queues/{queueName}/authorizationRules/{authorizationRuleName}`. */
   async createOrUpdateQueueAuthorizationRule(
     params: QueueRuleParams,
     body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "PUT",
-      QUEUE_RULE,
-      this.queueRulePath(params),
-      body,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("PUT", QRn, params, o, body);
   }
 
   /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
-  async listQueueKeys(params: QueueRuleParams, options: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${QUEUE_RULE}/ListKeys`, this.queueRulePath(params), undefined, options);
+  async listQueueKeys(params: QueueRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
+    return this.call<ResourceListKeys>("POST", `${QRn}/ListKeys`, params, o);
   }
 
   /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
   async regenerateQueueKeys(
     params: QueueRuleParams,
     body: RegenerateKeysParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>(
-      "POST",
-      `${QUEUE_RULE}/regenerateKeys`,
-      this.queueRulePath(params),
-      body,
-      options
-    );
+    return this.call<ResourceListKeys>("POST", `${QRn}/regenerateKeys`, params, o, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/topics` — list topics. */
-  async listTopics(params: NamespaceParams, options: RequestOptions = {}): Promise<TopicListResult> {
-    return this.call<TopicListResult>("GET", TOPICS, this.nsPath(params), undefined, options);
+  async listTopics(params: NamespaceParams, o: RequestOptions = {}): Promise<TopicListResult> {
+    return this.call<TopicListResult>("GET", TP, params, o);
   }
 
   /** `DELETE .../topics/{topicName}` — delete a topic. */
-  async deleteTopic(params: TopicParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", TOPIC, this.topicPath(params), undefined, options);
+  async deleteTopic(params: TopicParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", TR, params, o);
   }
 
   /** `GET .../topics/{topicName}` — get a topic. */
-  async getTopic(params: TopicParams, options: RequestOptions = {}): Promise<TopicResource> {
-    return this.call<TopicResource>("GET", TOPIC, this.topicPath(params), undefined, options);
+  async getTopic(params: TopicParams, o: RequestOptions = {}): Promise<TopicResource> {
+    return this.call<TopicResource>("GET", TR, params, o);
   }
 
   /** `PUT .../topics/{topicName}` — create or update a topic. */
   async createOrUpdateTopic(
     params: TopicParams,
     body: TopicCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<TopicResource> {
-    return this.call<TopicResource>("PUT", TOPIC, this.topicPath(params), body, options);
+    return this.call<TopicResource>("PUT", TR, params, o, body);
   }
 
   /** `GET .../topics/{topicName}/authorizationRules` — list topic rules. */
   async listTopicAuthorizationRules(
     params: TopicParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleListResult> {
-    return this.call<SharedAccessAuthorizationRuleListResult>(
-      "GET",
-      TOPIC_RULES,
-      this.topicPath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleListResult>("GET", `${TR}/authorizationRules`, params, o);
   }
 
   /** `DELETE .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
-  async deleteTopicAuthorizationRule(params: TopicRuleParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", TOPIC_RULE, this.topicRulePath(params), undefined, options);
+  async deleteTopicAuthorizationRule(params: TopicRuleParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", TRn, params, o);
   }
 
   /** `GET .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
   async getTopicAuthorizationRule(
     params: TopicRuleParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "GET",
-      TOPIC_RULE,
-      this.topicRulePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("GET", TRn, params, o);
   }
 
   /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
   async postTopicAuthorizationRule(
     params: TopicRuleParams,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "POST",
-      TOPIC_RULE,
-      this.topicRulePath(params),
-      undefined,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("POST", TRn, params, o);
   }
 
   /** `PUT .../topics/{topicName}/authorizationRules/{authorizationRuleName}`. */
   async createOrUpdateTopicAuthorizationRule(
     params: TopicRuleParams,
     body: SharedAccessAuthorizationRuleCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SharedAccessAuthorizationRuleResource> {
-    return this.call<SharedAccessAuthorizationRuleResource>(
-      "PUT",
-      TOPIC_RULE,
-      this.topicRulePath(params),
-      body,
-      options
-    );
+    return this.call<SharedAccessAuthorizationRuleResource>("PUT", TRn, params, o, body);
   }
 
   /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/ListKeys`. */
-  async listTopicKeys(params: TopicRuleParams, options: RequestOptions = {}): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>("POST", `${TOPIC_RULE}/ListKeys`, this.topicRulePath(params), undefined, options);
+  async listTopicKeys(params: TopicRuleParams, o: RequestOptions = {}): Promise<ResourceListKeys> {
+    return this.call<ResourceListKeys>("POST", `${TRn}/ListKeys`, params, o);
   }
 
   /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
   async regenerateTopicKeys(
     params: TopicRuleParams,
     body: RegenerateKeysParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ResourceListKeys> {
-    return this.call<ResourceListKeys>(
-      "POST",
-      `${TOPIC_RULE}/regenerateKeys`,
-      this.topicRulePath(params),
-      body,
-      options
-    );
+    return this.call<ResourceListKeys>("POST", `${TRn}/regenerateKeys`, params, o, body);
   }
 
   /** `GET .../topics/{topicName}/subscriptions` — list subscriptions. */
-  async listSubscriptions(params: TopicParams, options: RequestOptions = {}): Promise<SubscriptionListResult> {
-    return this.call<SubscriptionListResult>("GET", SUBSCRIPTIONS, this.topicPath(params), undefined, options);
+  async listSubscriptions(params: TopicParams, o: RequestOptions = {}): Promise<SubscriptionListResult> {
+    return this.call<SubscriptionListResult>("GET", SB, params, o);
   }
 
   /** `DELETE .../subscriptions/{subscriptionName}` — delete a subscription. */
-  async deleteSubscription(params: SubscriptionParams, options: RequestOptions = {}): Promise<void> {
-    await this.call<unknown>("DELETE", SUBSCRIPTION, this.subscriptionPath(params), undefined, options);
+  async deleteSubscription(params: SubscriptionParams, o: RequestOptions = {}): Promise<void> {
+    await this.call<unknown>("DELETE", SBn, params, o);
   }
 
   /** `GET .../subscriptions/{subscriptionName}` — get a subscription. */
-  async getSubscription(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<SubscriptionResource> {
-    return this.call<SubscriptionResource>(
-      "GET",
-      SUBSCRIPTION,
-      this.subscriptionPath(params),
-      undefined,
-      options
-    );
+  async getSubscription(params: SubscriptionParams, o: RequestOptions = {}): Promise<SubscriptionResource> {
+    return this.call<SubscriptionResource>("GET", SBn, params, o);
   }
 
   /** `PUT .../subscriptions/{subscriptionName}` — create or update a subscription. */
   async createOrUpdateSubscription(
     params: SubscriptionParams,
     body: SubscriptionCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<SubscriptionResource> {
-    return this.call<SubscriptionResource>(
-      "PUT",
-      SUBSCRIPTION,
-      this.subscriptionPath(params),
-      body,
-      options
-    );
-  }
-
-  private nsPath(params: NamespaceParams): Record<string, PathValue> {
-    return {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      namespaceName: params.namespaceName,
-    };
-  }
-
-  private nsRulePath(params: NamespaceRuleParams): Record<string, PathValue> {
-    return { ...this.nsPath(params), authorizationRuleName: params.authorizationRuleName };
-  }
-
-  private queuePath(params: QueueParams): Record<string, PathValue> {
-    return { ...this.nsPath(params), queueName: params.queueName };
-  }
-
-  private queueRulePath(params: QueueRuleParams): Record<string, PathValue> {
-    return { ...this.queuePath(params), authorizationRuleName: params.authorizationRuleName };
-  }
-
-  private topicPath(params: TopicParams): Record<string, PathValue> {
-    return { ...this.nsPath(params), topicName: params.topicName };
-  }
-
-  private topicRulePath(params: TopicRuleParams): Record<string, PathValue> {
-    return { ...this.topicPath(params), authorizationRuleName: params.authorizationRuleName };
-  }
-
-  private subscriptionPath(params: SubscriptionParams): Record<string, PathValue> {
-    return { ...this.topicPath(params), subscriptionName: params.subscriptionName };
+    return this.call<SubscriptionResource>("PUT", SBn, params, o, body);
   }
 
   private async resolveToken(): Promise<string | undefined> {
@@ -948,12 +802,12 @@ export class OrchidClient {
   private async call<T>(
     method: string,
     pathTemplate: string,
-    pathParams: Record<string, PathValue>,
-    body: unknown,
-    options: RequestOptions
+    pathParams: object,
+    o: RequestOptions,
+    body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
+      "api-version": o.apiVersion ?? this.apiVersion,
     });
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
@@ -962,7 +816,7 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      o.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -984,7 +838,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1001,7 +855,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
