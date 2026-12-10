@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  GmailPostmasterToolsClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type DateFilter,
+  type DeliveryError,
+  type Domain,
+  type EndpointSpec,
+  type FeedbackLoop,
+  type FetchLike,
+  type IpReputation,
+  type ListDomainsParams,
+  type ListDomainsResponse,
+  type ListTrafficStatsParams,
+  type ListTrafficStatsResponse,
+  type PathValue,
+  type QueryValue,
+  type RequestOptions,
+  type TrafficStats,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
