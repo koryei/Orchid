@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-network-routetable-2015-06-15-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ *
+ * Hot paths are allocation conscious: the base URL is parsed once, header sets
+ * are compiled once, and resolved URLs are memoised per client (path first, then
+ * query signature) so repeated calls against the same endpoint cost a lookup.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -133,7 +137,7 @@ export interface ClientOptions {
   accessToken?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
+  /** Per-attempt timeout in milliseconds (default 15000, `0` disables it). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
@@ -222,9 +226,24 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-06-15";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ACCEPT_HEADER = "Accept";
+const CONTENT_TYPE_HEADER = "Content-Type";
+const JSON_MEDIA_TYPE = "application/json";
+const URL_CACHE_LIMIT = 1024;
+
+/** One memoised query signature for a path. */
+interface QueryVariant {
+  readonly names: readonly string[];
+  readonly values: readonly string[];
+  readonly url: URL;
+}
+
+function normalizeBase(baseUrl: string): string {
+  return baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+}
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (value.indexOf("\n") !== -1 || value.indexOf("\r") !== -1) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -234,7 +253,7 @@ function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  if (value.includes("..") || value.includes("/") || value.includes("\\")) {
+  if (value.indexOf("..") !== -1 || value.indexOf("/") !== -1 || value.indexOf("\\") !== -1) {
     throw new Error(`Unsafe path parameter: ${label}`);
   }
   return encodeURIComponent(value);
@@ -279,6 +298,13 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly requestBase: string;
+  private readonly baseOrigin: string;
+  private readonly urlCache: Map<string, QueryVariant[]>;
+  private variantCount = 0;
+  private headersReady = false;
+  private baseHeaders: Headers = new Headers();
+  private jsonHeaders: Headers = new Headers();
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -289,25 +315,112 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.requestBase = normalizeBase(this.baseUrl);
+    this.baseOrigin = new URL(this.requestBase).origin;
+    this.urlCache = new Map<string, QueryVariant[]>();
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /** Match a query object against a memoised variant without allocating strings. */
+  private static matchVariant(
+    variants: readonly QueryVariant[],
+    names: readonly string[],
+    values: readonly string[]
+  ): URL | undefined {
+    for (const variant of variants) {
+      const variantNames = variant.names;
+      if (variantNames.length !== names.length) {
+        continue;
+      }
+      let matched = true;
+      for (let i = 0; i < names.length; i += 1) {
+        if (variantNames[i] !== names[i] || variant.values[i] !== values[i]) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) {
+        return variant.url;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Results are memoised per client: the returned `URL` is shared and must be
+   * treated as read-only by callers.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const relative = path.charCodeAt(0) === 47 ? path : `/${path}`;
+
+    const names: string[] = [];
+    const values: string[] = [];
+    if (query !== undefined) {
+      for (const name in query) {
+        const value = query[name];
+        if (value === undefined || value === null || value === "") {
+          continue;
+        }
+        names.push(name);
+        values.push(String(value));
+      }
+    }
+
+    const variants = this.urlCache.get(relative);
+    if (variants !== undefined) {
+      const hit = OrchidClient.matchVariant(variants, names, values);
+      if (hit !== undefined) {
+        return hit;
+      }
+    }
+
+    const url = new URL(this.requestBase + relative);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== this.baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    for (let i = 0; i < names.length; i += 1) {
+      const name = names[i];
+      const value = values[i];
+      if (name !== undefined && value !== undefined) {
+        url.searchParams.set(name, value);
       }
     }
+
+    if (this.variantCount >= URL_CACHE_LIMIT) {
+      this.urlCache.clear();
+      this.variantCount = 0;
+    }
+    const variant: QueryVariant = { names, values, url };
+    if (variants === undefined) {
+      this.urlCache.set(relative, [variant]);
+    } else {
+      variants.push(variant);
+    }
+    this.variantCount += 1;
     return url;
+  }
+
+  private ensureHeaders(): void {
+    if (this.headersReady) {
+      return;
+    }
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    headers.set(ACCEPT_HEADER, JSON_MEDIA_TYPE);
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    }
+    this.baseHeaders = headers;
+    const jsonHeaders = new Headers(headers);
+    jsonHeaders.set(CONTENT_TYPE_HEADER, JSON_MEDIA_TYPE);
+    this.jsonHeaders = jsonHeaders;
+    this.headersReady = true;
   }
 
   private subscriptionPath(subscriptionId: string): string {
@@ -483,25 +596,26 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    this.ensureHeaders();
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const headers = payload === undefined ? this.baseHeaders : this.jsonHeaders;
+    const timeoutMs = this.timeoutMs;
+    const callerSignal = options.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (callerSignal !== undefined) {
+        callerSignal.addEventListener("abort", forwardAbort, { once: true });
+      }
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => controller.abort(), timeoutMs);
+      }
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -526,8 +640,12 @@ export class OrchidClient {
         }
         throw error;
       } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+        if (callerSignal !== undefined) {
+          callerSignal.removeEventListener("abort", forwardAbort);
+        }
       }
     }
 
