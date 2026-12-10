@@ -12,175 +12,107 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.VMwareCloudSimple/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes",
-    operationId: "DedicatedCloudNodes_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices",
-    operationId: "DedicatedCloudServices_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/availabilities",
-    operationId: "SkusAvailability_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/operationResults/{operationId}",
-    operationId: "Operations_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds",
-    operationId: "PrivateClouds_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}",
-    operationId: "PrivateClouds_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/customizationPolicies",
-    operationId: "customizationPolicies_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/customizationPolicies/{customizationPolicyName}",
-    operationId: "customizationPolicies_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/resourcePools",
-    operationId: "ResourcePools_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/resourcePools/{resourcePoolName}",
-    operationId: "ResourcePools_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/virtualMachineTemplates",
-    operationId: "VirtualMachineTemplates_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/virtualMachineTemplates/{virtualMachineTemplateName}",
-    operationId: "VirtualMachineTemplates_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/virtualNetworks",
-    operationId: "VirtualNetworks_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/privateClouds/{pcName}/virtualNetworks/{virtualNetworkName}",
-    operationId: "VirtualNetworks_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/locations/{regionId}/usages",
-    operationId: "Usages_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.VMwareCloudSimple/virtualMachines",
-    operationId: "VirtualMachines_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes",
-    operationId: "DedicatedCloudNodes_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes/{dedicatedCloudNodeName}",
-    operationId: "DedicatedCloudNodes_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes/{dedicatedCloudNodeName}",
-    operationId: "DedicatedCloudNodes_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes/{dedicatedCloudNodeName}",
-    operationId: "DedicatedCloudNodes_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes/{dedicatedCloudNodeName}",
-    operationId: "DedicatedCloudNodes_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices",
-    operationId: "DedicatedCloudServices_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices/{dedicatedCloudServiceName}",
-    operationId: "DedicatedCloudServices_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices/{dedicatedCloudServiceName}",
-    operationId: "DedicatedCloudServices_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices/{dedicatedCloudServiceName}",
-    operationId: "DedicatedCloudServices_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices/{dedicatedCloudServiceName}",
-    operationId: "DedicatedCloudServices_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines",
-    operationId: "VirtualMachines_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}",
-    operationId: "VirtualMachines_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}",
-    operationId: "VirtualMachines_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}",
-    operationId: "VirtualMachines_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}",
-    operationId: "VirtualMachines_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}/start",
-    operationId: "VirtualMachines_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.VMwareCloudSimple/virtualMachines/{virtualMachineName}/stop",
-    operationId: "VirtualMachines_Stop",
-  },
+const PROVIDER = "/providers/Microsoft.VMwareCloudSimple";
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const LOC = `${SUB}${PROVIDER}/locations/{regionId}`;
+const PC = `${LOC}/privateClouds/{pcName}`;
+const NODES_SUB = `${SUB}${PROVIDER}/dedicatedCloudNodes`;
+const SERVICES_SUB = `${SUB}${PROVIDER}/dedicatedCloudServices`;
+const VMS_SUB = `${SUB}${PROVIDER}/virtualMachines`;
+const NODES_RG = `${RG}${PROVIDER}/dedicatedCloudNodes`;
+const NODE_RG = `${NODES_RG}/{dedicatedCloudNodeName}`;
+const SERVICES_RG = `${RG}${PROVIDER}/dedicatedCloudServices`;
+const SERVICE_RG = `${SERVICES_RG}/{dedicatedCloudServiceName}`;
+const VMS_RG = `${RG}${PROVIDER}/virtualMachines`;
+const VM_RG = `${VMS_RG}/{virtualMachineName}`;
+
+type EndpointTuple = readonly [method: string, path: string, operationId: string];
+
+const EPS: readonly EndpointTuple[] = [
+  ["GET", `${PROVIDER}/operations`, "Operations_List"],
+  ["GET", NODES_SUB, "DedicatedCloudNodes_ListBySubscription"],
+  ["GET", SERVICES_SUB, "DedicatedCloudServices_ListBySubscription"],
+  ["GET", `${LOC}/availabilities`, "SkusAvailability_List"],
+  ["GET", `${LOC}/operationResults/{operationId}`, "Operations_Get"],
+  ["GET", `${LOC}/privateClouds`, "PrivateClouds_List"],
+  ["GET", PC, "PrivateClouds_Get"],
+  ["GET", `${PC}/customizationPolicies`, "customizationPolicies_List"],
+  ["GET", `${PC}/customizationPolicies/{customizationPolicyName}`, "customizationPolicies_Get"],
+  ["GET", `${PC}/resourcePools`, "ResourcePools_List"],
+  ["GET", `${PC}/resourcePools/{resourcePoolName}`, "ResourcePools_Get"],
+  ["GET", `${PC}/virtualMachineTemplates`, "VirtualMachineTemplates_List"],
+  ["GET", `${PC}/virtualMachineTemplates/{virtualMachineTemplateName}`, "VirtualMachineTemplates_Get"],
+  ["GET", `${PC}/virtualNetworks`, "VirtualNetworks_List"],
+  ["GET", `${PC}/virtualNetworks/{virtualNetworkName}`, "VirtualNetworks_Get"],
+  ["GET", `${LOC}/usages`, "Usages_List"],
+  ["GET", VMS_SUB, "VirtualMachines_ListBySubscription"],
+  ["GET", NODES_RG, "DedicatedCloudNodes_ListByResourceGroup"],
+  ["DELETE", NODE_RG, "DedicatedCloudNodes_Delete"],
+  ["GET", NODE_RG, "DedicatedCloudNodes_Get"],
+  ["PATCH", NODE_RG, "DedicatedCloudNodes_Update"],
+  ["PUT", NODE_RG, "DedicatedCloudNodes_CreateOrUpdate"],
+  ["GET", SERVICES_RG, "DedicatedCloudServices_ListByResourceGroup"],
+  ["DELETE", SERVICE_RG, "DedicatedCloudServices_Delete"],
+  ["GET", SERVICE_RG, "DedicatedCloudServices_Get"],
+  ["PATCH", SERVICE_RG, "DedicatedCloudServices_Update"],
+  ["PUT", SERVICE_RG, "DedicatedCloudServices_CreateOrUpdate"],
+  ["GET", VMS_RG, "VirtualMachines_ListByResourceGroup"],
+  ["DELETE", VM_RG, "VirtualMachines_Delete"],
+  ["GET", VM_RG, "VirtualMachines_Get"],
+  ["PATCH", VM_RG, "VirtualMachines_Update"],
+  ["PUT", VM_RG, "VirtualMachines_CreateOrUpdate"],
+  ["POST", `${VM_RG}/start`, "VirtualMachines_Start"],
+  ["POST", `${VM_RG}/stop`, "VirtualMachines_Stop"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = EPS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Extra query parameters accepted by each endpoint (parallel to {@link SDK_ENDPOINTS}). */
+const LQ = "$filter,$top,$skipToken";
+
+const QUERY: readonly string[] = [
+  "",
+  LQ,
+  LQ,
+  "skuId",
+  "",
+  "",
+  "",
+  "$filter",
+  "",
+  "",
+  "",
+  "resourcePoolName",
+  "",
+  "resourcePoolName",
+  "",
+  "$filter",
+  LQ,
+  LQ,
+  "",
+  "",
+  "",
+  "",
+  LQ,
+  "",
+  "",
+  "",
+  "",
+  LQ,
+  "",
+  "",
+  "",
+  "",
+  "",
+  "mode",
+];
+
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -597,8 +529,6 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
 function sanitizeHeaderValue(value: string): string {
@@ -644,7 +574,7 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
+  readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -653,8 +583,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2019-04-01";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -666,8 +596,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -687,13 +616,7 @@ export class OrchidClient {
     params: { apiVersion?: string } = {},
     options: RequestOptions = {}
   ): Promise<ListResponse<AvailableOperation>> {
-    return this.request<ListResponse<AvailableOperation>>(
-      "GET",
-      "/providers/Microsoft.VMwareCloudSimple/operations",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(0, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/.../dedicatedCloudNodes` — list nodes in a subscription. */
@@ -701,13 +624,7 @@ export class OrchidClient {
     params: { subscriptionId: string } & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<DedicatedCloudNode>> {
-    return this.request<ListResponse<DedicatedCloudNode>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudNodes`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(1, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/.../dedicatedCloudServices` — list services in a subscription. */
@@ -715,13 +632,7 @@ export class OrchidClient {
     params: { subscriptionId: string } & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<DedicatedCloudService>> {
-    return this.request<ListResponse<DedicatedCloudService>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/dedicatedCloudServices`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(2, params, options);
   }
 
   /** `GET .../locations/{regionId}/availabilities` — list available SKUs in a region. */
@@ -729,13 +640,7 @@ export class OrchidClient {
     params: { subscriptionId: string; regionId: string; skuId?: string; apiVersion?: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<SkuAvailability>> {
-    return this.request<ListResponse<SkuAvailability>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/locations/${encodeSegment(params.regionId, "regionId")}/availabilities`,
-      { skuId: params.skuId, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(3, params, options);
   }
 
   /** `GET .../locations/{regionId}/operationResults/{operationId}` — get an async operation. */
@@ -749,13 +654,7 @@ export class OrchidClient {
     },
     options: RequestOptions = {}
   ): Promise<OperationResource | undefined> {
-    return this.request<OperationResource | undefined>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/locations/${encodeSegment(params.regionId, "regionId")}/operationResults/${encodeSegment(params.operationId, "operationId")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      { ...options, referer: params.referer }
-    );
+    return this.call(4, params, options);
   }
 
   /** `GET .../locations/{regionId}/privateClouds` — list private clouds in a region. */
@@ -763,24 +662,12 @@ export class OrchidClient {
     params: { subscriptionId: string; regionId: string; apiVersion?: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<PrivateCloud>> {
-    return this.request<ListResponse<PrivateCloud>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/locations/${encodeSegment(params.regionId, "regionId")}/privateClouds`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(5, params, options);
   }
 
   /** `GET .../privateClouds/{pcName}` — get a private cloud by name. */
   async privateCloudsGet(params: PrivateCloudParams, options: RequestOptions = {}): Promise<PrivateCloud> {
-    return this.request<PrivateCloud>(
-      "GET",
-      `${this.privateCloudPath(params)}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(6, params, options);
   }
 
   /** `GET .../privateClouds/{pcName}/customizationPolicies` — list customization policies. */
@@ -788,13 +675,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { filter?: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<CustomizationPolicy>> {
-    return this.request<ListResponse<CustomizationPolicy>>(
-      "GET",
-      `${this.privateCloudPath(params)}/customizationPolicies`,
-      { "$filter": params.filter, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(7, params, options);
   }
 
   /** `GET .../customizationPolicies/{customizationPolicyName}` — get a customization policy. */
@@ -802,24 +683,12 @@ export class OrchidClient {
     params: PrivateCloudParams & { customizationPolicyName: string },
     options: RequestOptions = {}
   ): Promise<CustomizationPolicy> {
-    return this.request<CustomizationPolicy>(
-      "GET",
-      `${this.privateCloudPath(params)}/customizationPolicies/${encodeSegment(params.customizationPolicyName, "customizationPolicyName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(8, params, options);
   }
 
   /** `GET .../privateClouds/{pcName}/resourcePools` — list resource pools. */
   async resourcePoolsList(params: PrivateCloudParams, options: RequestOptions = {}): Promise<ListResponse<ResourcePool>> {
-    return this.request<ListResponse<ResourcePool>>(
-      "GET",
-      `${this.privateCloudPath(params)}/resourcePools`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(9, params, options);
   }
 
   /** `GET .../resourcePools/{resourcePoolName}` — get a resource pool. */
@@ -827,13 +696,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { resourcePoolName: string },
     options: RequestOptions = {}
   ): Promise<ResourcePool> {
-    return this.request<ResourcePool>(
-      "GET",
-      `${this.privateCloudPath(params)}/resourcePools/${encodeSegment(params.resourcePoolName, "resourcePoolName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(10, params, options);
   }
 
   /** `GET .../virtualMachineTemplates` — list VM templates of a resource pool. */
@@ -841,13 +704,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { resourcePoolName: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<VirtualMachineTemplate>> {
-    return this.request<ListResponse<VirtualMachineTemplate>>(
-      "GET",
-      `${this.privateCloudPath(params)}/virtualMachineTemplates`,
-      { resourcePoolName: params.resourcePoolName, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(11, params, options);
   }
 
   /** `GET .../virtualMachineTemplates/{virtualMachineTemplateName}` — get a VM template. */
@@ -855,13 +712,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { virtualMachineTemplateName: string },
     options: RequestOptions = {}
   ): Promise<VirtualMachineTemplate> {
-    return this.request<VirtualMachineTemplate>(
-      "GET",
-      `${this.privateCloudPath(params)}/virtualMachineTemplates/${encodeSegment(params.virtualMachineTemplateName, "virtualMachineTemplateName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(12, params, options);
   }
 
   /** `GET .../virtualNetworks` — list virtual networks of a resource pool. */
@@ -869,13 +720,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { resourcePoolName: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<VirtualNetwork>> {
-    return this.request<ListResponse<VirtualNetwork>>(
-      "GET",
-      `${this.privateCloudPath(params)}/virtualNetworks`,
-      { resourcePoolName: params.resourcePoolName, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(13, params, options);
   }
 
   /** `GET .../virtualNetworks/{virtualNetworkName}` — get a virtual network. */
@@ -883,13 +728,7 @@ export class OrchidClient {
     params: PrivateCloudParams & { virtualNetworkName: string },
     options: RequestOptions = {}
   ): Promise<VirtualNetwork> {
-    return this.request<VirtualNetwork>(
-      "GET",
-      `${this.privateCloudPath(params)}/virtualNetworks/${encodeSegment(params.virtualNetworkName, "virtualNetworkName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(14, params, options);
   }
 
   /** `GET .../locations/{regionId}/usages` — list usages in a region. */
@@ -897,13 +736,7 @@ export class OrchidClient {
     params: { subscriptionId: string; regionId: string; filter?: string; apiVersion?: string },
     options: RequestOptions = {}
   ): Promise<ListResponse<Usage>> {
-    return this.request<ListResponse<Usage>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/locations/${encodeSegment(params.regionId, "regionId")}/usages`,
-      { "$filter": params.filter, "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(15, params, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/.../virtualMachines` — list VMs in a subscription. */
@@ -911,13 +744,7 @@ export class OrchidClient {
     params: { subscriptionId: string } & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<VirtualMachine>> {
-    return this.request<ListResponse<VirtualMachine>>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.VMwareCloudSimple/virtualMachines`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(16, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/.../dedicatedCloudNodes` — list nodes in a RG. */
@@ -925,13 +752,7 @@ export class OrchidClient {
     params: ResourceGroupParams & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<DedicatedCloudNode>> {
-    return this.request<ListResponse<DedicatedCloudNode>>(
-      "GET",
-      `${this.resourceGroupPath(params)}/dedicatedCloudNodes`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(17, params, options);
   }
 
   /** `DELETE .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — delete a node. */
@@ -939,13 +760,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudNodeName: string },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      `${this.resourceGroupPath(params)}/dedicatedCloudNodes/${encodeSegment(params.dedicatedCloudNodeName, "dedicatedCloudNodeName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(18, params, options);
   }
 
   /** `GET .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — get a node. */
@@ -953,13 +768,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudNodeName: string },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudNode> {
-    return this.request<DedicatedCloudNode>(
-      "GET",
-      `${this.resourceGroupPath(params)}/dedicatedCloudNodes/${encodeSegment(params.dedicatedCloudNodeName, "dedicatedCloudNodeName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(19, params, options);
   }
 
   /** `PATCH .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — patch node properties. */
@@ -967,13 +776,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudNodeName: string; body: PatchPayload },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudNode> {
-    return this.request<DedicatedCloudNode>(
-      "PATCH",
-      `${this.resourceGroupPath(params)}/dedicatedCloudNodes/${encodeSegment(params.dedicatedCloudNodeName, "dedicatedCloudNodeName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call(20, params, options);
   }
 
   /** `PUT .../dedicatedCloudNodes/{dedicatedCloudNodeName}` — create or update a node. */
@@ -985,13 +788,7 @@ export class OrchidClient {
     },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudNode> {
-    return this.request<DedicatedCloudNode>(
-      "PUT",
-      `${this.resourceGroupPath(params)}/dedicatedCloudNodes/${encodeSegment(params.dedicatedCloudNodeName, "dedicatedCloudNodeName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      { ...options, referer: params.referer }
-    );
+    return this.call(21, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/.../dedicatedCloudServices` — list services in a RG. */
@@ -999,13 +796,7 @@ export class OrchidClient {
     params: ResourceGroupParams & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<DedicatedCloudService>> {
-    return this.request<ListResponse<DedicatedCloudService>>(
-      "GET",
-      `${this.resourceGroupPath(params)}/dedicatedCloudServices`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(22, params, options);
   }
 
   /** `DELETE .../dedicatedCloudServices/{dedicatedCloudServiceName}` — delete a service. */
@@ -1013,13 +804,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudServiceName: string },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      `${this.resourceGroupPath(params)}/dedicatedCloudServices/${encodeSegment(params.dedicatedCloudServiceName, "dedicatedCloudServiceName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(23, params, options);
   }
 
   /** `GET .../dedicatedCloudServices/{dedicatedCloudServiceName}` — get a service. */
@@ -1027,13 +812,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudServiceName: string },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudService> {
-    return this.request<DedicatedCloudService>(
-      "GET",
-      `${this.resourceGroupPath(params)}/dedicatedCloudServices/${encodeSegment(params.dedicatedCloudServiceName, "dedicatedCloudServiceName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(24, params, options);
   }
 
   /** `PATCH .../dedicatedCloudServices/{dedicatedCloudServiceName}` — patch service properties. */
@@ -1041,13 +820,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: PatchPayload },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudService> {
-    return this.request<DedicatedCloudService>(
-      "PATCH",
-      `${this.resourceGroupPath(params)}/dedicatedCloudServices/${encodeSegment(params.dedicatedCloudServiceName, "dedicatedCloudServiceName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call(25, params, options);
   }
 
   /** `PUT .../dedicatedCloudServices/{dedicatedCloudServiceName}` — create or update a service. */
@@ -1055,13 +828,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { dedicatedCloudServiceName: string; body: DedicatedCloudService },
     options: RequestOptions = {}
   ): Promise<DedicatedCloudService> {
-    return this.request<DedicatedCloudService>(
-      "PUT",
-      `${this.resourceGroupPath(params)}/dedicatedCloudServices/${encodeSegment(params.dedicatedCloudServiceName, "dedicatedCloudServiceName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call(26, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/.../virtualMachines` — list VMs in a RG. */
@@ -1069,13 +836,7 @@ export class OrchidClient {
     params: ResourceGroupParams & ListParams,
     options: RequestOptions = {}
   ): Promise<ListResponse<VirtualMachine>> {
-    return this.request<ListResponse<VirtualMachine>>(
-      "GET",
-      `${this.resourceGroupPath(params)}/virtualMachines`,
-      this.listQuery(params),
-      undefined,
-      options
-    );
+    return this.call(27, params, options);
   }
 
   /** `DELETE .../virtualMachines/{virtualMachineName}` — delete a virtual machine. */
@@ -1083,13 +844,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      { ...options, referer: params.referer }
-    );
+    return this.call(28, params, options);
   }
 
   /** `GET .../virtualMachines/{virtualMachineName}` — get a virtual machine. */
@@ -1097,13 +852,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { virtualMachineName: string },
     options: RequestOptions = {}
   ): Promise<VirtualMachine> {
-    return this.request<VirtualMachine>(
-      "GET",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call(29, params, options);
   }
 
   /** `PATCH .../virtualMachines/{virtualMachineName}` — patch VM properties. */
@@ -1111,13 +860,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { virtualMachineName: string; body: PatchPayload },
     options: RequestOptions = {}
   ): Promise<VirtualMachine> {
-    return this.request<VirtualMachine>(
-      "PATCH",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call(30, params, options);
   }
 
   /** `PUT .../virtualMachines/{virtualMachineName}` — create or update a virtual machine. */
@@ -1125,13 +868,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { virtualMachineName: string; body: VirtualMachine; referer?: string },
     options: RequestOptions = {}
   ): Promise<VirtualMachine> {
-    return this.request<VirtualMachine>(
-      "PUT",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      { ...options, referer: params.referer }
-    );
+    return this.call(31, params, options);
   }
 
   /** `POST .../virtualMachines/{virtualMachineName}/start` — power on a virtual machine. */
@@ -1139,13 +876,7 @@ export class OrchidClient {
     params: ResourceGroupParams & { virtualMachineName: string; referer?: string },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "POST",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}/start`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      { ...options, referer: params.referer }
-    );
+    return this.call(32, params, options);
   }
 
   /** `POST .../virtualMachines/{virtualMachineName}/stop` — power off, suspend or reboot a virtual machine. */
@@ -1158,38 +889,29 @@ export class OrchidClient {
     },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "POST",
-      `${this.resourceGroupPath(params)}/virtualMachines/${encodeSegment(params.virtualMachineName, "virtualMachineName")}/stop`,
-      { mode: params.mode, "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      { ...options, referer: params.referer }
-    );
+    return this.call(33, params, options);
   }
 
-  private privateCloudPath(params: PrivateCloudParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/providers/Microsoft.VMwareCloudSimple/locations/${encodeSegment(params.regionId, "regionId")}` +
-      `/privateClouds/${encodeSegment(params.pcName, "pcName")}`
-    );
-  }
-
-  private resourceGroupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.VMwareCloudSimple"
-    );
-  }
-
-  private listQuery(params: ListParams): Record<string, QueryValue> {
-    return {
-      "$filter": params.filter,
-      "$top": params.top,
-      "$skipToken": params.skipToken,
-      "api-version": params.apiVersion ?? this.apiVersion,
+  /** Dispatch one operation through the shared route table. */
+  private async call<T>(index: number, params: object, options: RequestOptions): Promise<T> {
+    const values = params as Record<string, QueryValue>;
+    const endpoint = EPS[index]!;
+    const query: Record<string, QueryValue> = {
+      "api-version": (values.apiVersion as string | undefined) ?? this.apiVersion,
     };
+    const extra = QUERY[index];
+    if (extra) {
+      for (const key of extra.split(",")) {
+        query[key] = values[key.replace("$", "")];
+      }
+    }
+    const path = endpoint[1].replace(/\{(\w+)\}/g, (_match, name: string) =>
+      encodeSegment(String(values[name] ?? ""), name)
+    );
+    return this.request<T>(endpoint[0], path, query, values.body, {
+      ...options,
+      referer: values.referer as string | undefined,
+    });
   }
 
   private async request<T>(
@@ -1226,8 +948,7 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
