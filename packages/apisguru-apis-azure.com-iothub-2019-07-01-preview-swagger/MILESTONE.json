@@ -1,0 +1,11 @@
+{
+  "package": "apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger",
+  "milestone": "sdk-mcp",
+  "spec": "specs/valid/apisguru-apis-azure.com-iothub-2019-07-01-preview-swagger.json",
+  "endpoints": 32,
+  "parity": "100% (SDK_ENDPOINTS + MCP_TOOLS)",
+  "tests": 24,
+  "skipped": 0,
+  "gzipBytes": 2689,
+  "typecheck": "tsc --noEmit exit 0"
+}
