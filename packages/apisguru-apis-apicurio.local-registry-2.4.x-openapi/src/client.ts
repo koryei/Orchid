@@ -4,6 +4,19 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  SecurityError,
+  assertBodySize,
+  assertNoPrototypePollution,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  redactSecrets,
+  sensitiveHeaderValues,
+  stripPollutionInPlace,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -418,6 +431,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Hard cap on a single response body, in characters (default 8 MiB). */
+  maxResponseChars?: number;
 }
 
 /** Per-call options. */
@@ -478,7 +493,7 @@ interface RequestConfig {
   options?: RequestOptions;
 }
 
-/** Error thrown for non-2xx responses. */
+/** Error thrown for non-2xx responses (message is redacted of credentials). */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -492,14 +507,9 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://registry.apicurio.io/apis/registry/v2";
+const DEFAULT_MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function assertSafeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -516,7 +526,9 @@ function fillPath(template: string, params: Record<string, string | number> | un
     if (value === undefined) {
       return match;
     }
-    return encodeURIComponent(String(value));
+    const raw = String(value);
+    assertSafePathParam(key, raw);
+    return encodeURIComponent(raw);
   });
 }
 
@@ -525,14 +537,20 @@ function parseText(text: string): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    stripPollutionInPlace(parsed);
+    return parsed;
   } catch {
     return text;
   }
 }
 
 function serializeBody(body: unknown): string {
-  return typeof body === "string" ? body : JSON.stringify(body);
+  if (typeof body === "string") {
+    return assertBodySize(body);
+  }
+  assertNoPrototypePollution(body);
+  return assertBodySize(JSON.stringify(body));
 }
 
 function toHeaders(values: ArtifactHeaders): Record<string, string> {
@@ -556,6 +574,16 @@ function toHeaders(values: ArtifactHeaders): Record<string, string> {
   return headers;
 }
 
+/** True when `child` is `parent` or nested below it, segment by segment. */
+function isWithinPath(parent: string, child: string): boolean {
+  const base = parent.endsWith("/") ? parent.slice(0, -1) : parent;
+  if (base === "") {
+    return true;
+  }
+  const normalized = child.endsWith("/") ? child.slice(0, -1) : child;
+  return normalized === base || normalized.startsWith(`${base}/`);
+}
+
 /**
  * Typed client for the Apicurio Registry API v2.
  *
@@ -569,6 +597,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseChars: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -577,10 +606,17 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects non-HTTP(S) schemes, origin overrides, `@`-userinfo tricks,
+   * dot-segment escapes out of the configured base path and unsafe
+   * path/query values.
+   */
   buildUrl(
     path: string,
     pathParams?: Record<string, string | number>,
@@ -589,24 +625,41 @@ export class OrchidClient {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const baseUrl = new URL(base);
     if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new SecurityError("Credentials embedded in baseUrl are not allowed");
+    }
+    if (!path.startsWith("/")) {
+      throw new SecurityError(`Endpoint path must be absolute: ${JSON.stringify(path.slice(0, 32))}`);
     }
     const resolved = fillPath(path, pathParams);
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.origin !== baseUrl.origin || !url.pathname.startsWith(baseUrl.pathname)) {
-      throw new Error("URL origin or base path mismatch (SSRF blocked)");
+    let url: URL;
+    try {
+      url = new URL(`${base}${resolved}`);
+    } catch {
+      throw new SecurityError("Malformed request URL");
+    }
+    if (url.origin !== baseUrl.origin) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username !== "" || url.password !== "") {
+      throw new SecurityError("URL userinfo is not allowed (SSRF blocked)");
+    }
+    if (!isWithinPath(baseUrl.pathname, url.pathname)) {
+      throw new SecurityError("URL escaped the configured base path (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
+      assertSafeQueryKey(key);
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          url.searchParams.append(key, assertSafeQueryValue(key, String(item)));
         }
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -1357,70 +1410,98 @@ export class OrchidClient {
     return this.send({ method: "GET", path: "/users/me", options });
   }
 
+  /**
+   * Execute one request with timeout, abort forwarding and bounded retries.
+   *
+   * Security violations are never retried and never echoed back with
+   * credential material: error messages are redacted before leaving the SDK.
+   */
   private async send<T>(cfg: RequestConfig): Promise<T> {
     const url = this.buildUrl(cfg.path, cfg.pathParams, cfg.query);
+    const secrets = sensitiveHeaderValues(this.headers);
+    const redact = (text: string): string => redactSecrets(text, secrets);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, assertSafeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(cfg.headers ?? {})) {
-          if (value !== "") {
-            headers.set(key, assertSafeHeaderValue(value));
+    try {
+      for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        const forwardAbort = (): void => controller.abort();
+        cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
+        try {
+          const headers = new Headers();
+          for (const [key, value] of Object.entries(this.headers)) {
+            headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
           }
-        }
-        headers.set("Accept", "application/json");
+          for (const [key, value] of Object.entries(cfg.headers ?? {})) {
+            if (value !== "") {
+              headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
+            }
+          }
+          headers.set("Accept", "application/json");
 
-        let payload: string | undefined;
-        if (cfg.body !== undefined) {
-          payload = serializeBody(cfg.body);
-          headers.set("Content-Type", "application/json");
-        }
+          let payload: string | undefined;
+          if (cfg.body !== undefined) {
+            payload = serializeBody(cfg.body);
+            headers.set("Content-Type", "application/json");
+          }
 
-        const response = await this.fetchFn(url, {
-          method: cfg.method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const parsed = parseText(await response.text());
+          const response = await this.fetchFn(url, {
+            method: cfg.method,
+            headers,
+            body: payload,
+            signal: controller.signal,
+          });
+          const rawText = await response.text();
+          if (rawText.length > this.maxResponseChars) {
+            throw new SecurityError(
+              `Response body is ${rawText.length} characters, exceeds limit of ${this.maxResponseChars}`
+            );
+          }
+          const parsed = parseText(rawText);
 
-        if (response.ok) {
-          return parsed as T;
+          if (response.ok) {
+            return parsed as T;
+          }
+          if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+            await sleep(this.retryDelay(response, attempt));
+            continue;
+          }
+          throw new ApiError(
+            redact(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`),
+            response.status,
+            parsed
+          );
+        } catch (error) {
+          if (error instanceof ApiError || error instanceof SecurityError) {
+            throw error;
+          }
+          if (attempt < this.maxRetries) {
+            await sleep(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
+          if (error instanceof Error) {
+            throw new Error(redact(error.message));
+          }
+          throw new Error(redact(`Request failed: ${cfg.method} ${cfg.path}`));
+        } finally {
+          clearTimeout(timer);
+          cfg.options?.signal?.removeEventListener("abort", forwardAbort);
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        cfg.options?.signal?.removeEventListener("abort", forwardAbort);
       }
+    } catch (error) {
+      if (error instanceof Error && !(error instanceof SecurityError)) {
+        error.message = redact(error.message);
+      }
+      throw error;
     }
 
-    throw new Error(`Request failed: ${cfg.method} ${cfg.path}`);
+    throw new Error(redact(`Request failed: ${cfg.method} ${cfg.path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

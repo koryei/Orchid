@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ArtifactType, type RuleType } from "./client";
+import { MAX_BODY_BYTES, MAX_OBJECT_KEYS, MAX_QUERY_VALUE_LENGTH, boundedJsonIssue, redactAuthTokens } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +36,7 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-apicurio.local-registry-2.4.x-openapi";
 const SERVER_VERSION = "0.0.1";
+const MAX_TEXT_CHARS = 256 * 1024;
 
 const artifactStateSchema = z.enum(["ENABLED", "DISABLED", "DEPRECATED"]);
 const ruleTypeSchema = z.enum(["VALIDITY", "COMPATIBILITY"]);
@@ -55,47 +57,67 @@ const logLevelSchema = z.enum([
   "FINER",
   "FINEST",
 ]);
-const artifactTypeSchema = z.string().min(1).describe("The artifact type, for example AVRO or OPENAPI");
+const artifactTypeSchema = z.string().min(1).max(256).describe("The artifact type, for example AVRO or OPENAPI");
 
-const groupIdSchema = z.string().min(1).describe("The artifact group ID");
-const artifactIdSchema = z.string().min(1).describe("The artifact ID (client-provided or server-generated)");
-const versionSchema = z.string().min(1).describe("The unique version of the artifact content");
+const idSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+  .refine((value) => !/\.\.|%2e|%2f|%5c|\\/i.test(value), "Path traversal sequences are not allowed");
+
+const groupIdSchema = idSchema.describe("The artifact group ID");
+const artifactIdSchema = idSchema.describe("The artifact ID (client-provided or server-generated)");
+const versionSchema = idSchema.describe("The unique version of the artifact content");
 const contentSchema = z
-  .union([z.string(), z.record(z.string(), z.unknown())])
+  .union([
+    z.string().max(MAX_BODY_BYTES),
+    z.record(z.string().max(256), z.unknown()).refine((value) => boundedJsonIssue(value) === null, {
+      message: "Content must be bounded JSON without prototype-pollution keys",
+    }),
+  ])
   .describe("Raw artifact content, as a JSON object or a raw string");
 
-const ruleSchema = z.object({ type: ruleTypeSchema.optional(), config: z.string().min(1) }).strict();
+const ruleSchema = z.object({ type: ruleTypeSchema.optional(), config: z.string().min(1).max(4096) }).strict();
 
 const editableMetaSchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    labels: z.array(z.string()).optional(),
-    properties: z.record(z.string(), z.string()).optional(),
+    name: z.string().max(512).optional(),
+    description: z.string().max(4096).optional(),
+    labels: z.array(z.string().max(256)).max(64).optional(),
+    properties: z.record(z.string().max(256), z.string().max(4096)).optional(),
   })
   .strict();
 
 const artifactHeadersSchema = {
   artifactType: artifactTypeSchema.optional(),
-  version: z.string().optional(),
-  name: z.string().optional(),
-  nameEncoded: z.string().optional(),
-  description: z.string().optional(),
-  descriptionEncoded: z.string().optional(),
+  version: z.string().max(512).optional(),
+  name: z.string().max(512).optional(),
+  nameEncoded: z.string().max(512).optional(),
+  description: z.string().max(4096).optional(),
+  descriptionEncoded: z.string().max(4096).optional(),
 };
 
 const emptySchema = z.object({}).strict();
+
+function boundedText(text: string): string {
+  if (text.length <= MAX_TEXT_CHARS) {
+    return text;
+  }
+  return `${text.slice(0, MAX_TEXT_CHARS)}[truncated]`;
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "OK" }] };
   }
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: boundedText(redactAuthTokens(text)) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = boundedText(redactAuthTokens(raw));
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -168,7 +190,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "DELETE",
         path: "/admin/config/properties/{propertyName}",
         operationId: "resetConfigProperty",
-        schema: z.object({ propertyName: z.string().min(1) }).strict(),
+        schema: z.object({ propertyName: idSchema }).strict(),
       },
       async (parsed) => client.resetConfigProperty(parsed.propertyName)
     ),
@@ -179,7 +201,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/admin/config/properties/{propertyName}",
         operationId: "getConfigProperty",
-        schema: z.object({ propertyName: z.string().min(1) }).strict(),
+        schema: z.object({ propertyName: idSchema }).strict(),
       },
       async (parsed) => client.getConfigProperty(parsed.propertyName)
     ),
@@ -190,7 +212,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "PUT",
         path: "/admin/config/properties/{propertyName}",
         operationId: "updateConfigProperty",
-        schema: z.object({ propertyName: z.string().min(1), value: z.string() }).strict(),
+        schema: z.object({ propertyName: idSchema, value: z.string().max(4096) }).strict(),
       },
       async (parsed) => client.updateConfigProperty(parsed.propertyName, { value: parsed.value })
     ),
@@ -244,7 +266,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "DELETE",
         path: "/admin/loggers/{logger}",
         operationId: "removeLogConfiguration",
-        schema: z.object({ logger: z.string().min(1) }).strict(),
+        schema: z.object({ logger: idSchema }).strict(),
       },
       async (parsed) => client.removeLogConfiguration(parsed.logger)
     ),
@@ -255,7 +277,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/admin/loggers/{logger}",
         operationId: "getLogConfiguration",
-        schema: z.object({ logger: z.string().min(1) }).strict(),
+        schema: z.object({ logger: idSchema }).strict(),
       },
       async (parsed) => client.getLogConfiguration(parsed.logger)
     ),
@@ -266,7 +288,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "PUT",
         path: "/admin/loggers/{logger}",
         operationId: "setLogConfiguration",
-        schema: z.object({ logger: z.string().min(1), level: logLevelSchema }).strict(),
+        schema: z.object({ logger: idSchema, level: logLevelSchema }).strict(),
       },
       async (parsed) => client.setLogConfiguration(parsed.logger, { level: parsed.level })
     ),
@@ -290,9 +312,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         operationId: "createRoleMapping",
         schema: z
           .object({
-            principalId: z.string().min(1),
+            principalId: idSchema,
             role: roleTypeSchema,
-            principalName: z.string().optional(),
+            principalName: z.string().max(512).optional(),
           })
           .strict(),
       },
@@ -310,7 +332,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "DELETE",
         path: "/admin/roleMappings/{principalId}",
         operationId: "deleteRoleMapping",
-        schema: z.object({ principalId: z.string().min(1) }).strict(),
+        schema: z.object({ principalId: idSchema }).strict(),
       },
       async (parsed) => client.deleteRoleMapping(parsed.principalId)
     ),
@@ -321,7 +343,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/admin/roleMappings/{principalId}",
         operationId: "getRoleMapping",
-        schema: z.object({ principalId: z.string().min(1) }).strict(),
+        schema: z.object({ principalId: idSchema }).strict(),
       },
       async (parsed) => client.getRoleMapping(parsed.principalId)
     ),
@@ -332,7 +354,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "PUT",
         path: "/admin/roleMappings/{principalId}",
         operationId: "updateRoleMapping",
-        schema: z.object({ principalId: z.string().min(1), role: roleTypeSchema }).strict(),
+        schema: z.object({ principalId: idSchema, role: roleTypeSchema }).strict(),
       },
       async (parsed) => client.updateRoleMapping(parsed.principalId, { role: parsed.role })
     ),
@@ -430,9 +452,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         operationId: "createGroup",
         schema: z
           .object({
-            id: z.string().min(1),
-            description: z.string().optional(),
-            properties: z.record(z.string(), z.string()).optional(),
+            id: idSchema,
+            description: z.string().max(4096).optional(),
+            properties: z.record(z.string().max(256), z.string().max(4096)).optional(),
           })
           .strict(),
       },
@@ -508,7 +530,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           .object({
             groupId: groupIdSchema,
             content: contentSchema,
-            artifactId: z.string().min(1).optional(),
+            artifactId: idSchema.optional(),
             ifExists: ifExistsSchema.optional(),
             canonical: z.boolean().optional(),
             ...artifactHeadersSchema,
@@ -516,21 +538,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           .strict(),
       },
       async (parsed) =>
-        client.createArtifact(
-          parsed.groupId,
-          parsed.content,
-          {
-            artifactId: parsed.artifactId,
-            ifExists: parsed.ifExists,
-            canonical: parsed.canonical,
-            artifactType: parsed.artifactType,
-            version: parsed.version,
-            name: parsed.name,
-            nameEncoded: parsed.nameEncoded,
-            description: parsed.description,
-            descriptionEncoded: parsed.descriptionEncoded,
-          }
-        )
+        client.createArtifact(parsed.groupId, parsed.content, {
+          artifactId: parsed.artifactId,
+          ifExists: parsed.ifExists,
+          canonical: parsed.canonical,
+          artifactType: parsed.artifactType,
+          version: parsed.version,
+          name: parsed.name,
+          nameEncoded: parsed.nameEncoded,
+          description: parsed.description,
+          descriptionEncoded: parsed.descriptionEncoded,
+        })
     ),
     tool(
       {
@@ -648,7 +666,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         path: "/groups/{groupId}/artifacts/{artifactId}/owner",
         operationId: "updateArtifactOwner",
         schema: z
-          .object({ groupId: groupIdSchema, artifactId: artifactIdSchema, owner: z.string().min(1) })
+          .object({ groupId: groupIdSchema, artifactId: artifactIdSchema, owner: z.string().min(1).max(512) })
           .strict(),
       },
       async (parsed) => client.updateArtifactOwner(parsed.groupId, parsed.artifactId, { owner: parsed.owner })
@@ -738,8 +756,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           .object({ groupId: groupIdSchema, artifactId: artifactIdSchema, state: artifactStateSchema })
           .strict(),
       },
-      async (parsed) =>
-        client.updateArtifactState(parsed.groupId, parsed.artifactId, { state: parsed.state })
+      async (parsed) => client.updateArtifactState(parsed.groupId, parsed.artifactId, { state: parsed.state })
     ),
     tool(
       {
@@ -926,7 +943,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/ids/contentHashes/{contentHash}/",
         operationId: "getContentByHash",
-        schema: z.object({ contentHash: z.string().min(1) }).strict(),
+        schema: z.object({ contentHash: idSchema }).strict(),
       },
       async (parsed) => client.getContentByHash(parsed.contentHash)
     ),
@@ -937,7 +954,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/ids/contentHashes/{contentHash}/references",
         operationId: "referencesByContentHash",
-        schema: z.object({ contentHash: z.string().min(1) }).strict(),
+        schema: z.object({ contentHash: idSchema }).strict(),
       },
       async (parsed) => client.referencesByContentHash(parsed.contentHash)
     ),
@@ -994,15 +1011,15 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         operationId: "searchArtifacts",
         schema: z
           .object({
-            name: z.string().optional(),
+            name: z.string().max(MAX_QUERY_VALUE_LENGTH).optional(),
             offset: z.number().int().min(0).optional(),
             limit: z.number().int().min(1).optional(),
             order: sortOrderSchema.optional(),
             orderby: sortBySchema.optional(),
-            labels: z.array(z.string()).optional(),
-            properties: z.array(z.string()).optional(),
-            description: z.string().optional(),
-            group: z.string().optional(),
+            labels: z.array(z.string().max(MAX_QUERY_VALUE_LENGTH)).max(MAX_OBJECT_KEYS).optional(),
+            properties: z.array(z.string().max(MAX_QUERY_VALUE_LENGTH)).max(MAX_OBJECT_KEYS).optional(),
+            description: z.string().max(MAX_QUERY_VALUE_LENGTH).optional(),
+            group: z.string().max(MAX_QUERY_VALUE_LENGTH).optional(),
             globalId: z.number().int().optional(),
             contentId: z.number().int().optional(),
           })

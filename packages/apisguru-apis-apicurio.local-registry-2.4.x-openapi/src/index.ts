@@ -51,6 +51,26 @@ export {
 } from "./client";
 
 export {
+  MAX_BODY_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_OBJECT_KEYS,
+  MAX_QUERY_VALUE_LENGTH,
+  SecurityError,
+  assertBodySize,
+  assertNoPrototypePollution,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  boundedJsonIssue,
+  redactAuthTokens,
+  redactSecrets,
+  sensitiveHeaderValues,
+  stripPollutionInPlace,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
