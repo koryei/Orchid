@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ArmResource,
+  type ClientOptions,
+  type EndpointSpec,
+  type FailoverGroupScope,
+  type FetchLike,
+  type InstanceFailoverGroup,
+  type InstanceFailoverGroupListResult,
+  type InstanceFailoverGroupProperties,
+  type InstanceFailoverGroupReadOnlyEndpoint,
+  type InstanceFailoverGroupReadWriteEndpoint,
+  type LocationScope,
+  type ManagedInstancePairInfo,
+  type PartnerRegionInfo,
+  type QueryValue,
+  type RequestOptions,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
