@@ -3,6 +3,8 @@
  * (`apisguru-apis-googleapis.com-sqladmin-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted inputs (path parameters, query names, header values, JSON
+ * bodies and base URLs) pass through hard guards before any request is made.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -302,6 +304,11 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /**
+   * Single-flight OAuth token provider. Concurrent requests share exactly one
+   * in-flight refresh so a token race can never fan out into N refreshes.
+   */
+  accessTokenProvider?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -357,11 +364,141 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://sqladmin.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Characters that must never appear in a URL, header or path parameter. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** RFC 7230 token grammar for header names. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** Dot-segment, encoded dot, backslash and percent-encoded traversal forms. */
+const TRAVERSAL = /(?:^|[\/\\])\.\.?(?:[\/\\]|$)|%2e|\\/i;
+
+/** Object keys that can rewrite a prototype chain. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+const MAX_PATH_PARAM_LENGTH = 1024;
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 20_000;
+
+/** True when `key` is safe to use as an own property name. */
+function isSafeKey(key: string): boolean {
+  return !FORBIDDEN_KEYS.has(key);
+}
+
+/** Validate a header name, rejecting CRLF and separator injection. */
+export function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Validate a header value, rejecting CRLF response/request splitting. */
+export function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n]/.test(value) || CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/**
+ * Return a human readable problem for an unsafe path parameter value, or
+ * `null` when the value is safe to percent-encode into a URL path.
+ */
+export function pathParamProblem(name: string, value: string): string | null {
+  if (value.length === 0) {
+    return `Empty path parameter: ${name}`;
+  }
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    return `Path parameter too long: ${name}`;
+  }
+  if (CONTROL_CHARS.test(value)) {
+    return `Invalid control character in path parameter: ${name}`;
+  }
+  if (TRAVERSAL.test(value)) {
+    return `Path traversal blocked in path parameter: ${name}`;
+  }
+  return null;
+}
+
+/** Percent-encode a path parameter after validating it. */
+function encodePathParam(name: string, value: string): string {
+  const problem = pathParamProblem(name, value);
+  if (problem !== null) {
+    throw new Error(problem);
+  }
+  return encodeURIComponent(value);
+}
+
+/** Strip secrets and token-shaped fragments from a message before it escapes. */
+export function redactSecrets(message: string, secrets: readonly (string | undefined)[] = []): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (typeof secret === "string" && secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  out = out.replace(/\b(Bearer)\s+[^\s,;]+/gi, "$1 [REDACTED]");
+  out = out.replace(/\b(access_token|oauth_token|api_key|key)=([^&\s"']+)/gi, "$1=[REDACTED]");
+  return out;
+}
+
+/** Re-throw an error with secrets removed while preserving its name. */
+function redactError(error: unknown, secrets: readonly (string | undefined)[]): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const safe = redactSecrets(message, secrets);
+  if (error instanceof Error && safe === message) {
+    return error;
+  }
+  const replacement = new Error(safe);
+  replacement.name = error instanceof Error ? error.name : "Error";
+  return replacement;
+}
+
+/**
+ * Inspect an untrusted JSON payload for prototype-pollution keys, excessive
+ * nesting and oversized node counts. Returns a problem description or `null`.
+ * Iterative so hostile deep nesting can never overflow the call stack.
+ */
+export function inspectJsonPayload(
+  value: unknown,
+  limits: { maxDepth?: number; maxNodes?: number } = {}
+): string | null {
+  const maxDepth = limits.maxDepth ?? MAX_JSON_DEPTH;
+  const maxNodes = limits.maxNodes ?? MAX_JSON_NODES;
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const node = entry.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (entry.depth > maxDepth) {
+      return `Maximum JSON depth of ${maxDepth} exceeded`;
+    }
+    nodes += 1;
+    if (nodes > maxNodes) {
+      return `Maximum JSON node count of ${maxNodes} exceeded`;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (!isSafeKey(key)) {
+        return `Prototype pollution blocked: forbidden key "${key}"`;
+      }
+      stack.push({ node: record[key], depth: entry.depth + 1 });
+    }
+  }
+  return null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -393,38 +530,63 @@ function parseBody(text: string, ok: boolean): JsonValue | undefined {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.accessToken = options.accessToken;
     this.apiKey = options.apiKey;
-    this.headers = options.headers ?? {};
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers[sanitizeHeaderName(name)] = sanitizeHeaderValue(value);
+    }
+    this.headers = Object.freeze(headers);
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.tokenProvider = options.accessTokenProvider;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (CONTROL_CHARS.test(base)) {
+      throw new Error("Invalid base URL: control characters are not allowed");
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username !== "" || baseUrl.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
+    }
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//")) {
+      throw new Error("Protocol-relative paths are not allowed");
+    }
+    if (CONTROL_CHARS.test(relative)) {
+      throw new Error("Invalid endpoint path");
+    }
+    if (TRAVERSAL.test(relative)) {
+      throw new Error("Path traversal blocked in endpoint path");
+    }
+    const url = new URL(`${base}${relative}`);
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (!isSafeKey(key)) {
+        throw new Error(`Invalid query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -1140,7 +1302,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      return encodePathParam(name, String(value));
     });
     const merged: Record<string, QueryValue> = {
       "$.xgafv": options.xgafv,
@@ -1161,6 +1323,20 @@ export class OrchidClient {
       }
     }
     const url = this.buildUrl(path, merged);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (payload !== undefined) {
+      const problem = inspectJsonPayload(JSON.parse(payload));
+      if (problem !== null) {
+        throw new Error(problem);
+      }
+    }
+    const secrets = (): (string | undefined)[] => [
+      this.accessToken,
+      options.accessToken,
+      options.oauthToken,
+      this.apiKey,
+      options.key,
+    ];
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1169,22 +1345,23 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const token = await this.resolveToken();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
 
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: payload,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -1197,7 +1374,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets()),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1207,7 +1388,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, secrets());
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1215,9 +1396,32 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw redactError(lastError, secrets());
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /**
+   * Resolve the bearer token exactly once per concurrent burst: every caller
+   * awaits the same in-flight promise, so a refresh race cannot leak or
+   * duplicate tokens.
+   */
+  private resolveToken(): Promise<string> {
+    if (!this.tokenProvider) {
+      return Promise.resolve(this.accessToken ?? "");
+    }
+    if (this.pendingToken === null) {
+      const provider = this.tokenProvider;
+      this.pendingToken = provider()
+        .then((token) => {
+          this.accessToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.pendingToken = null;
+        });
+    }
+    return this.pendingToken;
   }
 
   private retryDelay(response: Response, attempt: number): number {

@@ -154,20 +154,22 @@ describe("OrchidClient", () => {
     );
   });
 
-  test("rejects unsupported protocols and missing path parameters", async () => {
+  test("rejects unsupported protocols and missing path parameters", () => {
     const client = new OrchidClient({ baseUrl: "ftp://example.test" });
     expect(() => client.buildUrl("/v1/flags")).toThrow("Unsupported protocol");
     const { fetch } = mockFetch(() => json({}));
     const missing = new OrchidClient({ fetch });
-    await expect(missing.getInstance({ project: "p", instance: undefined as unknown as string })).rejects.toThrow(
+    return expect(missing.getInstance({ project: "p", instance: undefined as unknown as string })).rejects.toThrow(
       "Missing path parameter: instance"
     );
   });
 
-  test("rejects CRLF header injection", async () => {
+  test("rejects CRLF header injection at construction time", () => {
     const { fetch } = mockFetch(() => json({}));
-    const client = new OrchidClient({ fetch, headers: { "X-Test": "a\r\nb" } });
-    await expect(client.listFlags()).rejects.toThrow("Invalid CRLF sequence in header value");
+    expect(() => new OrchidClient({ fetch, headers: { "X-Test": "a\r\nb" } })).toThrow(
+      "Invalid CRLF sequence in header value"
+    );
+    expect(() => new OrchidClient({ fetch, headers: { "X-Test\r\nInjected": "v" } })).toThrow("Invalid header name");
   });
 });
 
