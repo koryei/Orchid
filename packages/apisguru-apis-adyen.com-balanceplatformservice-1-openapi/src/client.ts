@@ -940,3 +940,69 @@ export class BalancePlatformClient {
 export function createClient(config: BalancePlatformClientConfig = {}): BalancePlatformClient {
   return new BalancePlatformClient(config);
 }
+
+// ---------------------------------------------------------------------------
+// Convenience helpers
+// ---------------------------------------------------------------------------
+
+/** Options accepted by {@link collectPages}. */
+export interface PaginationOptions {
+  /** The number of items requested per page, maximum 100. */
+  limit?: number;
+  /** The number of items to skip before the first page. */
+  offset?: number;
+  /** Safety cap on the number of pages fetched. */
+  maxPages?: number;
+}
+
+/**
+ * Creates a client that authenticates with the `X-API-Key` header, matching the
+ * `ApiKeyAuth` security scheme of the OpenAPI document.
+ */
+export function withApiKey(
+  apiKey: string,
+  config: BalancePlatformClientConfig = {}
+): BalancePlatformClient {
+  return new BalancePlatformClient({
+    ...config,
+    headers: { ...config.headers, "X-API-Key": apiKey },
+  });
+}
+
+/**
+ * Creates a client that authenticates with HTTP Basic credentials, matching the
+ * `BasicAuth` security scheme of the OpenAPI document.
+ */
+export function withBasicAuth(
+  username: string,
+  password: string,
+  config: BalancePlatformClientConfig = {}
+): BalancePlatformClient {
+  return new BalancePlatformClient({
+    ...config,
+    headers: { ...config.headers, Authorization: `Basic ${btoa(`${username}:${password}`)}` },
+  });
+}
+
+/**
+ * Follows the `hasNext` flag of a paginated list endpoint until the last page is
+ * reached (or `maxPages` is exhausted) and returns every page in request order.
+ */
+export async function collectPages<T extends { hasNext?: boolean }>(
+  fetchPage: (query: PaginationQuery) => Promise<T>,
+  options: PaginationOptions = {}
+): Promise<T[]> {
+  const limit = options.limit ?? 10;
+  const maxPages = options.maxPages ?? 100;
+  let offset = options.offset ?? 0;
+  const pages: T[] = [];
+  for (let index = 0; index < maxPages; index += 1) {
+    const page = await fetchPage({ limit, offset });
+    pages.push(page);
+    if (page.hasNext !== true) {
+      return pages;
+    }
+    offset += limit;
+  }
+  return pages;
+}

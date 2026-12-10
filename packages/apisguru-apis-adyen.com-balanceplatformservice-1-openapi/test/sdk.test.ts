@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   BalancePlatformApiError,
   BalancePlatformClient,
@@ -6,8 +8,11 @@ import {
   SDK_ENDPOINTS,
   SDK_OPERATIONS,
   buildQuery,
+  collectPages,
   createClient,
   fillPath,
+  withApiKey,
+  withBasicAuth,
   type JsonObject,
 } from "../src/client";
 import { MCP_TOOLS, callTool, findTool, listTools } from "../src/mcp";
@@ -233,6 +238,8 @@ describe("SDK_ENDPOINTS", () => {
     expect(index.SDK_ENDPOINTS).toHaveLength(SDK_ENDPOINTS.length);
     expect(index.MCP_TOOLS).toHaveLength(MCP_TOOLS.length);
     expect(typeof index.createClient).toBe("function");
+    expect(typeof index.withApiKey).toBe("function");
+    expect(typeof index.collectPages).toBe("function");
   });
 });
 
@@ -299,5 +306,114 @@ describe("MCP_TOOLS", () => {
 
   test("callTool rejects unknown tool names", async () => {
     await expect(callTool("nope", {})).rejects.toThrow(/Unknown MCP tool/);
+  });
+});
+
+describe("auth and pagination helpers", () => {
+  test("withApiKey sends the X-API-Key header", async () => {
+    const { fetch, calls } = mockFetch(() => json({ id: "BP1" }));
+    const client = withApiKey("secret-key", { fetch });
+
+    await client.getBalancePlatform("BP1");
+
+    expect((calls[0] as RecordedCall).headers.get("X-API-Key")).toBe("secret-key");
+  });
+
+  test("withBasicAuth sends a Basic authorization header", async () => {
+    const { fetch, calls } = mockFetch(() => json({ id: "BP1" }));
+    const client = withBasicAuth("ws@BalancePlatform", "password", { fetch });
+
+    await client.getBalancePlatform("BP1");
+
+    expect((calls[0] as RecordedCall).headers.get("Authorization")).toBe(
+      `Basic ${btoa("ws@BalancePlatform:password")}`
+    );
+  });
+
+  test("collectPages walks every page until hasNext is false", async () => {
+    const { fetch, calls } = mockFetch((call) => {
+      const offset = new URL(call.url).searchParams.get("offset");
+      if (offset === "0") {
+        return json({ accountHolders: [{ id: "AH1" }], hasPrevious: false, hasNext: true });
+      }
+      return json({ accountHolders: [{ id: "AH2" }], hasPrevious: true, hasNext: false });
+    });
+    const client = new BalancePlatformClient({ fetch });
+
+    const pages = await collectPages((query) =>
+      client.getAllAccountHoldersUnderBalancePlatform("BP1", query)
+    );
+
+    expect(pages).toHaveLength(2);
+    expect(pages[0]?.accountHolders[0]?.id).toBe("AH1");
+    expect(pages[1]?.accountHolders[0]?.id).toBe("AH2");
+    expect((calls[0] as RecordedCall).url).toBe(
+      `${BASE}/balancePlatforms/BP1/accountHolders?limit=10&offset=0`
+    );
+  });
+
+  test("collectPages stops at maxPages", async () => {
+    const { fetch } = mockFetch(() => json({ hasNext: true }));
+    const client = new BalancePlatformClient({ fetch });
+
+    const pages = await collectPages(
+      (query) => client.getAllBalanceAccountsOfAccountHolder("AH1", query),
+      { limit: 5, maxPages: 3 }
+    );
+
+    expect(pages).toHaveLength(3);
+  });
+});
+
+describe("OpenAPI parity with specs/valid", () => {
+  const specPath = join(
+    import.meta.dir,
+    "..",
+    "..",
+    "..",
+    "specs",
+    "valid",
+    "apisguru-apis-adyen.com-balanceplatformservice-1-openapi.json"
+  );
+  const spec = JSON.parse(readFileSync(specPath, "utf8")) as {
+    paths: Record<string, Record<string, { operationId?: string }>>;
+  };
+  const verbs = ["get", "post", "put", "patch", "delete", "head", "options"];
+  const specKeys: string[] = [];
+  for (const [path, operations] of Object.entries(spec.paths)) {
+    for (const verb of verbs) {
+      if (operations[verb] !== undefined) {
+        specKeys.push(`${verb.toUpperCase()} ${path}`);
+      }
+    }
+  }
+
+  test("the spec defines the documented operations", () => {
+    expect(specKeys.length).toBe(34);
+  });
+
+  test("SDK_ENDPOINTS implements every spec operation", () => {
+    const sdkKeys = new Set(SDK_ENDPOINTS.map((e) => `${e.method} ${e.path}`));
+    expect(specKeys.filter((key) => !sdkKeys.has(key))).toEqual([]);
+  });
+
+  test("MCP_TOOLS implements every spec operation", () => {
+    const toolKeys = new Set(MCP_TOOLS.map((t) => `${t.method.toUpperCase()} ${t.path}`));
+    expect(specKeys.filter((key) => !toolKeys.has(key))).toEqual([]);
+  });
+
+  test("operationIds are preserved from the spec", () => {
+    const specOperationIds = new Set<string>();
+    for (const operations of Object.values(spec.paths)) {
+      for (const verb of verbs) {
+        const op = operations[verb];
+        if (op?.operationId !== undefined) {
+          specOperationIds.add(op.operationId);
+        }
+      }
+    }
+    for (const endpoint of SDK_ENDPOINTS) {
+      expect(specOperationIds.has(endpoint.operationId)).toBe(true);
+    }
   });
 });
