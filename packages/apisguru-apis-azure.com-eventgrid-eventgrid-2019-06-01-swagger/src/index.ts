@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
   type AdvancedFilter,
   type ClientOptions,
   type DeadLetterDestination,

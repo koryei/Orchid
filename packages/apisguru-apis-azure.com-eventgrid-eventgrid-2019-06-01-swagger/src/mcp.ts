@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { boundedJson, guardedJson, inspectJson } from "./scratch";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type ClientOptions,
   type Domain,
   type DomainTopic,
@@ -49,6 +51,11 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2019-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
+
+const MAX_RESULT_CHARS = 262_144;
+const MAX_PROPERTY_DEPTH = 12;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const SEGMENT_CHARS = /^[A-Za-z0-9._-]+$/;
 
 // --- Exact OpenAPI paths ----------------------------------------------------
 
@@ -102,24 +109,39 @@ const P_SCOPED_FULL_URL = `${P_SCOPED}/getFullUrl`;
 
 // --- Shared Zod fragments --------------------------------------------------
 
+/** Free-form JSON bag: size/depth/keys are bounded before any merge happens. */
+const freeJsonBag = guardedJson(z.record(boundedJson(MAX_PROPERTY_DEPTH)));
+
+/** Bounded, traversal-proof path segment (no separators, no `..`, no control chars). */
+function pathSegment(max: number, label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(SEGMENT_CHARS, `${label} may only contain letters, digits, dot, underscore and dash`)
+    .refine((value) => !value.includes(".."), `${label} must not contain path traversal sequences`);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[A-Za-z0-9.-]+$/, "apiVersion may only contain letters, digits, dot and dash")
   .optional()
   .describe("Version of the API to be used with the client request, e.g. 2019-06-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify a Microsoft Azure subscription");
+const subscriptionIdSchema = pathSegment(128, "subscriptionId").describe(
+  "Subscription credentials that uniquely identify a Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group within the user's subscription");
+const resourceGroupNameSchema = pathSegment(90, "resourceGroupName").describe(
+  "The name of the resource group within the user's subscription"
+);
 
 const filterSchema = z
   .string()
+  .max(1024)
+  .refine((value) => !CONTROL_CHARS.test(value), "filter must not contain control characters")
   .optional()
   .describe("OData filter expression applied to the list results ($filter)");
 
@@ -131,32 +153,34 @@ const topSchema = z
   .optional()
   .describe("Number of results to return per page, 1 to 100 ($top)");
 
-const locationSchema = z.string().min(1).describe("Name of the Azure location, e.g. westus2");
-const topicTypeNameSchema = z.string().min(1).describe("Name of the topic type");
-const domainNameSchema = z.string().min(1).describe("Name of the Event Grid domain");
-const domainTopicNameSchema = z.string().min(1).describe("Name of the domain topic");
-const topicNameSchema = z.string().min(1).describe("Name of the Event Grid topic");
-const eventSubscriptionNameSchema = z
-  .string()
-  .min(3)
-  .max(64)
+const locationSchema = pathSegment(64, "location").describe("Name of the Azure location, e.g. westus2");
+const topicTypeNameSchema = pathSegment(128, "topicTypeName").describe("Name of the topic type");
+const domainNameSchema = pathSegment(64, "domainName").describe("Name of the Event Grid domain");
+const domainTopicNameSchema = pathSegment(128, "domainTopicName").describe("Name of the domain topic");
+const topicNameSchema = pathSegment(128, "topicName").describe("Name of the Event Grid topic");
+const eventSubscriptionNameSchema = pathSegment(64, "eventSubscriptionName")
+  .refine((value) => value.length >= 3, "eventSubscriptionName must be at least 3 characters")
   .describe("Name of the event subscription, 3 to 64 alphanumeric characters");
 const scopeSchema = z
   .string()
   .min(1)
+  .max(1024)
+  .refine(
+    (value) => !CONTROL_CHARS.test(value) && !value.includes("\\") && !value.includes(".."),
+    "scope must not contain control characters, backslashes or path traversal sequences"
+  )
   .describe(
     "Scope of the event subscription: a subscription, resource group, resource id or Event Grid topic id"
   );
 const keyNameSchema = z.enum(["key1", "key2"]).describe("Name of the shared access key to regenerate");
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
-const propertiesBagSchema = z.record(z.unknown()).optional().describe("Resource-specific properties bag");
+const tagsSchema = guardedJson(z.record(z.string())).optional().describe("Resource tags");
 
 const trackedResourceBodySchema = z
   .object({
-    location: z.string().min(1).describe("Azure location of the resource"),
+    location: pathSegment(64, "location").describe("Azure location of the resource"),
     tags: tagsSchema,
-    properties: propertiesBagSchema,
+    properties: freeJsonBag.optional().describe("Resource-specific properties bag"),
   })
   .strict();
 
@@ -168,12 +192,12 @@ const eventSubscriptionBodySchema = z
   .object({
     properties: z
       .object({
-        destination: z.record(z.unknown()).optional().describe("Delivery destination of the events"),
-        filter: z.record(z.unknown()).optional().describe("Filter applied to the events"),
-        labels: z.array(z.string()).optional().describe("User defined labels"),
-        expirationTimeUtc: z.string().optional().describe("Expiration time of the subscription"),
-        retryPolicy: z.record(z.unknown()).optional().describe("Delivery retry policy"),
-        deadLetterDestination: z.record(z.unknown()).optional().describe("Dead letter destination"),
+        destination: freeJsonBag.optional().describe("Delivery destination of the events"),
+        filter: freeJsonBag.optional().describe("Filter applied to the events"),
+        labels: z.array(z.string().max(256)).max(32).optional().describe("User defined labels"),
+        expirationTimeUtc: z.string().max(64).optional().describe("Expiration time of the subscription"),
+        retryPolicy: freeJsonBag.optional().describe("Delivery retry policy"),
+        deadLetterDestination: freeJsonBag.optional().describe("Dead letter destination"),
       })
       .strict()
       .optional(),
@@ -231,14 +255,19 @@ const topicSchema = z.object({ ...topicFields }).strict();
 const resourceScopedSchema = z
   .object({
     ...rgFields,
-    providerNamespace: z.string().min(1).describe("Namespace of the resource provider"),
-    resourceTypeName: z.string().min(1).describe("Name of the resource type"),
-    resourceName: z.string().min(1).describe("Name of the resource"),
+    providerNamespace: pathSegment(128, "providerNamespace").describe("Namespace of the resource provider"),
+    resourceTypeName: pathSegment(128, "resourceTypeName").describe("Name of the resource type"),
+    resourceName: pathSegment(128, "resourceName").describe("Name of the resource"),
     ...listFields,
   })
   .strict();
 
 const scopedSchema = z.object({ ...scopedFields }).strict();
+
+function boundedText(text: string): string {
+  const redacted = redactSecrets(text);
+  return redacted.length > MAX_RESULT_CHARS ? `${redacted.slice(0, MAX_RESULT_CHARS)}[truncated]` : redacted;
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -247,20 +276,20 @@ function textResult(data: unknown): McpToolResult {
   } else if (typeof data === "string") {
     text = data;
   } else {
-    text = JSON.stringify(data);
+    text = JSON.stringify(data) ?? "null";
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: boundedText(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: boundedText(`Invalid input: ${detail.join("; ")}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: boundedText(status > 0 ? `${status}: ${message}` : message) }],
     isError: true,
   };
 }
@@ -270,6 +299,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const hostile = inspectJson(input);
+  if (hostile !== null) {
+    return { content: [{ type: "text", text: boundedText(`Invalid input: input: ${hostile}`) }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -695,7 +728,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
