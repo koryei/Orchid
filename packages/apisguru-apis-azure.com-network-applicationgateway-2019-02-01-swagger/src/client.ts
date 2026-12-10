@@ -12,95 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableRequestHeaders",
-    operationId: "ApplicationGateways_ListAvailableRequestHeaders",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableResponseHeaders",
-    operationId: "ApplicationGateways_ListAvailableResponseHeaders",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableServerVariables",
-    operationId: "ApplicationGateways_ListAvailableServerVariables",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default",
-    operationId: "ApplicationGateways_ListAvailableSslOptions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies",
-    operationId: "ApplicationGateways_ListAvailableSslPredefinedPolicies",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}",
-    operationId: "ApplicationGateways_GetSslPredefinedPolicy",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGatewayAvailableWafRuleSets",
-    operationId: "ApplicationGateways_ListAvailableWafRuleSets",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/applicationGateways",
-    operationId: "ApplicationGateways_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways",
-    operationId: "ApplicationGateways_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}",
-    operationId: "ApplicationGateways_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/backendhealth",
-    operationId: "ApplicationGateways_BackendHealth",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/getBackendHealthOnDemand",
-    operationId: "ApplicationGateways_BackendHealthOnDemand",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/start",
-    operationId: "ApplicationGateways_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways/{applicationGatewayName}/stop",
-    operationId: "ApplicationGateways_Stop",
-  },
-];
-
 /** Web-Standard fetch subset the SDK depends on. */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -636,20 +547,55 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-02-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const SUB_ROOT = "/subscriptions/{subscriptionId}/providers/Microsoft.Network";
-const GW_ROOT = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways";
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-02-01";
+const SUB = "/subscriptions/{subscriptionId}";
+const NET = `${SUB}/providers/Microsoft.Network`;
+const GW = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways`;
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", `${NET}/applicationGatewayAvailableRequestHeaders`, "ApplicationGateways_ListAvailableRequestHeaders"],
+  ["GET", `${NET}/applicationGatewayAvailableResponseHeaders`, "ApplicationGateways_ListAvailableResponseHeaders"],
+  ["GET", `${NET}/applicationGatewayAvailableServerVariables`, "ApplicationGateways_ListAvailableServerVariables"],
+  ["GET", `${NET}/applicationGatewayAvailableSslOptions/default`, "ApplicationGateways_ListAvailableSslOptions"],
+  ["GET", `${NET}/applicationGatewayAvailableSslOptions/default/predefinedPolicies`, "ApplicationGateways_ListAvailableSslPredefinedPolicies"],
+  ["GET", `${NET}/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}`, "ApplicationGateways_GetSslPredefinedPolicy"],
+  ["GET", `${NET}/applicationGatewayAvailableWafRuleSets`, "ApplicationGateways_ListAvailableWafRuleSets"],
+  ["GET", `${NET}/applicationGateways`, "ApplicationGateways_ListAll"],
+  ["GET", GW, "ApplicationGateways_List"],
+  ["DELETE", `${GW}/{applicationGatewayName}`, "ApplicationGateways_Delete"],
+  ["GET", `${GW}/{applicationGatewayName}`, "ApplicationGateways_Get"],
+  ["PATCH", `${GW}/{applicationGatewayName}`, "ApplicationGateways_UpdateTags"],
+  ["PUT", `${GW}/{applicationGatewayName}`, "ApplicationGateways_CreateOrUpdate"],
+  ["POST", `${GW}/{applicationGatewayName}/backendhealth`, "ApplicationGateways_BackendHealth"],
+  ["POST", `${GW}/{applicationGatewayName}/getBackendHealthOnDemand`, "ApplicationGateways_BackendHealthOnDemand"],
+  ["POST", `${GW}/{applicationGatewayName}/start`, "ApplicationGateways_Start"],
+  ["POST", `${GW}/{applicationGatewayName}/stop`, "ApplicationGateways_Stop"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Path templates of the operations, keyed by operation id. */
+export const OPERATION_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
+  ROUTES.map(([, path, operationId]) => [operationId, path])
+);
+
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
+function seg(value: string, label: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
@@ -659,13 +605,29 @@ function encodeSegment(value: string, label: string): string {
   return encodeURIComponent(value);
 }
 
+function sub(p: SubscriptionParams): string {
+  return `/subscriptions/${seg(p.subscriptionId, "subscriptionId")}/providers/Microsoft.Network`;
+}
+
+function group(p: ResourceGroupParams): string {
+  return (
+    `/subscriptions/${seg(p.subscriptionId, "subscriptionId")}` +
+    `/resourceGroups/${seg(p.resourceGroupName, "resourceGroupName")}` +
+    "/providers/Microsoft.Network/applicationGateways"
+  );
+}
+
+function gateway(p: ApplicationGatewayParams): string {
+  return `${group(p)}/${seg(p.applicationGatewayName, "applicationGatewayName")}`;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parse(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -697,8 +659,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -710,8 +672,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -727,322 +688,180 @@ export class OrchidClient {
   }
 
   /** `GET .../applicationGatewayAvailableRequestHeaders` */
-  async listAvailableRequestHeaders(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<readonly string[]> {
-    return this.request<readonly string[]>(
-      "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableRequestHeaders`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  listAvailableRequestHeaders(p: SubscriptionParams, o?: RequestOptions): Promise<readonly string[]> {
+    return this.call("GET", `${sub(p)}/applicationGatewayAvailableRequestHeaders`, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGatewayAvailableResponseHeaders` */
-  async listAvailableResponseHeaders(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<readonly string[]> {
-    return this.request<readonly string[]>(
-      "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableResponseHeaders`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  listAvailableResponseHeaders(p: SubscriptionParams, o?: RequestOptions): Promise<readonly string[]> {
+    return this.call("GET", `${sub(p)}/applicationGatewayAvailableResponseHeaders`, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGatewayAvailableServerVariables` */
-  async listAvailableServerVariables(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<readonly string[]> {
-    return this.request<readonly string[]>(
-      "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableServerVariables`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  listAvailableServerVariables(p: SubscriptionParams, o?: RequestOptions): Promise<readonly string[]> {
+    return this.call("GET", `${sub(p)}/applicationGatewayAvailableServerVariables`, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGatewayAvailableSslOptions/default` */
-  async listAvailableSslOptions(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayAvailableSslOptions> {
-    return this.request<ApplicationGatewayAvailableSslOptions>(
-      "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableSslOptions/default`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  listAvailableSslOptions(p: SubscriptionParams, o?: RequestOptions): Promise<ApplicationGatewayAvailableSslOptions> {
+    return this.call("GET", `${sub(p)}/applicationGatewayAvailableSslOptions/default`, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGatewayAvailableSslOptions/default/predefinedPolicies` */
-  async listAvailableSslPredefinedPolicies(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
+  listAvailableSslPredefinedPolicies(
+    p: SubscriptionParams,
+    o?: RequestOptions
   ): Promise<ApplicationGatewayAvailableSslPredefinedPolicies> {
-    return this.request<ApplicationGatewayAvailableSslPredefinedPolicies>(
+    return this.call(
       "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableSslOptions/default/predefinedPolicies`,
-      this.versionQuery(params),
+      `${sub(p)}/applicationGatewayAvailableSslOptions/default/predefinedPolicies`,
+      this.q(p),
       undefined,
-      options
+      o
     );
   }
 
   /** `GET .../applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}` */
-  async getSslPredefinedPolicy(
-    params: SslPredefinedPolicyParams,
-    options: RequestOptions = {}
+  getSslPredefinedPolicy(
+    p: SslPredefinedPolicyParams,
+    o?: RequestOptions
   ): Promise<ApplicationGatewaySslPredefinedPolicy> {
     const path =
-      `${this.subPath(params)}/applicationGatewayAvailableSslOptions/default/predefinedPolicies/` +
-      encodeSegment(params.predefinedPolicyName, "predefinedPolicyName");
-    return this.request<ApplicationGatewaySslPredefinedPolicy>(
-      "GET",
-      path,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+      `${sub(p)}/applicationGatewayAvailableSslOptions/default/predefinedPolicies/` +
+      seg(p.predefinedPolicyName, "predefinedPolicyName");
+    return this.call("GET", path, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGatewayAvailableWafRuleSets` */
-  async listAvailableWafRuleSets(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
+  listAvailableWafRuleSets(
+    p: SubscriptionParams,
+    o?: RequestOptions
   ): Promise<ApplicationGatewayAvailableWafRuleSetsResult> {
-    return this.request<ApplicationGatewayAvailableWafRuleSetsResult>(
-      "GET",
-      `${this.subPath(params)}/applicationGatewayAvailableWafRuleSets`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call("GET", `${sub(p)}/applicationGatewayAvailableWafRuleSets`, this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGateways` (subscription scope) */
-  async listAll(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayListResult> {
-    return this.request<ApplicationGatewayListResult>(
-      "GET",
-      `${this.subPath(params)}/applicationGateways`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  listAll(p: SubscriptionParams, o?: RequestOptions): Promise<ApplicationGatewayListResult> {
+    return this.call("GET", `${sub(p)}/applicationGateways`, this.q(p), undefined, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../applicationGateways` */
-  async list(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGatewayListResult> {
-    return this.request<ApplicationGatewayListResult>(
-      "GET",
-      this.groupPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  list(p: ResourceGroupParams, o?: RequestOptions): Promise<ApplicationGatewayListResult> {
+    return this.call("GET", group(p), this.q(p), undefined, o);
   }
 
   /** `DELETE .../applicationGateways/{applicationGatewayName}` */
-  async delete(params: ApplicationGatewayParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.gatewayPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  delete(p: ApplicationGatewayParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("DELETE", gateway(p), this.q(p), undefined, o);
   }
 
   /** `GET .../applicationGateways/{applicationGatewayName}` */
-  async get(
-    params: ApplicationGatewayParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGateway> {
-    return this.request<ApplicationGateway>(
-      "GET",
-      this.gatewayPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  get(p: ApplicationGatewayParams, o?: RequestOptions): Promise<ApplicationGateway> {
+    return this.call("GET", gateway(p), this.q(p), undefined, o);
   }
 
   /** `PATCH .../applicationGateways/{applicationGatewayName}` */
-  async updateTags(
-    params: UpdateTagsParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGateway> {
-    return this.request<ApplicationGateway>(
-      "PATCH",
-      this.gatewayPath(params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
+  updateTags(p: UpdateTagsParams, o?: RequestOptions): Promise<ApplicationGateway> {
+    return this.call("PATCH", gateway(p), this.q(p), p.body, o);
   }
 
   /** `PUT .../applicationGateways/{applicationGatewayName}` */
-  async createOrUpdate(
-    params: CreateOrUpdateParams,
-    options: RequestOptions = {}
-  ): Promise<ApplicationGateway> {
-    return this.request<ApplicationGateway>(
-      "PUT",
-      this.gatewayPath(params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
+  createOrUpdate(p: CreateOrUpdateParams, o?: RequestOptions): Promise<ApplicationGateway> {
+    return this.call("PUT", gateway(p), this.q(p), p.body, o);
   }
 
   /** `POST .../applicationGateways/{applicationGatewayName}/backendhealth` */
-  async backendHealth(
-    params: BackendHealthParams,
-    options: RequestOptions = {}
+  backendHealth(
+    p: BackendHealthParams,
+    o?: RequestOptions
   ): Promise<ApplicationGatewayBackendHealth | undefined> {
-    return this.request<ApplicationGatewayBackendHealth | undefined>(
+    return this.call(
       "POST",
-      `${this.gatewayPath(params)}/backendhealth`,
-      { ...this.versionQuery(params), $expand: params.expand },
+      `${gateway(p)}/backendhealth`,
+      { ...this.q(p), $expand: p.expand },
       undefined,
-      options
+      o
     );
   }
 
   /** `POST .../applicationGateways/{applicationGatewayName}/getBackendHealthOnDemand` */
-  async backendHealthOnDemand(
-    params: BackendHealthOnDemandParams,
-    options: RequestOptions = {}
+  backendHealthOnDemand(
+    p: BackendHealthOnDemandParams,
+    o?: RequestOptions
   ): Promise<ApplicationGatewayBackendHealthOnDemand | undefined> {
-    return this.request<ApplicationGatewayBackendHealthOnDemand | undefined>(
+    return this.call(
       "POST",
-      `${this.gatewayPath(params)}/getBackendHealthOnDemand`,
-      { ...this.versionQuery(params), $expand: params.expand },
-      params.body,
-      options
+      `${gateway(p)}/getBackendHealthOnDemand`,
+      { ...this.q(p), $expand: p.expand },
+      p.body,
+      o
     );
   }
 
   /** `POST .../applicationGateways/{applicationGatewayName}/start` */
-  async start(params: ApplicationGatewayParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request<undefined>(
-      "POST",
-      `${this.gatewayPath(params)}/start`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  start(p: ApplicationGatewayParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("POST", `${gateway(p)}/start`, this.q(p), undefined, o);
   }
 
   /** `POST .../applicationGateways/{applicationGatewayName}/stop` */
-  async stop(params: ApplicationGatewayParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request<undefined>(
-      "POST",
-      `${this.gatewayPath(params)}/stop`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  stop(p: ApplicationGatewayParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("POST", `${gateway(p)}/stop`, this.q(p), undefined, o);
   }
 
-  private versionQuery(params: CommonParams): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
+  private q(p: CommonParams): Record<string, QueryValue> {
+    return { "api-version": p.apiVersion ?? this.apiVersion };
   }
 
-  private subPath(params: SubscriptionParams): string {
-    return `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Network`;
-  }
-
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.Network/applicationGateways"
-    );
-  }
-
-  private gatewayPath(params: ApplicationGatewayParams): string {
-    return `${this.groupPath(params)}/${encodeSegment(params.applicationGatewayName, "applicationGatewayName")}`;
-  }
-
-  private async request<T>(
+  private async call<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
     body: unknown,
-    options: RequestOptions
+    options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const relay = (): void => controller.abort();
+      options.signal?.addEventListener("abort", relay, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${clean(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parse(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", relay);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
@@ -1055,24 +874,3 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
-
-/** Path templates of the operations, keyed by operation id. */
-export const OPERATION_PATHS: Readonly<Record<string, string>> = {
-  ApplicationGateways_ListAvailableRequestHeaders: `${SUB_ROOT}/applicationGatewayAvailableRequestHeaders`,
-  ApplicationGateways_ListAvailableResponseHeaders: `${SUB_ROOT}/applicationGatewayAvailableResponseHeaders`,
-  ApplicationGateways_ListAvailableServerVariables: `${SUB_ROOT}/applicationGatewayAvailableServerVariables`,
-  ApplicationGateways_ListAvailableSslOptions: `${SUB_ROOT}/applicationGatewayAvailableSslOptions/default`,
-  ApplicationGateways_ListAvailableSslPredefinedPolicies: `${SUB_ROOT}/applicationGatewayAvailableSslOptions/default/predefinedPolicies`,
-  ApplicationGateways_GetSslPredefinedPolicy: `${SUB_ROOT}/applicationGatewayAvailableSslOptions/default/predefinedPolicies/{predefinedPolicyName}`,
-  ApplicationGateways_ListAvailableWafRuleSets: `${SUB_ROOT}/applicationGatewayAvailableWafRuleSets`,
-  ApplicationGateways_ListAll: `${SUB_ROOT}/applicationGateways`,
-  ApplicationGateways_List: GW_ROOT,
-  ApplicationGateways_Delete: `${GW_ROOT}/{applicationGatewayName}`,
-  ApplicationGateways_Get: `${GW_ROOT}/{applicationGatewayName}`,
-  ApplicationGateways_UpdateTags: `${GW_ROOT}/{applicationGatewayName}`,
-  ApplicationGateways_CreateOrUpdate: `${GW_ROOT}/{applicationGatewayName}`,
-  ApplicationGateways_BackendHealth: `${GW_ROOT}/{applicationGatewayName}/backendhealth`,
-  ApplicationGateways_BackendHealthOnDemand: `${GW_ROOT}/{applicationGatewayName}/getBackendHealthOnDemand`,
-  ApplicationGateways_Start: `${GW_ROOT}/{applicationGatewayName}/start`,
-  ApplicationGateways_Stop: `${GW_ROOT}/{applicationGatewayName}/stop`,
-};
