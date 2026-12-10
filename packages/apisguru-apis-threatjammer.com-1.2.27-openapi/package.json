@@ -1,0 +1,18 @@
+{
+  "name": "@orchid/apisguru-apis-threatjammer.com-1.2.27-openapi",
+  "version": "1.2.27",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
