@@ -1,5 +1,15 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type EndpointSpec, type QueryValue } from "./client";
+import {
+  MAX_INPUT_ITEMS,
+  MAX_STRING_LENGTH,
+  assertSafeKey,
+  assertSafePathParam,
+  assertSafeStructure,
+  isSafeKey,
+  redactDeep,
+  safeErrorMessage,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,12 +46,29 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-gitlab.com-v3-swagger";
 const SERVER_VERSION = "0.0.1";
 const PATH_PARAM = /\{([^}]+)\}/g;
+const MAX_PATH_PARAM_LENGTH = 1024;
+const MAX_LIST_ITEMS = 64;
+const MAX_RECORD_KEYS = 128;
 
 type Scalar = string | number | boolean;
 type ScalarInput = Record<string, Scalar | readonly Scalar[] | undefined>;
 
-const scalarSchema = z.union([z.string(), z.number(), z.boolean()]);
-const scalarListSchema = z.union([scalarSchema, z.array(scalarSchema)]);
+const boundedString = z.string().max(MAX_STRING_LENGTH);
+const pathParamSchema = z.union([z.string().max(MAX_PATH_PARAM_LENGTH), z.number().finite(), z.boolean()]);
+const scalarSchema = z.union([boundedString, z.number().finite(), z.boolean()]);
+const scalarListSchema = z.union([scalarSchema, z.array(scalarSchema).max(MAX_LIST_ITEMS)]);
+
+function safeRecordSchema(description: string): z.ZodType<Record<string, Scalar | readonly Scalar[]>> {
+  return z
+    .record(z.string().max(128), scalarListSchema)
+    .refine((record) => Object.keys(record).every(isSafeKey), {
+      message: "Unsafe key (prototype pollution or control characters)",
+    })
+    .refine((record) => Object.keys(record).length <= MAX_RECORD_KEYS, {
+      message: `Too many keys (max ${MAX_RECORD_KEYS})`,
+    })
+    .describe(description);
+}
 
 function pathParamsOf(pathTemplate: string): readonly string[] {
   const names: string[] = [];
@@ -65,21 +92,15 @@ function toolNameOf(operationId: string): string {
 
 function buildInputSchema(pathTemplate: string): z.AnyZodObject {
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of pathParamsOf(pathTemplate)) {
-    shape[name] = scalarSchema.describe(`Path parameter ${name}`);
+  const names = pathParamsOf(pathTemplate);
+  for (const name of names) {
+    shape[name] = pathParamSchema.describe(`Path parameter ${name}`);
   }
   const base = {
-    query: z.record(scalarListSchema).optional().describe("Query-string parameters"),
-    body: z.record(scalarListSchema).optional().describe("Form-urlencoded request body"),
+    query: safeRecordSchema("Query-string parameters").optional(),
+    body: safeRecordSchema("Form-urlencoded request body").optional(),
   };
-  return pathParamsOf(pathTemplate).length > 0
-    ? z.object({ ...shape, ...base }).strict()
-    : z
-        .object({
-          query: base.query,
-          body: base.body,
-        })
-        .strict();
+  return z.object({ ...shape, ...base }).strict();
 }
 
 function splitInput(
@@ -104,8 +125,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const message = safeErrorMessage(error);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -115,6 +136,7 @@ function errorResult(error: unknown): McpToolResult {
 function toQueryRecord(input: ScalarInput | undefined): Record<string, QueryValue | readonly QueryValue[]> {
   const out: Record<string, QueryValue | readonly QueryValue[]> = {};
   for (const [key, value] of Object.entries(input ?? {})) {
+    assertSafeKey(key);
     if (value !== undefined) {
       out[key] = value;
     }
@@ -134,18 +156,27 @@ function makeTool(client: OrchidClient, endpoint: EndpointSpec): McpTool {
     handler: async (input: unknown): Promise<McpToolResult> => {
       let parsed: Record<string, unknown>;
       try {
+        assertSafeStructure(input);
         parsed = inputSchema.parse(input);
       } catch (error) {
         return errorResult(error);
       }
       const { path, query, body } = splitInput(endpoint.path, parsed);
       try {
+        for (const [name, value] of Object.entries(path)) {
+          assertSafePathParam(name, String(value));
+        }
+        const queryRecord = toQueryRecord(query);
+        const bodyRecord = toQueryRecord(body);
+        if (Object.keys(queryRecord).length + Object.keys(bodyRecord).length > MAX_INPUT_ITEMS) {
+          throw new Error("Input larger than the supported parameter budget");
+        }
         const data = await client.call(endpoint.operationId, {
           path,
-          query: toQueryRecord(query),
-          body: toQueryRecord(body),
+          query: queryRecord,
+          body: bodyRecord,
         });
-        return textResult(data);
+        return textResult(redactDeep(data));
       } catch (error) {
         return errorResult(error);
       }
@@ -175,7 +206,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = byName.get(name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

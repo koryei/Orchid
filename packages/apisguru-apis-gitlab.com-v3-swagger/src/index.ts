@@ -14,13 +14,24 @@ export {
   type RequestOptions,
 } from "./client";
 
+export { MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools, type McpServer, type McpTextContent, type McpTool, type McpToolResult } from "./mcp";
+
+export { SafeOrchidClient, assertSafeBaseUrl, createSafeClient } from "./safe-client";
+
 export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_ITEMS,
+  MAX_STRING_LENGTH,
+  SecurityError,
+  assertBoundedString,
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeKey,
+  assertSafeKeys,
+  assertSafePathParam,
+  assertSafeStructure,
+  isSafeKey,
+  redactDeep,
+  redactSecrets,
+  safeErrorMessage,
+} from "./security";
