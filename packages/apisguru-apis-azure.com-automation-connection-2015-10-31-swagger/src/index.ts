@@ -1,0 +1,31 @@
+export {
+  ApiError,
+  AutomationConnectionClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type AutomationErrorResponse,
+  type ClientOptions,
+  type Connection,
+  type ConnectionCreateOrUpdateParameters,
+  type ConnectionCreateOrUpdateProperties,
+  type ConnectionListResult,
+  type ConnectionProperties,
+  type ConnectionTypeAssociationProperty,
+  type ConnectionUpdateParameters,
+  type ConnectionUpdateProperties,
+  type EndpointSpec,
+  type FetchLike,
+  type QueryValue,
+  type RequestOptions,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
