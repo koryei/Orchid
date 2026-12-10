@@ -7,13 +7,22 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, buildUrl, encodePathParam, fillPath, pathParamNames, resolveSameOrigin, splitTemplate } from "./url";
+export {
+  appendQuery,
+  buildUrl,
+  encodePathParam,
+  fillPath,
+  pathParamNames,
+  resolveSameOrigin,
+  splitTemplate,
+} from "./url";
 
-export type { QueryParams, QueryValue, TemplateParts } from "./url";
+export type { PathParamValue, QueryParams, QueryValue, TemplateParts } from "./url";
 
 export type {
   EmptyResponse,
   EndpointSpec,
+  IoTSiteWiseApi,
   IoTSiteWiseClientConfig,
   JsonObject,
   RequestOptions,
