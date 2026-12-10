@@ -1,9 +1,8 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Network Watcher API
- * (`apisguru-apis-azure.com-network-networkwatcher-2018-10-01-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Network Watcher API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { ckey, mkey, wkey } from "./keys";
 
 /** Primitive JSON values. */
 export type JsonPrimitive = string | number | boolean | null;
@@ -25,165 +24,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the Network Watcher OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
-    operationId: "NetworkWatchers_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers",
-    operationId: "NetworkWatchers_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-    operationId: "NetworkWatchers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-    operationId: "NetworkWatchers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-    operationId: "NetworkWatchers_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-    operationId: "NetworkWatchers_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/availableProvidersList",
-    operationId: "NetworkWatchers_ListAvailableProviders",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/azureReachabilityReport",
-    operationId: "NetworkWatchers_GetAzureReachabilityReport",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/configureFlowLog",
-    operationId: "NetworkWatchers_SetFlowLogConfiguration",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors",
-    operationId: "ConnectionMonitors_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-    operationId: "ConnectionMonitors_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-    operationId: "ConnectionMonitors_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-    operationId: "ConnectionMonitors_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/query",
-    operationId: "ConnectionMonitors_Query",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/start",
-    operationId: "ConnectionMonitors_Start",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/stop",
-    operationId: "ConnectionMonitors_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectivityCheck",
-    operationId: "NetworkWatchers_CheckConnectivity",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/ipFlowVerify",
-    operationId: "NetworkWatchers_VerifyIPFlow",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/networkConfigurationDiagnostic",
-    operationId: "NetworkWatchers_GetNetworkConfigurationDiagnostic",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/nextHop",
-    operationId: "NetworkWatchers_GetNextHop",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures",
-    operationId: "PacketCaptures_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-    operationId: "PacketCaptures_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-    operationId: "PacketCaptures_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-    operationId: "PacketCaptures_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}/queryStatus",
-    operationId: "PacketCaptures_GetStatus",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}/stop",
-    operationId: "PacketCaptures_Stop",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/queryFlowLogStatus",
-    operationId: "NetworkWatchers_GetFlowLogStatus",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/queryTroubleshootResult",
-    operationId: "NetworkWatchers_GetTroubleshootingResult",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/securityGroupView",
-    operationId: "NetworkWatchers_GetVMSecurityRules",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/topology",
-    operationId: "NetworkWatchers_GetTopology",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/troubleshoot",
-    operationId: "NetworkWatchers_GetTroubleshooting",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -250,12 +90,60 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2018-10-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const BASE = "https://management.azure.com";
+const VERSION = "2018-10-01";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-/** Path parameters that identify a resource hierarchy. */
-type PathParams = Readonly<Record<string, string>>;
+// Path templates are composed from these shared prefixes so each segment is
+// declared exactly once.
+const SUB = "/subscriptions/{subscriptionId}";
+const NS = "providers/Microsoft.Network/networkWatchers";
+const NWSUB = `${SUB}/${NS}`;
+const NW = `${SUB}/resourceGroups/{resourceGroupName}/${NS}`;
+const WATCHER = `${NW}/{networkWatcherName}`;
+const MONITOR = `${WATCHER}/connectionMonitors/{connectionMonitorName}`;
+const CAPTURE = `${WATCHER}/packetCaptures/{packetCaptureName}`;
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", NWSUB, "NetworkWatchers_ListAll"],
+  ["GET", NW, "NetworkWatchers_List"],
+  ["DELETE", WATCHER, "NetworkWatchers_Delete"],
+  ["GET", WATCHER, "NetworkWatchers_Get"],
+  ["PATCH", WATCHER, "NetworkWatchers_UpdateTags"],
+  ["PUT", WATCHER, "NetworkWatchers_CreateOrUpdate"],
+  ["POST", `${WATCHER}/availableProvidersList`, "NetworkWatchers_ListAvailableProviders"],
+  ["POST", `${WATCHER}/azureReachabilityReport`, "NetworkWatchers_GetAzureReachabilityReport"],
+  ["POST", `${WATCHER}/configureFlowLog`, "NetworkWatchers_SetFlowLogConfiguration"],
+  ["GET", `${WATCHER}/connectionMonitors`, "ConnectionMonitors_List"],
+  ["DELETE", MONITOR, "ConnectionMonitors_Delete"],
+  ["GET", MONITOR, "ConnectionMonitors_Get"],
+  ["PUT", MONITOR, "ConnectionMonitors_CreateOrUpdate"],
+  ["POST", `${MONITOR}/query`, "ConnectionMonitors_Query"],
+  ["POST", `${MONITOR}/start`, "ConnectionMonitors_Start"],
+  ["POST", `${MONITOR}/stop`, "ConnectionMonitors_Stop"],
+  ["POST", `${WATCHER}/connectivityCheck`, "NetworkWatchers_CheckConnectivity"],
+  ["POST", `${WATCHER}/ipFlowVerify`, "NetworkWatchers_VerifyIPFlow"],
+  ["POST", `${WATCHER}/networkConfigurationDiagnostic`, "NetworkWatchers_GetNetworkConfigurationDiagnostic"],
+  ["POST", `${WATCHER}/nextHop`, "NetworkWatchers_GetNextHop"],
+  ["GET", `${WATCHER}/packetCaptures`, "PacketCaptures_List"],
+  ["DELETE", CAPTURE, "PacketCaptures_Delete"],
+  ["GET", CAPTURE, "PacketCaptures_Get"],
+  ["PUT", CAPTURE, "PacketCaptures_Create"],
+  ["POST", `${CAPTURE}/queryStatus`, "PacketCaptures_GetStatus"],
+  ["POST", `${CAPTURE}/stop`, "PacketCaptures_Stop"],
+  ["POST", `${WATCHER}/queryFlowLogStatus`, "NetworkWatchers_GetFlowLogStatus"],
+  ["POST", `${WATCHER}/queryTroubleshootResult`, "NetworkWatchers_GetTroubleshootingResult"],
+  ["POST", `${WATCHER}/securityGroupView`, "NetworkWatchers_GetVMSecurityRules"],
+  ["POST", `${WATCHER}/topology`, "NetworkWatchers_GetTopology"],
+  ["POST", `${WATCHER}/troubleshoot`, "NetworkWatchers_GetTroubleshooting"],
+];
+
+/** 100% of the operations defined in the Network Watcher OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -264,14 +152,7 @@ interface RawResult {
   readonly data: unknown;
 }
 
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: JsonObject;
-  readonly signal?: AbortSignal;
-}
-
-function sanitizeHeaderValue(value: string): string {
+function guard(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -284,25 +165,18 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: PathParams): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
+/** Fill `{placeholder}` slots from positional values, rejecting unsafe segments. */
+function fill(template: string, values: readonly string[]): string {
+  let index = 0;
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = values[index++];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    if (value === "." || value === "..") {
+      throw new Error("Path traversal segment rejected");
+    }
+    return encodeURIComponent(value);
   });
 }
 
@@ -338,8 +212,8 @@ export class NetworkWatcherClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -351,8 +225,7 @@ export class NetworkWatcherClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -368,191 +241,164 @@ export class NetworkWatcherClient {
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers` - gets all network watchers by subscription. */
-  async networkWatchersListAll(
-    subscriptionId: string,
-    options: RequestOptions = {}
-  ): Promise<NetworkWatcherListResult> {
-    return this.call<NetworkWatcherListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers",
-      { subscriptionId },
-      { signal: options.signal }
-    );
+  networkWatchersListAll(subscriptionId: string, options: RequestOptions = {}): Promise<NetworkWatcherListResult> {
+    return this.call("GET", NWSUB, [subscriptionId], undefined, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers` - gets all network watchers by resource group. */
-  async networkWatchersList(
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers` - gets all network watchers by resource group. */
+  networkWatchersList(
     resourceGroupName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<NetworkWatcherListResult> {
-    return this.call<NetworkWatcherListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers",
-      { resourceGroupName, subscriptionId },
-      { signal: options.signal }
-    );
+    return this.call("GET", NW, [subscriptionId, resourceGroupName], undefined, options);
   }
 
   /** `DELETE .../networkWatchers/{networkWatcherName}` - deletes the specified network watcher resource. */
-  async networkWatchersDelete(
+  networkWatchersDelete(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { signal: options.signal }
-    );
+    return this.call("DELETE", WATCHER, wkey(resourceGroupName, networkWatcherName, subscriptionId), undefined, options);
   }
 
   /** `GET .../networkWatchers/{networkWatcherName}` - gets the specified network watcher by resource group. */
-  async networkWatchersGet(
+  networkWatchersGet(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    return this.call<NetworkWatcher>(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { signal: options.signal }
-    );
+    return this.call("GET", WATCHER, wkey(resourceGroupName, networkWatcherName, subscriptionId), undefined, options);
   }
 
   /** `PATCH .../networkWatchers/{networkWatcherName}` - updates network watcher tags. */
-  async networkWatchersUpdateTags(
+  networkWatchersUpdateTags(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    return this.call<NetworkWatcher>(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
-    );
+    return this.call("PATCH", WATCHER, wkey(resourceGroupName, networkWatcherName, subscriptionId), body, options);
   }
 
   /** `PUT .../networkWatchers/{networkWatcherName}` - creates or updates a network watcher. */
-  async networkWatchersCreateOrUpdate(
+  networkWatchersCreateOrUpdate(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<NetworkWatcher> {
-    return this.call<NetworkWatcher>(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
-    );
+    return this.call("PUT", WATCHER, wkey(resourceGroupName, networkWatcherName, subscriptionId), body, options);
   }
 
   /** `POST .../availableProvidersList` - lists all available internet service providers for a region. */
-  async networkWatchersListAvailableProviders(
+  networkWatchersListAvailableProviders(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/availableProvidersList",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/availableProvidersList`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../azureReachabilityReport` - gets the relative latency score for internet service providers. */
-  async networkWatchersGetAzureReachabilityReport(
+  networkWatchersGetAzureReachabilityReport(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/azureReachabilityReport",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/azureReachabilityReport`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../configureFlowLog` - configures flow log and traffic analytics on a resource. */
-  async networkWatchersSetFlowLogConfiguration(
+  networkWatchersSetFlowLogConfiguration(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/configureFlowLog",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/configureFlowLog`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `GET .../connectionMonitors` - lists all connection monitors for the specified network watcher. */
-  async connectionMonitorsList(
+  connectionMonitorsList(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { signal: options.signal }
+      `${WATCHER}/connectionMonitors`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `DELETE .../connectionMonitors/{connectionMonitorName}` - deletes the specified connection monitor. */
-  async connectionMonitorsDelete(
+  connectionMonitorsDelete(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
+    return this.call(
       "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { signal: options.signal }
+      MONITOR,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `GET .../connectionMonitors/{connectionMonitorName}` - gets a connection monitor by name. */
-  async connectionMonitorsGet(
+  connectionMonitorsGet(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { signal: options.signal }
+      MONITOR,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `PUT .../connectionMonitors/{connectionMonitorName}` - creates or updates a connection monitor. */
-  async connectionMonitorsCreateOrUpdate(
+  connectionMonitorsCreateOrUpdate(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
@@ -560,175 +406,186 @@ export class NetworkWatcherClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { body, signal: options.signal }
+      MONITOR,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../connectionMonitors/{connectionMonitorName}/query` - queries recent connection states. */
-  async connectionMonitorsQuery(
+  connectionMonitorsQuery(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/query",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { signal: options.signal }
+      `${MONITOR}/query`,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `POST .../connectionMonitors/{connectionMonitorName}/start` - starts the specified connection monitor. */
-  async connectionMonitorsStart(
+  connectionMonitorsStart(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/start",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { signal: options.signal }
+      `${MONITOR}/start`,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `POST .../connectionMonitors/{connectionMonitorName}/stop` - stops the specified connection monitor. */
-  async connectionMonitorsStop(
+  connectionMonitorsStop(
     resourceGroupName: string,
     networkWatcherName: string,
     connectionMonitorName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectionMonitors/{connectionMonitorName}/stop",
-      { resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId },
-      { signal: options.signal }
+      `${MONITOR}/stop`,
+      mkey(resourceGroupName, networkWatcherName, connectionMonitorName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `POST .../connectivityCheck` - verifies a direct TCP connection to an endpoint. */
-  async networkWatchersCheckConnectivity(
+  networkWatchersCheckConnectivity(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/connectivityCheck",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/connectivityCheck`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../ipFlowVerify` - verifies IP flow from a VM against the configured NSG rules. */
-  async networkWatchersVerifyIpFlow(
+  networkWatchersVerifyIpFlow(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/ipFlowVerify",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/ipFlowVerify`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../networkConfigurationDiagnostic` - gets the network configuration diagnostic. */
-  async networkWatchersGetNetworkConfigurationDiagnostic(
+  networkWatchersGetNetworkConfigurationDiagnostic(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/networkConfigurationDiagnostic",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/networkConfigurationDiagnostic`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../nextHop` - gets the next hop from the specified VM. */
-  async networkWatchersGetNextHop(
+  networkWatchersGetNextHop(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/nextHop",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/nextHop`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `GET .../packetCaptures` - lists all packet capture sessions within a resource group. */
-  async packetCapturesList(
+  packetCapturesList(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { signal: options.signal }
+      `${WATCHER}/packetCaptures`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `DELETE .../packetCaptures/{packetCaptureName}` - deletes the specified packet capture session. */
-  async packetCapturesDelete(
+  packetCapturesDelete(
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
+    return this.call(
       "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-      { resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId },
-      { signal: options.signal }
+      CAPTURE,
+      ckey(resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `GET .../packetCaptures/{packetCaptureName}` - gets a packet capture session by name. */
-  async packetCapturesGet(
+  packetCapturesGet(
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-      { resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId },
-      { signal: options.signal }
+      CAPTURE,
+      ckey(resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `PUT .../packetCaptures/{packetCaptureName}` - creates and starts a packet capture on a VM. */
-  async packetCapturesCreate(
+  packetCapturesCreate(
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
@@ -736,200 +593,196 @@ export class NetworkWatcherClient {
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}",
-      { resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId },
-      { body, signal: options.signal }
+      CAPTURE,
+      ckey(resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../packetCaptures/{packetCaptureName}/queryStatus` - queries the status of a packet capture session. */
-  async packetCapturesGetStatus(
+  packetCapturesGetStatus(
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}/queryStatus",
-      { resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId },
-      { signal: options.signal }
+      `${CAPTURE}/queryStatus`,
+      ckey(resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `POST .../packetCaptures/{packetCaptureName}/stop` - stops a packet capture session. */
-  async packetCapturesStop(
+  packetCapturesStop(
     resourceGroupName: string,
     networkWatcherName: string,
     packetCaptureName: string,
     subscriptionId: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.call<undefined>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/packetCaptures/{packetCaptureName}/stop",
-      { resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId },
-      { signal: options.signal }
+      `${CAPTURE}/stop`,
+      ckey(resourceGroupName, networkWatcherName, packetCaptureName, subscriptionId),
+      undefined,
+      options
     );
   }
 
   /** `POST .../queryFlowLogStatus` - queries status of flow log on a resource. */
-  async networkWatchersGetFlowLogStatus(
+  networkWatchersGetFlowLogStatus(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/queryFlowLogStatus",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/queryFlowLogStatus`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../queryTroubleshootResult` - gets the last completed troubleshooting result. */
-  async networkWatchersGetTroubleshootingResult(
+  networkWatchersGetTroubleshootingResult(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/queryTroubleshootResult",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/queryTroubleshootResult`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../securityGroupView` - gets configured and effective security group rules on a VM. */
-  async networkWatchersGetVmSecurityRules(
+  networkWatchersGetVmSecurityRules(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/securityGroupView",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/securityGroupView`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../topology` - gets the current network topology by resource group. */
-  async networkWatchersGetTopology(
+  networkWatchersGetTopology(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/topology",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/topology`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
   /** `POST .../troubleshoot` - initiates troubleshooting on a specified resource. */
-  async networkWatchersGetTroubleshooting(
+  networkWatchersGetTroubleshooting(
     resourceGroupName: string,
     networkWatcherName: string,
     subscriptionId: string,
     body: JsonObject,
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.call<JsonObject>(
+    return this.call(
       "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}/troubleshoot",
-      { resourceGroupName, networkWatcherName, subscriptionId },
-      { body, signal: options.signal }
+      `${WATCHER}/troubleshoot`,
+      wkey(resourceGroupName, networkWatcherName, subscriptionId),
+      body,
+      options
     );
   }
 
+  /** Fill the route template and dispatch one HTTP operation. */
   private async call<T>(
     method: HttpMethod,
     template: string,
-    pathParams: PathParams,
-    options: SendOptions = {}
+    values: readonly string[],
+    body: JsonObject | undefined,
+    options: RequestOptions
   ): Promise<T> {
-    const path = fillPath(template, pathParams);
-    const result = await this.sendRaw(method, path, options);
+    const result = await this.send(method, fill(template, values), body, options.signal);
     return result.data as T;
   }
 
-  private async sendRaw(method: HttpMethod, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
+  private async send(
+    method: HttpMethod,
+    path: string,
+    body: JsonObject | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<RawResult> {
+    const url = this.buildUrl(path, { "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, guard(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${guard(this.token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const data = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return { status: response.status, headers: response.headers, data };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
