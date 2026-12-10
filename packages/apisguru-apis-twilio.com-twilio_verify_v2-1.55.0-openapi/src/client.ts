@@ -3,6 +3,10 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers`, `URLSearchParams` and
  * `AbortController`. Authentication is HTTP Basic (`accountSid:authToken`).
+ *
+ * The runtime is a single compact route table plus one generic dispatcher; the
+ * 53 typed method signatures are declared on a merged interface and therefore
+ * cost nothing in the emitted bundle.
  */
 
 /** JSON object returned by most Twilio Verify resources. */
@@ -14,135 +18,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v2/Attempts", operationId: "ListVerificationAttempt" },
-  { method: "GET", path: "/v2/Attempts/Summary", operationId: "FetchVerificationAttemptsSummary" },
-  { method: "GET", path: "/v2/Attempts/{Sid}", operationId: "FetchVerificationAttempt" },
-  { method: "GET", path: "/v2/Forms/{FormType}", operationId: "FetchForm" },
-  { method: "POST", path: "/v2/SafeList/Numbers", operationId: "CreateSafelist" },
-  { method: "DELETE", path: "/v2/SafeList/Numbers/{PhoneNumber}", operationId: "DeleteSafelist" },
-  { method: "GET", path: "/v2/SafeList/Numbers/{PhoneNumber}", operationId: "FetchSafelist" },
-  { method: "GET", path: "/v2/Services", operationId: "ListService" },
-  { method: "POST", path: "/v2/Services", operationId: "CreateService" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/AccessTokens", operationId: "CreateAccessToken" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/AccessTokens/{Sid}", operationId: "FetchAccessToken" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Entities", operationId: "ListEntity" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Entities", operationId: "CreateEntity" },
-  { method: "DELETE", path: "/v2/Services/{ServiceSid}/Entities/{Identity}", operationId: "DeleteEntity" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Entities/{Identity}", operationId: "FetchEntity" },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges",
-    operationId: "ListChallenge",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges",
-    operationId: "CreateChallenge",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{ChallengeSid}/Notifications",
-    operationId: "CreateNotification",
-  },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}",
-    operationId: "FetchChallenge",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}",
-    operationId: "UpdateChallenge",
-  },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors", operationId: "ListFactor" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors", operationId: "CreateNewFactor" },
-  {
-    method: "DELETE",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}",
-    operationId: "DeleteFactor",
-  },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}",
-    operationId: "FetchFactor",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}",
-    operationId: "UpdateFactor",
-  },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/MessagingConfigurations",
-    operationId: "ListMessagingConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/MessagingConfigurations",
-    operationId: "CreateMessagingConfiguration",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}",
-    operationId: "DeleteMessagingConfiguration",
-  },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}",
-    operationId: "FetchMessagingConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}",
-    operationId: "UpdateMessagingConfiguration",
-  },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/RateLimits", operationId: "ListRateLimit" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/RateLimits", operationId: "CreateRateLimit" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets", operationId: "ListBucket" },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets",
-    operationId: "CreateBucket",
-  },
-  {
-    method: "DELETE",
-    path: "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}",
-    operationId: "DeleteBucket",
-  },
-  {
-    method: "GET",
-    path: "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}",
-    operationId: "FetchBucket",
-  },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}",
-    operationId: "UpdateBucket",
-  },
-  { method: "DELETE", path: "/v2/Services/{ServiceSid}/RateLimits/{Sid}", operationId: "DeleteRateLimit" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/RateLimits/{Sid}", operationId: "FetchRateLimit" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/RateLimits/{Sid}", operationId: "UpdateRateLimit" },
-  {
-    method: "POST",
-    path: "/v2/Services/{ServiceSid}/VerificationCheck",
-    operationId: "CreateVerificationCheck",
-  },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Verifications", operationId: "CreateVerification" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Verifications/{Sid}", operationId: "FetchVerification" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Verifications/{Sid}", operationId: "UpdateVerification" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Webhooks", operationId: "ListWebhook" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Webhooks", operationId: "CreateWebhook" },
-  { method: "DELETE", path: "/v2/Services/{ServiceSid}/Webhooks/{Sid}", operationId: "DeleteWebhook" },
-  { method: "GET", path: "/v2/Services/{ServiceSid}/Webhooks/{Sid}", operationId: "FetchWebhook" },
-  { method: "POST", path: "/v2/Services/{ServiceSid}/Webhooks/{Sid}", operationId: "UpdateWebhook" },
-  { method: "DELETE", path: "/v2/Services/{Sid}", operationId: "DeleteService" },
-  { method: "GET", path: "/v2/Services/{Sid}", operationId: "FetchService" },
-  { method: "POST", path: "/v2/Services/{Sid}", operationId: "UpdateService" },
-  { method: "GET", path: "/v2/Templates", operationId: "ListVerificationTemplate" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -204,13 +79,7 @@ function sanitizeHeaderValue(value: string): string {
 
 function encodePathSegment(value: string | number): string {
   const raw = String(value);
-  if (
-    raw.length === 0 ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    raw.includes("..") ||
-    /[\r\n]/.test(raw)
-  ) {
+  if (!raw || /[/\\]|\.\.|[\r\n]/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -231,35 +100,23 @@ function buildUrl(baseUrl: string, path: string): URL {
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const url = new URL(`${base.origin}${prefix}${path}`);
+  const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${path}`);
   if (url.origin !== base.origin) {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
   return url;
 }
 
-function fieldToString(value: unknown): string {
-  if (typeof value === "object" && value !== null) {
-    return JSON.stringify(value);
-  }
-  return String(value);
-}
-
 function appendFields(target: URLSearchParams, source: object | undefined): void {
-  if (!source) {
-    return;
-  }
-  for (const [key, value] of Object.entries(source)) {
+  for (const [key, value] of Object.entries(source ?? {})) {
     if (value === undefined || value === null) {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        target.append(key, fieldToString(item));
-      }
-    } else {
-      target.append(key, fieldToString(value));
+    for (const item of Array.isArray(value) ? value : [value]) {
+      target.append(
+        key,
+        typeof item === "object" && item !== null ? JSON.stringify(item) : String(item)
+      );
     }
   }
 }
@@ -282,6 +139,94 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function operationIdOf(name: string): string {
+  return name.replace(/(^|_)([a-z])/g, (_match: string, _sep: string, letter: string) =>
+    letter.toUpperCase()
+  );
+}
+
+/** `[method name, HTTP verb, OpenAPI path]` for 100% of the specification. */
+const ROUTES = [
+  ["listVerificationAttempt", "GET", "/v2/Attempts"],
+  ["fetchVerificationAttemptsSummary", "GET", "/v2/Attempts/Summary"],
+  ["fetchVerificationAttempt", "GET", "/v2/Attempts/{Sid}"],
+  ["fetchForm", "GET", "/v2/Forms/{FormType}"],
+  ["createSafelist", "POST", "/v2/SafeList/Numbers"],
+  ["deleteSafelist", "DELETE", "/v2/SafeList/Numbers/{PhoneNumber}"],
+  ["fetchSafelist", "GET", "/v2/SafeList/Numbers/{PhoneNumber}"],
+  ["listService", "GET", "/v2/Services"],
+  ["createService", "POST", "/v2/Services"],
+  ["createAccessToken", "POST", "/v2/Services/{ServiceSid}/AccessTokens"],
+  ["fetchAccessToken", "GET", "/v2/Services/{ServiceSid}/AccessTokens/{Sid}"],
+  ["listEntity", "GET", "/v2/Services/{ServiceSid}/Entities"],
+  ["createEntity", "POST", "/v2/Services/{ServiceSid}/Entities"],
+  ["deleteEntity", "DELETE", "/v2/Services/{ServiceSid}/Entities/{Identity}"],
+  ["fetchEntity", "GET", "/v2/Services/{ServiceSid}/Entities/{Identity}"],
+  ["listChallenge", "GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges"],
+  ["createChallenge", "POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges"],
+  [
+    "createNotification",
+    "POST",
+    "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{ChallengeSid}/Notifications",
+  ],
+  ["fetchChallenge", "GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}"],
+  ["updateChallenge", "POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}"],
+  ["listFactor", "GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors"],
+  ["createNewFactor", "POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors"],
+  ["deleteFactor", "DELETE", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}"],
+  ["fetchFactor", "GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}"],
+  ["updateFactor", "POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}"],
+  ["listMessagingConfiguration", "GET", "/v2/Services/{ServiceSid}/MessagingConfigurations"],
+  ["createMessagingConfiguration", "POST", "/v2/Services/{ServiceSid}/MessagingConfigurations"],
+  [
+    "deleteMessagingConfiguration",
+    "DELETE",
+    "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}",
+  ],
+  ["fetchMessagingConfiguration", "GET", "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}"],
+  [
+    "updateMessagingConfiguration",
+    "POST",
+    "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}",
+  ],
+  ["listRateLimit", "GET", "/v2/Services/{ServiceSid}/RateLimits"],
+  ["createRateLimit", "POST", "/v2/Services/{ServiceSid}/RateLimits"],
+  ["listBucket", "GET", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets"],
+  ["createBucket", "POST", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets"],
+  ["deleteBucket", "DELETE", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}"],
+  ["fetchBucket", "GET", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}"],
+  ["updateBucket", "POST", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}"],
+  ["deleteRateLimit", "DELETE", "/v2/Services/{ServiceSid}/RateLimits/{Sid}"],
+  ["fetchRateLimit", "GET", "/v2/Services/{ServiceSid}/RateLimits/{Sid}"],
+  ["updateRateLimit", "POST", "/v2/Services/{ServiceSid}/RateLimits/{Sid}"],
+  ["createVerificationCheck", "POST", "/v2/Services/{ServiceSid}/VerificationCheck"],
+  ["createVerification", "POST", "/v2/Services/{ServiceSid}/Verifications"],
+  ["fetchVerification", "GET", "/v2/Services/{ServiceSid}/Verifications/{Sid}"],
+  ["updateVerification", "POST", "/v2/Services/{ServiceSid}/Verifications/{Sid}"],
+  ["listWebhook", "GET", "/v2/Services/{ServiceSid}/Webhooks"],
+  ["createWebhook", "POST", "/v2/Services/{ServiceSid}/Webhooks"],
+  ["deleteWebhook", "DELETE", "/v2/Services/{ServiceSid}/Webhooks/{Sid}"],
+  ["fetchWebhook", "GET", "/v2/Services/{ServiceSid}/Webhooks/{Sid}"],
+  ["updateWebhook", "POST", "/v2/Services/{ServiceSid}/Webhooks/{Sid}"],
+  ["deleteService", "DELETE", "/v2/Services/{Sid}"],
+  ["fetchService", "GET", "/v2/Services/{Sid}"],
+  ["updateService", "POST", "/v2/Services/{Sid}"],
+  ["listVerificationTemplate", "GET", "/v2/Templates"],
+] as const;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([name, method, path]) => ({
+  method,
+  path,
+  operationId: operationIdOf(name),
+}));
+
+interface SendOptions extends RequestOptions {
+  path?: Record<string, string | number>;
+  query?: object;
+  form?: object;
 }
 
 /**
@@ -310,6 +255,12 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const dispatch: Record<string, unknown> = {};
+    for (const [name, method, path] of ROUTES) {
+      dispatch[name] = (params?: unknown, callOptions?: RequestOptions) =>
+        this.invoke(method, path, params, callOptions);
+    }
+    Object.assign(this, dispatch);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -319,25 +270,35 @@ export class OrchidClient {
     return url;
   }
 
-  private async send<T>(
+  private invoke(
     method: string,
-    pathTemplate: string,
-    options: RequestOptions & {
-      path?: Record<string, string | number>;
-      query?: object;
-      form?: object;
-    } = {}
-  ): Promise<T> {
-    const resolved = fillPath(pathTemplate, options.path);
-    const url = this.buildUrl(resolved, options.query);
-    const formBody = options.form ? new URLSearchParams() : undefined;
-    if (formBody) {
-      appendFields(formBody, options.form);
+    path: string,
+    params: unknown,
+    options: RequestOptions | undefined
+  ): Promise<JsonObject> {
+    const pathParams: Record<string, string | number> = {};
+    const rest: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries((params ?? {}) as Record<string, unknown>)) {
+      if (path.includes(`{${key}}`)) {
+        pathParams[key] = value as string | number;
+      } else {
+        rest[key] = value;
+      }
     }
-    const body = formBody ? formBody.toString() : undefined;
-    let lastError: unknown = null;
+    const payload = method === "POST" ? { form: rest } : { query: rest };
+    return this.send(method, path, { path: pathParams, ...payload, ...options });
+  }
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+  private async send(method: string, template: string, options: SendOptions = {}): Promise<JsonObject> {
+    const resolved = fillPath(template, options.path);
+    const url = this.buildUrl(resolved, options.query);
+    let body: string | undefined;
+    if (options.form) {
+      const form = new URLSearchParams();
+      appendFields(form, options.form);
+      body = form.toString();
+    }
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -349,25 +310,16 @@ export class OrchidClient {
         }
         headers.set("Accept", "application/json");
         if (this.accountSid && this.authToken) {
-          headers.set(
-            "Authorization",
-            `Basic ${btoa(`${sanitizeHeaderValue(this.accountSid)}:${sanitizeHeaderValue(this.authToken)}`)}`
-          );
+          const credentials = `${sanitizeHeaderValue(this.accountSid)}:${sanitizeHeaderValue(this.authToken)}`;
+          headers.set("Authorization", `Basic ${btoa(credentials)}`);
         }
         if (body !== undefined) {
           headers.set("Content-Type", "application/x-www-form-urlencoded");
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return parsed as JsonObject;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
@@ -375,595 +327,118 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${resolved}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${resolved}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    if (retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  // Attempts
-
-  /** `GET /v2/Attempts` — list verification attempts for the account. */
-  async listVerificationAttempt(
-    params: ListVerificationAttemptParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>("GET", "/v2/Attempts", { query: params, ...options });
-  }
-
-  /** `GET /v2/Attempts/Summary` — aggregate conversion summary of attempts. */
-  async fetchVerificationAttemptsSummary(
-    params: FetchVerificationAttemptsSummaryParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>("GET", "/v2/Attempts/Summary", { query: params, ...options });
-  }
-
-  /** `GET /v2/Attempts/{Sid}` — fetch a single verification attempt. */
-  async fetchVerificationAttempt(
+/**
+ * Typed surface of every OpenAPI operation, installed by the constructor.
+ * Declaration merging keeps the signatures type-checked while adding zero
+ * bytes to the emitted bundle.
+ */
+export interface OrchidClient {
+  listVerificationAttempt(
+    params?: ListVerificationAttemptParams,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  fetchVerificationAttemptsSummary(
+    params?: FetchVerificationAttemptsSummaryParams,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  fetchVerificationAttempt(
     params: FetchVerificationAttemptParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Attempts/{Sid}", { path: { Sid }, query: rest, ...options });
-  }
-
-  // Forms
-
-  /** `GET /v2/Forms/{FormType}` — fetch the JSON schema of a form type. */
-  async fetchForm(params: FetchFormParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { FormType, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Forms/{FormType}", {
-      path: { FormType },
-      query: rest,
-      ...options,
-    });
-  }
-
-  // SafeList
-
-  /** `POST /v2/SafeList/Numbers` — add a phone number to the SafeList. */
-  async createSafelist(params: CreateSafelistParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { PhoneNumber, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/SafeList/Numbers", {
-      form: { PhoneNumber, ...rest },
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/SafeList/Numbers/{PhoneNumber}` — remove a number from the SafeList. */
-  async deleteSafelist(params: DeleteSafelistParams, options: RequestOptions = {}): Promise<void> {
-    const { PhoneNumber } = params;
-    return this.send<void>("DELETE", "/v2/SafeList/Numbers/{PhoneNumber}", {
-      path: { PhoneNumber },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/SafeList/Numbers/{PhoneNumber}` — check whether a number is safe-listed. */
-  async fetchSafelist(params: FetchSafelistParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { PhoneNumber, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/SafeList/Numbers/{PhoneNumber}", {
-      path: { PhoneNumber },
-      query: rest,
-      ...options,
-    });
-  }
-
-  // Services
-
-  /** `GET /v2/Services` — list verification services. */
-  async listService(params: ListServiceParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>("GET", "/v2/Services", { query: params, ...options });
-  }
-
-  /** `POST /v2/Services` — create a verification service. */
-  async createService(params: CreateServiceParams, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.send<JsonObject>("POST", "/v2/Services", { form: params, ...options });
-  }
-
-  /** `DELETE /v2/Services/{Sid}` — delete a verification service. */
-  async deleteService(params: DeleteServiceParams, options: RequestOptions = {}): Promise<void> {
-    const { Sid } = params;
-    return this.send<void>("DELETE", "/v2/Services/{Sid}", { path: { Sid }, ...options });
-  }
-
-  /** `GET /v2/Services/{Sid}` — fetch a verification service. */
-  async fetchService(params: FetchServiceParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{Sid}", { path: { Sid }, query: rest, ...options });
-  }
-
-  /** `POST /v2/Services/{Sid}` — update a verification service. */
-  async updateService(params: UpdateServiceParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{Sid}", { path: { Sid }, form: rest, ...options });
-  }
-
-  // Access tokens
-
-  /** `POST /v2/Services/{ServiceSid}/AccessTokens` — create an enrollment access token. */
-  async createAccessToken(
-    params: CreateAccessTokenParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/AccessTokens", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/AccessTokens/{Sid}` — fetch an access token. */
-  async fetchAccessToken(
-    params: FetchAccessTokenParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/AccessTokens/{Sid}", {
-      path: { ServiceSid, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  // Entities
-
-  /** `GET /v2/Services/{ServiceSid}/Entities` — list entities of a service. */
-  async listEntity(params: ListEntityParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities", {
-      path: { ServiceSid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities` — create an entity. */
-  async createEntity(params: CreateEntityParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Entities", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/Entities/{Identity}` — delete an entity. */
-  async deleteEntity(params: DeleteEntityParams, options: RequestOptions = {}): Promise<void> {
-    const { ServiceSid, Identity } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/Entities/{Identity}", {
-      path: { ServiceSid, Identity },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/Entities/{Identity}` — fetch an entity. */
-  async fetchEntity(params: FetchEntityParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities/{Identity}", {
-      path: { ServiceSid, Identity },
-      query: rest,
-      ...options,
-    });
-  }
-
-  // Challenges
-
-  /** `GET /v2/Services/{ServiceSid}/Entities/{Identity}/Challenges` — list challenges. */
-  async listChallenge(params: ListChallengeParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges", {
-      path: { ServiceSid, Identity },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities/{Identity}/Challenges` — create a challenge. */
-  async createChallenge(params: CreateChallengeParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges", {
-      path: { ServiceSid, Identity },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}` — fetch a challenge. */
-  async fetchChallenge(params: FetchChallengeParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}", {
-      path: { ServiceSid, Identity, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}` — verify a challenge. */
-  async updateChallenge(params: UpdateChallengeParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{Sid}", {
-      path: { ServiceSid, Identity, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{ChallengeSid}/Notifications` — notify a challenge. */
-  async createNotification(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  fetchForm(params: FetchFormParams, options?: RequestOptions): Promise<JsonObject>;
+  createSafelist(params: CreateSafelistParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteSafelist(params: DeleteSafelistParams, options?: RequestOptions): Promise<void>;
+  fetchSafelist(params: FetchSafelistParams, options?: RequestOptions): Promise<JsonObject>;
+  listService(params?: ListServiceParams, options?: RequestOptions): Promise<JsonObject>;
+  createService(params: CreateServiceParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteService(params: DeleteServiceParams, options?: RequestOptions): Promise<void>;
+  fetchService(params: FetchServiceParams, options?: RequestOptions): Promise<JsonObject>;
+  updateService(params: UpdateServiceParams, options?: RequestOptions): Promise<JsonObject>;
+  createAccessToken(params: CreateAccessTokenParams, options?: RequestOptions): Promise<JsonObject>;
+  fetchAccessToken(params: FetchAccessTokenParams, options?: RequestOptions): Promise<JsonObject>;
+  listEntity(params: ListEntityParams, options?: RequestOptions): Promise<JsonObject>;
+  createEntity(params: CreateEntityParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteEntity(params: DeleteEntityParams, options?: RequestOptions): Promise<void>;
+  fetchEntity(params: FetchEntityParams, options?: RequestOptions): Promise<JsonObject>;
+  listChallenge(params: ListChallengeParams, options?: RequestOptions): Promise<JsonObject>;
+  createChallenge(params: CreateChallengeParams, options?: RequestOptions): Promise<JsonObject>;
+  fetchChallenge(params: FetchChallengeParams, options?: RequestOptions): Promise<JsonObject>;
+  updateChallenge(params: UpdateChallengeParams, options?: RequestOptions): Promise<JsonObject>;
+  createNotification(
     params: CreateNotificationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Identity, ChallengeSid, ...rest } = params;
-    return this.send<JsonObject>(
-      "POST",
-      "/v2/Services/{ServiceSid}/Entities/{Identity}/Challenges/{ChallengeSid}/Notifications",
-      {
-        path: { ServiceSid, Identity, ChallengeSid },
-        form: rest,
-        ...options,
-      }
-    );
-  }
-
-  // Factors
-
-  /** `GET /v2/Services/{ServiceSid}/Entities/{Identity}/Factors` — list factors. */
-  async listFactor(params: ListFactorParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors", {
-      path: { ServiceSid, Identity },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities/{Identity}/Factors` — create a factor. */
-  async createNewFactor(params: CreateNewFactorParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors", {
-      path: { ServiceSid, Identity },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}` — delete a factor. */
-  async deleteFactor(params: DeleteFactorParams, options: RequestOptions = {}): Promise<void> {
-    const { ServiceSid, Identity, Sid } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}", {
-      path: { ServiceSid, Identity, Sid },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}` — fetch a factor. */
-  async fetchFactor(params: FetchFactorParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}", {
-      path: { ServiceSid, Identity, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}` — update a factor. */
-  async updateFactor(params: UpdateFactorParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Identity, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Entities/{Identity}/Factors/{Sid}", {
-      path: { ServiceSid, Identity, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Messaging configurations
-
-  /** `GET /v2/Services/{ServiceSid}/MessagingConfigurations` — list messaging configurations. */
-  async listMessagingConfiguration(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  listFactor(params: ListFactorParams, options?: RequestOptions): Promise<JsonObject>;
+  createNewFactor(params: CreateNewFactorParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteFactor(params: DeleteFactorParams, options?: RequestOptions): Promise<void>;
+  fetchFactor(params: FetchFactorParams, options?: RequestOptions): Promise<JsonObject>;
+  updateFactor(params: UpdateFactorParams, options?: RequestOptions): Promise<JsonObject>;
+  listMessagingConfiguration(
     params: ListMessagingConfigurationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/MessagingConfigurations", {
-      path: { ServiceSid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/MessagingConfigurations` — create a messaging configuration. */
-  async createMessagingConfiguration(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  createMessagingConfiguration(
     params: CreateMessagingConfigurationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/MessagingConfigurations", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/MessagingConfigurations/{Country}` — delete a configuration. */
-  async deleteMessagingConfiguration(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  deleteMessagingConfiguration(
     params: DeleteMessagingConfigurationParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const { ServiceSid, Country } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}", {
-      path: { ServiceSid, Country },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/MessagingConfigurations/{Country}` — fetch a configuration. */
-  async fetchMessagingConfiguration(
+    options?: RequestOptions
+  ): Promise<void>;
+  fetchMessagingConfiguration(
     params: FetchMessagingConfigurationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Country, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}", {
-      path: { ServiceSid, Country },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/MessagingConfigurations/{Country}` — update a configuration. */
-  async updateMessagingConfiguration(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateMessagingConfiguration(
     params: UpdateMessagingConfigurationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Country, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/MessagingConfigurations/{Country}", {
-      path: { ServiceSid, Country },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Rate limits
-
-  /** `GET /v2/Services/{ServiceSid}/RateLimits` — list rate limits. */
-  async listRateLimit(params: ListRateLimitParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/RateLimits", {
-      path: { ServiceSid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/RateLimits` — create a rate limit. */
-  async createRateLimit(params: CreateRateLimitParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/RateLimits", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/RateLimits/{Sid}` — delete a rate limit. */
-  async deleteRateLimit(params: DeleteRateLimitParams, options: RequestOptions = {}): Promise<void> {
-    const { ServiceSid, Sid } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/RateLimits/{Sid}", {
-      path: { ServiceSid, Sid },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/RateLimits/{Sid}` — fetch a rate limit. */
-  async fetchRateLimit(params: FetchRateLimitParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/RateLimits/{Sid}", {
-      path: { ServiceSid, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/RateLimits/{Sid}` — update a rate limit. */
-  async updateRateLimit(params: UpdateRateLimitParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/RateLimits/{Sid}", {
-      path: { ServiceSid, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Buckets
-
-  /** `GET /v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets` — list buckets. */
-  async listBucket(params: ListBucketParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, RateLimitSid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets", {
-      path: { ServiceSid, RateLimitSid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets` — create a bucket. */
-  async createBucket(params: CreateBucketParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, RateLimitSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets", {
-      path: { ServiceSid, RateLimitSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}` — delete a bucket. */
-  async deleteBucket(params: DeleteBucketParams, options: RequestOptions = {}): Promise<void> {
-    const { ServiceSid, RateLimitSid, Sid } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}", {
-      path: { ServiceSid, RateLimitSid, Sid },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}` — fetch a bucket. */
-  async fetchBucket(params: FetchBucketParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, RateLimitSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}", {
-      path: { ServiceSid, RateLimitSid, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}` — update a bucket. */
-  async updateBucket(params: UpdateBucketParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, RateLimitSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/RateLimits/{RateLimitSid}/Buckets/{Sid}", {
-      path: { ServiceSid, RateLimitSid, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Verifications
-
-  /** `POST /v2/Services/{ServiceSid}/VerificationCheck` — check a verification code. */
-  async createVerificationCheck(
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  listRateLimit(params: ListRateLimitParams, options?: RequestOptions): Promise<JsonObject>;
+  createRateLimit(params: CreateRateLimitParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteRateLimit(params: DeleteRateLimitParams, options?: RequestOptions): Promise<void>;
+  fetchRateLimit(params: FetchRateLimitParams, options?: RequestOptions): Promise<JsonObject>;
+  updateRateLimit(params: UpdateRateLimitParams, options?: RequestOptions): Promise<JsonObject>;
+  listBucket(params: ListBucketParams, options?: RequestOptions): Promise<JsonObject>;
+  createBucket(params: CreateBucketParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteBucket(params: DeleteBucketParams, options?: RequestOptions): Promise<void>;
+  fetchBucket(params: FetchBucketParams, options?: RequestOptions): Promise<JsonObject>;
+  updateBucket(params: UpdateBucketParams, options?: RequestOptions): Promise<JsonObject>;
+  createVerificationCheck(
     params: CreateVerificationCheckParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/VerificationCheck", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Verifications` — start a verification. */
-  async createVerification(
-    params: CreateVerificationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Verifications", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/Verifications/{Sid}` — fetch a verification. */
-  async fetchVerification(
-    params: FetchVerificationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Verifications/{Sid}", {
-      path: { ServiceSid, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Verifications/{Sid}` — update a verification status. */
-  async updateVerification(
-    params: UpdateVerificationParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Verifications/{Sid}", {
-      path: { ServiceSid, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Webhooks
-
-  /** `GET /v2/Services/{ServiceSid}/Webhooks` — list webhooks. */
-  async listWebhook(params: ListWebhookParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Webhooks", {
-      path: { ServiceSid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Webhooks` — create a webhook. */
-  async createWebhook(params: CreateWebhookParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Webhooks", {
-      path: { ServiceSid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  /** `DELETE /v2/Services/{ServiceSid}/Webhooks/{Sid}` — delete a webhook. */
-  async deleteWebhook(params: DeleteWebhookParams, options: RequestOptions = {}): Promise<void> {
-    const { ServiceSid, Sid } = params;
-    return this.send<void>("DELETE", "/v2/Services/{ServiceSid}/Webhooks/{Sid}", {
-      path: { ServiceSid, Sid },
-      ...options,
-    });
-  }
-
-  /** `GET /v2/Services/{ServiceSid}/Webhooks/{Sid}` — fetch a webhook. */
-  async fetchWebhook(params: FetchWebhookParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("GET", "/v2/Services/{ServiceSid}/Webhooks/{Sid}", {
-      path: { ServiceSid, Sid },
-      query: rest,
-      ...options,
-    });
-  }
-
-  /** `POST /v2/Services/{ServiceSid}/Webhooks/{Sid}` — update a webhook. */
-  async updateWebhook(params: UpdateWebhookParams, options: RequestOptions = {}): Promise<JsonObject> {
-    const { ServiceSid, Sid, ...rest } = params;
-    return this.send<JsonObject>("POST", "/v2/Services/{ServiceSid}/Webhooks/{Sid}", {
-      path: { ServiceSid, Sid },
-      form: rest,
-      ...options,
-    });
-  }
-
-  // Templates
-
-  /** `GET /v2/Templates` — list verification templates. */
-  async listVerificationTemplate(
-    params: ListVerificationTemplateParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.send<JsonObject>("GET", "/v2/Templates", { query: params, ...options });
-  }
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  createVerification(params: CreateVerificationParams, options?: RequestOptions): Promise<JsonObject>;
+  fetchVerification(params: FetchVerificationParams, options?: RequestOptions): Promise<JsonObject>;
+  updateVerification(params: UpdateVerificationParams, options?: RequestOptions): Promise<JsonObject>;
+  listWebhook(params: ListWebhookParams, options?: RequestOptions): Promise<JsonObject>;
+  createWebhook(params: CreateWebhookParams, options?: RequestOptions): Promise<JsonObject>;
+  deleteWebhook(params: DeleteWebhookParams, options?: RequestOptions): Promise<void>;
+  fetchWebhook(params: FetchWebhookParams, options?: RequestOptions): Promise<JsonObject>;
+  updateWebhook(params: UpdateWebhookParams, options?: RequestOptions): Promise<JsonObject>;
+  listVerificationTemplate(
+    params?: ListVerificationTemplateParams,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
 }
 
 // ---------------------------------------------------------------------------
