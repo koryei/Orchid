@@ -5,6 +5,10 @@
  * AbortController. Service Catalog speaks the AWS JSON 1.1 protocol: every
  * operation is a POST to the service root carrying an `X-Amz-Target` header
  * that selects the operation, with the request payload as the JSON body.
+ *
+ * The per-operation methods are derived from {@link OPERATION_IDS}: a mapped
+ * type gives every operation a typed camelCase method and one constructor loop
+ * binds them at runtime, so each operation name is written exactly once.
  */
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
@@ -57,7 +61,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://servicecatalog.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "AWS242ServiceCatalogService";
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
 /** A key-value tag applied to a Service Catalog resource. */
 export interface Tag {
@@ -73,7 +77,7 @@ export interface ProvisioningParameter {
 
 /** Organization node a portfolio is shared with. */
 export interface OrganizationNode {
-  Type?: "ORGANIZATION" | "ORGANIZATIONAL_UNIT" | "ACCOUNT";
+  Type?: OrganizationNodeType;
   Value?: string;
 }
 
@@ -263,6 +267,28 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
   operationId,
 }));
 
+/** Operations whose OpenAPI input document declares no fields. */
+export type BodylessId =
+  | "DisableAWSOrganizationsAccess"
+  | "EnableAWSOrganizationsAccess"
+  | "GetAWSOrganizationsAccessStatus";
+
+const BODYLESS_IDS: readonly OperationId[] = [
+  "DisableAWSOrganizationsAccess",
+  "EnableAWSOrganizationsAccess",
+  "GetAWSOrganizationsAccessStatus",
+];
+
+/** Typed method surface of {@link ServiceCatalogClient}, one method per operation. */
+export type ClientMethods = {
+  [Id in OperationId as Uncapitalize<Id>]: Id extends BodylessId
+    ? (options?: RequestOptions) => Promise<OperationOutput>
+    : (body?: OperationRequest, options?: RequestOptions) => Promise<OperationOutput>;
+};
+
+/** The client exposes every operation both as a typed method and via `call`. */
+export interface ServiceCatalogClient extends ClientMethods {}
+
 function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
     return {};
@@ -291,21 +317,18 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
-function paginationQuery(body: JsonObject | undefined): Record<string, string | number | undefined> {
-  const query: Record<string, string | number | undefined> = {};
-  if (body === undefined) {
-    return query;
-  }
-  const pageSize = body["PageSize"];
-  const pageToken = body["PageToken"];
+/** Pagination fields that travel in the query string of an operation URL. */
+function paginationQuery(body: OperationRequest | undefined): Record<string, string | number> {
+  const query: Record<string, string | number> = {};
+  const pageSize = body?.["PageSize"];
+  const pageToken = body?.["PageToken"];
   if (typeof pageSize === "string" || typeof pageSize === "number") {
     query["PageSize"] = pageSize;
   }
@@ -319,7 +342,7 @@ function paginationQuery(body: JsonObject | undefined): Record<string, string | 
  * Client for AWS Service Catalog.
  *
  * Transport concerns (timeouts, abort signals, retry with exponential backoff)
- * live in one place so every endpoint method stays a thin typed wrapper.
+ * live in `invoke`, so every operation method stays a thin typed wrapper.
  */
 export class ServiceCatalogClient {
   private readonly baseUrl: string;
@@ -344,6 +367,16 @@ export class ServiceCatalogClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+
+    const methods = this as unknown as Record<string, unknown>;
+    for (const operationId of OPERATION_IDS) {
+      const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+      methods[name] = BODYLESS_IDS.includes(operationId)
+        ? (options?: RequestOptions): Promise<OperationOutput> =>
+            this.invoke<OperationOutput>(operationId, {}, options)
+        : (body?: OperationRequest, options?: RequestOptions): Promise<OperationOutput> =>
+            this.invoke<OperationOutput>(operationId, body, options);
+    }
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -361,8 +394,7 @@ export class ServiceCatalogClient {
     body: OperationRequest | undefined,
     options?: RequestOptions
   ): Promise<T> {
-    const path = appendQuery(this.operationPath(operationId), paginationQuery(body));
-    const url = this.buildUrl(path);
+    const url = this.buildUrl(appendQuery(operationPath(operationId), paginationQuery(body)));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
@@ -393,12 +425,12 @@ export class ServiceCatalogClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (
+        const retryable =
           external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries
-        ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          RETRYABLE_STATUS.includes(response.status) &&
+          attempt < this.maxRetries;
+        if (retryable) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new ServiceCatalogApiError(
@@ -413,7 +445,7 @@ export class ServiceCatalogClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         throw error;
@@ -432,660 +464,6 @@ export class ServiceCatalogClient {
     options?: RequestOptions
   ): Promise<T> {
     return this.invoke<T>(operationId, body, options);
-  }
-
-  /** Accepts an offer to share the specified portfolio. */
-  acceptPortfolioShare(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AcceptPortfolioShare", body, options);
-  }
-
-  /** Associates the specified budget with the specified resource. */
-  associateBudgetWithResource(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateBudgetWithResource", body, options);
-  }
-
-  /** Associates the specified principal ARN with the specified portfolio. */
-  associatePrincipalWithPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociatePrincipalWithPortfolio", body, options);
-  }
-
-  /** Associates the specified product with the specified portfolio. */
-  associateProductWithPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateProductWithPortfolio", body, options);
-  }
-
-  /** Associates a self-service action with a provisioning artifact. */
-  associateServiceActionWithProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "AssociateServiceActionWithProvisioningArtifact",
-      body,
-      options
-    );
-  }
-
-  /** Associates the specified TagOption with the specified resource. */
-  associateTagOptionWithResource(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("AssociateTagOptionWithResource", body, options);
-  }
-
-  /** Associates multiple self-service actions with provisioning artifacts. */
-  batchAssociateServiceActionWithProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>(
-      "BatchAssociateServiceActionWithProvisioningArtifact",
-      body,
-      options
-    );
-  }
-
-  /** Disassociates a batch of self-service actions from a provisioning artifact. */
-  batchDisassociateServiceActionFromProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>(
-      "BatchDisassociateServiceActionFromProvisioningArtifact",
-      body,
-      options
-    );
-  }
-
-  /** Copies the specified source product to a target or brand-new product. */
-  copyProduct(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CopyProduct", body, options);
-  }
-
-  /** Creates a constraint. */
-  createConstraint(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateConstraint", body, options);
-  }
-
-  /** Creates a portfolio. */
-  createPortfolio(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreatePortfolio", body, options);
-  }
-
-  /** Shares the specified portfolio with an account or organization node. */
-  createPortfolioShare(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreatePortfolioShare", body, options);
-  }
-
-  /** Creates a product. */
-  createProduct(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateProduct", body, options);
-  }
-
-  /** Creates a plan for a provisioned product. */
-  createProvisionedProductPlan(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateProvisionedProductPlan", body, options);
-  }
-
-  /** Creates a provisioning artifact (product version) for a product. */
-  createProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateProvisioningArtifact", body, options);
-  }
-
-  /** Creates a self-service action. */
-  createServiceAction(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateServiceAction", body, options);
-  }
-
-  /** Creates a TagOption. */
-  createTagOption(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("CreateTagOption", body, options);
-  }
-
-  /** Deletes the specified constraint. */
-  deleteConstraint(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteConstraint", body, options);
-  }
-
-  /** Deletes the specified portfolio. */
-  deletePortfolio(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeletePortfolio", body, options);
-  }
-
-  /** Stops sharing the specified portfolio with an account or organization node. */
-  deletePortfolioShare(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DeletePortfolioShare", body, options);
-  }
-
-  /** Deletes the specified product. */
-  deleteProduct(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteProduct", body, options);
-  }
-
-  /** Deletes the specified plan. */
-  deleteProvisionedProductPlan(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteProvisionedProductPlan", body, options);
-  }
-
-  /** Deletes the specified provisioning artifact for a product. */
-  deleteProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteProvisioningArtifact", body, options);
-  }
-
-  /** Deletes a self-service action. */
-  deleteServiceAction(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteServiceAction", body, options);
-  }
-
-  /** Deletes the specified TagOption. */
-  deleteTagOption(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DeleteTagOption", body, options);
-  }
-
-  /** Gets information about the specified constraint. */
-  describeConstraint(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeConstraint", body, options);
-  }
-
-  /** Gets the status of the specified copy product operation. */
-  describeCopyProductStatus(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeCopyProductStatus", body, options);
-  }
-
-  /** Gets information about the specified portfolio. */
-  describePortfolio(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribePortfolio", body, options);
-  }
-
-  /** Gets the status of the specified portfolio share operation. */
-  describePortfolioShareStatus(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribePortfolioShareStatus", body, options);
-  }
-
-  /** Returns a summary of each portfolio share created for a portfolio. */
-  describePortfolioShares(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribePortfolioShares", body, options);
-  }
-
-  /** Gets information about the specified product. */
-  describeProduct(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProduct", body, options);
-  }
-
-  /** Gets information about the specified product with administrator access. */
-  describeProductAsAdmin(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProductAsAdmin", body, options);
-  }
-
-  /** Gets information about the specified product view. */
-  describeProductView(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProductView", body, options);
-  }
-
-  /** Gets information about the specified provisioned product. */
-  describeProvisionedProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProvisionedProduct", body, options);
-  }
-
-  /** Gets information about the resource changes for the specified plan. */
-  describeProvisionedProductPlan(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProvisionedProductPlan", body, options);
-  }
-
-  /** Gets information about a provisioning artifact for a product. */
-  describeProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProvisioningArtifact", body, options);
-  }
-
-  /** Gets the configuration required to provision a product. */
-  describeProvisioningParameters(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeProvisioningParameters", body, options);
-  }
-
-  /** Gets information about the specified request operation. */
-  describeRecord(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeRecord", body, options);
-  }
-
-  /** Describes a self-service action. */
-  describeServiceAction(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeServiceAction", body, options);
-  }
-
-  /** Finds the default parameters for a self-service action on a provisioned product. */
-  describeServiceActionExecutionParameters(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>(
-      "DescribeServiceActionExecutionParameters",
-      body,
-      options
-    );
-  }
-
-  /** Gets information about the specified TagOption. */
-  describeTagOption(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("DescribeTagOption", body, options);
-  }
-
-  /** Disables portfolio sharing through the Organizations service. */
-  disableAWSOrganizationsAccess(options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisableAWSOrganizationsAccess", {}, options);
-  }
-
-  /** Disassociates the specified budget from the specified resource. */
-  disassociateBudgetFromResource(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociateBudgetFromResource", body, options);
-  }
-
-  /** Disassociates a previously associated principal ARN from a portfolio. */
-  disassociatePrincipalFromPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociatePrincipalFromPortfolio", body, options);
-  }
-
-  /** Disassociates the specified product from the specified portfolio. */
-  disassociateProductFromPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociateProductFromPortfolio", body, options);
-  }
-
-  /** Disassociates a self-service action from a provisioning artifact. */
-  disassociateServiceActionFromProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "DisassociateServiceActionFromProvisioningArtifact",
-      body,
-      options
-    );
-  }
-
-  /** Disassociates the specified TagOption from the specified resource. */
-  disassociateTagOptionFromResource(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("DisassociateTagOptionFromResource", body, options);
-  }
-
-  /** Enables portfolio sharing through the Organizations service. */
-  enableAWSOrganizationsAccess(options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("EnableAWSOrganizationsAccess", {}, options);
-  }
-
-  /** Provisions or modifies a product based on the changes of a plan. */
-  executeProvisionedProductPlan(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ExecuteProvisionedProductPlan", body, options);
-  }
-
-  /** Executes a self-service action against a provisioned product. */
-  executeProvisionedProductServiceAction(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ExecuteProvisionedProductServiceAction", body, options);
-  }
-
-  /** Gets the access status of the Organizations portfolio share feature. */
-  getAWSOrganizationsAccessStatus(options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("GetAWSOrganizationsAccessStatus", {}, options);
-  }
-
-  /** Returns the output key/value pairs of a provisioned product. */
-  getProvisionedProductOutputs(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("GetProvisionedProductOutputs", body, options);
-  }
-
-  /** Imports a resource as a provisioned product. */
-  importAsProvisionedProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ImportAsProvisionedProduct", body, options);
-  }
-
-  /** Lists imported portfolios that were accepted by this account. */
-  listAcceptedPortfolioShares(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListAcceptedPortfolioShares", body, options);
-  }
-
-  /** Lists all budgets associated with the specified resource. */
-  listBudgetsForResource(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListBudgetsForResource", body, options);
-  }
-
-  /** Lists the constraints for the specified portfolio and product. */
-  listConstraintsForPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListConstraintsForPortfolio", body, options);
-  }
-
-  /** Lists the paths to the specified product. */
-  listLaunchPaths(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListLaunchPaths", body, options);
-  }
-
-  /** Lists the organization nodes that have access to the specified portfolio. */
-  listOrganizationPortfolioAccess(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListOrganizationPortfolioAccess", body, options);
-  }
-
-  /** Lists the account IDs that have access to the specified portfolio. */
-  listPortfolioAccess(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListPortfolioAccess", body, options);
-  }
-
-  /** Lists all portfolios in the catalog. */
-  listPortfolios(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListPortfolios", body, options);
-  }
-
-  /** Lists all portfolios the specified product is associated with. */
-  listPortfoliosForProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListPortfoliosForProduct", body, options);
-  }
-
-  /** Lists all principals associated with the specified portfolio. */
-  listPrincipalsForPortfolio(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListPrincipalsForPortfolio", body, options);
-  }
-
-  /** Lists the plans for a provisioned product or all plans the user can see. */
-  listProvisionedProductPlans(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListProvisionedProductPlans", body, options);
-  }
-
-  /** Lists all provisioning artifacts for the specified product. */
-  listProvisioningArtifacts(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListProvisioningArtifacts", body, options);
-  }
-
-  /** Lists all provisioning artifacts for the specified self-service action. */
-  listProvisioningArtifactsForServiceAction(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListProvisioningArtifactsForServiceAction", body, options);
-  }
-
-  /** Lists the specified requests or all performed requests. */
-  listRecordHistory(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListRecordHistory", body, options);
-  }
-
-  /** Lists the resources associated with the specified TagOption. */
-  listResourcesForTagOption(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListResourcesForTagOption", body, options);
-  }
-
-  /** Lists all self-service actions. */
-  listServiceActions(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListServiceActions", body, options);
-  }
-
-  /** Lists self-service actions associated with a product and artifact. */
-  listServiceActionsForProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>(
-      "ListServiceActionsForProvisioningArtifact",
-      body,
-      options
-    );
-  }
-
-  /** Lists stack instances associated with a `CFN_STACKSET` provisioned product. */
-  listStackInstancesForProvisionedProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListStackInstancesForProvisionedProduct", body, options);
-  }
-
-  /** Lists the specified TagOptions or all TagOptions. */
-  listTagOptions(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ListTagOptions", body, options);
-  }
-
-  /** Notifies the result of a provisioning engine execution. */
-  notifyProvisionProductEngineWorkflowResult(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "NotifyProvisionProductEngineWorkflowResult",
-      body,
-      options
-    );
-  }
-
-  /** Notifies the result of a terminate engine execution. */
-  notifyTerminateProvisionedProductEngineWorkflowResult(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "NotifyTerminateProvisionedProductEngineWorkflowResult",
-      body,
-      options
-    );
-  }
-
-  /** Notifies the result of an update engine execution. */
-  notifyUpdateProvisionedProductEngineWorkflowResult(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>(
-      "NotifyUpdateProvisionedProductEngineWorkflowResult",
-      body,
-      options
-    );
-  }
-
-  /** Provisions the specified product. */
-  provisionProduct(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ProvisionProduct", body, options);
-  }
-
-  /** Rejects an offer to share the specified portfolio. */
-  rejectPortfolioShare(body: OperationRequest, options?: RequestOptions): Promise<EmptyResult> {
-    return this.invoke<EmptyResult>("RejectPortfolioShare", body, options);
-  }
-
-  /** Lists the provisioned products that are available (not terminated). */
-  scanProvisionedProducts(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("ScanProvisionedProducts", body, options);
-  }
-
-  /** Gets information about the products the caller has access to. */
-  searchProducts(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("SearchProducts", body, options);
-  }
-
-  /** Gets information about the products for a portfolio or all products. */
-  searchProductsAsAdmin(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("SearchProductsAsAdmin", body, options);
-  }
-
-  /** Gets information about provisioned products matching the given criteria. */
-  searchProvisionedProducts(
-    body: OperationRequest = {},
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("SearchProvisionedProducts", body, options);
-  }
-
-  /** Terminates the specified provisioned product. */
-  terminateProvisionedProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("TerminateProvisionedProduct", body, options);
-  }
-
-  /** Updates the specified constraint. */
-  updateConstraint(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateConstraint", body, options);
-  }
-
-  /** Updates the specified portfolio. */
-  updatePortfolio(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdatePortfolio", body, options);
-  }
-
-  /** Updates an existing portfolio share. */
-  updatePortfolioShare(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdatePortfolioShare", body, options);
-  }
-
-  /** Updates the specified product. */
-  updateProduct(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateProduct", body, options);
-  }
-
-  /** Requests updates to the configuration of a provisioned product. */
-  updateProvisionedProduct(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateProvisionedProduct", body, options);
-  }
-
-  /** Requests updates to the properties of a provisioned product. */
-  updateProvisionedProductProperties(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateProvisionedProductProperties", body, options);
-  }
-
-  /** Updates the specified provisioning artifact for a product. */
-  updateProvisioningArtifact(
-    body: OperationRequest,
-    options?: RequestOptions
-  ): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateProvisioningArtifact", body, options);
-  }
-
-  /** Updates a self-service action. */
-  updateServiceAction(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateServiceAction", body, options);
-  }
-
-  /** Updates the specified TagOption. */
-  updateTagOption(body: OperationRequest, options?: RequestOptions): Promise<OperationOutput> {
-    return this.invoke<OperationOutput>("UpdateTagOption", body, options);
   }
 }
 

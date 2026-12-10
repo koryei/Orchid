@@ -125,6 +125,21 @@ describe("ServiceCatalogClient", () => {
     expect(JSON.parse(call.body ?? "{}")).toEqual({ PortfolioId: PORTFOLIO_ID });
   });
 
+  test("bodyless operations send an empty JSON object and accept request options", async () => {
+    const { fetch, calls } = mockFetch(() => json({ AccessStatus: "ENABLED" }));
+    const client = new ServiceCatalogClient({ fetch });
+
+    const res = await client.getAWSOrganizationsAccessStatus({ headers: { "X-Extra": "1" } });
+
+    expect(res.AccessStatus).toBe("ENABLED");
+    const call = callAt(calls, 0);
+    expect(call.url).toBe(
+      `${BASE}/#X-Amz-Target=AWS242ServiceCatalogService.GetAWSOrganizationsAccessStatus`
+    );
+    expect(call.body).toBe("{}");
+    expect(call.headers.get("X-Extra")).toBe("1");
+  });
+
   test("appendQuery leaves paths without params untouched", () => {
     expect(appendQuery("/#T", { a: undefined })).toBe("/#T");
     expect(appendQuery("/#T", { a: "1" })).toBe("/?a=1#T");
@@ -222,6 +237,22 @@ describe("ServiceCatalogClient", () => {
       expect(url.origin).toBe(BASE);
       expect(url.hash).toBe(`#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${endpoint.operationId}`);
     }
+  });
+
+  test("every operation has a bound camelCase method that dispatches through call", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new ServiceCatalogClient({ fetch });
+    const methods = client as unknown as Record<string, unknown>;
+
+    expect(OPERATION_IDS).toHaveLength(90);
+    for (const operationId of OPERATION_IDS) {
+      const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
+      expect(typeof methods[name]).toBe("function");
+    }
+    await client.updateTagOption({ Id: "tag-1" });
+    expect(callAt(calls, 0).headers.get("X-Amz-Target")).toBe(
+      `${SERVICE_TARGET_PREFIX}.UpdateTagOption`
+    );
   });
 });
 
