@@ -583,6 +583,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://ioe2api.ijenko.net";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_PARAM = /\{([^}]+)\}/g;
+const MAX_RETRY_DELAY_MS = 2_000;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -616,6 +617,29 @@ function encodeQueryValue(value: string | number | boolean | readonly string[]):
     return value.map((entry) => String(entry)).join(",");
   }
   return String(value);
+}
+
+/**
+ * Parse a `Retry-After` header value (delta-seconds or HTTP-date) into
+ * milliseconds. Returns `null` when the header is absent or unparsable.
+ */
+export function parseRetryAfter(raw: string | null, now: number = Date.now()): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return seconds >= 0 ? Math.round(seconds * 1000) : null;
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return null;
+  }
+  return Math.max(0, at - now);
 }
 
 /**
@@ -742,11 +766,11 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const requested = parseRetryAfter(response.headers.get("Retry-After"));
+    if (requested !== null && requested > 0) {
+      return Math.min(requested, MAX_RETRY_DELAY_MS);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * (attempt + 1), MAX_RETRY_DELAY_MS);
   }
 
   // --- Account -----------------------------------------------------------
@@ -1403,4 +1427,105 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Options accepted by {@link TokenRefresher}. */
+export interface TokenRefresherOptions {
+  /** Performs the actual `POST /auth/refresh` exchange. */
+  readonly refresh: () => Promise<AuthTokens>;
+  /** Called with every newly issued token pair. */
+  readonly onTokens?: (tokens: AuthTokens) => void;
+  /** Clock used for expiry checks (default `Date.now`). */
+  readonly now?: () => number;
+  /** Refresh this many milliseconds before the access token expires (default 30000). */
+  readonly skewMs?: number;
+}
+
+/**
+ * Single-flight OAuth token refresher.
+ *
+ * Concurrent callers share one in-flight refresh so a burst of expired
+ * requests can never race several refresh exchanges (and invalidate each
+ * other's rotated refresh token).
+ */
+export class TokenRefresher {
+  private readonly refreshTokens: () => Promise<AuthTokens>;
+  private readonly onTokens: ((tokens: AuthTokens) => void) | undefined;
+  private readonly now: () => number;
+  private readonly skewMs: number;
+  private current: AuthTokens | null = null;
+  private pending: Promise<AuthTokens> | null = null;
+  private refreshes = 0;
+
+  constructor(options: TokenRefresherOptions) {
+    this.refreshTokens = options.refresh;
+    this.onTokens = options.onTokens;
+    this.now = options.now ?? Date.now;
+    this.skewMs = options.skewMs ?? 30_000;
+  }
+
+  /** Last token pair received, if any. */
+  get tokens(): AuthTokens | null {
+    return this.current;
+  }
+
+  /** Access token of the last token pair, if any. */
+  get accessToken(): string | undefined {
+    return this.current?.accessToken;
+  }
+
+  /** Number of refresh exchanges actually started. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  /** True when no token is cached or the access token is inside the expiry skew. */
+  isExpired(): boolean {
+    const current = this.current;
+    if (current === null) {
+      return true;
+    }
+    const expires = Date.parse(current.accessTokenExpires);
+    if (Number.isNaN(expires)) {
+      return false;
+    }
+    return expires - this.skewMs <= this.now();
+  }
+
+  /** Drop the cached pair so the next {@link get} refreshes. */
+  invalidate(): void {
+    this.current = null;
+  }
+
+  /**
+   * Resolve a usable token pair, refreshing when expired (or when `force`).
+   * Concurrent calls share a single refresh exchange.
+   */
+  async get(force: boolean = false): Promise<AuthTokens> {
+    const current = this.current;
+    if (!force && current !== null && !this.isExpired()) {
+      return current;
+    }
+    const pending = this.pending;
+    if (pending !== null) {
+      return pending;
+    }
+    const task = this.runRefresh();
+    this.pending = task;
+    try {
+      return await task;
+    } finally {
+      if (this.pending === task) {
+        this.pending = null;
+      }
+    }
+  }
+
+  private async runRefresh(): Promise<AuthTokens> {
+    this.refreshes += 1;
+    const tokens = await this.refreshTokens();
+    this.current = tokens;
+    this.onTokens?.(tokens);
+    return tokens;
+  }
 }
