@@ -45,18 +45,137 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-spotify.com-sonallux-2023.2.27-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
+const MAX_PATH_PARAM_LENGTH = 256;
+const MAX_QUERY_ENTRIES = 100;
+const MAX_QUERY_KEY_LENGTH = 256;
+const MAX_QUERY_STRING_LENGTH = 4_096;
+const MAX_QUERY_ARRAY_LENGTH = 100;
+const MAX_JSON_DEPTH = 64;
+const MAX_JSON_NODES = 200_000;
+const MAX_JSON_STRING_LENGTH = 1_048_576;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-const jsonSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(jsonSchema),
-    z.record(z.string(), jsonSchema),
-  ])
-);
+function fullyDecode(value: string): string {
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function unsafePathValue(value: string): boolean {
+  const decoded = fullyDecode(value);
+  return (
+    decoded.includes("/") ||
+    decoded.includes("\\") ||
+    decoded.includes("..") ||
+    decoded === "." ||
+    decoded.includes(":") ||
+    CONTROL_CHARS.test(decoded)
+  );
+}
+
+/** Iterative JSON guard: bounded depth, bounded node count, no prototype-polluting keys. */
+function jsonProblem(root: unknown): string | null {
+  const stack: { node: unknown; depth: number }[] = [{ node: root, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const { node, depth } = entry;
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) {
+      return "JSON payload has too many values";
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      return "JSON payload is nested too deeply";
+    }
+    if (typeof node === "string") {
+      if (node.length > MAX_JSON_STRING_LENGTH) {
+        return "JSON string value is too long";
+      }
+    } else if (typeof node === "number") {
+      if (!Number.isFinite(node)) {
+        return "JSON number must be finite";
+      }
+    } else if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (UNSAFE_KEYS.has(key)) {
+          return `Unsafe JSON key "${key}"`;
+        }
+        stack.push({ node: record[key], depth: depth + 1 });
+      }
+    } else if (typeof node !== "boolean" && node !== null) {
+      return "JSON value must be a string, number, boolean, null, array or object";
+    }
+  }
+  return null;
+}
+
+const jsonSchema: z.ZodType<JsonValue, z.ZodTypeDef, unknown> = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    const problem = jsonProblem(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  })
+  .transform((value) => value as JsonValue);
+
+const pathParamSchema = z
+  .string()
+  .min(1)
+  .max(MAX_PATH_PARAM_LENGTH)
+  .refine((value) => !unsafePathValue(value), { message: "Unsafe path parameter value" });
+
+const queryScalarSchema = z.union([
+  z.string().max(MAX_QUERY_STRING_LENGTH),
+  z.number().finite(),
+  z.boolean(),
+  z.array(z.string().max(MAX_QUERY_STRING_LENGTH)).max(MAX_QUERY_ARRAY_LENGTH),
+]);
+
+/**
+ * Key safety runs on the raw input: `z.record` would otherwise swallow a `__proto__` key while
+ * assigning it, hiding the attack from any post-parse refinement.
+ */
+const rawQueryGuard = z.unknown().superRefine((value, ctx) => {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Query must be an object" });
+    return;
+  }
+  const keys = Object.keys(value as Record<string, unknown>);
+  if (keys.length > MAX_QUERY_ENTRIES) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Too many query parameters" });
+  }
+  for (const key of keys) {
+    if (UNSAFE_KEYS.has(key)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe query key "${key}"` });
+    }
+    if (CONTROL_CHARS.test(key)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Unsafe query key "${key}"` });
+    }
+  }
+});
+
+const querySchema = rawQueryGuard.pipe(z.record(z.string().max(MAX_QUERY_KEY_LENGTH), queryScalarSchema));
 
 function pathParamNames(path: string): string[] {
   const names: string[] = [];
@@ -72,12 +191,9 @@ function pathParamNames(path: string): string[] {
 function schemaFor(path: string, hasBody: boolean): z.ZodObject<z.ZodRawShape, "strict"> {
   const shape: z.ZodRawShape = {};
   for (const name of pathParamNames(path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema.describe(`Path parameter ${name}`);
   }
-  shape.query = z
-    .record(z.string(), scalarSchema)
-    .optional()
-    .describe("Query string parameters (arrays are sent comma-separated)");
+  shape.query = querySchema.optional().describe("Query string parameters (arrays are sent comma-separated)");
   if (hasBody) {
     shape.body = jsonSchema.optional().describe("JSON request body");
   }

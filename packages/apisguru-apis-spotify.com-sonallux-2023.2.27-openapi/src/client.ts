@@ -4,6 +4,11 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and `AbortController`.
  * `SDK_ENDPOINTS` (declared at the bottom of this module) covers 100% of the OpenAPI operations.
+ *
+ * Hostile input handling: path parameters are traversal-checked after repeated percent-decoding,
+ * header names/values are CRLF and NUL checked, JSON payloads are depth/node/key checked against
+ * prototype pollution, response bodies are size capped, access tokens are redacted from every
+ * error message, and OAuth token refresh is single-flight so concurrent 401s never race.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -65,6 +70,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in characters (default 8 MiB). */
+  maxResponseBytes?: number;
+  /** Single-flight OAuth refresh handler invoked once on `401`. */
+  refreshAccessToken?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -85,6 +94,13 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.spotify.com/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
+const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const MAX_JSON_DEPTH = 64;
+const MAX_JSON_NODES = 200_000;
+const UNSAFE_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const REDACTED = "[REDACTED]";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -92,18 +108,93 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function redactSecrets(text: string, secret: string | undefined): string {
+  if (secret === undefined || secret.length === 0) {
+    return text;
+  }
+  return text.split(secret).join(REDACTED);
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid header name: ${name.replace(CONTROL_CHARS, "?")}`);
+  }
+  return name;
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n]/.test(value) || value.includes("\u0000")) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+function fullyDecode(value: string): string {
+  let current = value;
+  for (let round = 0; round < 3; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
 function assertSafePathValue(name: string, value: string): string {
-  if (value.includes("/") || value.includes("\\") || value.includes("..")) {
+  const decoded = fullyDecode(value);
+  const unsafe =
+    decoded.includes("/") ||
+    decoded.includes("\\") ||
+    decoded.includes("..") ||
+    decoded === "." ||
+    decoded.includes(":") ||
+    CONTROL_CHARS.test(decoded);
+  if (unsafe) {
     throw new Error(`Unsafe path parameter "${name}"`);
   }
   return value;
+}
+
+/**
+ * Iteratively reject JSON that is too deep, too large, or carries prototype-polluting keys.
+ * Iterative on purpose: a recursive walk would itself be a stack-overflow denial of service.
+ */
+function assertSafeJson(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const { node, depth } = entry;
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) {
+      throw new Error("JSON payload has too many values");
+    }
+    if (depth > MAX_JSON_DEPTH) {
+      throw new Error("JSON payload is nested too deeply");
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+    } else if (node !== null && typeof node === "object") {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        if (UNSAFE_JSON_KEYS.has(key)) {
+          throw new Error(`Unsafe JSON key "${key}"`);
+        }
+        stack.push({ node: record[key], depth: depth + 1 });
+      }
+    }
+  }
 }
 
 function parseBody(text: string, ok: boolean): Json {
@@ -129,12 +220,15 @@ function parseBody(text: string, ok: boolean): Json {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshAccessToken: (() => Promise<string>) | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
@@ -143,7 +237,9 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshAccessToken = options.refreshAccessToken;
   }
 
   /** Build a URL for an endpoint, substituting path parameters and appending the rest as query. */
@@ -170,6 +266,9 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL are not allowed");
+    }
     if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -184,15 +283,20 @@ export class OrchidClient {
     const { method, path, params, body, contentType, options } = request;
     const url = this.buildUrl(path, params);
     const upperMethod = method.toUpperCase();
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
     const payload =
       body === undefined
         ? undefined
         : contentType !== undefined && contentType !== "application/json"
           ? String(body)
           : JSON.stringify(body);
+    let attempt = 0;
+    let refreshed = false;
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    while (attempt <= this.maxRetries) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -206,7 +310,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
@@ -222,13 +326,32 @@ export class OrchidClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
+        const declared = Number(response.headers.get("Content-Length") ?? Number.NaN);
+        if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
+          throw new ApiError(`Response body exceeds ${this.maxResponseBytes} characters`, response.status, undefined);
+        }
+        const raw = await response.text();
+        if (raw.length > this.maxResponseBytes) {
+          throw new ApiError(`Response body exceeds ${this.maxResponseBytes} characters`, response.status, undefined);
+        }
+        const text = redactSecrets(raw, this.accessToken);
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401 && !refreshed && this.refreshAccessToken !== undefined) {
+          refreshed = true;
+          try {
+            await this.refreshToken();
+          } catch (refreshError) {
+            const detail = refreshError instanceof Error ? refreshError.message : "unknown error";
+            throw new ApiError(`Token refresh failed: ${redactSecrets(detail, this.accessToken)}`, 401, undefined);
+          }
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+          attempt += 1;
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -239,10 +362,11 @@ export class OrchidClient {
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          attempt += 1;
+          await sleep(this.baseDelayMs * attempt);
           continue;
         }
-        throw error;
+        throw this.redactError(error);
       } finally {
         clearTimeout(timer);
         options?.signal?.removeEventListener("abort", forwardAbort);
@@ -250,9 +374,41 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.redactError(lastError);
     }
     throw new Error(`Request failed: ${upperMethod} ${path}`);
+  }
+
+  /**
+   * Single-flight OAuth refresh: concurrent callers share one in-flight refresh promise so a
+   * burst of 401s can never fire a refresh storm or leak a half-updated token.
+   */
+  private refreshToken(): Promise<string> {
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const provider = this.refreshAccessToken;
+    if (provider === undefined) {
+      throw new Error("Token refresh is not configured");
+    }
+    const pending = provider().then((token) => {
+      this.accessToken = token;
+      return token;
+    });
+    this.refreshInFlight = pending.finally(() => {
+      this.refreshInFlight = null;
+    });
+    return this.refreshInFlight;
+  }
+
+  private redactError(error: unknown): unknown {
+    if (error instanceof Error) {
+      const message = redactSecrets(error.message, this.accessToken);
+      if (message !== error.message) {
+        return new Error(message);
+      }
+    }
+    return error;
   }
 
   private retryDelay(response: Response, attempt: number): number {
