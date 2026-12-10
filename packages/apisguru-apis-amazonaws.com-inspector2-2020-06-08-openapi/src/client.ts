@@ -6,6 +6,10 @@
  * transport that resolves the OpenAPI path template, query parameters and
  * optional JSON body described by
  * `specs/valid/apisguru-apis-amazonaws.com-inspector2-2020-06-08-openapi.json`.
+ *
+ * The 46 operations live in one compact route table ({@link ROUTES}); runtime
+ * methods and {@link SDK_ENDPOINTS} are both derived from it, so no path or
+ * operation name is ever duplicated in the bundle.
  */
 import {
   assertSafeBaseUrl,
@@ -60,8 +64,6 @@ export class Inspector2ApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://inspector2.${DEFAULT_REGION}.amazonaws.com`;
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /** 12-digit Amazon Web Services account ID. */
 export type AccountId = string;
@@ -477,93 +479,333 @@ interface CallOptions {
   signal?: AbortSignal;
 }
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/members/associate", operationId: "AssociateMember" },
-  { method: "POST", path: "/status/batch/get", operationId: "BatchGetAccountStatus" },
-  { method: "POST", path: "/codesnippet/batchget", operationId: "BatchGetCodeSnippet" },
-  { method: "POST", path: "/findings/details/batch/get", operationId: "BatchGetFindingDetails" },
-  { method: "POST", path: "/freetrialinfo/batchget", operationId: "BatchGetFreeTrialInfo" },
-  {
-    method: "POST",
-    path: "/ec2deepinspectionstatus/member/batch/get",
-    operationId: "BatchGetMemberEc2DeepInspectionStatus",
-  },
-  {
-    method: "POST",
-    path: "/ec2deepinspectionstatus/member/batch/update",
-    operationId: "BatchUpdateMemberEc2DeepInspectionStatus",
-  },
-  { method: "POST", path: "/reporting/cancel", operationId: "CancelFindingsReport" },
-  { method: "POST", path: "/sbomexport/cancel", operationId: "CancelSbomExport" },
-  { method: "POST", path: "/filters/create", operationId: "CreateFilter" },
-  { method: "POST", path: "/reporting/create", operationId: "CreateFindingsReport" },
-  { method: "POST", path: "/sbomexport/create", operationId: "CreateSbomExport" },
-  { method: "POST", path: "/filters/delete", operationId: "DeleteFilter" },
-  {
-    method: "POST",
-    path: "/organizationconfiguration/describe",
-    operationId: "DescribeOrganizationConfiguration",
-  },
-  { method: "POST", path: "/disable", operationId: "Disable" },
-  { method: "POST", path: "/delegatedadminaccounts/disable", operationId: "DisableDelegatedAdminAccount" },
-  { method: "POST", path: "/members/disassociate", operationId: "DisassociateMember" },
-  { method: "POST", path: "/enable", operationId: "Enable" },
-  { method: "POST", path: "/delegatedadminaccounts/enable", operationId: "EnableDelegatedAdminAccount" },
-  { method: "POST", path: "/configuration/get", operationId: "GetConfiguration" },
-  { method: "POST", path: "/delegatedadminaccounts/get", operationId: "GetDelegatedAdminAccount" },
-  {
-    method: "POST",
-    path: "/ec2deepinspectionconfiguration/get",
-    operationId: "GetEc2DeepInspectionConfiguration",
-  },
-  {
-    method: "GET",
-    path: "/encryptionkey/get#resourceType&scanType",
-    operationId: "GetEncryptionKey",
-  },
-  { method: "POST", path: "/reporting/status/get", operationId: "GetFindingsReportStatus" },
-  { method: "POST", path: "/members/get", operationId: "GetMember" },
-  { method: "POST", path: "/sbomexport/get", operationId: "GetSbomExport" },
-  { method: "POST", path: "/accountpermissions/list", operationId: "ListAccountPermissions" },
-  { method: "POST", path: "/coverage/list", operationId: "ListCoverage" },
-  { method: "POST", path: "/coverage/statistics/list", operationId: "ListCoverageStatistics" },
-  {
-    method: "POST",
-    path: "/delegatedadminaccounts/list",
-    operationId: "ListDelegatedAdminAccounts",
-  },
-  { method: "POST", path: "/filters/list", operationId: "ListFilters" },
-  { method: "POST", path: "/findings/aggregation/list", operationId: "ListFindingAggregations" },
-  { method: "POST", path: "/findings/list", operationId: "ListFindings" },
-  { method: "POST", path: "/members/list", operationId: "ListMembers" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "POST", path: "/usage/list", operationId: "ListUsageTotals" },
-  { method: "PUT", path: "/encryptionkey/reset", operationId: "ResetEncryptionKey" },
-  { method: "POST", path: "/vulnerabilities/search", operationId: "SearchVulnerabilities" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/configuration/update", operationId: "UpdateConfiguration" },
-  {
-    method: "POST",
-    path: "/ec2deepinspectionconfiguration/update",
-    operationId: "UpdateEc2DeepInspectionConfiguration",
-  },
-  { method: "PUT", path: "/encryptionkey/update", operationId: "UpdateEncryptionKey" },
-  { method: "POST", path: "/filters/update", operationId: "UpdateFilter" },
-  {
-    method: "POST",
-    path: "/ec2deepinspectionconfiguration/org/update",
-    operationId: "UpdateOrgEc2DeepInspectionConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/organizationconfiguration/update",
-    operationId: "UpdateOrganizationConfiguration",
-  },
+/**
+ * One route: `[methodName, httpMethod, pathTemplate, mode]`.
+ *
+ * Modes keep the per-endpoint wiring declarative:
+ * `b` body, `p` path parameters, `pb` path + body, `q` query,
+ * `pq` path + query, `g` paginated (maxResults/nextToken to the query),
+ * `n` no input (the first argument is {@link RequestOptions}).
+ */
+const ROUTES: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["associateMember", "POST", "/members/associate", "b"],
+  ["batchGetAccountStatus", "POST", "/status/batch/get", "b"],
+  ["batchGetCodeSnippet", "POST", "/codesnippet/batchget", "b"],
+  ["batchGetFindingDetails", "POST", "/findings/details/batch/get", "b"],
+  ["batchGetFreeTrialInfo", "POST", "/freetrialinfo/batchget", "b"],
+  ["batchGetMemberEc2DeepInspectionStatus", "POST", "/ec2deepinspectionstatus/member/batch/get", "b"],
+  [
+    "batchUpdateMemberEc2DeepInspectionStatus",
+    "POST",
+    "/ec2deepinspectionstatus/member/batch/update",
+    "b",
+  ],
+  ["cancelFindingsReport", "POST", "/reporting/cancel", "b"],
+  ["cancelSbomExport", "POST", "/sbomexport/cancel", "b"],
+  ["createFilter", "POST", "/filters/create", "b"],
+  ["createFindingsReport", "POST", "/reporting/create", "b"],
+  ["createSbomExport", "POST", "/sbomexport/create", "b"],
+  ["deleteFilter", "POST", "/filters/delete", "b"],
+  ["describeOrganizationConfiguration", "POST", "/organizationconfiguration/describe", "n"],
+  ["disable", "POST", "/disable", "b"],
+  ["disableDelegatedAdminAccount", "POST", "/delegatedadminaccounts/disable", "b"],
+  ["disassociateMember", "POST", "/members/disassociate", "b"],
+  ["enable", "POST", "/enable", "b"],
+  ["enableDelegatedAdminAccount", "POST", "/delegatedadminaccounts/enable", "b"],
+  ["getConfiguration", "POST", "/configuration/get", "n"],
+  ["getDelegatedAdminAccount", "POST", "/delegatedadminaccounts/get", "n"],
+  ["getEc2DeepInspectionConfiguration", "POST", "/ec2deepinspectionconfiguration/get", "n"],
+  ["getEncryptionKey", "GET", "/encryptionkey/get#resourceType&scanType", "q"],
+  ["getFindingsReportStatus", "POST", "/reporting/status/get", "b"],
+  ["getMember", "POST", "/members/get", "b"],
+  ["getSbomExport", "POST", "/sbomexport/get", "b"],
+  ["listAccountPermissions", "POST", "/accountpermissions/list", "g"],
+  ["listCoverage", "POST", "/coverage/list", "g"],
+  ["listCoverageStatistics", "POST", "/coverage/statistics/list", "g"],
+  ["listDelegatedAdminAccounts", "POST", "/delegatedadminaccounts/list", "g"],
+  ["listFilters", "POST", "/filters/list", "g"],
+  ["listFindingAggregations", "POST", "/findings/aggregation/list", "g"],
+  ["listFindings", "POST", "/findings/list", "g"],
+  ["listMembers", "POST", "/members/list", "g"],
+  ["listTagsForResource", "GET", "/tags/{resourceArn}", "p"],
+  ["tagResource", "POST", "/tags/{resourceArn}", "pb"],
+  ["listUsageTotals", "POST", "/usage/list", "g"],
+  ["resetEncryptionKey", "PUT", "/encryptionkey/reset", "b"],
+  ["searchVulnerabilities", "POST", "/vulnerabilities/search", "g"],
+  ["untagResource", "DELETE", "/tags/{resourceArn}#tagKeys", "pq"],
+  ["updateConfiguration", "POST", "/configuration/update", "b"],
+  ["updateEc2DeepInspectionConfiguration", "POST", "/ec2deepinspectionconfiguration/update", "b"],
+  ["updateEncryptionKey", "PUT", "/encryptionkey/update", "b"],
+  ["updateFilter", "POST", "/filters/update", "b"],
+  ["updateOrgEc2DeepInspectionConfiguration", "POST", "/ec2deepinspectionconfiguration/org/update", "b"],
+  ["updateOrganizationConfiguration", "POST", "/organizationconfiguration/update", "b"],
 ];
 
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([name, method, path]) => ({
+  method,
+  path,
+  operationId: name.charAt(0).toUpperCase() + name.slice(1),
+}));
+
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+
+/**
+ * Typed surface of {@link Inspector2Client}. Every member is installed at
+ * runtime from {@link ROUTES}; the declarations are erased at build time so
+ * they cost nothing in the bundle.
+ */
+export interface Inspector2Client {
+  associateMember(
+    input: { accountId: AccountId },
+    options?: RequestOptions
+  ): Promise<{ accountId?: AccountId }>;
+  batchGetAccountStatus(
+    input: { accountIds?: AccountId[] },
+    options?: RequestOptions
+  ): Promise<{ accounts: JsonObject[]; failedAccounts?: JsonObject[] }>;
+  batchGetCodeSnippet(
+    input: { findingArns: FindingArn[] },
+    options?: RequestOptions
+  ): Promise<{ codeSnippetResults?: JsonObject[]; errors?: JsonObject[] }>;
+  batchGetFindingDetails(
+    input: { findingArns: FindingArn[] },
+    options?: RequestOptions
+  ): Promise<{ findingDetails?: JsonObject[]; errors?: JsonObject[] }>;
+  batchGetFreeTrialInfo(
+    input: { accountIds: string[] },
+    options?: RequestOptions
+  ): Promise<{ accounts: JsonObject[]; failedAccounts: JsonObject[] }>;
+  batchGetMemberEc2DeepInspectionStatus(
+    input: { accountIds?: AccountId[] },
+    options?: RequestOptions
+  ): Promise<{ accountIds?: JsonObject[]; failedAccountIds?: JsonObject[] }>;
+  batchUpdateMemberEc2DeepInspectionStatus(
+    input: { accountIds: Array<{ accountId: AccountId; activateDeepInspection: boolean }> },
+    options?: RequestOptions
+  ): Promise<{ accountIds?: JsonObject[]; failedAccountIds?: JsonObject[] }>;
+  cancelFindingsReport(
+    input: { reportId: ReportId },
+    options?: RequestOptions
+  ): Promise<{ reportId: ReportId }>;
+  cancelSbomExport(
+    input: { reportId: ReportId },
+    options?: RequestOptions
+  ): Promise<{ reportId?: ReportId }>;
+  createFilter(
+    input: {
+      action: FilterAction;
+      filterCriteria: FilterCriteria;
+      name: string;
+      description?: string;
+      reason?: string;
+      tags?: TagMap;
+    },
+    options?: RequestOptions
+  ): Promise<{ arn: FilterArn }>;
+  createFindingsReport(
+    input: {
+      reportFormat: ReportFormat;
+      s3Destination: Destination;
+      filterCriteria?: FilterCriteria;
+    },
+    options?: RequestOptions
+  ): Promise<{ reportId?: ReportId }>;
+  createSbomExport(
+    input: {
+      reportFormat: SbomReportFormat;
+      s3Destination: Destination;
+      resourceFilterCriteria?: ResourceFilterCriteria;
+    },
+    options?: RequestOptions
+  ): Promise<{ reportId?: ReportId }>;
+  deleteFilter(
+    input: { arn: FilterArn },
+    options?: RequestOptions
+  ): Promise<{ arn: FilterArn }>;
+  describeOrganizationConfiguration(
+    options?: RequestOptions
+  ): Promise<{ autoEnable?: AutoEnable; maxAccountLimitReached?: boolean }>;
+  disable(
+    input: { accountIds?: AccountId[]; resourceTypes?: ResourceScanType[] },
+    options?: RequestOptions
+  ): Promise<{ accounts: Account[]; failedAccounts?: JsonObject[] }>;
+  disableDelegatedAdminAccount(
+    input: { delegatedAdminAccountId: AccountId },
+    options?: RequestOptions
+  ): Promise<{ delegatedAdminAccountId: AccountId }>;
+  disassociateMember(
+    input: { accountId: AccountId },
+    options?: RequestOptions
+  ): Promise<{ accountId: AccountId }>;
+  enable(
+    input: { resourceTypes: ResourceScanType[]; accountIds?: AccountId[]; clientToken?: string },
+    options?: RequestOptions
+  ): Promise<{ accounts: Account[]; failedAccounts?: JsonObject[] }>;
+  enableDelegatedAdminAccount(
+    input: { delegatedAdminAccountId: AccountId; clientToken?: string },
+    options?: RequestOptions
+  ): Promise<{ delegatedAdminAccountId: AccountId }>;
+  getConfiguration(options?: RequestOptions): Promise<{ ecrConfiguration?: EcrConfigurationState }>;
+  getDelegatedAdminAccount(
+    options?: RequestOptions
+  ): Promise<{
+    delegatedAdmin?: { accountId?: AccountId; relationshipStatus?: RelationshipStatus };
+  }>;
+  getEc2DeepInspectionConfiguration(options?: RequestOptions): Promise<{
+    errorMessage?: string;
+    orgPackagePaths?: string[];
+    packagePaths?: string[];
+    status?: "ACTIVATED" | "DEACTIVATED" | "PENDING" | "FAILED";
+  }>;
+  getEncryptionKey(
+    input: { resourceType: EncryptionKeyResourceType; scanType: ScanType },
+    options?: RequestOptions
+  ): Promise<{ kmsKeyId: string }>;
+  getFindingsReportStatus(
+    input?: { reportId?: ReportId },
+    options?: RequestOptions
+  ): Promise<{
+    destination?: Destination;
+    errorCode?: string;
+    errorMessage?: string;
+    filterCriteria?: FilterCriteria;
+    reportId?: ReportId;
+    status?: "SUCCEEDED" | "IN_PROGRESS" | "CANCELLED" | "FAILED";
+  }>;
+  getMember(
+    input: { accountId: AccountId },
+    options?: RequestOptions
+  ): Promise<{ member?: Member }>;
+  getSbomExport(
+    input: { reportId: ReportId },
+    options?: RequestOptions
+  ): Promise<{
+    errorCode?: string;
+    errorMessage?: string;
+    filterCriteria?: ResourceFilterCriteria;
+    format?: SbomReportFormat;
+    reportId?: ReportId;
+    s3Destination?: Destination;
+    status?: "SUCCEEDED" | "IN_PROGRESS" | "CANCELLED" | "FAILED";
+  }>;
+  listAccountPermissions(
+    input?: { maxResults?: number; nextToken?: NextToken; service?: "EC2" | "ECR" | "LAMBDA" },
+    options?: RequestOptions
+  ): Promise<{ nextToken?: NextToken; permissions: JsonObject[] }>;
+  listCoverage(
+    input?: { filterCriteria?: CoverageFilterCriteria; maxResults?: number; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ coveredResources?: CoveredResource[]; nextToken?: NextToken }>;
+  listCoverageStatistics(
+    input?: { filterCriteria?: CoverageFilterCriteria; groupBy?: GroupKey; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ countsByGroup?: Counts[]; nextToken?: NextToken; totalCounts: number }>;
+  listDelegatedAdminAccounts(
+    input?: { maxResults?: number; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ delegatedAdminAccounts?: DelegatedAdminAccount[]; nextToken?: NextToken }>;
+  listFilters(
+    input?: { action?: FilterAction; arns?: FilterArn[]; maxResults?: number; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ filters: Filter[]; nextToken?: NextToken }>;
+  listFindingAggregations(
+    input: {
+      aggregationType:
+        | "FINDING_TYPE"
+        | "PACKAGE"
+        | "TITLE"
+        | "REPOSITORY"
+        | "AMI"
+        | "AWS_EC2_INSTANCE"
+        | "AWS_ECR_CONTAINER"
+        | "IMAGE_LAYER"
+        | "ACCOUNT"
+        | "AWS_LAMBDA_FUNCTION"
+        | "LAMBDA_LAYER";
+      aggregationRequest?: AggregationRequest;
+      accountIds?: StringFilter[];
+      maxResults?: number;
+      nextToken?: NextToken;
+    },
+    options?: RequestOptions
+  ): Promise<{ aggregationType: string; nextToken?: NextToken; responses?: AggregationResponse[] }>;
+  listFindings(
+    input?: {
+      filterCriteria?: FilterCriteria;
+      maxResults?: number;
+      nextToken?: NextToken;
+      sortCriteria?: { field?: string; sortOrder?: SortOrder };
+    },
+    options?: RequestOptions
+  ): Promise<{ findings?: Finding[]; nextToken?: NextToken }>;
+  listMembers(
+    input?: { maxResults?: number; nextToken?: NextToken; onlyAssociated?: boolean },
+    options?: RequestOptions
+  ): Promise<{ members?: Member[]; nextToken?: NextToken }>;
+  listTagsForResource(
+    input: { resourceArn: ResourceArn },
+    options?: RequestOptions
+  ): Promise<{ tags?: TagMap }>;
+  tagResource(
+    input: { resourceArn: ResourceArn; tags: TagMap },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  listUsageTotals(
+    input?: { accountIds?: string[]; maxResults?: number; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ nextToken?: string; totals?: UsageTotal[] }>;
+  resetEncryptionKey(
+    input: { resourceType: EncryptionKeyResourceType; scanType: ScanType },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  searchVulnerabilities(
+    input: { filterCriteria: { vulnerabilityIds?: string[] }; nextToken?: NextToken },
+    options?: RequestOptions
+  ): Promise<{ nextToken?: NextToken; vulnerabilities: JsonObject[] }>;
+  untagResource(
+    input: { resourceArn: ResourceArn; tagKeys: string[] },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateConfiguration(
+    input: { ecrConfiguration: { rescanDuration?: "LIFETIME" | "DAYS_30" | "DAYS_180" } },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateEc2DeepInspectionConfiguration(
+    input?: { activateDeepInspection?: boolean; packagePaths?: string[] },
+    options?: RequestOptions
+  ): Promise<{
+    errorMessage?: string;
+    orgPackagePaths?: string[];
+    packagePaths?: string[];
+    status?: "ACTIVATED" | "DEACTIVATED" | "PENDING" | "FAILED";
+  }>;
+  updateEncryptionKey(
+    input: { kmsKeyId: string; resourceType: EncryptionKeyResourceType; scanType: ScanType },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateFilter(
+    input: {
+      filterArn: FilterArn;
+      action?: FilterAction;
+      description?: string;
+      filterCriteria?: FilterCriteria;
+      name?: string;
+      reason?: string;
+    },
+    options?: RequestOptions
+  ): Promise<{ arn: FilterArn }>;
+  updateOrgEc2DeepInspectionConfiguration(
+    input: { orgPackagePaths: string[] },
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+  updateOrganizationConfiguration(
+    input: { autoEnable: AutoEnable },
+    options?: RequestOptions
+  ): Promise<{ autoEnable: AutoEnable }>;
+}
+
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -605,6 +847,22 @@ export class Inspector2Client {
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
 
+  static {
+    const proto = Inspector2Client.prototype as unknown as Record<
+      string,
+      (input?: JsonObject, options?: RequestOptions) => Promise<unknown>
+    >;
+    for (const [name, method, path, mode] of ROUTES) {
+      proto[name] = function (
+        this: Inspector2Client,
+        input?: JsonObject,
+        options?: RequestOptions
+      ): Promise<unknown> {
+        return this.dispatch(name, method, path, mode, input, options);
+      };
+    }
+  }
+
   constructor(config: Inspector2ClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = assertSafeBaseUrl(
@@ -624,6 +882,47 @@ export class Inspector2Client {
   /** Resolves a concrete request path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
+  }
+
+  /** Maps one route-table entry onto a transport call. */
+  private dispatch(
+    name: string,
+    method: string,
+    path: string,
+    mode: string,
+    input?: JsonObject,
+    options?: RequestOptions
+  ): Promise<unknown> {
+    const call: CallOptions = {
+      ...(mode === "n" ? (input as RequestOptions | undefined) : options),
+    };
+    const rest: JsonObject = mode === "n" ? {} : { ...input };
+    if (mode.includes("p")) {
+      const params: Record<string, string | number | boolean> = {};
+      for (const token of path.match(/\{[^}]+\}/g) ?? []) {
+        const key = token.slice(1, -1);
+        const value = rest[key];
+        if (value !== undefined) {
+          params[key] = value as string | number | boolean;
+          delete rest[key];
+        }
+      }
+      call.pathParams = params;
+    }
+    if (mode === "q" || mode === "pq") {
+      call.query = rest as QueryParams;
+    } else if (mode === "g") {
+      call.query = {
+        maxResults: rest.maxResults as number | undefined,
+        nextToken: rest.nextToken as string | undefined,
+      };
+      delete rest.maxResults;
+      delete rest.nextToken;
+    }
+    if (mode === "b" || mode === "pb") {
+      call.body = rest;
+    }
+    return this.request(method, name.charAt(0).toUpperCase() + name.slice(1), path, call);
   }
 
   private async request<T>(
@@ -700,589 +999,10 @@ export class Inspector2Client {
     }
     throw lastError;
   }
-
-  /** Associates an Amazon Web Services account with an Amazon Inspector delegated administrator. */
-  associateMember(
-    input: { accountId: AccountId },
-    options?: RequestOptions
-  ): Promise<{ accountId?: AccountId }> {
-    return this.request("POST", "AssociateMember", "/members/associate", { body: input, ...options });
-  }
-
-  /** Retrieves the Amazon Inspector status of multiple accounts. */
-  batchGetAccountStatus(
-    input: { accountIds?: AccountId[] },
-    options?: RequestOptions
-  ): Promise<{ accounts: JsonObject[]; failedAccounts?: JsonObject[] }> {
-    return this.request("POST", "BatchGetAccountStatus", "/status/batch/get", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves code snippets for findings with code vulnerabilities. */
-  batchGetCodeSnippet(
-    input: { findingArns: FindingArn[] },
-    options?: RequestOptions
-  ): Promise<{ codeSnippetResults?: JsonObject[]; errors?: JsonObject[] }> {
-    return this.request("POST", "BatchGetCodeSnippet", "/codesnippet/batchget", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Gets vulnerability details for findings. */
-  batchGetFindingDetails(
-    input: { findingArns: FindingArn[] },
-    options?: RequestOptions
-  ): Promise<{ findingDetails?: JsonObject[]; errors?: JsonObject[] }> {
-    return this.request("POST", "BatchGetFindingDetails", "/findings/details/batch/get", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Gets free trial status for multiple accounts. */
-  batchGetFreeTrialInfo(
-    input: { accountIds: string[] },
-    options?: RequestOptions
-  ): Promise<{ accounts: JsonObject[]; failedAccounts: JsonObject[] }> {
-    return this.request("POST", "BatchGetFreeTrialInfo", "/freetrialinfo/batchget", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves deep inspection activation status of multiple member accounts. */
-  batchGetMemberEc2DeepInspectionStatus(
-    input: { accountIds?: AccountId[] },
-    options?: RequestOptions
-  ): Promise<{ accountIds?: JsonObject[]; failedAccountIds?: JsonObject[] }> {
-    return this.request(
-      "POST",
-      "BatchGetMemberEc2DeepInspectionStatus",
-      "/ec2deepinspectionstatus/member/batch/get",
-      { body: input, ...options }
-    );
-  }
-
-  /** Activates or deactivates deep inspection for member accounts. */
-  batchUpdateMemberEc2DeepInspectionStatus(
-    input: { accountIds: Array<{ accountId: AccountId; activateDeepInspection: boolean }> },
-    options?: RequestOptions
-  ): Promise<{ accountIds?: JsonObject[]; failedAccountIds?: JsonObject[] }> {
-    return this.request(
-      "POST",
-      "BatchUpdateMemberEc2DeepInspectionStatus",
-      "/ec2deepinspectionstatus/member/batch/update",
-      { body: input, ...options }
-    );
-  }
-
-  /** Cancels the given findings report. */
-  cancelFindingsReport(
-    input: { reportId: ReportId },
-    options?: RequestOptions
-  ): Promise<{ reportId: ReportId }> {
-    return this.request("POST", "CancelFindingsReport", "/reporting/cancel", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Cancels a software bill of materials (SBOM) report. */
-  cancelSbomExport(
-    input: { reportId: ReportId },
-    options?: RequestOptions
-  ): Promise<{ reportId?: ReportId }> {
-    return this.request("POST", "CancelSbomExport", "/sbomexport/cancel", { body: input, ...options });
-  }
-
-  /** Creates a filter resource using the specified filter criteria. */
-  createFilter(
-    input: {
-      action: FilterAction;
-      filterCriteria: FilterCriteria;
-      name: string;
-      description?: string;
-      reason?: string;
-      tags?: TagMap;
-    },
-    options?: RequestOptions
-  ): Promise<{ arn: FilterArn }> {
-    return this.request("POST", "CreateFilter", "/filters/create", { body: input, ...options });
-  }
-
-  /** Creates a findings report. */
-  createFindingsReport(
-    input: { reportFormat: ReportFormat; s3Destination: Destination; filterCriteria?: FilterCriteria },
-    options?: RequestOptions
-  ): Promise<{ reportId?: ReportId }> {
-    return this.request("POST", "CreateFindingsReport", "/reporting/create", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Creates a software bill of materials (SBOM) report. */
-  createSbomExport(
-    input: {
-      reportFormat: SbomReportFormat;
-      s3Destination: Destination;
-      resourceFilterCriteria?: ResourceFilterCriteria;
-    },
-    options?: RequestOptions
-  ): Promise<{ reportId?: ReportId }> {
-    return this.request("POST", "CreateSbomExport", "/sbomexport/create", { body: input, ...options });
-  }
-
-  /** Deletes a filter resource. */
-  deleteFilter(input: { arn: FilterArn }, options?: RequestOptions): Promise<{ arn: FilterArn }> {
-    return this.request("POST", "DeleteFilter", "/filters/delete", { body: input, ...options });
-  }
-
-  /** Describes Amazon Inspector configuration settings for an organization. */
-  describeOrganizationConfiguration(
-    options?: RequestOptions
-  ): Promise<{ autoEnable?: AutoEnable; maxAccountLimitReached?: boolean }> {
-    return this.request(
-      "POST",
-      "DescribeOrganizationConfiguration",
-      "/organizationconfiguration/describe",
-      options
-    );
-  }
-
-  /** Disables Amazon Inspector scans for one or more accounts. */
-  disable(
-    input: { accountIds?: AccountId[]; resourceTypes?: ResourceScanType[] },
-    options?: RequestOptions
-  ): Promise<{ accounts: Account[]; failedAccounts?: JsonObject[] }> {
-    return this.request("POST", "Disable", "/disable", { body: input, ...options });
-  }
-
-  /** Disables the Amazon Inspector delegated administrator for your organization. */
-  disableDelegatedAdminAccount(
-    input: { delegatedAdminAccountId: AccountId },
-    options?: RequestOptions
-  ): Promise<{ delegatedAdminAccountId: AccountId }> {
-    return this.request(
-      "POST",
-      "DisableDelegatedAdminAccount",
-      "/delegatedadminaccounts/disable",
-      { body: input, ...options }
-    );
-  }
-
-  /** Disassociates a member account from an Amazon Inspector delegated administrator. */
-  disassociateMember(
-    input: { accountId: AccountId },
-    options?: RequestOptions
-  ): Promise<{ accountId: AccountId }> {
-    return this.request("POST", "DisassociateMember", "/members/disassociate", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Enables Amazon Inspector scans for one or more accounts. */
-  enable(
-    input: { resourceTypes: ResourceScanType[]; accountIds?: AccountId[]; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<{ accounts: Account[]; failedAccounts?: JsonObject[] }> {
-    return this.request("POST", "Enable", "/enable", { body: input, ...options });
-  }
-
-  /** Enables the Amazon Inspector delegated administrator for your organization. */
-  enableDelegatedAdminAccount(
-    input: { delegatedAdminAccountId: AccountId; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<{ delegatedAdminAccountId: AccountId }> {
-    return this.request("POST", "EnableDelegatedAdminAccount", "/delegatedadminaccounts/enable", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves setting configurations for Inspector scans. */
-  getConfiguration(options?: RequestOptions): Promise<{ ecrConfiguration?: EcrConfigurationState }> {
-    return this.request("POST", "GetConfiguration", "/configuration/get", options);
-  }
-
-  /** Retrieves information about the delegated administrator for your organization. */
-  getDelegatedAdminAccount(
-    options?: RequestOptions
-  ): Promise<{ delegatedAdmin?: { accountId?: AccountId; relationshipStatus?: RelationshipStatus } }> {
-    return this.request("POST", "GetDelegatedAdminAccount", "/delegatedadminaccounts/get", options);
-  }
-
-  /** Retrieves deep inspection activation status and custom paths for your account. */
-  getEc2DeepInspectionConfiguration(options?: RequestOptions): Promise<{
-    errorMessage?: string;
-    orgPackagePaths?: string[];
-    packagePaths?: string[];
-    status?: "ACTIVATED" | "DEACTIVATED" | "PENDING" | "FAILED";
-  }> {
-    return this.request(
-      "POST",
-      "GetEc2DeepInspectionConfiguration",
-      "/ec2deepinspectionconfiguration/get",
-      options
-    );
-  }
-
-  /** Gets an encryption key. */
-  getEncryptionKey(
-    input: { resourceType: EncryptionKeyResourceType; scanType: ScanType },
-    options?: RequestOptions
-  ): Promise<{ kmsKeyId: string }> {
-    return this.request("GET", "GetEncryptionKey", "/encryptionkey/get#resourceType&scanType", {
-      query: input,
-      ...options,
-    });
-  }
-
-  /** Gets the status of a findings report. */
-  getFindingsReportStatus(
-    input: { reportId?: ReportId } = {},
-    options?: RequestOptions
-  ): Promise<{
-    destination?: Destination;
-    errorCode?: string;
-    errorMessage?: string;
-    filterCriteria?: FilterCriteria;
-    reportId?: ReportId;
-    status?: "SUCCEEDED" | "IN_PROGRESS" | "CANCELLED" | "FAILED";
-  }> {
-    return this.request("POST", "GetFindingsReportStatus", "/reporting/status/get", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Gets member information for your organization. */
-  getMember(
-    input: { accountId: AccountId },
-    options?: RequestOptions
-  ): Promise<{ member?: Member }> {
-    return this.request("POST", "GetMember", "/members/get", { body: input, ...options });
-  }
-
-  /** Gets details of a software bill of materials (SBOM) report. */
-  getSbomExport(
-    input: { reportId: ReportId },
-    options?: RequestOptions
-  ): Promise<{
-    errorCode?: string;
-    errorMessage?: string;
-    filterCriteria?: ResourceFilterCriteria;
-    format?: SbomReportFormat;
-    reportId?: ReportId;
-    s3Destination?: Destination;
-    status?: "SUCCEEDED" | "IN_PROGRESS" | "CANCELLED" | "FAILED";
-  }> {
-    return this.request("POST", "GetSbomExport", "/sbomexport/get", { body: input, ...options });
-  }
-
-  /** Lists the permissions an account has to configure Amazon Inspector. */
-  listAccountPermissions(
-    input: {
-      maxResults?: number;
-      nextToken?: NextToken;
-      service?: "EC2" | "ECR" | "LAMBDA";
-    } = {},
-    options?: RequestOptions
-  ): Promise<{ nextToken?: NextToken; permissions: JsonObject[] }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListAccountPermissions", "/accountpermissions/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists coverage details for your environment. */
-  listCoverage(
-    input: {
-      filterCriteria?: CoverageFilterCriteria;
-      maxResults?: number;
-      nextToken?: NextToken;
-    } = {},
-    options?: RequestOptions
-  ): Promise<{ coveredResources?: CoveredResource[]; nextToken?: NextToken }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListCoverage", "/coverage/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists Amazon Inspector coverage statistics for your environment. */
-  listCoverageStatistics(
-    input: { filterCriteria?: CoverageFilterCriteria; groupBy?: GroupKey; nextToken?: NextToken } = {},
-    options?: RequestOptions
-  ): Promise<{ countsByGroup?: Counts[]; nextToken?: NextToken; totalCounts: number }> {
-    const { nextToken, ...body } = input;
-    return this.request("POST", "ListCoverageStatistics", "/coverage/statistics/list", {
-      query: { nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists information about the delegated administrator of your organization. */
-  listDelegatedAdminAccounts(
-    input: { maxResults?: number; nextToken?: NextToken } = {},
-    options?: RequestOptions
-  ): Promise<{ delegatedAdminAccounts?: DelegatedAdminAccount[]; nextToken?: NextToken }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListDelegatedAdminAccounts", "/delegatedadminaccounts/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists the filters associated with your account. */
-  listFilters(
-    input: {
-      action?: FilterAction;
-      arns?: FilterArn[];
-      maxResults?: number;
-      nextToken?: NextToken;
-    } = {},
-    options?: RequestOptions
-  ): Promise<{ filters: Filter[]; nextToken?: NextToken }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListFilters", "/filters/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists aggregated finding data for your environment. */
-  listFindingAggregations(
-    input: {
-      aggregationType:
-        | "FINDING_TYPE"
-        | "PACKAGE"
-        | "TITLE"
-        | "REPOSITORY"
-        | "AMI"
-        | "AWS_EC2_INSTANCE"
-        | "AWS_ECR_CONTAINER"
-        | "IMAGE_LAYER"
-        | "ACCOUNT"
-        | "AWS_LAMBDA_FUNCTION"
-        | "LAMBDA_LAYER";
-      aggregationRequest?: AggregationRequest;
-      accountIds?: StringFilter[];
-      maxResults?: number;
-      nextToken?: NextToken;
-    },
-    options?: RequestOptions
-  ): Promise<{
-    aggregationType: string;
-    nextToken?: NextToken;
-    responses?: AggregationResponse[];
-  }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListFindingAggregations", "/findings/aggregation/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists findings for your environment. */
-  listFindings(
-    input: {
-      filterCriteria?: FilterCriteria;
-      maxResults?: number;
-      nextToken?: NextToken;
-      sortCriteria?: { field?: string; sortOrder?: SortOrder };
-    } = {},
-    options?: RequestOptions
-  ): Promise<{ findings?: Finding[]; nextToken?: NextToken }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListFindings", "/findings/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists members associated with the delegated administrator. */
-  listMembers(
-    input: { maxResults?: number; nextToken?: NextToken; onlyAssociated?: boolean } = {},
-    options?: RequestOptions
-  ): Promise<{ members?: Member[]; nextToken?: NextToken }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListMembers", "/members/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists all tags attached to a given resource. */
-  listTagsForResource(
-    input: { resourceArn: ResourceArn },
-    options?: RequestOptions
-  ): Promise<{ tags?: TagMap }> {
-    return this.request("GET", "ListTagsForResource", "/tags/{resourceArn}", {
-      pathParams: input,
-      ...options,
-    });
-  }
-
-  /** Adds tags to a resource. */
-  tagResource(
-    input: { resourceArn: ResourceArn; tags: TagMap },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    const { resourceArn, ...body } = input;
-    return this.request("POST", "TagResource", "/tags/{resourceArn}", {
-      pathParams: { resourceArn },
-      body,
-      ...options,
-    });
-  }
-
-  /** Lists the Amazon Inspector usage totals over the last 30 days. */
-  listUsageTotals(
-    input: { accountIds?: string[]; maxResults?: number; nextToken?: NextToken } = {},
-    options?: RequestOptions
-  ): Promise<{ nextToken?: string; totals?: UsageTotal[] }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListUsageTotals", "/usage/list", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Resets an encryption key so resources are encrypted by an Amazon Web Services owned key. */
-  resetEncryptionKey(
-    input: { resourceType: EncryptionKeyResourceType; scanType: ScanType },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "ResetEncryptionKey", "/encryptionkey/reset", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Lists Amazon Inspector coverage details for a specific vulnerability. */
-  searchVulnerabilities(
-    input: { filterCriteria: { vulnerabilityIds?: string[] }; nextToken?: NextToken },
-    options?: RequestOptions
-  ): Promise<{ nextToken?: NextToken; vulnerabilities: JsonObject[] }> {
-    const { nextToken, ...body } = input;
-    return this.request("POST", "SearchVulnerabilities", "/vulnerabilities/search", {
-      query: { nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Removes tags from a resource. */
-  untagResource(
-    input: { resourceArn: ResourceArn; tagKeys: string[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "UntagResource", "/tags/{resourceArn}#tagKeys", {
-      pathParams: { resourceArn: input.resourceArn },
-      query: { tagKeys: input.tagKeys },
-      ...options,
-    });
-  }
-
-  /** Updates setting configurations for your account. */
-  updateConfiguration(
-    input: { ecrConfiguration: { rescanDuration?: "LIFETIME" | "DAYS_30" | "DAYS_180" } },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "UpdateConfiguration", "/configuration/update", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Activates, deactivates deep inspection, or updates custom paths for your account. */
-  updateEc2DeepInspectionConfiguration(
-    input: { activateDeepInspection?: boolean; packagePaths?: string[] } = {},
-    options?: RequestOptions
-  ): Promise<{
-    errorMessage?: string;
-    orgPackagePaths?: string[];
-    packagePaths?: string[];
-    status?: "ACTIVATED" | "DEACTIVATED" | "PENDING" | "FAILED";
-  }> {
-    return this.request(
-      "POST",
-      "UpdateEc2DeepInspectionConfiguration",
-      "/ec2deepinspectionconfiguration/update",
-      { body: input, ...options }
-    );
-  }
-
-  /** Updates an encryption key. */
-  updateEncryptionKey(
-    input: { kmsKeyId: string; resourceType: EncryptionKeyResourceType; scanType: ScanType },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateEncryptionKey", "/encryptionkey/update", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Specifies the action applied to findings that match the filter. */
-  updateFilter(
-    input: {
-      filterArn: FilterArn;
-      action?: FilterAction;
-      description?: string;
-      filterCriteria?: FilterCriteria;
-      name?: string;
-      reason?: string;
-    },
-    options?: RequestOptions
-  ): Promise<{ arn: FilterArn }> {
-    return this.request("POST", "UpdateFilter", "/filters/update", { body: input, ...options });
-  }
-
-  /** Updates deep inspection custom paths for your organization. */
-  updateOrgEc2DeepInspectionConfiguration(
-    input: { orgPackagePaths: string[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "UpdateOrgEc2DeepInspectionConfiguration",
-      "/ec2deepinspectionconfiguration/org/update",
-      { body: input, ...options }
-    );
-  }
-
-  /** Updates the configurations for your Amazon Inspector organization. */
-  updateOrganizationConfiguration(
-    input: { autoEnable: AutoEnable },
-    options?: RequestOptions
-  ): Promise<{ autoEnable: AutoEnable }> {
-    return this.request(
-      "POST",
-      "UpdateOrganizationConfiguration",
-      "/organizationconfiguration/update",
-      { body: input, ...options }
-    );
-  }
 }
 
 /** Creates a client with the given configuration. */
 export function createClient(config: Inspector2ClientConfig = {}): Inspector2Client {
   return new Inspector2Client(config);
 }
+
