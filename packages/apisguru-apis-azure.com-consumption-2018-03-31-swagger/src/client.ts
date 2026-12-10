@@ -12,195 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances",
-    operationId: "GetBalancesByBillingAccount_ByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByBillingAccount_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByBillingAccount_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances",
-    operationId: "GetBalancesByBillingAccount",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/costTags",
-    operationId: "CostTags_Get",
-  },
-  {
-    method: "PUT",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/costTags",
-    operationId: "CostTags_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByBillingAccount_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByBillingAccount_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/departments/{departmentId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByDepartment_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/departments/{departmentId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByDepartment_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/departments/{departmentId}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByDepartment_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/departments/{departmentId}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByDepartment_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByEnrollmentAccounts_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByEnrollmentAccount_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "MarketplacesByEnrollmentAccounts_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Billing/enrollmentAccounts/{enrollmentAccountId}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetailsByEnrollmentAccount_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationDetails",
-    operationId: "ReservationsDetails_ListByReservationOrder",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/providers/Microsoft.Consumption/reservationSummaries",
-    operationId: "ReservationsSummaries_ListByReservationOrder",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationDetails",
-    operationId: "ReservationsDetails_ListByReservationOrderAndReservation",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}/reservations/{reservationId}/providers/Microsoft.Consumption/reservationSummaries",
-    operationId: "ReservationsSummaries_ListByReservationOrderAndReservation",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.Consumption/operations",
-    operationId: "Operations_List",
-  },
-  {
-    method: "GET",
-    path: "/providers/Microsoft.CostManagement/billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/tags",
-    operationId: "Tags_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "Marketplaces_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/pricesheets/default",
-    operationId: "PriceSheet_GetByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetails_ListByBillingPeriod",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/budgets",
-    operationId: "Budgets_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/marketplaces",
-    operationId: "Marketplaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/pricesheets/default",
-    operationId: "PriceSheet_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/reservationRecommendations",
-    operationId: "ReservationRecommendations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Consumption/usageDetails",
-    operationId: "UsageDetails_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Consumption/budgets",
-    operationId: "Budgets_ListByResourceGroupName",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_DeleteByResourceGroupName",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_GetByResourceGroupName",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Consumption/budgets/{budgetName}",
-    operationId: "Budgets_CreateOrUpdateByResourceGroupName",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -678,8 +489,75 @@ export class TokenRefreshError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-03-31";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const DIAGNOSTIC_HEADERS = new Set(["x-ms-retry-after-ms", "x-ms-error-occurred", "retry-after-ms"]);
+
+// Shared path fragments: every endpoint is composed from these once, keeping the
+// bundle small while still producing the exact OpenAPI path strings.
+const BA = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
+const BP = "/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}";
+const CU = "/providers/Microsoft.Consumption";
+const DE = "/providers/Microsoft.Billing/departments/{departmentId}";
+const EA = "/providers/Microsoft.Billing/enrollmentAccounts/{enrollmentAccountId}";
+const RO = "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}";
+const RS = "/reservations/{reservationId}";
+const SU = "/subscriptions/{subscriptionId}";
+const RG = "/resourceGroups/{resourceGroupName}";
+const CM = "/providers/Microsoft.CostManagement/billingAccounts/{billingAccountId}";
+const BN = "/{budgetName}";
+
+function ep(method: string, path: string, operationId: string): EndpointSpec {
+  return { method, path, operationId };
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  ep("GET", `${BA}${BP}${CU}/balances`, "GetBalancesByBillingAccount_ByBillingPeriod"),
+  ep("GET", `${BA}${BP}${CU}/marketplaces`, "MarketplacesByBillingAccount_ListByBillingPeriod"),
+  ep("GET", `${BA}${BP}${CU}/usageDetails`, "UsageDetailsByBillingAccount_ListByBillingPeriod"),
+  ep("GET", `${BA}${CU}/balances`, "GetBalancesByBillingAccount"),
+  ep("GET", `${BA}${CU}/costTags`, "CostTags_Get"),
+  ep("PUT", `${BA}${CU}/costTags`, "CostTags_CreateOrUpdate"),
+  ep("GET", `${BA}${CU}/marketplaces`, "MarketplacesByBillingAccount_List"),
+  ep("GET", `${BA}${CU}/usageDetails`, "UsageDetailsByBillingAccount_List"),
+  ep("GET", `${DE}${BP}${CU}/marketplaces`, "MarketplacesByDepartment_ListByBillingPeriod"),
+  ep("GET", `${DE}${BP}${CU}/usageDetails`, "UsageDetailsByDepartment_ListByBillingPeriod"),
+  ep("GET", `${DE}${CU}/marketplaces`, "MarketplacesByDepartment_List"),
+  ep("GET", `${DE}${CU}/usageDetails`, "UsageDetailsByDepartment_List"),
+  ep("GET", `${EA}${BP}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_ListByBillingPeriod"),
+  ep("GET", `${EA}${BP}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_ListByBillingPeriod"),
+  ep("GET", `${EA}${CU}/marketplaces`, "MarketplacesByEnrollmentAccounts_List"),
+  ep("GET", `${EA}${CU}/usageDetails`, "UsageDetailsByEnrollmentAccount_List"),
+  ep("GET", `${RO}${CU}/reservationDetails`, "ReservationsDetails_ListByReservationOrder"),
+  ep("GET", `${RO}${CU}/reservationSummaries`, "ReservationsSummaries_ListByReservationOrder"),
+  ep(
+    "GET",
+    `${RO}${RS}${CU}/reservationDetails`,
+    "ReservationsDetails_ListByReservationOrderAndReservation"
+  ),
+  ep(
+    "GET",
+    `${RO}${RS}${CU}/reservationSummaries`,
+    "ReservationsSummaries_ListByReservationOrderAndReservation"
+  ),
+  ep("GET", `${CU}/operations`, "Operations_List"),
+  ep("GET", `${CM}${CU}/tags`, "Tags_Get"),
+  ep("GET", `${SU}${BP}${CU}/marketplaces`, "Marketplaces_ListByBillingPeriod"),
+  ep("GET", `${SU}${BP}${CU}/pricesheets/default`, "PriceSheet_GetByBillingPeriod"),
+  ep("GET", `${SU}${BP}${CU}/usageDetails`, "UsageDetails_ListByBillingPeriod"),
+  ep("GET", `${SU}${CU}/budgets`, "Budgets_List"),
+  ep("DELETE", `${SU}${CU}/budgets${BN}`, "Budgets_Delete"),
+  ep("GET", `${SU}${CU}/budgets${BN}`, "Budgets_Get"),
+  ep("PUT", `${SU}${CU}/budgets${BN}`, "Budgets_CreateOrUpdate"),
+  ep("GET", `${SU}${CU}/marketplaces`, "Marketplaces_List"),
+  ep("GET", `${SU}${CU}/pricesheets/default`, "PriceSheet_Get"),
+  ep("GET", `${SU}${CU}/reservationRecommendations`, "ReservationRecommendations_List"),
+  ep("GET", `${SU}${CU}/usageDetails`, "UsageDetails_List"),
+  ep("GET", `${SU}${RG}${CU}/budgets`, "Budgets_ListByResourceGroupName"),
+  ep("DELETE", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_DeleteByResourceGroupName"),
+  ep("GET", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_GetByResourceGroupName"),
+  ep("PUT", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_CreateOrUpdateByResourceGroupName"),
+];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -688,11 +566,16 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+/** Substitute `{name}` placeholders with required, percent-encoded path values. */
+function fill(template: string, params: CommonParams): string {
+  const bag: Record<string, unknown> = { ...params };
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    const value = bag[key];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return encodeURIComponent(value);
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -803,7 +686,7 @@ export class OAuthTokenManager {
 
   private refresh(): Promise<string> {
     this.refreshCount += 1;
-    const inFlight = this.refreshFn().then(
+    return this.refreshFn().then(
       (token) => {
         this.token = token;
         this.expiresAt = this.now() + this.ttlMs;
@@ -815,7 +698,6 @@ export class OAuthTokenManager {
         throw new TokenRefreshError("OAuth token refresh failed", error);
       }
     );
-    return inFlight;
   }
 }
 
@@ -833,16 +715,34 @@ export function tokenRefresher(provider: TokenProvider): () => Promise<string> {
   };
 }
 
-/** Collect retry diagnostics exposed by Azure for a failed response. */
-function responseDiagnostics(response: Response): Record<string, string> {
-  const out: Record<string, string> = {};
-  response.headers.forEach((value, key) => {
-    if (DIAGNOSTIC_HEADERS.has(key.toLowerCase())) {
-      out[key.toLowerCase()] = value;
-    }
-  });
-  return out;
-}
+const listQuery = (p: ListParams): Record<string, QueryValue> => ({
+  $filter: p.filter,
+  $top: p.top,
+  $skiptoken: p.skiptoken,
+});
+
+const usageQuery = (p: UsageDetailsParams): Record<string, QueryValue> => ({
+  $expand: p.expand,
+  $filter: p.filter,
+  $apply: p.apply,
+  $skiptoken: p.skiptoken,
+  $top: p.top,
+});
+
+const priceQuery = (p: PriceSheetParams): Record<string, QueryValue> => ({
+  $expand: p.expand,
+  $skiptoken: p.skiptoken,
+  $top: p.top,
+});
+
+const filterQuery = (p: { filter?: string }): Record<string, QueryValue> => ({ $filter: p.filter });
+
+const grainQuery = (p: { grain: Grain; filter?: string }): Record<string, QueryValue> => ({
+  grain: p.grain,
+  $filter: p.filter,
+});
+
+const NO_QUERY: Record<string, QueryValue> = {};
 
 /**
  * Typed client for the Azure Consumption Management API.
@@ -896,476 +796,284 @@ export class ConsumptionClient {
   }
 
   /** `GET` balances for a billing account and billing period. */
-  async getBalancesByBillingAccountByBillingPeriod(
-    params: BillingPeriodParams
-  ): Promise<Balance> {
-    return this.json<Balance>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/balances`,
-      params,
-      query: {},
-    });
+  getBalancesByBillingAccountByBillingPeriod(params: BillingPeriodParams): Promise<Balance> {
+    return this.req<Balance>("GET", `${BA}${BP}${CU}/balances`, params, NO_QUERY);
   }
 
   /** `GET` marketplaces for a billing account and billing period. */
-  async marketplacesByBillingAccountListByBillingPeriod(
+  marketplacesByBillingAccountListByBillingPeriod(
     params: BillingPeriodParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${BA}${BP}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for a billing account and billing period. */
-  async usageDetailsByBillingAccountListByBillingPeriod(
+  usageDetailsByBillingAccountListByBillingPeriod(
     params: BillingPeriodParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${BA}${BP}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` balances for a billing account. */
-  async getBalancesByBillingAccount(params: BillingAccountParams): Promise<Balance> {
-    return this.json<Balance>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/balances`,
-      params,
-      query: {},
-    });
+  getBalancesByBillingAccount(params: BillingAccountParams): Promise<Balance> {
+    return this.req<Balance>("GET", `${BA}${CU}/balances`, params, NO_QUERY);
   }
 
   /** `GET` cost tags for a billing account. */
-  async costTagsGet(params: BillingAccountParams): Promise<CostTags> {
-    return this.json<CostTags>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/costTags`,
-      params,
-      query: {},
-    });
+  costTagsGet(params: BillingAccountParams): Promise<CostTags> {
+    return this.req<CostTags>("GET", `${BA}${CU}/costTags`, params, NO_QUERY);
   }
 
   /** `PUT` create or update the cost tags of a billing account. */
-  async costTagsCreateOrUpdate(params: CostTagsParams): Promise<CostTags> {
-    return this.json<CostTags>({
-      method: "PUT",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/costTags`,
-      params,
-      query: {},
-      body: params.body,
-    });
+  costTagsCreateOrUpdate(params: CostTagsParams): Promise<CostTags> {
+    return this.req<CostTags>("PUT", `${BA}${CU}/costTags`, params, NO_QUERY, params.body);
   }
 
   /** `GET` marketplaces for a billing account. */
-  async marketplacesByBillingAccountList(
+  marketplacesByBillingAccountList(
     params: BillingAccountParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${BA}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for a billing account. */
-  async usageDetailsByBillingAccountList(
+  usageDetailsByBillingAccountList(
     params: BillingAccountParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${BA}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` marketplaces for a department and billing period. */
-  async marketplacesByDepartmentListByBillingPeriod(
+  marketplacesByDepartmentListByBillingPeriod(
     params: DepartmentBillingPeriodParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/departments/${encodeSegment(params.departmentId, "departmentId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${DE}${BP}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for a department and billing period. */
-  async usageDetailsByDepartmentListByBillingPeriod(
+  usageDetailsByDepartmentListByBillingPeriod(
     params: DepartmentBillingPeriodParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/departments/${encodeSegment(params.departmentId, "departmentId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${DE}${BP}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` marketplaces for a department. */
-  async marketplacesByDepartmentList(
-    params: DepartmentParams & MarketplacesParams
-  ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/departments/${encodeSegment(params.departmentId, "departmentId")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+  marketplacesByDepartmentList(params: DepartmentParams & MarketplacesParams): Promise<MarketplacesListResult> {
+    return this.req<MarketplacesListResult>("GET", `${DE}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for a department. */
-  async usageDetailsByDepartmentList(
-    params: DepartmentParams & UsageDetailsParams
-  ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/departments/${encodeSegment(params.departmentId, "departmentId")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+  usageDetailsByDepartmentList(params: DepartmentParams & UsageDetailsParams): Promise<UsageDetailsListResult> {
+    return this.req<UsageDetailsListResult>("GET", `${DE}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` marketplaces for an enrollment account and billing period. */
-  async marketplacesByEnrollmentAccountsListByBillingPeriod(
+  marketplacesByEnrollmentAccountsListByBillingPeriod(
     params: EnrollmentAccountBillingPeriodParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${EA}${BP}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for an enrollment account and billing period. */
-  async usageDetailsByEnrollmentAccountListByBillingPeriod(
+  usageDetailsByEnrollmentAccountListByBillingPeriod(
     params: EnrollmentAccountBillingPeriodParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${EA}${BP}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` marketplaces for an enrollment account. */
-  async marketplacesByEnrollmentAccountsList(
+  marketplacesByEnrollmentAccountsList(
     params: EnrollmentAccountParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${EA}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` usage details for an enrollment account. */
-  async usageDetailsByEnrollmentAccountList(
+  usageDetailsByEnrollmentAccountList(
     params: EnrollmentAccountParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Billing/enrollmentAccounts/${encodeSegment(params.enrollmentAccountId, "enrollmentAccountId")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${EA}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` reservation details by reservation order. */
-  async reservationsDetailsListByReservationOrder(
+  reservationsDetailsListByReservationOrder(
     params: ReservationDetailsParams
   ): Promise<ReservationDetailsListResult> {
-    return this.json<ReservationDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Capacity/reservationorders/${encodeSegment(params.reservationOrderId, "reservationOrderId")}/providers/Microsoft.Consumption/reservationDetails`,
-      params,
-      query: { $filter: params.filter },
-    });
+    return this.req<ReservationDetailsListResult>("GET", `${RO}${CU}/reservationDetails`, params, filterQuery(params));
   }
 
   /** `GET` reservation summaries by reservation order. */
-  async reservationsSummariesListByReservationOrder(
+  reservationsSummariesListByReservationOrder(
     params: ReservationSummariesParams
   ): Promise<ReservationSummariesListResult> {
-    return this.json<ReservationSummariesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Capacity/reservationorders/${encodeSegment(params.reservationOrderId, "reservationOrderId")}/providers/Microsoft.Consumption/reservationSummaries`,
-      params,
-      query: { grain: params.grain, $filter: params.filter },
-    });
+    return this.req<ReservationSummariesListResult>("GET", `${RO}${CU}/reservationSummaries`, params, grainQuery(params));
   }
 
   /** `GET` reservation details by reservation order and reservation. */
-  async reservationsDetailsListByReservationOrderAndReservation(
+  reservationsDetailsListByReservationOrderAndReservation(
     params: ReservationDetailsParams & { reservationId: string }
   ): Promise<ReservationDetailsListResult> {
-    return this.json<ReservationDetailsListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Capacity/reservationorders/${encodeSegment(params.reservationOrderId, "reservationOrderId")}/reservations/${encodeSegment(params.reservationId, "reservationId")}/providers/Microsoft.Consumption/reservationDetails`,
+    return this.req<ReservationDetailsListResult>(
+      "GET",
+      `${RO}${RS}${CU}/reservationDetails`,
       params,
-      query: { $filter: params.filter },
-    });
+      filterQuery(params)
+    );
   }
 
   /** `GET` reservation summaries by reservation order and reservation. */
-  async reservationsSummariesListByReservationOrderAndReservation(
+  reservationsSummariesListByReservationOrderAndReservation(
     params: ReservationSummariesParams & { reservationId: string }
   ): Promise<ReservationSummariesListResult> {
-    return this.json<ReservationSummariesListResult>({
-      method: "GET",
-      path: `/providers/Microsoft.Capacity/reservationorders/${encodeSegment(params.reservationOrderId, "reservationOrderId")}/reservations/${encodeSegment(params.reservationId, "reservationId")}/providers/Microsoft.Consumption/reservationSummaries`,
+    return this.req<ReservationSummariesListResult>(
+      "GET",
+      `${RO}${RS}${CU}/reservationSummaries`,
       params,
-      query: { grain: params.grain, $filter: params.filter },
-    });
+      grainQuery(params)
+    );
   }
 
   /** `GET` all available consumption operations. */
-  async operationsList(params: CommonParams = {}): Promise<OperationListResult> {
-    return this.json<OperationListResult>({
-      method: "GET",
-      path: "/providers/Microsoft.Consumption/operations",
-      params,
-      query: {},
-    });
+  operationsList(params: CommonParams = {}): Promise<OperationListResult> {
+    return this.req<OperationListResult>("GET", `${CU}/operations`, params, NO_QUERY);
   }
 
   /** `GET` all available tag keys for a billing account. */
-  async tagsGet(params: BillingAccountParams): Promise<Tags> {
-    return this.json<Tags>({
-      method: "GET",
-      path: `/providers/Microsoft.CostManagement/billingAccounts/${encodeSegment(params.billingAccountId, "billingAccountId")}/providers/Microsoft.Consumption/tags`,
-      params,
-      query: {},
-    });
+  tagsGet(params: BillingAccountParams): Promise<Tags> {
+    return this.req<Tags>("GET", `${CM}${CU}/tags`, params, NO_QUERY);
   }
 
   /** `GET` marketplaces for a subscription and billing period. */
-  async marketplacesListByBillingPeriod(
+  marketplacesListByBillingPeriod(
     params: SubscriptionBillingPeriodParams & MarketplacesParams
   ): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+    return this.req<MarketplacesListResult>("GET", `${SU}${BP}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` the price sheet for a subscription and billing period. */
-  async priceSheetGetByBillingPeriod(
+  priceSheetGetByBillingPeriod(
     params: SubscriptionBillingPeriodParams & PriceSheetParams
   ): Promise<PriceSheetResult> {
-    return this.json<PriceSheetResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/pricesheets/default`,
-      params,
-      query: { $expand: params.expand, $skiptoken: params.skiptoken, $top: params.top },
-    });
+    return this.req<PriceSheetResult>("GET", `${SU}${BP}${CU}/pricesheets/default`, params, priceQuery(params));
   }
 
   /** `GET` usage details for a subscription and billing period. */
-  async usageDetailsListByBillingPeriod(
+  usageDetailsListByBillingPeriod(
     params: SubscriptionBillingPeriodParams & UsageDetailsParams
   ): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Billing/billingPeriods/${encodeSegment(params.billingPeriodName, "billingPeriodName")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+    return this.req<UsageDetailsListResult>("GET", `${SU}${BP}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` all budgets for a subscription. */
-  async budgetsList(params: SubscriptionParams): Promise<BudgetsListResult> {
-    return this.json<BudgetsListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Consumption/budgets`,
-      params,
-      query: {},
-    });
+  budgetsList(params: SubscriptionParams): Promise<BudgetsListResult> {
+    return this.req<BudgetsListResult>("GET", `${SU}${CU}/budgets`, params, NO_QUERY);
   }
 
   /** `DELETE` a budget. */
-  async budgetsDelete(params: BudgetParams): Promise<void> {
-    await this.send({
-      method: "DELETE",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-    });
+  budgetsDelete(params: BudgetParams): Promise<void> {
+    return this.none("DELETE", `${SU}${CU}/budgets${BN}`, params, NO_QUERY);
   }
 
   /** `GET` a budget by name. */
-  async budgetsGet(params: BudgetParams): Promise<Budget> {
-    return this.json<Budget>({
-      method: "GET",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-    });
+  budgetsGet(params: BudgetParams): Promise<Budget> {
+    return this.req<Budget>("GET", `${SU}${CU}/budgets${BN}`, params, NO_QUERY);
   }
 
   /** `PUT` create or update a budget. */
-  async budgetsCreateOrUpdate(params: BudgetParams): Promise<Budget> {
-    return this.json<Budget>({
-      method: "PUT",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-      body: params.body,
-    });
+  budgetsCreateOrUpdate(params: BudgetParams): Promise<Budget> {
+    return this.req<Budget>("PUT", `${SU}${CU}/budgets${BN}`, params, NO_QUERY, params.body);
   }
 
   /** `GET` marketplaces for a subscription. */
-  async marketplacesList(params: SubscriptionParams & MarketplacesParams): Promise<MarketplacesListResult> {
-    return this.json<MarketplacesListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Consumption/marketplaces`,
-      params,
-      query: this.listQuery(params),
-    });
+  marketplacesList(params: SubscriptionParams & MarketplacesParams): Promise<MarketplacesListResult> {
+    return this.req<MarketplacesListResult>("GET", `${SU}${CU}/marketplaces`, params, listQuery(params));
   }
 
   /** `GET` the price sheet for a subscription. */
-  async priceSheetGet(params: SubscriptionParams & PriceSheetParams): Promise<PriceSheetResult> {
-    return this.json<PriceSheetResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Consumption/pricesheets/default`,
-      params,
-      query: { $expand: params.expand, $skiptoken: params.skiptoken, $top: params.top },
-    });
+  priceSheetGet(params: SubscriptionParams & PriceSheetParams): Promise<PriceSheetResult> {
+    return this.req<PriceSheetResult>("GET", `${SU}${CU}/pricesheets/default`, params, priceQuery(params));
   }
 
   /** `GET` reservation purchase recommendations. */
-  async reservationRecommendationsList(
+  reservationRecommendationsList(
     params: ReservationRecommendationsParams
   ): Promise<ReservationRecommendationsListResult> {
-    return this.json<ReservationRecommendationsListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Consumption/reservationRecommendations`,
+    return this.req<ReservationRecommendationsListResult>(
+      "GET",
+      `${SU}${CU}/reservationRecommendations`,
       params,
-      query: { $filter: params.filter },
-    });
+      filterQuery(params)
+    );
   }
 
   /** `GET` usage details for a subscription. */
-  async usageDetailsList(params: SubscriptionParams & UsageDetailsParams): Promise<UsageDetailsListResult> {
-    return this.json<UsageDetailsListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Consumption/usageDetails`,
-      params,
-      query: this.usageQuery(params),
-    });
+  usageDetailsList(params: SubscriptionParams & UsageDetailsParams): Promise<UsageDetailsListResult> {
+    return this.req<UsageDetailsListResult>("GET", `${SU}${CU}/usageDetails`, params, usageQuery(params));
   }
 
   /** `GET` all budgets for a resource group. */
-  async budgetsListByResourceGroupName(
+  budgetsListByResourceGroupName(
     params: SubscriptionParams & { resourceGroupName: string }
   ): Promise<BudgetsListResult> {
-    return this.json<BudgetsListResult>({
-      method: "GET",
-      path: `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}/providers/Microsoft.Consumption/budgets`,
-      params,
-      query: {},
-    });
+    return this.req<BudgetsListResult>("GET", `${SU}${RG}${CU}/budgets`, params, NO_QUERY);
   }
 
   /** `DELETE` a budget in a resource group. */
-  async budgetsDeleteByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<void> {
-    await this.send({
-      method: "DELETE",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-    });
+  budgetsDeleteByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<void> {
+    return this.none("DELETE", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY);
   }
 
   /** `GET` a budget in a resource group by name. */
-  async budgetsGetByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<Budget> {
-    return this.json<Budget>({
-      method: "GET",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-    });
+  budgetsGetByResourceGroupName(params: BudgetParams & { resourceGroupName: string }): Promise<Budget> {
+    return this.req<Budget>("GET", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY);
   }
 
   /** `PUT` create or update a budget in a resource group. */
-  async budgetsCreateOrUpdateByResourceGroupName(
+  budgetsCreateOrUpdateByResourceGroupName(
     params: BudgetParams & { resourceGroupName: string }
   ): Promise<Budget> {
-    return this.json<Budget>({
-      method: "PUT",
-      path: this.budgetPath(params.subscriptionId, params.budgetName, params.resourceGroupName),
-      params,
-      query: {},
-      body: params.body,
-    });
+    return this.req<Budget>("PUT", `${SU}${RG}${CU}/budgets${BN}`, params, NO_QUERY, params.body);
   }
 
-  private budgetPath(subscriptionId: string, budgetName: string, resourceGroupName?: string): string {
-    const scope =
-      resourceGroupName === undefined
-        ? ""
-        : `/resourceGroups/${encodeSegment(resourceGroupName, "resourceGroupName")}`;
-    return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}${scope}/providers/Microsoft.Consumption/budgets/${encodeSegment(budgetName, "budgetName")}`;
-  }
-
-  private listQuery(params: MarketplacesParams): Record<string, QueryValue> {
-    return { $filter: params.filter, $top: params.top, $skiptoken: params.skiptoken };
-  }
-
-  private usageQuery(params: UsageDetailsParams): Record<string, QueryValue> {
-    return {
-      $expand: params.expand,
-      $filter: params.filter,
-      $apply: params.apply,
-      $skiptoken: params.skiptoken,
-      $top: params.top,
-    };
-  }
-
-  private async json<T>(request: {
-    method: string;
-    path: string;
-    params: CommonParams;
-    query: Record<string, QueryValue>;
-    body?: unknown;
-  }): Promise<T> {
-    const response = await this.send(request);
+  private async req<T>(
+    method: string,
+    path: string,
+    params: CommonParams,
+    query: Record<string, QueryValue>,
+    body?: unknown
+  ): Promise<T> {
+    const response = await this.send(method, path, params, query, body);
     if (response.status === 204) {
       return undefined as T;
     }
     return decode<T>(await response.text());
   }
 
-  private async send(request: {
-    method: string;
-    path: string;
-    params: CommonParams;
-    query: Record<string, QueryValue>;
-    body?: unknown;
-  }): Promise<Response> {
-    const url = this.buildUrl(request.path, {
-      "api-version": request.params.apiVersion ?? this.apiVersion,
-      ...request.query,
+  private async none(
+    method: string,
+    path: string,
+    params: CommonParams,
+    query: Record<string, QueryValue>
+  ): Promise<void> {
+    await this.send(method, path, params, query);
+  }
+
+  private async send(
+    method: string,
+    path: string,
+    params: CommonParams,
+    query: Record<string, QueryValue>,
+    body?: unknown
+  ): Promise<Response> {
+    const url = this.buildUrl(fill(path, params), {
+      "api-version": params.apiVersion ?? this.apiVersion,
+      ...query,
     });
-    const callerSignal = request.params.signal;
+    const callerSignal = params.signal;
 
     for (let attempt = 0; ; attempt += 1) {
       if (isAborted(callerSignal)) {
-        throw new ApiError(`Request aborted by caller for ${request.method} ${request.path}`, 0, undefined);
+        throw new ApiError(`Request aborted by caller for ${method} ${path}`, 0, undefined);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -1381,13 +1089,13 @@ export class ConsumptionClient {
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
-        const init: RequestInit = { method: request.method, headers, signal: controller.signal };
-        if (request.body !== undefined) {
+        const init: RequestInit = { method, headers, signal: controller.signal };
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(request.body);
+          init.body = JSON.stringify(body);
         }
 
-        const response = await this.fetchWithSignal(url, init, controller.signal);
+        const response = await this.fetchFn(url, init);
         if (response.ok) {
           return response;
         }
@@ -1400,24 +1108,20 @@ export class ConsumptionClient {
             parsed = text;
           }
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(this.httpMessage(request, response), response.status, parsed);
+        throw new ApiError(this.httpMessage(method, path, response), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || error instanceof TokenRefreshError) {
           throw error;
         }
         if (isAborted(callerSignal)) {
-          throw new ApiError(`Request aborted by caller for ${request.method} ${request.path}`, 0, error);
+          throw new ApiError(`Request aborted by caller for ${method} ${path}`, 0, error);
         }
         if (controller.signal.aborted) {
-          throw new ApiError(
-            `Request timed out after ${this.timeoutMs}ms for ${request.method} ${request.path}`,
-            0,
-            error
-          );
+          throw new ApiError(`Request timed out after ${this.timeoutMs}ms for ${method} ${path}`, 0, error);
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs));
@@ -1432,45 +1136,26 @@ export class ConsumptionClient {
   }
 
   private async authorization(): Promise<string | undefined> {
-    const token =
-      this.tokenManager === undefined ? this.accessToken : await this.tokenManager.getToken();
+    const token = this.tokenManager === undefined ? this.accessToken : await this.tokenManager.getToken();
     return token === undefined ? undefined : scrubHeaderValue(token);
   }
 
-  private async fetchWithSignal(url: URL, init: RequestInit, signal: AbortSignal): Promise<Response> {
-    let onAbort: (() => void) | undefined;
-    const aborted = new Promise<never>((_resolve, reject) => {
-      onAbort = () => reject(new Error("Request aborted"));
-      if (signal.aborted) {
-        onAbort();
-        return;
+  private httpMessage(method: string, path: string, response: Response): string {
+    const suffix: string[] = [];
+    response.headers.forEach((value, key) => {
+      if (DIAGNOSTIC_HEADERS.has(key.toLowerCase())) {
+        suffix.push(`${key.toLowerCase()}=${value}`);
       }
-      signal.addEventListener("abort", onAbort, { once: true });
     });
-    try {
-      return await Promise.race([this.fetchFn(url, init), aborted]);
-    } finally {
-      if (onAbort !== undefined) {
-        signal.removeEventListener("abort", onAbort);
-      }
-    }
-  }
-
-  private httpMessage(request: { method: string; path: string }, response: Response): string {
-    const diagnostics = responseDiagnostics(response);
-    const suffix = Object.entries(diagnostics)
-      .map(([key, value]) => `${key}=${value}`)
-      .join(", ");
-    const base = `HTTP ${response.status} for ${request.method} ${request.path}`;
-    return suffix.length > 0 ? `${base} (${suffix})` : base;
+    const base = `HTTP ${response.status} for ${method} ${path}`;
+    return suffix.length > 0 ? `${base} (${suffix.join(", ")})` : base;
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const hinted = parseRetryAfter(response);
-    if (hinted !== undefined) {
-      return Math.min(hinted, this.maxDelayMs);
-    }
-    return backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs);
+    return hinted === undefined
+      ? backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs)
+      : Math.min(hinted, this.maxDelayMs);
   }
 }
 
