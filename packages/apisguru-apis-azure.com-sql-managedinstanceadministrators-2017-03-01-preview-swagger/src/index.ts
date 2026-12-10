@@ -1,0 +1,30 @@
+export {
+  ApiError,
+  ManagedInstanceAdministratorsClient,
+  SDK_ENDPOINTS,
+  buildPath,
+  createClient,
+  sanitizePathParam,
+  type AdministratorScope,
+  type ClientOptions,
+  type CreateOrUpdateAdministratorParams,
+  type InstanceScope,
+  type ManagedInstanceAdministrator,
+  type ManagedInstanceAdministratorListResult,
+  type ManagedInstanceAdministratorProperties,
+  type ManagedInstanceAdministratorType,
+  type Resource,
+  type RetryOptions,
+  type SdkEndpoint,
+} from "./client.js";
+
+export {
+  AdministratorsCreateOrUpdateInput,
+  AdministratorsDeleteInput,
+  AdministratorsGetInput,
+  AdministratorsListByInstanceInput,
+  MCP_TOOLS,
+  createTools,
+  findTool,
+  type McpTool,
+} from "./mcp.js";
