@@ -278,6 +278,16 @@ export interface CloudError {
   };
 }
 
+export interface OAuthToken {
+  readonly accessToken: string;
+  readonly tokenType?: string;
+  readonly expiresAt?: number;
+}
+
+export interface TokenProvider {
+  getToken(): Promise<OAuthToken> | OAuthToken;
+}
+
 export interface ClientOptions {
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
@@ -286,6 +296,9 @@ export interface ClientOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   timeoutMs?: number;
+  maxDelayMs?: number;
+  maxAuthRetries?: number;
+  tokenProvider?: TokenProvider;
 }
 
 export interface SubscriptionScope {
@@ -377,6 +390,8 @@ export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-02-01";
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const AUTH_STATUS = new Set([401, 403]);
 
 export function sanitizePathParam(value: string): string {
   const raw = String(value);
@@ -412,6 +427,25 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Parses a Retry-After header value expressed either in seconds or as an HTTP date. */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, date - now);
+}
+
 type QueryValue = string | number | boolean | undefined;
 
 export class ResourceManagementClient {
@@ -421,7 +455,12 @@ export class ResourceManagementClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly maxDelayMs: number;
+  private readonly maxAuthRetries: number;
   private readonly apiVersion: string;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private token: OAuthToken | undefined;
+  private inflightToken: Promise<OAuthToken> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -430,7 +469,47 @@ export class ResourceManagementClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 20;
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
+    this.maxAuthRetries = options.maxAuthRetries ?? 1;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.tokenProvider = options.tokenProvider;
+  }
+
+  /** Current cached OAuth token, if one has been acquired. */
+  getToken(): OAuthToken | undefined {
+    return this.token;
+  }
+
+  /**
+   * Single-flight token acquisition. Concurrent callers share one in-flight
+   * refresh promise, so a burst of requests never triggers a token stampede.
+   */
+  private async acquireToken(force: boolean): Promise<OAuthToken> {
+    const provider = this.tokenProvider;
+    if (!provider) {
+      throw new Error("No token provider configured");
+    }
+    const cached = this.token;
+    if (!force && cached && (cached.expiresAt === undefined || cached.expiresAt > Date.now())) {
+      return cached;
+    }
+    if (this.inflightToken) {
+      return this.inflightToken;
+    }
+    const pending = (async (): Promise<OAuthToken> => {
+      try {
+        const fresh = await provider.getToken();
+        if (!fresh || typeof fresh.accessToken !== "string" || fresh.accessToken.length === 0) {
+          throw new Error("Token provider returned an empty access token");
+        }
+        this.token = fresh;
+        return fresh;
+      } finally {
+        this.inflightToken = undefined;
+      }
+    })();
+    this.inflightToken = pending;
+    return pending;
   }
 
   private buildUrl(path: string, query: Record<string, QueryValue>): string {
@@ -452,6 +531,24 @@ export class ResourceManagementClient {
     return url.toString();
   }
 
+  private async buildHeaders(payload: string | undefined, forced: boolean): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (/[\r\n]/.test(value)) {
+        throw new Error("Invalid CRLF sequence in header value");
+      }
+      headers.set(key, value);
+    }
+    if (this.tokenProvider) {
+      const token = await this.acquireToken(forced);
+      headers.set("Authorization", `${token.tokenType ?? "Bearer"} ${token.accessToken}`);
+    }
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
   private async send<T>(
     method: string,
     template: string,
@@ -462,18 +559,10 @@ export class ResourceManagementClient {
     const url = this.buildUrl(buildPath(template, pathParams), query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = new Error("Request failed");
+    let authAttempts = 0;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        if (/[\r\n]/.test(value)) {
-          throw new Error("Invalid CRLF sequence in header value");
-        }
-        headers.set(key, value);
-      }
-      if (payload !== undefined) {
-        headers.set("Content-Type", "application/json");
-      }
+      const headers = await this.buildHeaders(payload, authAttempts > 0);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       try {
@@ -497,23 +586,36 @@ export class ResourceManagementClient {
         if (response.ok) {
           return parsed as T;
         }
-        const retryable =
-          response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504;
+        if (AUTH_STATUS.has(response.status) && this.tokenProvider && authAttempts < this.maxAuthRetries) {
+          authAttempts++;
+          this.token = undefined;
+          attempt--;
+          continue;
+        }
+        const retryable = RETRYABLE_STATUS.has(response.status);
         if (retryable && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const wait = retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : this.baseDelayMs * (attempt + 1);
+          const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+          const backoff = this.baseDelayMs * 2 ** attempt;
+          const wait =
+            retryAfterMs === undefined
+              ? Math.min(backoff, this.maxDelayMs)
+              : Math.min(retryAfterMs > 0 ? retryAfterMs : backoff, this.maxDelayMs);
           await delay(wait);
           continue;
         }
         throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
       } catch (error) {
         lastError = error;
-        if (error instanceof ApiError && error.status < 500 && error.status !== 429) {
+        const aborted = controller.signal.aborted;
+        if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await delay(this.baseDelayMs * (attempt + 1));
+          await delay(Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs));
           continue;
+        }
+        if (aborted) {
+          throw new ApiError(`Request timed out after ${this.timeoutMs}ms`, 0, lastError);
         }
         throw error;
       } finally {
