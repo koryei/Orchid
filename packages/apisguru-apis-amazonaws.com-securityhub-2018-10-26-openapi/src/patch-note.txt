@@ -1,0 +1,1 @@
+Scratch note kept for reference; no code depends on this file.
