@@ -1,0 +1,782 @@
+[
+ {
+  "method": "GET",
+  "path": "/#Action=AddTagsToResource",
+  "operationId": "GET_AddTagsToResource",
+  "awsName": "AddTagsToResource"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AddTagsToResource",
+  "operationId": "POST_AddTagsToResource",
+  "awsName": "AddTagsToResource"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AuthorizeCacheSecurityGroupIngress",
+  "operationId": "GET_AuthorizeCacheSecurityGroupIngress",
+  "awsName": "AuthorizeCacheSecurityGroupIngress"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AuthorizeCacheSecurityGroupIngress",
+  "operationId": "POST_AuthorizeCacheSecurityGroupIngress",
+  "awsName": "AuthorizeCacheSecurityGroupIngress"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=BatchApplyUpdateAction",
+  "operationId": "GET_BatchApplyUpdateAction",
+  "awsName": "BatchApplyUpdateAction"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=BatchApplyUpdateAction",
+  "operationId": "POST_BatchApplyUpdateAction",
+  "awsName": "BatchApplyUpdateAction"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=BatchStopUpdateAction",
+  "operationId": "GET_BatchStopUpdateAction",
+  "awsName": "BatchStopUpdateAction"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=BatchStopUpdateAction",
+  "operationId": "POST_BatchStopUpdateAction",
+  "awsName": "BatchStopUpdateAction"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CompleteMigration",
+  "operationId": "GET_CompleteMigration",
+  "awsName": "CompleteMigration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CompleteMigration",
+  "operationId": "POST_CompleteMigration",
+  "awsName": "CompleteMigration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CopySnapshot",
+  "operationId": "GET_CopySnapshot",
+  "awsName": "CopySnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CopySnapshot",
+  "operationId": "POST_CopySnapshot",
+  "awsName": "CopySnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCacheCluster",
+  "operationId": "GET_CreateCacheCluster",
+  "awsName": "CreateCacheCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCacheCluster",
+  "operationId": "POST_CreateCacheCluster",
+  "awsName": "CreateCacheCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCacheParameterGroup",
+  "operationId": "GET_CreateCacheParameterGroup",
+  "awsName": "CreateCacheParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCacheParameterGroup",
+  "operationId": "POST_CreateCacheParameterGroup",
+  "awsName": "CreateCacheParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCacheSecurityGroup",
+  "operationId": "GET_CreateCacheSecurityGroup",
+  "awsName": "CreateCacheSecurityGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCacheSecurityGroup",
+  "operationId": "POST_CreateCacheSecurityGroup",
+  "awsName": "CreateCacheSecurityGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCacheSubnetGroup",
+  "operationId": "GET_CreateCacheSubnetGroup",
+  "awsName": "CreateCacheSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCacheSubnetGroup",
+  "operationId": "POST_CreateCacheSubnetGroup",
+  "awsName": "CreateCacheSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateGlobalReplicationGroup",
+  "operationId": "GET_CreateGlobalReplicationGroup",
+  "awsName": "CreateGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateGlobalReplicationGroup",
+  "operationId": "POST_CreateGlobalReplicationGroup",
+  "awsName": "CreateGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateReplicationGroup",
+  "operationId": "GET_CreateReplicationGroup",
+  "awsName": "CreateReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateReplicationGroup",
+  "operationId": "POST_CreateReplicationGroup",
+  "awsName": "CreateReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateSnapshot",
+  "operationId": "GET_CreateSnapshot",
+  "awsName": "CreateSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateSnapshot",
+  "operationId": "POST_CreateSnapshot",
+  "awsName": "CreateSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateUser",
+  "operationId": "GET_CreateUser",
+  "awsName": "CreateUser"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateUser",
+  "operationId": "POST_CreateUser",
+  "awsName": "CreateUser"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateUserGroup",
+  "operationId": "GET_CreateUserGroup",
+  "awsName": "CreateUserGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateUserGroup",
+  "operationId": "POST_CreateUserGroup",
+  "awsName": "CreateUserGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DecreaseNodeGroupsInGlobalReplicationGroup",
+  "operationId": "GET_DecreaseNodeGroupsInGlobalReplicationGroup",
+  "awsName": "DecreaseNodeGroupsInGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DecreaseNodeGroupsInGlobalReplicationGroup",
+  "operationId": "POST_DecreaseNodeGroupsInGlobalReplicationGroup",
+  "awsName": "DecreaseNodeGroupsInGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DecreaseReplicaCount",
+  "operationId": "GET_DecreaseReplicaCount",
+  "awsName": "DecreaseReplicaCount"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DecreaseReplicaCount",
+  "operationId": "POST_DecreaseReplicaCount",
+  "awsName": "DecreaseReplicaCount"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCacheCluster",
+  "operationId": "GET_DeleteCacheCluster",
+  "awsName": "DeleteCacheCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCacheCluster",
+  "operationId": "POST_DeleteCacheCluster",
+  "awsName": "DeleteCacheCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCacheParameterGroup",
+  "operationId": "GET_DeleteCacheParameterGroup",
+  "awsName": "DeleteCacheParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCacheParameterGroup",
+  "operationId": "POST_DeleteCacheParameterGroup",
+  "awsName": "DeleteCacheParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCacheSecurityGroup",
+  "operationId": "GET_DeleteCacheSecurityGroup",
+  "awsName": "DeleteCacheSecurityGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCacheSecurityGroup",
+  "operationId": "POST_DeleteCacheSecurityGroup",
+  "awsName": "DeleteCacheSecurityGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCacheSubnetGroup",
+  "operationId": "GET_DeleteCacheSubnetGroup",
+  "awsName": "DeleteCacheSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCacheSubnetGroup",
+  "operationId": "POST_DeleteCacheSubnetGroup",
+  "awsName": "DeleteCacheSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteGlobalReplicationGroup",
+  "operationId": "GET_DeleteGlobalReplicationGroup",
+  "awsName": "DeleteGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteGlobalReplicationGroup",
+  "operationId": "POST_DeleteGlobalReplicationGroup",
+  "awsName": "DeleteGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteReplicationGroup",
+  "operationId": "GET_DeleteReplicationGroup",
+  "awsName": "DeleteReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteReplicationGroup",
+  "operationId": "POST_DeleteReplicationGroup",
+  "awsName": "DeleteReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteSnapshot",
+  "operationId": "GET_DeleteSnapshot",
+  "awsName": "DeleteSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteSnapshot",
+  "operationId": "POST_DeleteSnapshot",
+  "awsName": "DeleteSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteUser",
+  "operationId": "GET_DeleteUser",
+  "awsName": "DeleteUser"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteUser",
+  "operationId": "POST_DeleteUser",
+  "awsName": "DeleteUser"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteUserGroup",
+  "operationId": "GET_DeleteUserGroup",
+  "awsName": "DeleteUserGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteUserGroup",
+  "operationId": "POST_DeleteUserGroup",
+  "awsName": "DeleteUserGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheClusters",
+  "operationId": "GET_DescribeCacheClusters",
+  "awsName": "DescribeCacheClusters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheClusters",
+  "operationId": "POST_DescribeCacheClusters",
+  "awsName": "DescribeCacheClusters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheEngineVersions",
+  "operationId": "GET_DescribeCacheEngineVersions",
+  "awsName": "DescribeCacheEngineVersions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheEngineVersions",
+  "operationId": "POST_DescribeCacheEngineVersions",
+  "awsName": "DescribeCacheEngineVersions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheParameterGroups",
+  "operationId": "GET_DescribeCacheParameterGroups",
+  "awsName": "DescribeCacheParameterGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheParameterGroups",
+  "operationId": "POST_DescribeCacheParameterGroups",
+  "awsName": "DescribeCacheParameterGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheParameters",
+  "operationId": "GET_DescribeCacheParameters",
+  "awsName": "DescribeCacheParameters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheParameters",
+  "operationId": "POST_DescribeCacheParameters",
+  "awsName": "DescribeCacheParameters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheSecurityGroups",
+  "operationId": "GET_DescribeCacheSecurityGroups",
+  "awsName": "DescribeCacheSecurityGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheSecurityGroups",
+  "operationId": "POST_DescribeCacheSecurityGroups",
+  "awsName": "DescribeCacheSecurityGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCacheSubnetGroups",
+  "operationId": "GET_DescribeCacheSubnetGroups",
+  "awsName": "DescribeCacheSubnetGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCacheSubnetGroups",
+  "operationId": "POST_DescribeCacheSubnetGroups",
+  "awsName": "DescribeCacheSubnetGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEngineDefaultParameters",
+  "operationId": "GET_DescribeEngineDefaultParameters",
+  "awsName": "DescribeEngineDefaultParameters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEngineDefaultParameters",
+  "operationId": "POST_DescribeEngineDefaultParameters",
+  "awsName": "DescribeEngineDefaultParameters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEvents",
+  "operationId": "GET_DescribeEvents",
+  "awsName": "DescribeEvents"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEvents",
+  "operationId": "POST_DescribeEvents",
+  "awsName": "DescribeEvents"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeGlobalReplicationGroups",
+  "operationId": "GET_DescribeGlobalReplicationGroups",
+  "awsName": "DescribeGlobalReplicationGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeGlobalReplicationGroups",
+  "operationId": "POST_DescribeGlobalReplicationGroups",
+  "awsName": "DescribeGlobalReplicationGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReplicationGroups",
+  "operationId": "GET_DescribeReplicationGroups",
+  "awsName": "DescribeReplicationGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReplicationGroups",
+  "operationId": "POST_DescribeReplicationGroups",
+  "awsName": "DescribeReplicationGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReservedCacheNodes",
+  "operationId": "GET_DescribeReservedCacheNodes",
+  "awsName": "DescribeReservedCacheNodes"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReservedCacheNodes",
+  "operationId": "POST_DescribeReservedCacheNodes",
+  "awsName": "DescribeReservedCacheNodes"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReservedCacheNodesOfferings",
+  "operationId": "GET_DescribeReservedCacheNodesOfferings",
+  "awsName": "DescribeReservedCacheNodesOfferings"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReservedCacheNodesOfferings",
+  "operationId": "POST_DescribeReservedCacheNodesOfferings",
+  "awsName": "DescribeReservedCacheNodesOfferings"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeServiceUpdates",
+  "operationId": "GET_DescribeServiceUpdates",
+  "awsName": "DescribeServiceUpdates"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeServiceUpdates",
+  "operationId": "POST_DescribeServiceUpdates",
+  "awsName": "DescribeServiceUpdates"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeSnapshots",
+  "operationId": "GET_DescribeSnapshots",
+  "awsName": "DescribeSnapshots"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeSnapshots",
+  "operationId": "POST_DescribeSnapshots",
+  "awsName": "DescribeSnapshots"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeUpdateActions",
+  "operationId": "GET_DescribeUpdateActions",
+  "awsName": "DescribeUpdateActions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeUpdateActions",
+  "operationId": "POST_DescribeUpdateActions",
+  "awsName": "DescribeUpdateActions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeUserGroups",
+  "operationId": "GET_DescribeUserGroups",
+  "awsName": "DescribeUserGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeUserGroups",
+  "operationId": "POST_DescribeUserGroups",
+  "awsName": "DescribeUserGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeUsers",
+  "operationId": "GET_DescribeUsers",
+  "awsName": "DescribeUsers"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeUsers",
+  "operationId": "POST_DescribeUsers",
+  "awsName": "DescribeUsers"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DisassociateGlobalReplicationGroup",
+  "operationId": "GET_DisassociateGlobalReplicationGroup",
+  "awsName": "DisassociateGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DisassociateGlobalReplicationGroup",
+  "operationId": "POST_DisassociateGlobalReplicationGroup",
+  "awsName": "DisassociateGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=FailoverGlobalReplicationGroup",
+  "operationId": "GET_FailoverGlobalReplicationGroup",
+  "awsName": "FailoverGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=FailoverGlobalReplicationGroup",
+  "operationId": "POST_FailoverGlobalReplicationGroup",
+  "awsName": "FailoverGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=IncreaseNodeGroupsInGlobalReplicationGroup",
+  "operationId": "GET_IncreaseNodeGroupsInGlobalReplicationGroup",
+  "awsName": "IncreaseNodeGroupsInGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=IncreaseNodeGroupsInGlobalReplicationGroup",
+  "operationId": "POST_IncreaseNodeGroupsInGlobalReplicationGroup",
+  "awsName": "IncreaseNodeGroupsInGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=IncreaseReplicaCount",
+  "operationId": "GET_IncreaseReplicaCount",
+  "awsName": "IncreaseReplicaCount"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=IncreaseReplicaCount",
+  "operationId": "POST_IncreaseReplicaCount",
+  "awsName": "IncreaseReplicaCount"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ListAllowedNodeTypeModifications",
+  "operationId": "GET_ListAllowedNodeTypeModifications",
+  "awsName": "ListAllowedNodeTypeModifications"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ListAllowedNodeTypeModifications",
+  "operationId": "POST_ListAllowedNodeTypeModifications",
+  "awsName": "ListAllowedNodeTypeModifications"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ListTagsForResource",
+  "operationId": "GET_ListTagsForResource",
+  "awsName": "ListTagsForResource"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ListTagsForResource",
+  "operationId": "POST_ListTagsForResource",
+  "awsName": "ListTagsForResource"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyCacheCluster",
+  "operationId": "GET_ModifyCacheCluster",
+  "awsName": "ModifyCacheCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyCacheCluster",
+  "operationId": "POST_ModifyCacheCluster",
+  "awsName": "ModifyCacheCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyCacheParameterGroup",
+  "operationId": "GET_ModifyCacheParameterGroup",
+  "awsName": "ModifyCacheParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyCacheParameterGroup",
+  "operationId": "POST_ModifyCacheParameterGroup",
+  "awsName": "ModifyCacheParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyCacheSubnetGroup",
+  "operationId": "GET_ModifyCacheSubnetGroup",
+  "awsName": "ModifyCacheSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyCacheSubnetGroup",
+  "operationId": "POST_ModifyCacheSubnetGroup",
+  "awsName": "ModifyCacheSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyGlobalReplicationGroup",
+  "operationId": "GET_ModifyGlobalReplicationGroup",
+  "awsName": "ModifyGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyGlobalReplicationGroup",
+  "operationId": "POST_ModifyGlobalReplicationGroup",
+  "awsName": "ModifyGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyReplicationGroup",
+  "operationId": "GET_ModifyReplicationGroup",
+  "awsName": "ModifyReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyReplicationGroup",
+  "operationId": "POST_ModifyReplicationGroup",
+  "awsName": "ModifyReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyReplicationGroupShardConfiguration",
+  "operationId": "GET_ModifyReplicationGroupShardConfiguration",
+  "awsName": "ModifyReplicationGroupShardConfiguration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyReplicationGroupShardConfiguration",
+  "operationId": "POST_ModifyReplicationGroupShardConfiguration",
+  "awsName": "ModifyReplicationGroupShardConfiguration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyUser",
+  "operationId": "GET_ModifyUser",
+  "awsName": "ModifyUser"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyUser",
+  "operationId": "POST_ModifyUser",
+  "awsName": "ModifyUser"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyUserGroup",
+  "operationId": "GET_ModifyUserGroup",
+  "awsName": "ModifyUserGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyUserGroup",
+  "operationId": "POST_ModifyUserGroup",
+  "awsName": "ModifyUserGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=PurchaseReservedCacheNodesOffering",
+  "operationId": "GET_PurchaseReservedCacheNodesOffering",
+  "awsName": "PurchaseReservedCacheNodesOffering"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=PurchaseReservedCacheNodesOffering",
+  "operationId": "POST_PurchaseReservedCacheNodesOffering",
+  "awsName": "PurchaseReservedCacheNodesOffering"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RebalanceSlotsInGlobalReplicationGroup",
+  "operationId": "GET_RebalanceSlotsInGlobalReplicationGroup",
+  "awsName": "RebalanceSlotsInGlobalReplicationGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RebalanceSlotsInGlobalReplicationGroup",
+  "operationId": "POST_RebalanceSlotsInGlobalReplicationGroup",
+  "awsName": "RebalanceSlotsInGlobalReplicationGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RebootCacheCluster",
+  "operationId": "GET_RebootCacheCluster",
+  "awsName": "RebootCacheCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RebootCacheCluster",
+  "operationId": "POST_RebootCacheCluster",
+  "awsName": "RebootCacheCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RemoveTagsFromResource",
+  "operationId": "GET_RemoveTagsFromResource",
+  "awsName": "RemoveTagsFromResource"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RemoveTagsFromResource",
+  "operationId": "POST_RemoveTagsFromResource",
+  "awsName": "RemoveTagsFromResource"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ResetCacheParameterGroup",
+  "operationId": "GET_ResetCacheParameterGroup",
+  "awsName": "ResetCacheParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ResetCacheParameterGroup",
+  "operationId": "POST_ResetCacheParameterGroup",
+  "awsName": "ResetCacheParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RevokeCacheSecurityGroupIngress",
+  "operationId": "GET_RevokeCacheSecurityGroupIngress",
+  "awsName": "RevokeCacheSecurityGroupIngress"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RevokeCacheSecurityGroupIngress",
+  "operationId": "POST_RevokeCacheSecurityGroupIngress",
+  "awsName": "RevokeCacheSecurityGroupIngress"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=StartMigration",
+  "operationId": "GET_StartMigration",
+  "awsName": "StartMigration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=StartMigration",
+  "operationId": "POST_StartMigration",
+  "awsName": "StartMigration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=TestFailover",
+  "operationId": "GET_TestFailover",
+  "awsName": "TestFailover"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=TestFailover",
+  "operationId": "POST_TestFailover",
+  "awsName": "TestFailover"
+ }
+]
