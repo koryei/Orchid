@@ -4,8 +4,8 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and
  * `AbortController`. No runtime npm dependency of any kind is imported here.
- * Credentials are never stored by the SDK: callers pass a bearer token or
- * custom headers per client instance.
+ * Credentials are never stored by the SDK: callers pass a bearer token,
+ * custom headers, or an OAuth token provider per client instance.
  *
  * The 59 OpenAPI operations are described by one compact route table that
  * drives both the exported `SDK_ENDPOINTS` manifest and the generated typed
@@ -374,14 +374,18 @@ export interface ClientOptions {
   resourceGroupName?: string;
   /** OAuth2 bearer token sent as the `Authorization` header. */
   bearerToken?: string;
+  /** Single-flight OAuth token provider; concurrent callers share one refresh. */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 30000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, 401 refreshes and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -508,13 +512,19 @@ function routePath(path: string): string {
   return path.charAt(0) === "~" ? DEVICES + path.slice(1) : path;
 }
 
-/** `Devices_Get` -> `devicesGet`, the SDK method name for an operation. */
+/**
+ * `BandwidthSchedules_CreateOrUpdate` -> `bandwidthSchedulesCreateOrUpdate`.
+ * Only the very first character is lowercased so camelCase segments survive.
+ */
 function methodName(operationId: string): string {
-  return operationId
-    .split("_")
-    .map((part, index) =>
-      index === 0 ? part.toLowerCase() : part.charAt(0).toUpperCase() + part.slice(1)
-    )
+  const parts = operationId.split("_");
+  return parts
+    .map((part, index) => {
+      if (index === 0) {
+        return part.charAt(0).toLowerCase() + part.slice(1);
+      }
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
     .join("");
 }
 
@@ -555,20 +565,25 @@ function parseBody(text: string, ok: boolean): unknown {
 /**
  * Typed client for the Azure Data Box Edge management API.
  *
- * Credentials are supplied by the caller (bearer token or headers) and are
- * never persisted, logged or sent to any origin other than the base URL.
+ * Credentials are supplied by the caller (bearer token, headers or an OAuth
+ * token provider) and are never persisted, logged or sent to any origin other
+ * than the base URL. Concurrent 401 responses share a single token refresh.
  */
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly subscriptionId: string | undefined;
   private readonly resourceGroupName: string | undefined;
-  private readonly bearerToken: string | undefined;
+  private bearerToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private inFlightToken: Promise<string> | null = null;
+  private tokenRefreshes = 0;
 
   static {
     const proto = OrchidClient.prototype as unknown as Record<
@@ -591,11 +606,46 @@ export class OrchidClient {
     this.subscriptionId = options.subscriptionId;
     this.resourceGroupName = options.resourceGroupName;
     this.bearerToken = options.bearerToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Number of times the OAuth token provider has actually been invoked. */
+  get refreshCount(): number {
+    return this.tokenRefreshes;
+  }
+
+  /**
+   * Single-flight token refresh: every concurrent caller awaits the same
+   * in-flight promise, so N parallel 401s trigger exactly one provider call.
+   */
+  private refreshToken(): Promise<string> {
+    if (this.inFlightToken !== null) {
+      return this.inFlightToken;
+    }
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return Promise.reject(new ApiError("No token provider configured", 401, undefined));
+    }
+    this.tokenRefreshes += 1;
+    const pending = provider().then(
+      (token) => {
+        this.bearerToken = token;
+        this.inFlightToken = null;
+        return token;
+      },
+      (error: unknown) => {
+        this.inFlightToken = null;
+        throw error;
+      }
+    );
+    this.inFlightToken = pending;
+    return pending;
   }
 
   /** Build an absolute URL for a resolved path plus query values. */
@@ -678,6 +728,10 @@ export class OrchidClient {
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401 && this.tokenProvider !== undefined && attempt < this.maxRetries) {
+          await this.refreshToken();
+          continue;
+        }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
@@ -687,10 +741,13 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (params.signal?.aborted === true) {
+          throw error;
+        }
         if (attempt >= this.maxRetries) {
           throw error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(this.backoff(attempt));
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forwardAbort);
@@ -698,12 +755,16 @@ export class OrchidClient {
     }
   }
 
+  private backoff(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
+  }
+
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoff(attempt);
   }
 }
 
