@@ -1,13 +1,9 @@
-# Atrui roster for Orchid (15 SubQ keys, 45 total slots)
+# Atrui roster for Orchid (13 SubQ keys, 65 total slots)
 #
-# - priority: 1 on all 15 accounts -> least-recently-picked round-robin rotation.
-# - max_concurrent: 3 per key -> 45 slots total (fits 39 workers + 1 orchestrator
-#   with 5 spare slots for 429 cooldown headroom).
+# - priority: 1 on all 13 accounts -> least-recently-picked round-robin rotation.
+# - max_concurrent: 5 per key -> 65 slots total (fits --workers 60 + headroom).
 # - global_daily_budget_usd: 0 -> no global daily sleep cap during free promo.
-# - Prices match the shadow-cost receipt ($0.10/1M in, $0.01/1M cached, $0.50/1M out).
-#   Per-account budgets are set high so shadow-cost tracking never pauses keys.
-#   NOTE: Before running huge-context prompts, review Atrui's DefaultLimits
-#   (MaxContextTokens=8000, MaxCostUSD=1.00, MaxTurns=15) -- see readiness audit.
+# - Prices match shadow-cost receipt ($0.10/1M in, $0.01/1M cached, $0.50/1M out).
 
 global_daily_budget_usd: 0
 
@@ -27,7 +23,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -46,7 +42,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -65,7 +61,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -84,7 +80,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -103,7 +99,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -122,7 +118,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -141,7 +137,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -160,7 +156,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -179,7 +175,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -198,7 +194,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -217,7 +213,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -236,7 +232,7 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
 
@@ -255,45 +251,6 @@ accounts:
         model: "${SUBQ_MODEL}"
         prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
     priority: 1
-    max_concurrent: 3
+    max_concurrent: 5
     daily_budget_usd: 50000.00
     total_budget_usd: 500000.00
-
-  - id: subq_14
-    provider_type: openai_compatible
-    base_url: "${SUBQ_BASE_URL}"
-    api_key_env: SUBQ_API_KEY_14
-    tiers:
-      tier1_particle:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-      tier2_openai:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-      tier3_astra:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-    priority: 1
-    max_concurrent: 3
-    daily_budget_usd: 50000.00
-    total_budget_usd: 500000.00
-
-  - id: subq_15
-    provider_type: openai_compatible
-    base_url: "${SUBQ_BASE_URL}"
-    api_key_env: SUBQ_API_KEY_15
-    tiers:
-      tier1_particle:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-      tier2_openai:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-      tier3_astra:
-        model: "${SUBQ_MODEL}"
-        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
-    priority: 1
-    max_concurrent: 3
-    daily_budget_usd: 50000.00
-    total_budget_usd: 500000.00
-
