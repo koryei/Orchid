@@ -3,6 +3,9 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are hardened against hostile input: bounded string lengths, bounded
+ * array sizes, bounded record key counts, rejected prototype-polluting keys
+ * and a depth/size budget on JSON payloads.
  */
 import { z } from "zod";
 import {
@@ -12,36 +15,84 @@ import {
   type JsonObject,
   type OperationRequest,
 } from "./client";
+import { isPollutingKey, isWithinJsonLimits, MAX_VALUE_LENGTH } from "./security";
+
+/** Maximum number of entries accepted in one query record. */
+const MAX_QUERY_ENTRIES = 64;
+
+/** Maximum number of entries accepted in one JSON body record. */
+const MAX_BODY_ENTRIES = 512;
+
+/** Maximum length of one record property name. */
+const MAX_KEY_LENGTH = 256;
+
+/** A record key that is neither oversized nor a prototype-polluting name. */
+const recordKeySchema = z
+  .string()
+  .min(1)
+  .max(MAX_KEY_LENGTH)
+  .refine((key) => !isPollutingKey(key), { message: "Property name is not allowed" });
 
 /** Path parameter value accepted by every templated operation. */
-const pathValueSchema = z.union([z.string().min(1), z.number().int()]);
+const pathValueSchema = z.union([
+  z.string().min(1).max(MAX_VALUE_LENGTH),
+  z.number().int().safe(),
+]);
 
 /** Query parameter value accepted by every operation. */
 const queryValueSchema = z.union([
-  z.string(),
-  z.number(),
+  z.string().max(MAX_VALUE_LENGTH),
+  z.number().finite(),
   z.boolean(),
-  z.array(z.union([z.string(), z.number()])),
+  z
+    .array(z.union([z.string().max(MAX_VALUE_LENGTH), z.number().finite()]))
+    .max(MAX_QUERY_ENTRIES),
 ]);
 
 /** Query-string parameters keyed by wire name. */
 const querySchema = z
-  .record(z.string(), queryValueSchema)
+  .record(recordKeySchema, queryValueSchema)
+  .superRefine((value, ctx) => {
+    if (Object.keys(value).length > MAX_QUERY_ENTRIES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `At most ${MAX_QUERY_ENTRIES} query parameters are allowed`,
+      });
+    }
+  })
   .describe("Query-string parameters sent in the URL.");
 
 /** JSON request payload keyed by its OpenAPI property names. */
 const bodySchema = z
-  .record(z.string(), z.unknown())
+  .record(recordKeySchema, z.unknown())
+  .superRefine((value, ctx) => {
+    if (Object.keys(value).length > MAX_BODY_ENTRIES) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `At most ${MAX_BODY_ENTRIES} body properties are allowed`,
+      });
+    }
+    if (!isWithinJsonLimits(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Body exceeds the depth or size limit",
+      });
+    }
+  })
   .describe("JSON request payload, using the property names of the OpenAPI schema.");
 
 /** Extra required query parameters that are not optional in the OpenAPI document. */
 const REQUIRED_QUERY: Record<string, z.ZodRawShape> = {
   DisassociateLink: {
-    deviceId: z.string().min(1).describe("The ID of the device."),
-    linkId: z.string().min(1).describe("The ID of the link."),
+    deviceId: z.string().min(1).max(MAX_VALUE_LENGTH).describe("The ID of the device."),
+    linkId: z.string().min(1).max(MAX_VALUE_LENGTH).describe("The ID of the link."),
   },
   UntagResource: {
-    tagKeys: z.array(z.string().min(1)).min(1).describe("The tag keys to remove."),
+    tagKeys: z
+      .array(z.string().min(1).max(MAX_VALUE_LENGTH))
+      .min(1)
+      .max(MAX_QUERY_ENTRIES)
+      .describe("The tag keys to remove."),
   },
 };
 
@@ -184,3 +235,5 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+export { bodySchema, querySchema };

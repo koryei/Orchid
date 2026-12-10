@@ -23,6 +23,26 @@ export type {
   RequestOptions,
 } from "./client";
 
+export { DEFAULT_MAX_RESPONSE_BYTES, HardenedNetworkManagerClient, createSecureClient } from "./hardened";
+
+export {
+  InvalidInputError,
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_VALUE_LENGTH,
+  PayloadLimitError,
+  SingleFlightTokenCache,
+  assertSafeHeader,
+  assertSafeKey,
+  assertSafePathValue,
+  isPollutingKey,
+  isSafePathValue,
+  isWithinJsonLimits,
+  redactSecrets,
+  safeHeaders,
+  sanitizeJson,
+} from "./security";
+
 export { MCP_TOOLS, callTool, defineTool, findTool, getSharedClient, humanize, listTools, pathParamNames } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
