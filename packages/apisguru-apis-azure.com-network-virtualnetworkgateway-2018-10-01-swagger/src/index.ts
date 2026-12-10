@@ -2,7 +2,10 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  UnsafeInputError,
   createClient,
+  redactSecrets,
+  sanitizePayload,
   type AddressSpace,
   type BgpPeerStatus,
   type BgpPeerStatusListResult,
@@ -49,6 +52,7 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  assertSafeMcpInput,
   createMcpServer,
   createMcpTools,
   type McpServer,
