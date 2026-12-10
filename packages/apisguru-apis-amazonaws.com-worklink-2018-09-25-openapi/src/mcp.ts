@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Untrusted tool input is bounded (depth, key count, string length) and every
+ * schema is written to reject hostile payloads in linear time.
  */
 import { z } from "zod";
 import {
@@ -40,6 +42,48 @@ import {
   type UpdateFleetMetadataRequest,
   type UpdateIdentityProviderConfigurationRequest,
 } from "./client";
+import { assertBounded, isSafeKey, redactMessage } from "./security";
+
+/** Maximum number of labels accepted in a fully qualified domain name. */
+const MAX_DOMAIN_LABELS = 10;
+/** Maximum length of one DNS label. */
+const MAX_LABEL_LENGTH = 63;
+
+/**
+ * Validates a fully qualified domain name in linear time.
+ *
+ * A single-label regex with nested quantifiers backtracks exponentially on
+ * hostile input, so each label is checked independently instead.
+ */
+export function isValidDomainName(value: string): boolean {
+  if (value.length === 0 || value.length > 253) {
+    return false;
+  }
+  const labels = value.split(".");
+  if (labels.length < 2 || labels.length > MAX_DOMAIN_LABELS) {
+    return false;
+  }
+  for (const label of labels) {
+    if (label.length === 0 || label.length > MAX_LABEL_LENGTH) {
+      return false;
+    }
+    const first = label[0];
+    const last = label[label.length - 1];
+    if (first === undefined || last === undefined) {
+      return false;
+    }
+    if (!/^[A-Za-z0-9]$/.test(first) || !/^[A-Za-z0-9]$/.test(last)) {
+      return false;
+    }
+    for (const char of label) {
+      if (!/^[A-Za-z0-9-]$/.test(char)) {
+        return false;
+      }
+    }
+  }
+  const tld = labels[labels.length - 1] ?? "";
+  return /^[A-Za-z0-9]+$/.test(tld);
+}
 
 const fleetArnSchema = z
   .string()
@@ -51,7 +95,7 @@ const domainNameSchema = z
   .string()
   .min(1)
   .max(253)
-  .regex(/^[a-zA-Z0-9]?((?!-)([A-Za-z0-9-]*[A-Za-z0-9])\.)+[A-Za-z0-9]+$/)
+  .refine(isValidDomainName, { message: "Must be a fully qualified domain name." })
   .describe("A fully qualified domain name (FQDN), e.g. www.example.com.");
 
 const acmCertificateArnSchema = z
@@ -78,6 +122,7 @@ const maxResultsSchema = z
   .number()
   .int()
   .min(1)
+  .max(1000)
   .describe("The maximum number of results to be included in the next page.");
 
 const authorizationProviderTypeSchema = z
@@ -102,8 +147,12 @@ const tagKeySchema = z
 
 const tagValueSchema = z.string().max(256).describe("A tag value.");
 
+/** Tag map that refuses prototype-pollution gadget keys. */
 const tagMapSchema = z
   .record(tagKeySchema, tagValueSchema)
+  .refine((tags) => Object.keys(tags).every(isSafeKey), {
+    message: "Tag keys must not use prototype-pollution gadget names.",
+  })
   .describe("The tags attached to a resource as a key-value map.");
 
 const certificateSchema = z
@@ -137,7 +186,8 @@ const securityGroupIdSchema = z
 
 const auditStreamArnSchema = z
   .string()
-  .regex(/^arn:aws:kinesis:.+:[0-9]{12}:stream\/AmazonWorkLink-.*$/)
+  .max(2048)
+  .regex(/^arn:aws:kinesis:[a-z0-9-]+:[0-9]{12}:stream\/AmazonWorkLink-[A-Za-z0-9_-]*$/)
   .describe("The ARN of the Amazon Kinesis data stream that receives the audit events.");
 
 const samlMetadataSchema = z
@@ -190,6 +240,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: WorklinkClient): Promise<unknown> => {
+      assertBounded(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
@@ -514,7 +565,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       FleetArn: fleetArnSchema,
       VpcId: vpcIdSchema,
-      SubnetIds: z.array(subnetIdSchema).describe("The subnets used for X-ENI connections."),
+      SubnetIds: z.array(subnetIdSchema).max(16).describe("The subnets used for X-ENI connections."),
       SecurityGroupIds: z
         .array(securityGroupIdSchema)
         .max(5)
@@ -582,7 +633,13 @@ export function findTool(name: string): McpTool | undefined {
   return MCP_TOOLS.find((tool) => tool.name === name);
 }
 
-/** Invokes a tool by name with raw input, validating it against its Zod schema. */
+/**
+ * Invokes a tool by name with raw input.
+ *
+ * The payload is bounded before schema validation, and validation failures are
+ * reported without echoing the offending input, so secrets in a malformed
+ * payload never reach an error message or log.
+ */
 export async function callTool(
   name: string,
   input: JsonObject,
@@ -592,7 +649,15 @@ export async function callTool(
   if (tool === undefined) {
     throw new Error(`Unknown MCP tool: ${name}`);
   }
-  return tool.handler(input, client);
+  assertBounded(input);
+  try {
+    return await tool.handler(input, client);
+  } catch (error) {
+    if (error instanceof Error) {
+      throw new Error(`MCP tool ${name} rejected input: ${redactMessage(error.message)}`);
+    }
+    throw new Error(`MCP tool ${name} rejected input`);
+  }
 }
 
 /** Lists the tools in MCP `tools/list` shape. */

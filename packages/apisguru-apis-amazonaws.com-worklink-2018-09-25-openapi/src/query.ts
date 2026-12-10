@@ -2,6 +2,7 @@
  * Query-string helpers for AWS-style JSON endpoints whose operation selector
  * may live in the URL fragment (`/#X-Amz-Target=...` or `/tags/{arn}#tagKeys`).
  */
+import { assertSafeQueryPart } from "./security";
 
 /** Value accepted for a single query parameter. */
 export type QueryValue = string | number | boolean | readonly string[] | undefined;
@@ -9,7 +10,8 @@ export type QueryValue = string | number | boolean | readonly string[] | undefin
 /**
  * Inserts query parameters before the `#fragment` of `path` so selectors and
  * pagination parameters stay on the wire together. `undefined` and empty
- * values are dropped; array values are repeated once per item.
+ * values are dropped; array values are repeated once per item. Parameter names
+ * and values containing control characters are refused.
  */
 export function appendQuery(path: string, params: Record<string, QueryValue>): string {
   const entries: Array<[string, string]> = [];
@@ -17,10 +19,14 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
     if (value === undefined || value === "") {
       continue;
     }
+    assertSafeQueryPart("query parameter name", key);
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      entries.push([key, String(value)]);
+      const text = String(value);
+      assertSafeQueryPart("query parameter value", text);
+      entries.push([key, text]);
     } else {
       for (const item of value) {
+        assertSafeQueryPart("query parameter value", item);
         entries.push([key, item]);
       }
     }

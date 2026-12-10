@@ -4,8 +4,22 @@
  * Uses only Web Standards: fetch, URL, Headers, URLSearchParams and
  * AbortController. Requests follow the AWS JSON 1.1 protocol: operations are
  * REST-style paths on the service endpoint with JSON request bodies.
+ *
+ * Every outbound request is hardened: headers are screened for injection,
+ * payloads are screened for prototype-pollution keys and unbounded nesting,
+ * URLs are locked to the configured origin, and error bodies/messages are
+ * redacted before they can reach a log.
  */
 import { appendQuery } from "./query";
+import {
+  UnsafeInputError,
+  assertBounded,
+  assertSafeHeader,
+  redactMessage,
+  redactSecrets,
+  sanitizePayload,
+  type CredentialSource,
+} from "./security";
 import { fillPath, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -35,6 +49,7 @@ export interface WorklinkClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  credentials?: CredentialSource;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -44,10 +59,10 @@ export class WorklinkApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactMessage(message));
     this.name = "WorklinkApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactSecrets(body);
     this.code = code;
   }
 }
@@ -617,7 +632,7 @@ function parseBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    return redactMessage(text);
   }
 }
 
@@ -627,7 +642,8 @@ function errorCode(body: unknown): string | undefined {
     const raw = record["code"] ?? record["__type"] ?? record["Code"];
     if (typeof raw === "string") {
       const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
+      const code = at < 0 ? raw : raw.slice(at + 1);
+      return redactMessage(code);
     }
   }
   return undefined;
@@ -674,19 +690,25 @@ export class WorklinkClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly credentials: CredentialSource | undefined;
 
   constructor(config: WorklinkClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://worklink.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    const defaults: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
       ...config.headers,
     };
+    for (const [name, value] of Object.entries(defaults)) {
+      assertSafeHeader(name, value);
+    }
+    this.defaultHeaders = defaults;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.credentials = config.credentials;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -707,14 +729,35 @@ export class WorklinkClient {
     return appendQuery(fillPath(op.path, pathParams), query);
   }
 
+  private async requestHeaders(options?: CallOptions): Promise<Headers> {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+      headers.set(name, value);
+    }
+    for (const [name, value] of Object.entries(options?.headers ?? {})) {
+      assertSafeHeader(name, value);
+      headers.set(name, value);
+    }
+    if (this.credentials !== undefined) {
+      const token = await this.credentials.get();
+      assertSafeHeader("Authorization", token);
+      headers.set("Authorization", token);
+    }
+    return headers;
+  }
+
   private async invoke<T>(
     operationId: string,
     body: JsonObject | undefined,
     options?: CallOptions
   ): Promise<T> {
+    if (body !== undefined) {
+      assertBounded(body);
+    }
     const path = this.operationPath(operationId, options?.pathParams, options?.query);
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
     const method = OPERATIONS.find((op) => op.operationId === operationId)?.method ?? "POST";
 
@@ -729,10 +772,7 @@ export class WorklinkClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
+        const headers = await this.requestHeaders(options);
         const response = await this.fetchImpl(url, {
           method,
           headers,
@@ -754,14 +794,19 @@ export class WorklinkClient {
           errorCode(parsed)
         );
       } catch (error) {
-        if (error instanceof WorklinkApiError || external?.aborted === true) {
+        if (
+          error instanceof WorklinkApiError ||
+          error instanceof UnsafeInputError ||
+          external?.aborted === true
+        ) {
           throw error;
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const reason = error instanceof Error ? redactMessage(error.message) : "unknown error";
+        throw new Error(`Request failed for ${operationId}: ${reason}`);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
