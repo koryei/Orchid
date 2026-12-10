@@ -7,8 +7,9 @@
  * {@link ConfigCatClient}.
  */
 import { z } from "zod";
-import { ConfigCatClient, ENDPOINT_PARAMS, SDK_ENDPOINTS } from "./client";
-import type { EndpointParam } from "./client";
+import { ConfigCatClient, SDK_ENDPOINTS } from "./client";
+import { ENDPOINT_PARAMS } from "./params";
+import type { EndpointParam } from "./params";
 
 /** A single MCP tool exposing one management-API operation. */
 export interface McpTool {
@@ -106,18 +107,15 @@ function makeTool(method: string, path: string, spec: ToolSpec): McpTool {
     path,
     inputSchema,
     handler: async (args: unknown, client: ConfigCatClient): Promise<unknown> => {
-      const parsed = inputSchema.parse(args);
-      const input = parsed as Record<string, unknown>;
+      const input = inputSchema.parse(args) as Record<string, unknown>;
+      const headerValues = collect(input, params, "header");
+      const headers: Record<string, string> | undefined = headerValues
+        ? Object.fromEntries(Object.entries(headerValues).map(([key, value]) => [key, String(value)]))
+        : undefined;
       return client.request<unknown>(method, path, {
         pathParams: collect(input, params, "path"),
         query: collect(input, params, "query"),
-        headers: (() => {
-          const headers = collect(input, params, "header");
-          if (!headers) return undefined;
-          const asStrings: Record<string, string> = {};
-          for (const [key, value] of Object.entries(headers)) asStrings[key] = String(value);
-          return asStrings;
-        })(),
+        headers,
         body: input["body"],
       });
     },
@@ -456,8 +454,7 @@ function fallbackSpec(method: string, path: string): ToolSpec {
  */
 export const MCP_TOOLS: readonly McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
   const key = `${endpoint.method} ${endpoint.path}`;
-  const spec = TOOL_SPECS[key] ?? fallbackSpec(endpoint.method, endpoint.path);
-  return makeTool(endpoint.method, endpoint.path, spec);
+  return makeTool(endpoint.method, endpoint.path, TOOL_SPECS[key] ?? fallbackSpec(endpoint.method, endpoint.path));
 });
 
 /** Convenience map of tool name to tool definition. */

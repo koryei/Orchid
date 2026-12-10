@@ -15,13 +15,6 @@ export interface SdkEndpoint {
   readonly operationId: string;
 }
 
-/** A parameter declared by an OpenAPI operation. */
-export interface EndpointParam {
-  readonly name: string;
-  readonly in: "path" | "query" | "header";
-  readonly required: boolean;
-}
-
 /** Per-request options accepted by {@link ConfigCatClient.request}. */
 export interface RequestOptions {
   pathParams?: Record<string, string | number | boolean>;
@@ -69,9 +62,13 @@ export class ConfigCatApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.configcat.com";
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const RETRYABLE = "429 502 503 504";
 const PATH_PARAM_RE = /\{([^}]+)\}/g;
+const BASE64_TABLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function retryable(status: number): boolean {
+  return RETRYABLE.includes(String(status));
+}
 
 function rejectHeaderInjection(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -87,7 +84,7 @@ function encodePathValue(raw: string): string {
   if (/[\r\n]/.test(raw)) {
     throw new Error("Path parameter must not contain CR or LF");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
+  if (/[/\\%]|\.\./.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -132,16 +129,15 @@ export function buildUrl(
 
 function base64(value: string): string {
   const bytes = new TextEncoder().encode(value);
-  const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let out = "";
   for (let i = 0; i < bytes.length; i += 3) {
     const b0 = bytes[i] ?? 0;
     const b1 = bytes[i + 1];
     const b2 = bytes[i + 2];
-    out += table[b0 >> 2];
-    out += table[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)];
-    out += b1 === undefined ? "=" : table[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
-    out += b2 === undefined ? "=" : table[b2 & 63];
+    out += BASE64_TABLE[b0 >> 2];
+    out += BASE64_TABLE[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)];
+    out += b1 === undefined ? "=" : BASE64_TABLE[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
+    out += b2 === undefined ? "=" : BASE64_TABLE[b2 & 63];
   }
   return out;
 }
@@ -157,47 +153,22 @@ function parseBody(text: string): unknown {
   }
 }
 
-function isRetryable(err: unknown): boolean {
-  if (err instanceof ConfigCatApiError) {
-    return RETRYABLE_STATUS.has(err.status);
-  }
-  return err instanceof Error;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function pathParamsOf(...names: readonly string[]): readonly EndpointParam[] {
-  return names.map((name) => ({ name, in: "path", required: true }) as const);
-}
-
-function queryParam(name: string): EndpointParam {
-  return { name, in: "query", required: false };
-}
-
-function headerParam(name: string): EndpointParam {
-  return { name, in: "header", required: false };
 }
 
 /** Typed client for the ConfigCat Public Management API v1. */
 export class ConfigCatClient {
   readonly baseUrl: string;
-  private readonly username?: string;
-  private readonly password?: string;
-  private readonly getCredentials?: ConfigCatClientOptions["getCredentials"];
-  private readonly headers: Record<string, string>;
+  private readonly options: ConfigCatClientOptions;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
 
   constructor(options: ConfigCatClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.username = options.username;
-    this.password = options.password;
-    this.getCredentials = options.getCredentials;
-    this.headers = options.headers ?? {};
+    this.baseUrl = options.baseUrl ?? "https://api.configcat.com";
+    this.options = options;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -211,7 +182,9 @@ export class ConfigCatClient {
       try {
         return await this.attempt<T>(method, url, opts);
       } catch (err) {
-        if (attempt >= this.maxRetries || !isRetryable(err)) {
+        const retryableErr =
+          err instanceof ConfigCatApiError ? retryable(err.status) : err instanceof Error;
+        if (attempt >= this.maxRetries || !retryableErr) {
           throw err;
         }
         const hinted =
@@ -224,24 +197,19 @@ export class ConfigCatClient {
   }
 
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
+    const headers = new Headers(this.options.headers);
+    for (const [key, value] of Object.entries(opts.headers ?? {})) {
       headers.set(key, rejectHeaderInjection(value));
     }
-    if (opts.headers) {
-      for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
-      }
-    }
     const supplied =
-      this.username !== undefined && this.password !== undefined
-        ? { username: this.username, password: this.password }
-        : this.getCredentials
-          ? await this.getCredentials()
-          : undefined;
+      this.options.username !== undefined && this.options.password !== undefined
+        ? { username: this.options.username, password: this.options.password }
+        : await this.options.getCredentials?.();
     if (supplied) {
-      const encoded = base64(`${supplied.username}:${supplied.password}`);
-      headers.set("Authorization", rejectHeaderInjection(`Basic ${encoded}`));
+      headers.set(
+        "Authorization",
+        rejectHeaderInjection(`Basic ${base64(`${supplied.username}:${supplied.password}`)}`)
+      );
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -256,14 +224,13 @@ export class ConfigCatClient {
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-      const text = await response.text();
-      const parsed = parseBody(text);
+      const parsed = parseBody(await response.text());
       if (response.ok) {
         return parsed as T;
       }
       const error = new ConfigCatApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      if (retryable(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
@@ -804,244 +771,92 @@ export class ConfigCatClient {
   }
 }
 
+interface Route {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", "/v1/code-references", "uploadCodeReferences"],
+  ["POST", "/v1/code-references/delete-reports", "deleteCodeReferenceReports"],
+  ["DELETE", "/v1/configs/{configId}", "deleteConfig"],
+  ["GET", "/v1/configs/{configId}", "getConfig"],
+  ["PUT", "/v1/configs/{configId}", "updateConfig"],
+  ["GET", "/v1/configs/{configId}/deleted-settings", "getDeletedSettings"],
+  ["GET", "/v1/configs/{configId}/environments/{environmentId}", "getSdkKeys"],
+  ["GET", "/v1/configs/{configId}/environments/{environmentId}/values", "getSettingValues"],
+  ["POST", "/v1/configs/{configId}/environments/{environmentId}/values", "postSettingValues"],
+  ["GET", "/v1/configs/{configId}/settings", "getSettings"],
+  ["POST", "/v1/configs/{configId}/settings", "createSetting"],
+  ["DELETE", "/v1/environments/{environmentId}", "deleteEnvironment"],
+  ["GET", "/v1/environments/{environmentId}", "getEnvironment"],
+  ["PUT", "/v1/environments/{environmentId}", "updateEnvironment"],
+  [
+    "DELETE",
+    "/v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}",
+    "deleteIntegrationLink",
+  ],
+  [
+    "POST",
+    "/v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}",
+    "addOrUpdateIntegrationLink",
+  ],
+  ["GET", "/v1/environments/{environmentId}/settings/{settingId}/value", "getSettingValue"],
+  ["PATCH", "/v1/environments/{environmentId}/settings/{settingId}/value", "updateSettingValue"],
+  ["PUT", "/v1/environments/{environmentId}/settings/{settingId}/value", "replaceSettingValue"],
+  ["GET", "/v1/integrationLink/{integrationLinkType}/{key}/details", "getIntegrationLinkDetails"],
+  ["POST", "/v1/jira/Connect", "connectJira"],
+  ["POST", "/v1/jira/environments/{environmentId}/settings/{settingId}/integrationLinks/{key}", "jiraAddOrUpdateIntegrationLink"],
+  ["GET", "/v1/me", "getMe"],
+  ["GET", "/v1/organizations", "getOrganizations"],
+  ["GET", "/v1/organizations/{organizationId}/auditlogs", "getOrganizationAuditLogs"],
+  ["GET", "/v1/organizations/{organizationId}/members", "getOrganizationMembers"],
+  ["DELETE", "/v1/organizations/{organizationId}/members/{userId}", "deleteOrganizationMember"],
+  ["POST", "/v1/organizations/{organizationId}/members/{userId}", "addMemberToGroup"],
+  ["POST", "/v1/organizations/{organizationId}/products", "createProduct"],
+  ["DELETE", "/v1/permissions/{permissionGroupId}", "deletePermissionGroup"],
+  ["GET", "/v1/permissions/{permissionGroupId}", "getPermissionGroup"],
+  ["PUT", "/v1/permissions/{permissionGroupId}", "updatePermissionGroup"],
+  ["GET", "/v1/products", "getProducts"],
+  ["DELETE", "/v1/products/{productId}", "deleteProduct"],
+  ["GET", "/v1/products/{productId}", "getProduct"],
+  ["PUT", "/v1/products/{productId}", "updateProduct"],
+  ["GET", "/v1/products/{productId}/auditlogs", "getAuditLogs"],
+  ["GET", "/v1/products/{productId}/configs", "getConfigs"],
+  ["POST", "/v1/products/{productId}/configs", "createConfig"],
+  ["GET", "/v1/products/{productId}/environments", "getEnvironments"],
+  ["POST", "/v1/products/{productId}/environments", "createEnvironment"],
+  ["GET", "/v1/products/{productId}/members", "getProductMembers"],
+  ["POST", "/v1/products/{productId}/members/invite", "inviteMember"],
+  ["DELETE", "/v1/products/{productId}/members/{userId}", "deleteProductMember"],
+  ["GET", "/v1/products/{productId}/permissions", "getPermissionGroups"],
+  ["POST", "/v1/products/{productId}/permissions", "createPermissionGroup"],
+  ["GET", "/v1/products/{productId}/segments", "getSegments"],
+  ["POST", "/v1/products/{productId}/segments", "createSegment"],
+  ["GET", "/v1/products/{productId}/tags", "getTags"],
+  ["POST", "/v1/products/{productId}/tags", "createTag"],
+  ["DELETE", "/v1/segments/{segmentId}", "deleteSegment"],
+  ["GET", "/v1/segments/{segmentId}", "getSegment"],
+  ["PUT", "/v1/segments/{segmentId}", "updateSegment"],
+  ["DELETE", "/v1/settings/{settingId}", "deleteSetting"],
+  ["GET", "/v1/settings/{settingId}", "getSetting"],
+  ["PATCH", "/v1/settings/{settingId}", "updateSetting"],
+  ["GET", "/v1/settings/{settingKeyOrId}/value", "getSettingValueBySdkKey"],
+  ["PATCH", "/v1/settings/{settingKeyOrId}/value", "updateSettingValueBySdkKey"],
+  ["PUT", "/v1/settings/{settingKeyOrId}/value", "replaceSettingValueBySdkKey"],
+  ["DELETE", "/v1/tags/{tagId}", "deleteTag"],
+  ["GET", "/v1/tags/{tagId}", "getTag"],
+  ["PUT", "/v1/tags/{tagId}", "updateTag"],
+  ["GET", "/v1/tags/{tagId}/settings", "getSettingsByTag"],
+];
+
+function toRoute([method, path, operationId]: readonly [string, string, string]): Route {
+  return { method, path, operationId };
+}
+
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "POST", path: "/v1/code-references", operationId: "uploadCodeReferences" },
-  { method: "POST", path: "/v1/code-references/delete-reports", operationId: "deleteCodeReferenceReports" },
-  { method: "DELETE", path: "/v1/configs/{configId}", operationId: "deleteConfig" },
-  { method: "GET", path: "/v1/configs/{configId}", operationId: "getConfig" },
-  { method: "PUT", path: "/v1/configs/{configId}", operationId: "updateConfig" },
-  { method: "GET", path: "/v1/configs/{configId}/deleted-settings", operationId: "getDeletedSettings" },
-  {
-    method: "GET",
-    path: "/v1/configs/{configId}/environments/{environmentId}",
-    operationId: "getSdkKeys",
-  },
-  {
-    method: "GET",
-    path: "/v1/configs/{configId}/environments/{environmentId}/values",
-    operationId: "getSettingValues",
-  },
-  {
-    method: "POST",
-    path: "/v1/configs/{configId}/environments/{environmentId}/values",
-    operationId: "postSettingValues",
-  },
-  { method: "GET", path: "/v1/configs/{configId}/settings", operationId: "getSettings" },
-  { method: "POST", path: "/v1/configs/{configId}/settings", operationId: "createSetting" },
-  { method: "DELETE", path: "/v1/environments/{environmentId}", operationId: "deleteEnvironment" },
-  { method: "GET", path: "/v1/environments/{environmentId}", operationId: "getEnvironment" },
-  { method: "PUT", path: "/v1/environments/{environmentId}", operationId: "updateEnvironment" },
-  {
-    method: "DELETE",
-    path: "/v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}",
-    operationId: "deleteIntegrationLink",
-  },
-  {
-    method: "POST",
-    path: "/v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}",
-    operationId: "addOrUpdateIntegrationLink",
-  },
-  {
-    method: "GET",
-    path: "/v1/environments/{environmentId}/settings/{settingId}/value",
-    operationId: "getSettingValue",
-  },
-  {
-    method: "PATCH",
-    path: "/v1/environments/{environmentId}/settings/{settingId}/value",
-    operationId: "updateSettingValue",
-  },
-  {
-    method: "PUT",
-    path: "/v1/environments/{environmentId}/settings/{settingId}/value",
-    operationId: "replaceSettingValue",
-  },
-  {
-    method: "GET",
-    path: "/v1/integrationLink/{integrationLinkType}/{key}/details",
-    operationId: "getIntegrationLinkDetails",
-  },
-  { method: "POST", path: "/v1/jira/Connect", operationId: "connectJira" },
-  {
-    method: "POST",
-    path: "/v1/jira/environments/{environmentId}/settings/{settingId}/integrationLinks/{key}",
-    operationId: "jiraAddOrUpdateIntegrationLink",
-  },
-  { method: "GET", path: "/v1/me", operationId: "getMe" },
-  { method: "GET", path: "/v1/organizations", operationId: "getOrganizations" },
-  {
-    method: "GET",
-    path: "/v1/organizations/{organizationId}/auditlogs",
-    operationId: "getOrganizationAuditLogs",
-  },
-  {
-    method: "GET",
-    path: "/v1/organizations/{organizationId}/members",
-    operationId: "getOrganizationMembers",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/organizations/{organizationId}/members/{userId}",
-    operationId: "deleteOrganizationMember",
-  },
-  {
-    method: "POST",
-    path: "/v1/organizations/{organizationId}/members/{userId}",
-    operationId: "addMemberToGroup",
-  },
-  {
-    method: "POST",
-    path: "/v1/organizations/{organizationId}/products",
-    operationId: "createProduct",
-  },
-  { method: "DELETE", path: "/v1/permissions/{permissionGroupId}", operationId: "deletePermissionGroup" },
-  { method: "GET", path: "/v1/permissions/{permissionGroupId}", operationId: "getPermissionGroup" },
-  { method: "PUT", path: "/v1/permissions/{permissionGroupId}", operationId: "updatePermissionGroup" },
-  { method: "GET", path: "/v1/products", operationId: "getProducts" },
-  { method: "DELETE", path: "/v1/products/{productId}", operationId: "deleteProduct" },
-  { method: "GET", path: "/v1/products/{productId}", operationId: "getProduct" },
-  { method: "PUT", path: "/v1/products/{productId}", operationId: "updateProduct" },
-  { method: "GET", path: "/v1/products/{productId}/auditlogs", operationId: "getAuditLogs" },
-  { method: "GET", path: "/v1/products/{productId}/configs", operationId: "getConfigs" },
-  { method: "POST", path: "/v1/products/{productId}/configs", operationId: "createConfig" },
-  { method: "GET", path: "/v1/products/{productId}/environments", operationId: "getEnvironments" },
-  { method: "POST", path: "/v1/products/{productId}/environments", operationId: "createEnvironment" },
-  { method: "GET", path: "/v1/products/{productId}/members", operationId: "getProductMembers" },
-  { method: "POST", path: "/v1/products/{productId}/members/invite", operationId: "inviteMember" },
-  { method: "DELETE", path: "/v1/products/{productId}/members/{userId}", operationId: "deleteProductMember" },
-  { method: "GET", path: "/v1/products/{productId}/permissions", operationId: "getPermissionGroups" },
-  { method: "POST", path: "/v1/products/{productId}/permissions", operationId: "createPermissionGroup" },
-  { method: "GET", path: "/v1/products/{productId}/segments", operationId: "getSegments" },
-  { method: "POST", path: "/v1/products/{productId}/segments", operationId: "createSegment" },
-  { method: "GET", path: "/v1/products/{productId}/tags", operationId: "getTags" },
-  { method: "POST", path: "/v1/products/{productId}/tags", operationId: "createTag" },
-  { method: "DELETE", path: "/v1/segments/{segmentId}", operationId: "deleteSegment" },
-  { method: "GET", path: "/v1/segments/{segmentId}", operationId: "getSegment" },
-  { method: "PUT", path: "/v1/segments/{segmentId}", operationId: "updateSegment" },
-  { method: "DELETE", path: "/v1/settings/{settingId}", operationId: "deleteSetting" },
-  { method: "GET", path: "/v1/settings/{settingId}", operationId: "getSetting" },
-  { method: "PATCH", path: "/v1/settings/{settingId}", operationId: "updateSetting" },
-  { method: "GET", path: "/v1/settings/{settingKeyOrId}/value", operationId: "getSettingValueBySdkKey" },
-  { method: "PATCH", path: "/v1/settings/{settingKeyOrId}/value", operationId: "updateSettingValueBySdkKey" },
-  { method: "PUT", path: "/v1/settings/{settingKeyOrId}/value", operationId: "replaceSettingValueBySdkKey" },
-  { method: "DELETE", path: "/v1/tags/{tagId}", operationId: "deleteTag" },
-  { method: "GET", path: "/v1/tags/{tagId}", operationId: "getTag" },
-  { method: "PUT", path: "/v1/tags/{tagId}", operationId: "updateTag" },
-  { method: "GET", path: "/v1/tags/{tagId}/settings", operationId: "getSettingsByTag" },
-];
-
-/**
- * Parameter metadata for every SDK endpoint, keyed by `"METHOD path"`.
- * Derived from the OpenAPI `parameters` arrays so MCP tools can build strict
- * Zod schemas without hand-maintained duplication.
- */
-export const ENDPOINT_PARAMS: Readonly<Record<string, readonly EndpointParam[]>> = {
-  "POST /v1/code-references": [],
-  "POST /v1/code-references/delete-reports": [],
-  "DELETE /v1/configs/{configId}": pathParamsOf("configId"),
-  "GET /v1/configs/{configId}": pathParamsOf("configId"),
-  "PUT /v1/configs/{configId}": pathParamsOf("configId"),
-  "GET /v1/configs/{configId}/deleted-settings": pathParamsOf("configId"),
-  "GET /v1/configs/{configId}/environments/{environmentId}": pathParamsOf("configId", "environmentId"),
-  "GET /v1/configs/{configId}/environments/{environmentId}/values": pathParamsOf("configId", "environmentId"),
-  "POST /v1/configs/{configId}/environments/{environmentId}/values": [
-    ...pathParamsOf("configId", "environmentId"),
-    queryParam("reason"),
-  ],
-  "GET /v1/configs/{configId}/settings": pathParamsOf("configId"),
-  "POST /v1/configs/{configId}/settings": pathParamsOf("configId"),
-  "DELETE /v1/environments/{environmentId}": pathParamsOf("environmentId"),
-  "GET /v1/environments/{environmentId}": pathParamsOf("environmentId"),
-  "PUT /v1/environments/{environmentId}": pathParamsOf("environmentId"),
-  "DELETE /v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}":
-    pathParamsOf("environmentId", "settingId", "integrationLinkType", "key"),
-  "POST /v1/environments/{environmentId}/settings/{settingId}/integrationLinks/{integrationLinkType}/{key}":
-    pathParamsOf("environmentId", "settingId", "integrationLinkType", "key"),
-  "GET /v1/environments/{environmentId}/settings/{settingId}/value": pathParamsOf("environmentId", "settingId"),
-  "PATCH /v1/environments/{environmentId}/settings/{settingId}/value": [
-    ...pathParamsOf("environmentId", "settingId"),
-    queryParam("reason"),
-  ],
-  "PUT /v1/environments/{environmentId}/settings/{settingId}/value": [
-    ...pathParamsOf("environmentId", "settingId"),
-    queryParam("reason"),
-  ],
-  "GET /v1/integrationLink/{integrationLinkType}/{key}/details": pathParamsOf("integrationLinkType", "key"),
-  "POST /v1/jira/Connect": [],
-  "POST /v1/jira/environments/{environmentId}/settings/{settingId}/integrationLinks/{key}": pathParamsOf(
-    "environmentId",
-    "settingId",
-    "key"
-  ),
-  "GET /v1/me": [],
-  "GET /v1/organizations": [],
-  "GET /v1/organizations/{organizationId}/auditlogs": [
-    ...pathParamsOf("organizationId"),
-    queryParam("productId"),
-    queryParam("configId"),
-    queryParam("environmentId"),
-    queryParam("auditLogType"),
-    queryParam("fromUtcDateTime"),
-    queryParam("toUtcDateTime"),
-  ],
-  "GET /v1/organizations/{organizationId}/members": pathParamsOf("organizationId"),
-  "DELETE /v1/organizations/{organizationId}/members/{userId}": pathParamsOf("organizationId", "userId"),
-  "POST /v1/organizations/{organizationId}/members/{userId}": pathParamsOf("organizationId", "userId"),
-  "POST /v1/organizations/{organizationId}/products": pathParamsOf("organizationId"),
-  "DELETE /v1/permissions/{permissionGroupId}": pathParamsOf("permissionGroupId"),
-  "GET /v1/permissions/{permissionGroupId}": pathParamsOf("permissionGroupId"),
-  "PUT /v1/permissions/{permissionGroupId}": pathParamsOf("permissionGroupId"),
-  "GET /v1/products": [],
-  "DELETE /v1/products/{productId}": pathParamsOf("productId"),
-  "GET /v1/products/{productId}": pathParamsOf("productId"),
-  "PUT /v1/products/{productId}": pathParamsOf("productId"),
-  "GET /v1/products/{productId}/auditlogs": [
-    ...pathParamsOf("productId"),
-    queryParam("configId"),
-    queryParam("environmentId"),
-    queryParam("auditLogType"),
-    queryParam("fromUtcDateTime"),
-    queryParam("toUtcDateTime"),
-  ],
-  "GET /v1/products/{productId}/configs": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/configs": pathParamsOf("productId"),
-  "GET /v1/products/{productId}/environments": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/environments": pathParamsOf("productId"),
-  "GET /v1/products/{productId}/members": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/members/invite": pathParamsOf("productId"),
-  "DELETE /v1/products/{productId}/members/{userId}": pathParamsOf("productId", "userId"),
-  "GET /v1/products/{productId}/permissions": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/permissions": pathParamsOf("productId"),
-  "GET /v1/products/{productId}/segments": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/segments": pathParamsOf("productId"),
-  "GET /v1/products/{productId}/tags": pathParamsOf("productId"),
-  "POST /v1/products/{productId}/tags": pathParamsOf("productId"),
-  "DELETE /v1/segments/{segmentId}": pathParamsOf("segmentId"),
-  "GET /v1/segments/{segmentId}": pathParamsOf("segmentId"),
-  "PUT /v1/segments/{segmentId}": pathParamsOf("segmentId"),
-  "DELETE /v1/settings/{settingId}": pathParamsOf("settingId"),
-  "GET /v1/settings/{settingId}": pathParamsOf("settingId"),
-  "PATCH /v1/settings/{settingId}": pathParamsOf("settingId"),
-  "GET /v1/settings/{settingKeyOrId}/value": [
-    ...pathParamsOf("settingKeyOrId"),
-    headerParam("X-CONFIGCAT-SDKKEY"),
-  ],
-  "PATCH /v1/settings/{settingKeyOrId}/value": [
-    ...pathParamsOf("settingKeyOrId"),
-    queryParam("reason"),
-    headerParam("X-CONFIGCAT-SDKKEY"),
-  ],
-  "PUT /v1/settings/{settingKeyOrId}/value": [
-    ...pathParamsOf("settingKeyOrId"),
-    queryParam("reason"),
-    headerParam("X-CONFIGCAT-SDKKEY"),
-  ],
-  "DELETE /v1/tags/{tagId}": pathParamsOf("tagId"),
-  "GET /v1/tags/{tagId}": pathParamsOf("tagId"),
-  "PUT /v1/tags/{tagId}": pathParamsOf("tagId"),
-  "GET /v1/tags/{tagId}/settings": pathParamsOf("tagId"),
-};
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ROUTES.map(toRoute);

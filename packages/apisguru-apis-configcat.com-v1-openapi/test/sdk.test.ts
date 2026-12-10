@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { ConfigCatClient, ConfigCatApiError, ENDPOINT_PARAMS, SDK_ENDPOINTS, buildUrl } from "../src/client";
+import { ConfigCatClient, ConfigCatApiError, SDK_ENDPOINTS, buildUrl } from "../src/client";
+import { ENDPOINT_PARAMS } from "../src/params";
 import { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "../src/mcp";
 
 interface RecordedCall {
