@@ -193,204 +193,79 @@ export class ApiError extends Error {
   }
 }
 
-export const SDK_ENDPOINTS: ReadonlyArray<SdkEndpoint> = [
-  { method: "POST", path: "/detect", operationId: "Face_DetectWithUrl" },
-  { method: "GET", path: "/facelists", operationId: "FaceList_List" },
-  { method: "DELETE", path: "/facelists/{faceListId}", operationId: "FaceList_Delete" },
-  { method: "GET", path: "/facelists/{faceListId}", operationId: "FaceList_Get" },
-  { method: "PATCH", path: "/facelists/{faceListId}", operationId: "FaceList_Update" },
-  { method: "PUT", path: "/facelists/{faceListId}", operationId: "FaceList_Create" },
-  { method: "POST", path: "/facelists/{faceListId}/persistedfaces", operationId: "FaceList_AddFaceFromUrl" },
-  {
-    method: "DELETE",
-    path: "/facelists/{faceListId}/persistedfaces/{persistedFaceId}",
-    operationId: "FaceList_DeleteFace",
-  },
-  { method: "POST", path: "/findsimilars", operationId: "Face_FindSimilar" },
-  { method: "POST", path: "/group", operationId: "Face_Group" },
-  { method: "POST", path: "/identify", operationId: "Face_Identify" },
-  { method: "GET", path: "/largefacelists", operationId: "LargeFaceList_List" },
-  { method: "DELETE", path: "/largefacelists/{largeFaceListId}", operationId: "LargeFaceList_Delete" },
-  { method: "GET", path: "/largefacelists/{largeFaceListId}", operationId: "LargeFaceList_Get" },
-  { method: "PATCH", path: "/largefacelists/{largeFaceListId}", operationId: "LargeFaceList_Update" },
-  { method: "PUT", path: "/largefacelists/{largeFaceListId}", operationId: "LargeFaceList_Create" },
-  {
-    method: "GET",
-    path: "/largefacelists/{largeFaceListId}/persistedfaces",
-    operationId: "LargeFaceList_ListFaces",
-  },
-  {
-    method: "POST",
-    path: "/largefacelists/{largeFaceListId}/persistedfaces",
-    operationId: "LargeFaceList_AddFaceFromUrl",
-  },
-  {
-    method: "DELETE",
-    path: "/largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargeFaceList_DeleteFace",
-  },
-  {
-    method: "GET",
-    path: "/largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargeFaceList_GetFace",
-  },
-  {
-    method: "PATCH",
-    path: "/largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargeFaceList_UpdateFace",
-  },
-  { method: "POST", path: "/largefacelists/{largeFaceListId}/train", operationId: "LargeFaceList_Train" },
-  {
-    method: "GET",
-    path: "/largefacelists/{largeFaceListId}/training",
-    operationId: "LargeFaceList_GetTrainingStatus",
-  },
-  { method: "GET", path: "/largepersongroups", operationId: "LargePersonGroup_List" },
-  {
-    method: "DELETE",
-    path: "/largepersongroups/{largePersonGroupId}",
-    operationId: "LargePersonGroup_Delete",
-  },
-  { method: "GET", path: "/largepersongroups/{largePersonGroupId}", operationId: "LargePersonGroup_Get" },
-  { method: "PATCH", path: "/largepersongroups/{largePersonGroupId}", operationId: "LargePersonGroup_Update" },
-  { method: "PUT", path: "/largepersongroups/{largePersonGroupId}", operationId: "LargePersonGroup_Create" },
-  {
-    method: "GET",
-    path: "/largepersongroups/{largePersonGroupId}/persons",
-    operationId: "LargePersonGroupPerson_List",
-  },
-  {
-    method: "POST",
-    path: "/largepersongroups/{largePersonGroupId}/persons",
-    operationId: "LargePersonGroupPerson_Create",
-  },
-  {
-    method: "DELETE",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}",
-    operationId: "LargePersonGroupPerson_Delete",
-  },
-  {
-    method: "GET",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}",
-    operationId: "LargePersonGroupPerson_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}",
-    operationId: "LargePersonGroupPerson_Update",
-  },
-  {
-    method: "POST",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces",
-    operationId: "LargePersonGroupPerson_AddFaceFromUrl",
-  },
-  {
-    method: "DELETE",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargePersonGroupPerson_DeleteFace",
-  },
-  {
-    method: "GET",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargePersonGroupPerson_GetFace",
-  },
-  {
-    method: "PATCH",
-    path: "/largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "LargePersonGroupPerson_UpdateFace",
-  },
-  {
-    method: "POST",
-    path: "/largepersongroups/{largePersonGroupId}/train",
-    operationId: "LargePersonGroup_Train",
-  },
-  {
-    method: "GET",
-    path: "/largepersongroups/{largePersonGroupId}/training",
-    operationId: "LargePersonGroup_GetTrainingStatus",
-  },
-  { method: "GET", path: "/operations/{operationId}", operationId: "Snapshot_GetOperationStatus" },
-  { method: "GET", path: "/persongroups", operationId: "PersonGroup_List" },
-  { method: "DELETE", path: "/persongroups/{personGroupId}", operationId: "PersonGroup_Delete" },
-  { method: "GET", path: "/persongroups/{personGroupId}", operationId: "PersonGroup_Get" },
-  { method: "PATCH", path: "/persongroups/{personGroupId}", operationId: "PersonGroup_Update" },
-  { method: "PUT", path: "/persongroups/{personGroupId}", operationId: "PersonGroup_Create" },
-  {
-    method: "GET",
-    path: "/persongroups/{personGroupId}/persons",
-    operationId: "PersonGroupPerson_List",
-  },
-  {
-    method: "POST",
-    path: "/persongroups/{personGroupId}/persons",
-    operationId: "PersonGroupPerson_Create",
-  },
-  {
-    method: "DELETE",
-    path: "/persongroups/{personGroupId}/persons/{personId}",
-    operationId: "PersonGroupPerson_Delete",
-  },
-  {
-    method: "GET",
-    path: "/persongroups/{personGroupId}/persons/{personId}",
-    operationId: "PersonGroupPerson_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/persongroups/{personGroupId}/persons/{personId}",
-    operationId: "PersonGroupPerson_Update",
-  },
-  {
-    method: "POST",
-    path: "/persongroups/{personGroupId}/persons/{personId}/persistedfaces",
-    operationId: "PersonGroupPerson_AddFaceFromUrl",
-  },
-  {
-    method: "DELETE",
-    path: "/persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "PersonGroupPerson_DeleteFace",
-  },
-  {
-    method: "GET",
-    path: "/persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "PersonGroupPerson_GetFace",
-  },
-  {
-    method: "PATCH",
-    path: "/persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId}",
-    operationId: "PersonGroupPerson_UpdateFace",
-  },
-  { method: "POST", path: "/persongroups/{personGroupId}/train", operationId: "PersonGroup_Train" },
-  { method: "GET", path: "/persongroups/{personGroupId}/training", operationId: "PersonGroup_GetTrainingStatus" },
-  { method: "GET", path: "/snapshots", operationId: "Snapshot_List" },
-  { method: "POST", path: "/snapshots", operationId: "Snapshot_Take" },
-  { method: "DELETE", path: "/snapshots/{snapshotId}", operationId: "Snapshot_Delete" },
-  { method: "GET", path: "/snapshots/{snapshotId}", operationId: "Snapshot_Get" },
-  { method: "PATCH", path: "/snapshots/{snapshotId}", operationId: "Snapshot_Update" },
-  { method: "POST", path: "/snapshots/{snapshotId}/apply", operationId: "Snapshot_Apply" },
-  { method: "POST", path: "/verify", operationId: "Face_VerifyFaceToFace" },
-];
+/**
+ * Compact route table: `METHOD path operationId` entries joined by `;`.
+ * Expanded into SDK_ENDPOINTS at module load.
+ */
+const ROUTES =
+  "POST /detect Face_DetectWithUrl;GET /facelists FaceList_List;DELETE /facelists/{faceListId} FaceList_Delete;" +
+  "GET /facelists/{faceListId} FaceList_Get;PATCH /facelists/{faceListId} FaceList_Update;" +
+  "PUT /facelists/{faceListId} FaceList_Create;POST /facelists/{faceListId}/persistedfaces FaceList_AddFaceFromUrl;" +
+  "DELETE /facelists/{faceListId}/persistedfaces/{persistedFaceId} FaceList_DeleteFace;" +
+  "POST /findsimilars Face_FindSimilar;POST /group Face_Group;POST /identify Face_Identify;" +
+  "GET /largefacelists LargeFaceList_List;DELETE /largefacelists/{largeFaceListId} LargeFaceList_Delete;" +
+  "GET /largefacelists/{largeFaceListId} LargeFaceList_Get;PATCH /largefacelists/{largeFaceListId} LargeFaceList_Update;" +
+  "PUT /largefacelists/{largeFaceListId} LargeFaceList_Create;" +
+  "GET /largefacelists/{largeFaceListId}/persistedfaces LargeFaceList_ListFaces;" +
+  "POST /largefacelists/{largeFaceListId}/persistedfaces LargeFaceList_AddFaceFromUrl;" +
+  "DELETE /largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId} LargeFaceList_DeleteFace;" +
+  "GET /largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId} LargeFaceList_GetFace;" +
+  "PATCH /largefacelists/{largeFaceListId}/persistedfaces/{persistedFaceId} LargeFaceList_UpdateFace;" +
+  "POST /largefacelists/{largeFaceListId}/train LargeFaceList_Train;" +
+  "GET /largefacelists/{largeFaceListId}/training LargeFaceList_GetTrainingStatus;" +
+  "GET /largepersongroups LargePersonGroup_List;DELETE /largepersongroups/{largePersonGroupId} LargePersonGroup_Delete;" +
+  "GET /largepersongroups/{largePersonGroupId} LargePersonGroup_Get;" +
+  "PATCH /largepersongroups/{largePersonGroupId} LargePersonGroup_Update;" +
+  "PUT /largepersongroups/{largePersonGroupId} LargePersonGroup_Create;" +
+  "GET /largepersongroups/{largePersonGroupId}/persons LargePersonGroupPerson_List;" +
+  "POST /largepersongroups/{largePersonGroupId}/persons LargePersonGroupPerson_Create;" +
+  "DELETE /largepersongroups/{largePersonGroupId}/persons/{personId} LargePersonGroupPerson_Delete;" +
+  "GET /largepersongroups/{largePersonGroupId}/persons/{personId} LargePersonGroupPerson_Get;" +
+  "PATCH /largepersongroups/{largePersonGroupId}/persons/{personId} LargePersonGroupPerson_Update;" +
+  "POST /largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces LargePersonGroupPerson_AddFaceFromUrl;" +
+  "DELETE /largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} LargePersonGroupPerson_DeleteFace;" +
+  "GET /largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} LargePersonGroupPerson_GetFace;" +
+  "PATCH /largepersongroups/{largePersonGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} LargePersonGroupPerson_UpdateFace;" +
+  "POST /largepersongroups/{largePersonGroupId}/train LargePersonGroup_Train;" +
+  "GET /largepersongroups/{largePersonGroupId}/training LargePersonGroup_GetTrainingStatus;" +
+  "GET /operations/{operationId} Snapshot_GetOperationStatus;GET /persongroups PersonGroup_List;" +
+  "DELETE /persongroups/{personGroupId} PersonGroup_Delete;GET /persongroups/{personGroupId} PersonGroup_Get;" +
+  "PATCH /persongroups/{personGroupId} PersonGroup_Update;PUT /persongroups/{personGroupId} PersonGroup_Create;" +
+  "GET /persongroups/{personGroupId}/persons PersonGroupPerson_List;" +
+  "POST /persongroups/{personGroupId}/persons PersonGroupPerson_Create;" +
+  "DELETE /persongroups/{personGroupId}/persons/{personId} PersonGroupPerson_Delete;" +
+  "GET /persongroups/{personGroupId}/persons/{personId} PersonGroupPerson_Get;" +
+  "PATCH /persongroups/{personGroupId}/persons/{personId} PersonGroupPerson_Update;" +
+  "POST /persongroups/{personGroupId}/persons/{personId}/persistedfaces PersonGroupPerson_AddFaceFromUrl;" +
+  "DELETE /persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} PersonGroupPerson_DeleteFace;" +
+  "GET /persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} PersonGroupPerson_GetFace;" +
+  "PATCH /persongroups/{personGroupId}/persons/{personId}/persistedfaces/{persistedFaceId} PersonGroupPerson_UpdateFace;" +
+  "POST /persongroups/{personGroupId}/train PersonGroup_Train;" +
+  "GET /persongroups/{personGroupId}/training PersonGroup_GetTrainingStatus;" +
+  "GET /snapshots Snapshot_List;POST /snapshots Snapshot_Take;DELETE /snapshots/{snapshotId} Snapshot_Delete;" +
+  "GET /snapshots/{snapshotId} Snapshot_Get;PATCH /snapshots/{snapshotId} Snapshot_Update;" +
+  "POST /snapshots/{snapshotId}/apply Snapshot_Apply;POST /verify Face_VerifyFaceToFace";
+
+export const SDK_ENDPOINTS: ReadonlyArray<SdkEndpoint> = ROUTES.split(";").map((entry) => {
+  const [method, path, operationId] = entry.split(" ") as [string, string, string];
+  return { method, path, operationId };
+});
 
 const DEFAULT_BASE_URL = "https://azure.local/face/v1.0";
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
 function encodeSegment(value: string): string {
-  if (value.length === 0) {
+  if (!value.length) {
     throw new Error("Path parameter must not be empty");
   }
   return encodeURIComponent(value);
 }
 
-function assertSafeBaseUrl(baseUrl: string): URL {
-  const url = new URL(baseUrl);
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${url.protocol}`);
-  }
-  return url;
-}
-
 export function buildUrl(baseUrl: string, path: string, query: QueryInit = {}): string {
-  const base = assertSafeBaseUrl(baseUrl);
+  const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
   const basePath = base.pathname.replace(/\/+$/, "");
   const rel = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(`${base.origin}${basePath}${rel}`);
@@ -400,7 +275,7 @@ export function buildUrl(baseUrl: string, path: string, query: QueryInit = {}): 
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === "") continue;
     if (Array.isArray(value)) {
-      if (value.length === 0) continue;
+      if (!value.length) continue;
       url.searchParams.set(key, value.map((item) => String(item)).join(","));
       continue;
     }
@@ -518,27 +393,12 @@ export class FaceClient {
     },
     signal?: AbortSignal
   ): Promise<DetectedFaces> {
-    const { body, returnFaceId, returnFaceLandmarks, returnFaceAttributes } = input;
-    const { recognitionModel, returnRecognitionModel, detectionModel } = input;
-    return this.request<DetectedFaces>("POST", "/detect", {
-      query: {
-        returnFaceId,
-        returnFaceLandmarks,
-        returnFaceAttributes,
-        recognitionModel,
-        returnRecognitionModel,
-        detectionModel,
-      },
-      body,
-      signal,
-    });
+    const { body, ...query } = input;
+    return this.request<DetectedFaces>("POST", "/detect", { query, body, signal });
   }
 
   listFaceLists(input: { returnRecognitionModel?: boolean } = {}, signal?: AbortSignal): Promise<FaceList[]> {
-    return this.request<FaceList[]>("GET", "/facelists", {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
-      signal,
-    });
+    return this.request<FaceList[]>("GET", "/facelists", { query: input, signal });
   }
 
   deleteFaceList(faceListId: string, signal?: AbortSignal): Promise<void> {
@@ -550,10 +410,7 @@ export class FaceClient {
     input: { returnRecognitionModel?: boolean } = {},
     signal?: AbortSignal
   ): Promise<FaceList> {
-    return this.request<FaceList>("GET", `/facelists/${encodeSegment(faceListId)}`, {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
-      signal,
-    });
+    return this.request<FaceList>("GET", `/facelists/${encodeSegment(faceListId)}`, { query: input, signal });
   }
 
   updateFaceList(faceListId: string, body: NameAndUserData, signal?: AbortSignal): Promise<void> {
@@ -574,9 +431,10 @@ export class FaceClient {
     },
     signal?: AbortSignal
   ): Promise<PersistedFace> {
+    const { body, ...query } = input;
     return this.request<PersistedFace>("POST", `/facelists/${encodeSegment(faceListId)}/persistedfaces`, {
-      query: { userData: input.userData, targetFace: input.targetFace, detectionModel: input.detectionModel },
-      body: input.body,
+      query,
+      body,
       signal,
     });
   }
@@ -602,10 +460,7 @@ export class FaceClient {
   }
 
   listLargeFaceLists(input: { returnRecognitionModel?: boolean } = {}, signal?: AbortSignal): Promise<LargeFaceList[]> {
-    return this.request<LargeFaceList[]>("GET", "/largefacelists", {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
-      signal,
-    });
+    return this.request<LargeFaceList[]>("GET", "/largefacelists", { query: input, signal });
   }
 
   deleteLargeFaceList(largeFaceListId: string, signal?: AbortSignal): Promise<void> {
@@ -618,7 +473,7 @@ export class FaceClient {
     signal?: AbortSignal
   ): Promise<LargeFaceList> {
     return this.request<LargeFaceList>("GET", `/largefacelists/${encodeSegment(largeFaceListId)}`, {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
+      query: input,
       signal,
     });
   }
@@ -639,7 +494,7 @@ export class FaceClient {
     return this.request<PersistedFaces>(
       "GET",
       `/largefacelists/${encodeSegment(largeFaceListId)}/persistedfaces`,
-      { query: { start: input.start, top: input.top }, signal }
+      { query: input, signal }
     );
   }
 
@@ -653,14 +508,11 @@ export class FaceClient {
     },
     signal?: AbortSignal
   ): Promise<PersistedFace> {
+    const { body, ...query } = input;
     return this.request<PersistedFace>(
       "POST",
       `/largefacelists/${encodeSegment(largeFaceListId)}/persistedfaces`,
-      {
-        query: { userData: input.userData, targetFace: input.targetFace, detectionModel: input.detectionModel },
-        body: input.body,
-        signal,
-      }
+      { query, body, signal }
     );
   }
 
@@ -717,10 +569,7 @@ export class FaceClient {
     input: { start?: string; top?: number; returnRecognitionModel?: boolean } = {},
     signal?: AbortSignal
   ): Promise<LargePersonGroup[]> {
-    return this.request<LargePersonGroup[]>("GET", "/largepersongroups", {
-      query: { start: input.start, top: input.top, returnRecognitionModel: input.returnRecognitionModel },
-      signal,
-    });
+    return this.request<LargePersonGroup[]>("GET", "/largepersongroups", { query: input, signal });
   }
 
   deleteLargePersonGroup(largePersonGroupId: string, signal?: AbortSignal): Promise<void> {
@@ -733,7 +582,7 @@ export class FaceClient {
     signal?: AbortSignal
   ): Promise<LargePersonGroup> {
     return this.request<LargePersonGroup>("GET", `/largepersongroups/${encodeSegment(largePersonGroupId)}`, {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
+      query: input,
       signal,
     });
   }
@@ -768,7 +617,7 @@ export class FaceClient {
     return this.request<Person[]>(
       "GET",
       `/largepersongroups/${encodeSegment(largePersonGroupId)}/persons`,
-      { query: { start: input.start, top: input.top }, signal }
+      { query: input, signal }
     );
   }
 
@@ -832,14 +681,11 @@ export class FaceClient {
     },
     signal?: AbortSignal
   ): Promise<PersistedFace> {
+    const { body, ...query } = input;
     return this.request<PersistedFace>(
       "POST",
       `/largepersongroups/${encodeSegment(largePersonGroupId)}/persons/${encodeSegment(personId)}/persistedfaces`,
-      {
-        query: { userData: input.userData, targetFace: input.targetFace, detectionModel: input.detectionModel },
-        body: input.body,
-        signal,
-      }
+      { query, body, signal }
     );
   }
 
@@ -914,10 +760,7 @@ export class FaceClient {
     input: { start?: string; top?: number; returnRecognitionModel?: boolean } = {},
     signal?: AbortSignal
   ): Promise<PersonGroup[]> {
-    return this.request<PersonGroup[]>("GET", "/persongroups", {
-      query: { start: input.start, top: input.top, returnRecognitionModel: input.returnRecognitionModel },
-      signal,
-    });
+    return this.request<PersonGroup[]>("GET", "/persongroups", { query: input, signal });
   }
 
   deletePersonGroup(personGroupId: string, signal?: AbortSignal): Promise<void> {
@@ -930,7 +773,7 @@ export class FaceClient {
     signal?: AbortSignal
   ): Promise<PersonGroup> {
     return this.request<PersonGroup>("GET", `/persongroups/${encodeSegment(personGroupId)}`, {
-      query: { returnRecognitionModel: input.returnRecognitionModel },
+      query: input,
       signal,
     });
   }
@@ -949,7 +792,7 @@ export class FaceClient {
     signal?: AbortSignal
   ): Promise<Person[]> {
     return this.request<Person[]>("GET", `/persongroups/${encodeSegment(personGroupId)}/persons`, {
-      query: { start: input.start, top: input.top },
+      query: input,
       signal,
     });
   }
@@ -1005,14 +848,11 @@ export class FaceClient {
     },
     signal?: AbortSignal
   ): Promise<PersistedFace> {
+    const { body, ...query } = input;
     return this.request<PersistedFace>(
       "POST",
       `/persongroups/${encodeSegment(personGroupId)}/persons/${encodeSegment(personId)}/persistedfaces`,
-      {
-        query: { userData: input.userData, targetFace: input.targetFace, detectionModel: input.detectionModel },
-        body: input.body,
-        signal,
-      }
+      { query, body, signal }
     );
   }
 
@@ -1076,10 +916,7 @@ export class FaceClient {
     input: { type?: SnapshotObjectType; applyScope?: ReadonlyArray<string> } = {},
     signal?: AbortSignal
   ): Promise<Snapshot[]> {
-    return this.request<Snapshot[]>("GET", "/snapshots", {
-      query: { type: input.type, applyScope: input.applyScope },
-      signal,
-    });
+    return this.request<Snapshot[]>("GET", "/snapshots", { query: input, signal });
   }
 
   takeSnapshot(body: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
