@@ -1,0 +1,1 @@
+{"id":"/subscriptions/sub-123/resourceGroups/rg-storage/providers/Microsoft.Storage/storageAccounts/orchidsdk01","name":"orchidsdk01","type":"Microsoft.Storage/storageAccounts","location":"westeurope","sku":{"name":"Standard_GRS","tier":"Standard"},"tags":{"env":"test"},"properties":{"accessTier":"Cool","provisioningState":"Succeeded"}}
