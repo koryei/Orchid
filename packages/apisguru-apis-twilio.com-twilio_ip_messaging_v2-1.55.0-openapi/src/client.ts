@@ -75,6 +75,8 @@ export interface IpMessagingClientConfig {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for any single backoff or Retry-After wait (default 2000). */
+  maxDelayMs?: number;
 }
 
 /** Per-call overrides. */
@@ -506,20 +508,61 @@ function basicAuth(accountSid: string, authToken: string): string {
   return `Basic ${btoa(`${accountSid}:${authToken}`)}`;
 }
 
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const epoch = Date.parse(value);
+  if (Number.isFinite(epoch)) return Math.max(0, epoch - Date.now());
+  return undefined;
+}
+
+/** True for AbortController-driven failures (timeout or caller abort). */
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
 /** Client for the Twilio IP Messaging REST API. */
 export class IpMessagingClient {
   readonly baseUrl: string;
   private readonly config: IpMessagingClientConfig;
+  private tokenInFlight: Promise<string> | undefined;
 
   constructor(config: IpMessagingClientConfig = {}) {
     this.config = config;
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   }
 
+  /**
+   * Resolve the auth token exactly once per refresh cycle: concurrent callers
+   * share a single in-flight promise (single-flight token refresh mutex).
+   */
+  private resolveToken(): Promise<string> {
+    const { authToken } = this.config;
+    if (!authToken) return Promise.resolve("");
+    if (typeof authToken === "string") return Promise.resolve(authToken);
+    if (this.tokenInFlight) return this.tokenInFlight;
+    const pending = Promise.resolve()
+      .then(() => authToken())
+      .then(
+        (token) => {
+          this.tokenInFlight = undefined;
+          return token;
+        },
+        (error: unknown) => {
+          this.tokenInFlight = undefined;
+          throw error;
+        },
+      );
+    this.tokenInFlight = pending;
+    return pending;
+  }
+
   private async authHeader(): Promise<string | undefined> {
-    const { accountSid, authToken } = this.config;
-    if (!accountSid || !authToken) return undefined;
-    const token = typeof authToken === "function" ? await authToken() : authToken;
+    const { accountSid } = this.config;
+    if (!accountSid) return undefined;
+    const token = await this.resolveToken();
     if (token.length === 0) return undefined;
     return basicAuth(accountSid, token);
   }
@@ -544,18 +587,33 @@ export class IpMessagingClient {
     return url.toString();
   }
 
-  /** Execute a single OpenAPI operation with retry, timeout and JSON handling. */
+  /**
+   * Execute a single OpenAPI operation with bounded retries, Retry-After aware
+   * backoff, AbortController timeouts and defensive JSON handling.
+   */
   async request<T>(endpoint: EndpointSpec, options: RequestOptions = {}): Promise<T> {
     const fetchFn = this.config.fetch ?? globalThis.fetch;
-    const maxRetries = this.config.maxRetries ?? 2;
-    const baseDelayMs = this.config.baseDelayMs ?? 50;
+    const maxRetries = Math.max(0, this.config.maxRetries ?? 2);
+    const baseDelayMs = Math.max(0, this.config.baseDelayMs ?? 50);
+    const maxDelayMs = Math.max(0, this.config.maxDelayMs ?? 2_000);
     const timeoutMs = options.timeoutMs ?? this.config.timeoutMs ?? 15_000;
     const url = this.buildUrl(endpoint, options);
     const formParams = new URLSearchParams();
     appendParams(formParams, options.form);
     const payload = formParams.toString();
 
-    for (let attempt = 0; ; attempt += 1) {
+    if (options.signal?.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+
+    const backoff = (attempt: number, retryAfterMs?: number): number => {
+      if (retryAfterMs !== undefined) return Math.min(retryAfterMs, maxDelayMs);
+      return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
+    };
+
+    let lastError: unknown = undefined;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.config.headers ?? {})) {
         headers.set(key, sanitizeHeaderValue(value));
@@ -580,41 +638,47 @@ export class IpMessagingClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        let parsed: unknown;
+        let parsed: unknown = undefined;
+        let malformed = false;
         if (text.length > 0) {
           try {
             parsed = JSON.parse(text);
           } catch {
-            if (response.ok) {
-              throw new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
-            }
+            malformed = true;
             parsed = text;
           }
         }
         if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * (attempt + 1);
-          await sleep(delay);
-          continue;
+          if (!malformed) return parsed as T;
+          const error = new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
+          if (attempt < maxRetries) {
+            lastError = error;
+            await sleep(backoff(attempt));
+            continue;
+          }
+          throw error;
         }
         const message = extractErrorMessage(parsed) ?? `HTTP ${response.status}`;
-        throw new ApiError(message, response.status, parsed);
+        const error = new ApiError(message, response.status, parsed);
+        if (RETRYABLE_STATUS.has(response.status) && attempt < maxRetries) {
+          lastError = error;
+          await sleep(backoff(attempt, parseRetryAfter(response.headers.get("Retry-After"))));
+          continue;
+        }
+        throw error;
       } catch (error) {
-        if (error instanceof ApiError && !RETRYABLE_STATUS.has(error.status) && error.status < 500) {
-          throw error;
-        }
-        if (attempt >= maxRetries) {
-          throw error;
-        }
-        await sleep(baseDelayMs * (attempt + 1));
+        if (error instanceof ApiError) throw error;
+        lastError = error;
+        const externallyAborted = options.signal?.aborted === true;
+        if (externallyAborted || isAbortError(error) || attempt >= maxRetries) throw error;
+        await sleep(backoff(attempt));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
       }
     }
+
+    throw lastError instanceof Error ? lastError : new Error("Request failed");
   }
 
   /** List push credentials. */
