@@ -8,6 +8,7 @@ export {
   buildUrl,
   createClient,
   findEndpoint,
+  parseRetryAfter,
   pickStandardQuery,
 } from "./client.js";
 
@@ -29,11 +30,13 @@ export type {
   Policy,
   QueryParams,
   QueryValue,
+  RefreshContext,
   RequestBody,
   RequestOptions,
   StandardQuery,
   Status,
   StorageInfo,
+  TokenRefresher,
 } from "./client.js";
 
 export { MCP_TOOLS, callTool, createToolContext, listTools } from "./mcp.js";

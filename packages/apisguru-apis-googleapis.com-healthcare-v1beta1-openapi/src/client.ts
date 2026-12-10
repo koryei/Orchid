@@ -57,15 +57,31 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Context handed to a {@link TokenRefresher} when an access token is rejected. */
+export interface RefreshContext {
+  readonly token?: string;
+  readonly status: number;
+  readonly attempt: number;
+}
+
+/**
+ * Obtains a fresh OAuth access token. Called at most once per rejected request
+ * and never concurrently: concurrent 401 responses share a single in-flight
+ * refresh (single-flight), so a rotating refresh token is never redeemed twice.
+ */
+export type TokenRefresher = (context: RefreshContext) => Promise<string> | string;
+
 export interface ClientConfig {
   readonly baseUrl?: string;
   readonly apiKey?: string;
   readonly token?: string;
+  readonly refreshToken?: TokenRefresher;
   readonly fetch?: FetchLike;
   readonly headers?: { readonly [key: string]: string };
   readonly timeoutMs?: number;
   readonly maxRetries?: number;
   readonly baseDelayMs?: number;
+  readonly maxDelayMs?: number;
 }
 
 export class ApiError extends Error {
@@ -84,6 +100,7 @@ const DEFAULT_BASE_URL = "https://healthcare.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const UNSAFE_HEADER_CHARS = /[\r\n\0]/;
 const UNSAFE_PATH_CHARS = /[\r\n\0\\]/;
+const MAX_RETRY_DELAY_MS = 2_000;
 const STANDARD_QUERY_NAMES: readonly string[] = [
   "$.xgafv",
   "access_token",
@@ -128,6 +145,12 @@ function parseBody(text: string): Json {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function abortError(): Error {
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 /**
@@ -338,6 +361,31 @@ export function findEndpoint(method: string, path: string): EndpointSpec | undef
   return SDK_ENDPOINTS.find((endpoint) => `${endpoint.method} ${endpoint.path}` === wanted);
 }
 
+/**
+ * Parses an HTTP `Retry-After` header (delta-seconds or HTTP-date) into
+ * milliseconds. Returns `null` when the header is absent or unparseable.
+ */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  const timestamp = Date.parse(trimmed);
+  if (!Number.isNaN(timestamp)) return Math.max(0, timestamp - Date.now());
+  return null;
+}
+
+type AttemptResult =
+  | {
+      readonly kind: "response";
+      readonly ok: boolean;
+      readonly status: number;
+      readonly text: string;
+      readonly retryAfter: string | null;
+    }
+  | { readonly kind: "failure"; readonly error: Error };
+
 export class HealthcareClient {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
@@ -345,6 +393,10 @@ export class HealthcareClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
+  private readonly refreshToken: TokenRefresher | undefined;
+  private token: string | undefined;
+  private pendingRefresh: Promise<string> | null = null;
 
   constructor(config: ClientConfig = {}) {
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
@@ -352,14 +404,105 @@ export class HealthcareClient {
     this.timeoutMs = config.timeoutMs ?? 30_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
+    this.maxDelayMs = config.maxDelayMs ?? MAX_RETRY_DELAY_MS;
+    this.refreshToken = config.refreshToken;
+    this.token = config.token === undefined ? undefined : assertSafeHeader("Authorization", config.token);
 
     const headers: { [key: string]: string } = { Accept: "application/json" };
     for (const [key, value] of Object.entries(config.headers ?? {})) {
       headers[key] = assertSafeHeader(key, value);
     }
     if (config.apiKey) headers["X-Goog-Api-Key"] = assertSafeHeader("X-Goog-Api-Key", config.apiKey);
-    if (config.token) headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.token)}`;
     this.defaultHeaders = headers;
+  }
+
+  /** The access token currently used for requests, if any. */
+  get accessToken(): string | undefined {
+    return this.token;
+  }
+
+  /**
+   * Refreshes the access token at most once for all concurrent callers. A
+   * rotating refresh token is therefore redeemed exactly once per expiry.
+   * The refresher is invoked asynchronously so a rejected refresh can never
+   * be observed as a still-pending in-flight promise by the next caller.
+   */
+  private startRefresh(context: RefreshContext): Promise<string> {
+    if (this.pendingRefresh) return this.pendingRefresh;
+    const refresher = this.refreshToken;
+    if (!refresher) return Promise.reject(new Error("No token refresher configured"));
+    let pending: Promise<string> | null = null;
+    pending = Promise.resolve()
+      .then(() => refresher(context))
+      .then((next) => {
+        if (typeof next !== "string" || next.length === 0) {
+          throw new Error("Token refresher returned an empty token");
+        }
+        this.token = assertSafeHeader("Authorization", next);
+        return next;
+      })
+      .finally(() => {
+        if (this.pendingRefresh === pending) this.pendingRefresh = null;
+      });
+    this.pendingRefresh = pending;
+    return pending;
+  }
+
+  private retryDelay(retryAfter: string | null, attempt: number): number {
+    const parsed = parseRetryAfter(retryAfter);
+    if (parsed !== null) return Math.min(parsed, this.maxDelayMs);
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxDelayMs);
+  }
+
+  private async attemptOnce(
+    method: HttpMethod,
+    url: string,
+    options: RequestOptions | undefined,
+    callerSignal: AbortSignal | undefined
+  ): Promise<AttemptResult> {
+    const headers = new Headers(this.defaultHeaders);
+    if (this.token) headers.set("Authorization", `Bearer ${this.token}`);
+    for (const [key, value] of Object.entries(options?.headers ?? {})) {
+      headers.set(key, assertSafeHeader(key, value));
+    }
+    let body: string | undefined;
+    if (options?.body !== undefined) {
+      headers.set("Content-Type", "application/json");
+      body = JSON.stringify(options.body);
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, this.timeoutMs);
+    const onAbort = (): void => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener("abort", onAbort, { once: true });
+    }
+    try {
+      const response = await this.fetchImpl(url, { method, headers, body, signal: controller.signal });
+      const text = await response.text();
+      return {
+        kind: "response",
+        ok: response.ok,
+        status: response.status,
+        text,
+        retryAfter: response.headers.get("retry-after"),
+      };
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      if (timedOut) {
+        const timeout = new Error(`Request timed out after ${this.timeoutMs}ms`);
+        timeout.name = "TimeoutError";
+        return { kind: "failure", error: timeout };
+      }
+      return { kind: "failure", error: failure };
+    } finally {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onAbort);
+    }
   }
 
   private async send<T>(
@@ -368,53 +511,39 @@ export class HealthcareClient {
     pathParams: PathParams,
     options?: RequestOptions
   ): Promise<T> {
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
+    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query).toString();
+    const callerSignal = options?.signal;
+    const tokenUsed = this.token;
+    let refreshed = false;
     let attempt = 0;
     for (;;) {
-      const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
-      }
-      let body: string | undefined;
-      if (options?.body !== undefined) {
-        headers.set("Content-Type", "application/json");
-        body = JSON.stringify(options.body);
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      if (options?.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
-      }
-      try {
-        const response = await this.fetchImpl(url.toString(), {
-          method,
-          headers,
-          body,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        if (response.ok) return parseBody(text) as T;
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
-          await sleep(delay);
+      if (callerSignal?.aborted) throw abortError();
+      const result = await this.attemptOnce(method, url, options, callerSignal);
+      if (result.kind === "response") {
+        if (result.ok) return parseBody(result.text) as T;
+        if (result.status === 401 && this.refreshToken && !refreshed) {
+          refreshed = true;
+          if (this.token === tokenUsed || this.token === undefined) {
+            await this.startRefresh({ token: tokenUsed, status: 401, attempt });
+          }
+          attempt += 1;
+          continue;
+        }
+        if (RETRYABLE_STATUS.has(result.status) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(result.retryAfter, attempt));
           attempt += 1;
           continue;
         }
         throw new ApiError(
-          `Cloud Healthcare request failed with status ${response.status}`,
-          response.status,
-          parseBody(text)
+          `Cloud Healthcare request failed with status ${result.status}`,
+          result.status,
+          parseBody(result.text)
         );
-      } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
-        await sleep(this.baseDelayMs * 2 ** attempt);
-        attempt += 1;
-      } finally {
-        clearTimeout(timer);
       }
+      if (callerSignal?.aborted) throw abortError();
+      if (attempt >= this.maxRetries) throw result.error;
+      await sleep(this.retryDelay(null, attempt));
+      attempt += 1;
     }
   }
 
@@ -450,8 +579,8 @@ export class HealthcareClient {
     return this.post("/v1beta1/{consentStore}:queryAccessibleData", { consentStore }, { body, query: std });
   }
 
-  messagesDelete(name: string, std: StandardQuery = {}): Promise<JsonObject> {
-    return this.del(P_NAME, { name }, { query: std });
+  messagesDelete(name: string, std: StandardQuery = {}, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.del(P_NAME, { name }, { ...options, query: { ...std, ...options.query } });
   }
 
   operationsGet(name: string, opts: Opts<{ view?: string }> = {}): Promise<OperationResult> {
