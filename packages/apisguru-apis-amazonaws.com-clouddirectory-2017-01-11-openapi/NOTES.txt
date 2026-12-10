@@ -1,0 +1,23 @@
+Amazon Cloud Directory (2017-01-11) SDK + MCP server
+=====================================================
+
+Layout
+------
+src/client.ts  Zero-dependency SDK. Pure fetch/URL/Headers/AbortController.
+               Exports SDK_ENDPOINTS (66 operations, 100% OpenAPI parity).
+src/mcp.ts     Semantic MCP server. Exports MCP_TOOLS with strict Zod
+               inputSchema + executable handler for each operation.
+src/index.ts   Re-exports client, types and MCP server.
+test/sdk.test.ts  Mock HTTP tests: transport, retry, typed errors, abort,
+                  MCP dispatch and schema validation.
+
+Conventions
+-----------
+- The directory ARN travels in the `x-amz-data-partition` header, never in
+  the body. OpenAPI path keys ending in `#x-amz-data-partition` keep the
+  fragment in SDK_ENDPOINTS/MCP_TOOLS for parity, and splitPathFragment()
+  strips it from the wire path.
+- Pagination fields (MaxResults, NextToken) are mirrored onto the query
+  string while remaining in the JSON body, matching the AWS JSON protocol.
+- 429/5xx responses are retried with exponential backoff honouring
+  Retry-After; non-retryable failures raise CloudDirectoryApiError.
