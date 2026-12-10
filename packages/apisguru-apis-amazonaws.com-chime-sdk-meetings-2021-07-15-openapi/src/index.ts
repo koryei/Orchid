@@ -1,0 +1,66 @@
+export {
+  ChimeMeetingsClient,
+  ChimeMeetingsApiError,
+  DEFAULT_BASE_URL,
+  DEFAULT_REGION,
+  SDK_ENDPOINTS,
+  buildRequestPath,
+  createClient,
+} from "./client";
+
+export { appendQuery, resolveSameOrigin } from "./url";
+
+export type {
+  AmazonResourceName,
+  Attendee,
+  AttendeeCapabilities,
+  AttendeeIdItem,
+  BatchCreateAttendeeRequest,
+  BatchCreateAttendeeResponse,
+  BatchUpdateAttendeeCapabilitiesExceptRequest,
+  ChimeMeetingsClientConfig,
+  CreateAttendeeError,
+  CreateAttendeeRequest,
+  CreateAttendeeRequestItem,
+  CreateAttendeeResponse,
+  CreateMeetingRequest,
+  CreateMeetingResponse,
+  CreateMeetingWithAttendeesRequest,
+  CreateMeetingWithAttendeesResponse,
+  EndpointSpec,
+  EngineTranscribeMedicalSettings,
+  EngineTranscribeSettings,
+  GetAttendeeResponse,
+  GetMeetingResponse,
+  GuidString,
+  JoinTokenString,
+  JsonObject,
+  ListAttendeesResponse,
+  ListTagsForResourceResponse,
+  MediaCapabilities,
+  MediaPlacement,
+  Meeting,
+  MeetingFeatureStatus,
+  MeetingFeaturesConfiguration,
+  NotificationsConfiguration,
+  RequestOptions,
+  SdkEndpoint,
+  StartMeetingTranscriptionRequest,
+  Tag,
+  TagResourceRequest,
+  TranscriptionConfiguration,
+  UntagResourceRequest,
+  UpdateAttendeeCapabilitiesRequest,
+  UpdateAttendeeCapabilitiesResponse,
+} from "./client";
+
+export {
+  MCP_TOOLS,
+  MCP_TOOL_NAMES,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+} from "./mcp";
+
+export type { McpTool, McpToolContext, MeetingId } from "./mcp";
