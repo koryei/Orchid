@@ -1,0 +1,2 @@
+Patch log: this package tracks specs/valid/azure-apimanagement-resource-manager-microsoft.apimanagement-apimanagement-preview-2021-04.json
+(ApiManagementClient 2021-04-01-preview) with no manual patches applied to the generated SDK or MCP server.
