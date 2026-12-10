@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  SDK_ENDPOINTS,
+  SyncAgentsClient,
+  createClient,
+  type ArmResource,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type LongRunningResult,
+  type QueryValue,
+  type RequestOptions,
+  type ServerScope,
+  type SyncAgent,
+  type SyncAgentKeyProperties,
+  type SyncAgentLinkedDatabase,
+  type SyncAgentLinkedDatabaseListResult,
+  type SyncAgentLinkedDatabaseProperties,
+  type SyncAgentListResult,
+  type SyncAgentProperties,
+  type SyncAgentScope,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
