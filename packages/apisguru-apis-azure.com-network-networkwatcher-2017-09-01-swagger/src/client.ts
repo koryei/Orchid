@@ -539,6 +539,7 @@ const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_PAYLOAD_DEPTH = 64;
 const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
+const MAX_RETRY_DELAY_MS = 2_000;
 const NETWORK_WATCHER_BASE =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}";
 
@@ -552,6 +553,11 @@ interface SendOptions {
   readonly query?: Record<string, QueryValue>;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
+}
+
+/** True when a caller-supplied signal has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 /** Reject CRLF / NUL sequences that could split headers. */
@@ -690,10 +696,52 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Redact plausible credential material from a free-form message. */
+function redactCredentials(message: string): string {
+  return message
+    .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, "[redacted]")
+    .replace(/((?:token|secret|password|api[_-]?key)[A-Za-z0-9_-]*)\s*[=:]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/\b(token|secret|password)[-_][A-Za-z0-9_-]+/gi, "$1-[redacted]");
+}
+
+/** Abort-aware sleep used between retry attempts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isAborted(signal)) {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
+function parseRetryAfter(raw: string | null): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  const delta = date - Date.now();
+  return delta > 0 ? delta : null;
 }
 
 /**
@@ -763,7 +811,7 @@ export class NetworkWatcherClient {
         .catch((error: unknown) => {
           this.tokenPromise = null;
           const reason = error instanceof Error ? error.message : "unknown error";
-          throw new Error(`Token acquisition failed: ${reason.replace(/\b(token|secret|password)\b[^\s]*/gi, "[redacted]")}`);
+          throw new Error(`Token acquisition failed: ${redactCredentials(reason)}`);
         });
     }
     return this.tokenPromise;
@@ -1128,6 +1176,9 @@ export class NetworkWatcherClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(options.signal)) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1159,7 +1210,7 @@ export class NetworkWatcherClient {
           return { status: response.status, headers: response.headers, data: parsed };
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1168,8 +1219,11 @@ export class NetworkWatcherClient {
           throw error;
         }
         lastError = error;
+        if (isAborted(options.signal)) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw error;
@@ -1186,9 +1240,9 @@ export class NetworkWatcherClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return Math.min(retryAfter, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
