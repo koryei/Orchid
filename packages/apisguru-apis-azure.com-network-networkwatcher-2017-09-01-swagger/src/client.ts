@@ -501,6 +501,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Single-flight OAuth token supplier used instead of a static token. */
+  tokenProvider?: () => string | Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -534,6 +536,9 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-09-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PAYLOAD_DEPTH = 64;
+const MAX_RESPONSE_CHARS = 8 * 1024 * 1024;
 const NETWORK_WATCHER_BASE =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers/{networkWatcherName}";
 
@@ -549,46 +554,146 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Reject CRLF / NUL sequences that could split headers. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Reject header names that are not RFC 7230 tokens. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Reject traversal, encoded separators, encoded dots and control characters
+ * in a path parameter before percent-encoding it for the URL.
+ */
+function sanitizePathSegment(key: string, value: string): string {
+  if (value.length === 0) {
+    throw new Error(`Missing path parameter: ${key}`);
+  }
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error("Malformed percent-encoding in path parameter");
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  const lower = decoded.toLowerCase();
+  if (
+    decoded.includes("..") ||
+    decoded.includes("/") ||
+    decoded.includes("\\") ||
+    lower.includes("%2e") ||
+    lower.includes("%2f") ||
+    lower.includes("%5c") ||
+    lower.includes("%00") ||
+    /[\r\n\0]/.test(decoded)
+  ) {
+    throw new Error("Path traversal segment rejected");
+  }
+  return encodeURIComponent(value);
+}
+
+/** Fill `{param}` placeholders with sanitized values. */
+function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
+  const filled = template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
+    const key = rawKey.trim();
+    return sanitizePathSegment(key, params[key] ?? "");
+  });
+  return filled.replace(/\/{2,}/g, "/");
+}
+
+/** Reject prototype-polluting keys and over-deep structures in request bodies. */
+function sanitizeJsonPayload(value: unknown, depth = 0): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJsonPayload(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
+      out[key] = sanitizeJsonPayload(source[key], depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Drop prototype-polluting keys from untrusted response data without mutating prototypes. */
+function stripDangerous(value: unknown, depth = 0): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripDangerous(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = stripDangerous(source[key], depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Sanitize query keys/values against header splitting and prototype pollution. */
+function sanitizeQueryKey(key: string): string {
+  sanitizeHeaderValue(key);
+  if (DANGEROUS_KEYS.has(key)) {
+    throw new Error(`Prototype pollution key rejected: ${key}`);
+  }
+  return key;
+}
+
+/** Parse a response body defensively, bounded in size. */
+function parseBody(text: string, ok: boolean): unknown {
+  if (text.length > MAX_RESPONSE_CHARS) {
+    throw new ApiError("Response body too large", 0, undefined);
+  }
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return stripDangerous(JSON.parse(text));
+  } catch (error) {
+    if (error instanceof ApiError) {
+      throw error;
+    }
+    if (ok) {
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 200));
+    }
+    return text.slice(0, 2000);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  const filled = template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    if (value === "." || value === ".." || value.split("/").includes("..")) {
-      throw new Error("Path traversal segment rejected");
-    }
-    return encodeURIComponent(value);
-  });
-  return filled.replace(/\/{2,}/g, "/");
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -602,16 +707,19 @@ export class NetworkWatcherClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => string | Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private tokenPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -622,20 +730,43 @@ export class NetworkWatcherClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials in base URL are rejected");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryKey(key), sanitizeHeaderValue(String(value)));
       }
     }
     return url;
+  }
+
+  /** Resolve the OAuth bearer token with single-flight refresh (no concurrent races). */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token === undefined ? undefined : sanitizeHeaderValue(this.token);
+    }
+    if (this.tokenPromise === null) {
+      const provider = this.tokenProvider;
+      this.tokenPromise = Promise.resolve()
+        .then(() => provider())
+        .then((value) => sanitizeHeaderValue(value))
+        .catch((error: unknown) => {
+          this.tokenPromise = null;
+          const reason = error instanceof Error ? error.message : "unknown error";
+          throw new Error(`Token acquisition failed: ${reason.replace(/\b(token|secret|password)\b[^\s]*/gi, "[redacted]")}`);
+        });
+    }
+    return this.tokenPromise;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers` - gets all network watchers by subscription. */
@@ -992,7 +1123,8 @@ export class NetworkWatcherClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText =
+      options.body === undefined ? undefined : JSON.stringify(sanitizeJsonPayload(options.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1001,16 +1133,17 @@ export class NetworkWatcherClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const token = await this.resolveToken();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${token}`);
         }
 
         const response = await this.fetchFn(url, {
