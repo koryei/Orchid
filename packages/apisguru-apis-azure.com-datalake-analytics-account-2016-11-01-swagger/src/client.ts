@@ -3,13 +3,17 @@
  * management API (`apisguru-apis-azure.com-datalake-analytics-account-2016-11-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All request surfaces are hardened against SSRF origin overrides, path
- * traversal, prototype pollution, CRLF header injection and secret leakage.
+ * Request surfaces are hardened against SSRF origin overrides, path traversal,
+ * prototype pollution, CRLF header injection and secret leakage.
+ *
+ * The bundle is kept minimal: one compact route table drives `SDK_ENDPOINTS`,
+ * every operation shares a single transport, and MCP-only hardening primitives
+ * (`guardInput`) live in `./security` so they are tree-shaken out of the SDK.
  */
 
 import { encodeSegment, redactError, sanitizeHeaders, sanitizeHeaderValue, sanitizeJson } from "./security";
 
-export { encodeSegment, guardInput, redactError, redactSecrets, sanitizeJson } from "./security";
+export { encodeSegment, redactError, redactSecrets, sanitizeJson } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -17,49 +21,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-const SUB_BASE = "/subscriptions/{subscriptionId}/providers/Microsoft.DataLakeAnalytics";
-const ACCT =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeAnalytics/accounts/{accountName}";
-
-/** 100% of the operations defined in the Data Lake Analytics account OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DataLakeAnalytics/operations", operationId: "Operations_List" },
-  { method: "GET", path: `${SUB_BASE}/accounts`, operationId: "Accounts_List" },
-  { method: "GET", path: `${SUB_BASE}/locations/{location}/capability`, operationId: "Locations_GetCapability" },
-  { method: "POST", path: `${SUB_BASE}/locations/{location}/checkNameAvailability`, operationId: "Accounts_CheckNameAvailability" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeAnalytics/accounts",
-    operationId: "Accounts_ListByResourceGroup",
-  },
-  { method: "DELETE", path: ACCT, operationId: "Accounts_Delete" },
-  { method: "GET", path: ACCT, operationId: "Accounts_Get" },
-  { method: "PATCH", path: ACCT, operationId: "Accounts_Update" },
-  { method: "PUT", path: ACCT, operationId: "Accounts_Create" },
-  { method: "GET", path: `${ACCT}/computePolicies`, operationId: "ComputePolicies_ListByAccount" },
-  { method: "DELETE", path: `${ACCT}/computePolicies/{computePolicyName}`, operationId: "ComputePolicies_Delete" },
-  { method: "GET", path: `${ACCT}/computePolicies/{computePolicyName}`, operationId: "ComputePolicies_Get" },
-  { method: "PATCH", path: `${ACCT}/computePolicies/{computePolicyName}`, operationId: "ComputePolicies_Update" },
-  { method: "PUT", path: `${ACCT}/computePolicies/{computePolicyName}`, operationId: "ComputePolicies_CreateOrUpdate" },
-  { method: "GET", path: `${ACCT}/dataLakeStoreAccounts`, operationId: "DataLakeStoreAccounts_ListByAccount" },
-  { method: "DELETE", path: `${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, operationId: "DataLakeStoreAccounts_Delete" },
-  { method: "GET", path: `${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, operationId: "DataLakeStoreAccounts_Get" },
-  { method: "PUT", path: `${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, operationId: "DataLakeStoreAccounts_Add" },
-  { method: "GET", path: `${ACCT}/firewallRules`, operationId: "FirewallRules_ListByAccount" },
-  { method: "DELETE", path: `${ACCT}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Delete" },
-  { method: "GET", path: `${ACCT}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Get" },
-  { method: "PATCH", path: `${ACCT}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Update" },
-  { method: "PUT", path: `${ACCT}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_CreateOrUpdate" },
-  { method: "GET", path: `${ACCT}/storageAccounts`, operationId: "StorageAccounts_ListByAccount" },
-  { method: "DELETE", path: `${ACCT}/storageAccounts/{storageAccountName}`, operationId: "StorageAccounts_Delete" },
-  { method: "GET", path: `${ACCT}/storageAccounts/{storageAccountName}`, operationId: "StorageAccounts_Get" },
-  { method: "PATCH", path: `${ACCT}/storageAccounts/{storageAccountName}`, operationId: "StorageAccounts_Update" },
-  { method: "PUT", path: `${ACCT}/storageAccounts/{storageAccountName}`, operationId: "StorageAccounts_Add" },
-  { method: "GET", path: `${ACCT}/storageAccounts/{storageAccountName}/containers`, operationId: "StorageAccounts_ListStorageContainers" },
-  { method: "GET", path: `${ACCT}/storageAccounts/{storageAccountName}/containers/{containerName}`, operationId: "StorageAccounts_GetStorageContainer" },
-  { method: "POST", path: `${ACCT}/storageAccounts/{storageAccountName}/containers/{containerName}/listSasTokens`, operationId: "StorageAccounts_ListSasTokens" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -426,24 +387,63 @@ export class ApiError extends Error {
   }
 }
 
+const ROOT = "/providers/Microsoft.DataLakeAnalytics";
+const SUB = "/subscriptions/{subscriptionId}" + ROOT;
+const GROUP = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}" + ROOT + "/accounts";
+const ACCT = GROUP + "/{accountName}";
+const CP = ACCT + "/computePolicies/{computePolicyName}";
+const ADLS = ACCT + "/dataLakeStoreAccounts/{dataLakeStoreAccountName}";
+const RULE = ACCT + "/firewallRules/{firewallRuleName}";
+const STORAGE = ACCT + "/storageAccounts/{storageAccountName}";
+const CONTAINER = STORAGE + "/containers/{containerName}";
+
+/** Compact route table: `[method, path, operationId]` for every OpenAPI operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", ROOT + "/operations", "Operations_List"],
+  ["GET", SUB + "/accounts", "Accounts_List"],
+  ["GET", SUB + "/locations/{location}/capability", "Locations_GetCapability"],
+  ["POST", SUB + "/locations/{location}/checkNameAvailability", "Accounts_CheckNameAvailability"],
+  ["GET", GROUP, "Accounts_ListByResourceGroup"],
+  ["DELETE", ACCT, "Accounts_Delete"],
+  ["GET", ACCT, "Accounts_Get"],
+  ["PATCH", ACCT, "Accounts_Update"],
+  ["PUT", ACCT, "Accounts_Create"],
+  ["GET", ACCT + "/computePolicies", "ComputePolicies_ListByAccount"],
+  ["DELETE", CP, "ComputePolicies_Delete"],
+  ["GET", CP, "ComputePolicies_Get"],
+  ["PATCH", CP, "ComputePolicies_Update"],
+  ["PUT", CP, "ComputePolicies_CreateOrUpdate"],
+  ["GET", ACCT + "/dataLakeStoreAccounts", "DataLakeStoreAccounts_ListByAccount"],
+  ["DELETE", ADLS, "DataLakeStoreAccounts_Delete"],
+  ["GET", ADLS, "DataLakeStoreAccounts_Get"],
+  ["PUT", ADLS, "DataLakeStoreAccounts_Add"],
+  ["GET", ACCT + "/firewallRules", "FirewallRules_ListByAccount"],
+  ["DELETE", RULE, "FirewallRules_Delete"],
+  ["GET", RULE, "FirewallRules_Get"],
+  ["PATCH", RULE, "FirewallRules_Update"],
+  ["PUT", RULE, "FirewallRules_CreateOrUpdate"],
+  ["GET", ACCT + "/storageAccounts", "StorageAccounts_ListByAccount"],
+  ["DELETE", STORAGE, "StorageAccounts_Delete"],
+  ["GET", STORAGE, "StorageAccounts_Get"],
+  ["PATCH", STORAGE, "StorageAccounts_Update"],
+  ["PUT", STORAGE, "StorageAccounts_Add"],
+  ["GET", STORAGE + "/containers", "StorageAccounts_ListStorageContainers"],
+  ["GET", CONTAINER, "StorageAccounts_GetStorageContainer"],
+  ["POST", CONTAINER + "/listSasTokens", "StorageAccounts_ListSasTokens"],
+];
+
+/** 100% of the operations defined in the Data Lake Analytics account OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-11-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(["https:", "http:"]);
-
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly data: unknown;
-}
-
-/** Extra request settings used by the internal transport. */
-interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
-  readonly body?: unknown;
-  readonly signal?: AbortSignal;
-}
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const PROTOCOLS: ReadonlySet<string> = new Set(["https:", "http:"]);
+const ODATA = ["filter", "top", "skip", "select", "orderby", "count"] as const;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -452,8 +452,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -462,18 +461,19 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
   });
 }
 
-function odataQuery(params: ODataParams): Record<string, QueryValue> {
-  return {
-    "$filter": params.filter,
-    "$top": params.top,
-    "$skip": params.skip,
-    "$select": params.select,
-    "$orderby": params.orderby,
-    "$count": params.count,
-  };
+function keys(s: string, g: string, a: string): Record<string, string> {
+  return { subscriptionId: s, resourceGroupName: g, accountName: a };
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function odata(p: ODataParams): Record<string, QueryValue> {
+  const out: Record<string, QueryValue> = {};
+  for (const key of ODATA) {
+    out[`$${key}`] = p[key];
+  }
+  return out;
+}
+
+function parse(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -498,15 +498,15 @@ export class DataLakeAnalyticsClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     const base = new URL(options.baseUrl ?? DEFAULT_BASE_URL);
-    if (!ALLOWED_PROTOCOLS.has(base.protocol)) {
+    if (!PROTOCOLS.has(base.protocol)) {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
     if (base.username.length > 0 || base.password.length > 0) {
@@ -515,19 +515,18 @@ export class DataLakeAnalyticsClient {
     this.baseUrl = base.toString().replace(/\/$/, "");
     this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION);
     this.token = options.token === undefined ? undefined : sanitizeHeaderValue(options.token);
-    this.headers = sanitizeHeaders(options.headers ?? {});
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.extra = sanitizeHeaders(options.headers ?? {});
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const origin = new URL(this.baseUrl).origin;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${this.baseUrl}${relative}`);
-    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+    const url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
+    if (!PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.username.length > 0 || url.password.length > 0) {
@@ -545,516 +544,354 @@ export class DataLakeAnalyticsClient {
   }
 
   /** `GET /providers/Microsoft.DataLakeAnalytics/operations` - list every available operation. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.exec("GET", "/providers/Microsoft.DataLakeAnalytics/operations", {}, { signal: options.signal });
+  listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.req<OperationListResult>("GET", ROOT + "/operations", {}, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataLakeAnalytics/accounts`. */
-  async listAccounts(
-    subscriptionId: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
-  ): Promise<DataLakeAnalyticsAccountListResult> {
-    return this.exec("GET", `${SUB_BASE}/accounts`, { subscriptionId }, {
-      query: odataQuery(params),
-      signal: options.signal,
-    });
+  listAccounts(s: string, q: ODataParams = {}, o: RequestOptions = {}): Promise<DataLakeAnalyticsAccountListResult> {
+    return this.req<DataLakeAnalyticsAccountListResult>("GET", SUB + "/accounts", { subscriptionId: s }, o, odata(q));
   }
 
   /** `GET .../locations/{location}/capability`. */
-  async getCapability(
-    subscriptionId: string,
-    location: string,
-    options: RequestOptions = {}
-  ): Promise<CapabilityInformation> {
-    return this.exec("GET", `${SUB_BASE}/locations/{location}/capability`, { subscriptionId, location }, {
-      signal: options.signal,
-    });
+  getCapability(s: string, l: string, o: RequestOptions = {}): Promise<CapabilityInformation> {
+    return this.req<CapabilityInformation>(
+      "GET",
+      SUB + "/locations/{location}/capability",
+      { subscriptionId: s, location: l },
+      o
+    );
   }
 
   /** `POST .../locations/{location}/checkNameAvailability`. */
-  async checkNameAvailability(
-    subscriptionId: string,
-    location: string,
-    body: CheckNameAvailabilityParameters,
-    options: RequestOptions = {}
+  checkNameAvailability(
+    s: string,
+    l: string,
+    b: CheckNameAvailabilityParameters,
+    o: RequestOptions = {}
   ): Promise<NameAvailabilityInformation> {
-    return this.exec("POST", `${SUB_BASE}/locations/{location}/checkNameAvailability`, { subscriptionId, location }, {
-      body,
-      signal: options.signal,
-    });
+    return this.req<NameAvailabilityInformation>(
+      "POST",
+      SUB + "/locations/{location}/checkNameAvailability",
+      { subscriptionId: s, location: l },
+      o,
+      undefined,
+      b
+    );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeAnalytics/accounts`. */
-  async listAccountsByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
+  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/.../accounts`. */
+  listAccountsByResourceGroup(
+    s: string,
+    g: string,
+    q: ODataParams = {},
+    o: RequestOptions = {}
   ): Promise<DataLakeAnalyticsAccountListResult> {
-    return this.exec(
+    return this.req<DataLakeAnalyticsAccountListResult>(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataLakeAnalytics/accounts",
-      { subscriptionId, resourceGroupName },
-      { query: odataQuery(params), signal: options.signal }
+      GROUP,
+      { subscriptionId: s, resourceGroupName: g },
+      o,
+      odata(q)
     );
   }
 
   /** `DELETE .../accounts/{accountName}` - begins the delete process. */
-  async deleteAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(ACCT, { subscriptionId, resourceGroupName, accountName }), {
-      signal: options.signal,
-    });
+  async deleteAccount(s: string, g: string, a: string, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", fillPath(ACCT, keys(s, g, a)), o);
   }
 
   /** `GET .../accounts/{accountName}`. */
-  async getAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    options: RequestOptions = {}
-  ): Promise<DataLakeAnalyticsAccount> {
-    return this.exec("GET", ACCT, { subscriptionId, resourceGroupName, accountName }, { signal: options.signal });
+  getAccount(s: string, g: string, a: string, o: RequestOptions = {}): Promise<DataLakeAnalyticsAccount> {
+    return this.req<DataLakeAnalyticsAccount>("GET", ACCT, keys(s, g, a), o);
   }
 
   /** `PATCH .../accounts/{accountName}`. */
-  async updateAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    body: UpdateDataLakeAnalyticsAccountParameters,
-    options: RequestOptions = {}
+  updateAccount(
+    s: string,
+    g: string,
+    a: string,
+    b: UpdateDataLakeAnalyticsAccountParameters,
+    o: RequestOptions = {}
   ): Promise<DataLakeAnalyticsAccount> {
-    return this.exec("PATCH", ACCT, { subscriptionId, resourceGroupName, accountName }, {
-      body,
-      signal: options.signal,
-    });
+    return this.req<DataLakeAnalyticsAccount>("PATCH", ACCT, keys(s, g, a), o, undefined, b);
   }
 
   /** `PUT .../accounts/{accountName}`. */
-  async createAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    body: CreateDataLakeAnalyticsAccountParameters,
-    options: RequestOptions = {}
+  createAccount(
+    s: string,
+    g: string,
+    a: string,
+    b: CreateDataLakeAnalyticsAccountParameters,
+    o: RequestOptions = {}
   ): Promise<DataLakeAnalyticsAccount> {
-    return this.exec("PUT", ACCT, { subscriptionId, resourceGroupName, accountName }, {
-      body,
-      signal: options.signal,
-    });
+    return this.req<DataLakeAnalyticsAccount>("PUT", ACCT, keys(s, g, a), o, undefined, b);
   }
 
   /** `GET .../accounts/{accountName}/computePolicies`. */
-  async listComputePolicies(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    options: RequestOptions = {}
-  ): Promise<ComputePolicyListResult> {
-    return this.exec("GET", `${ACCT}/computePolicies`, { subscriptionId, resourceGroupName, accountName }, {
-      signal: options.signal,
-    });
+  listComputePolicies(s: string, g: string, a: string, o: RequestOptions = {}): Promise<ComputePolicyListResult> {
+    return this.req<ComputePolicyListResult>("GET", ACCT + "/computePolicies", keys(s, g, a), o);
   }
 
   /** `DELETE .../computePolicies/{computePolicyName}`. */
-  async deleteComputePolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    computePolicyName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw(
-      "DELETE",
-      fillPath(`${ACCT}/computePolicies/{computePolicyName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        computePolicyName,
-      }),
-      { signal: options.signal }
-    );
+  async deleteComputePolicy(s: string, g: string, a: string, p: string, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", fillPath(CP, { ...keys(s, g, a), computePolicyName: p }), o);
   }
 
   /** `GET .../computePolicies/{computePolicyName}`. */
-  async getComputePolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    computePolicyName: string,
-    options: RequestOptions = {}
-  ): Promise<ComputePolicy> {
-    return this.exec("GET", `${ACCT}/computePolicies/{computePolicyName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      computePolicyName,
-    }, { signal: options.signal });
+  getComputePolicy(s: string, g: string, a: string, p: string, o: RequestOptions = {}): Promise<ComputePolicy> {
+    return this.req<ComputePolicy>("GET", CP, { ...keys(s, g, a), computePolicyName: p }, o);
   }
 
   /** `PATCH .../computePolicies/{computePolicyName}`. */
-  async updateComputePolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    computePolicyName: string,
-    body: UpdateComputePolicyParameters,
-    options: RequestOptions = {}
+  updateComputePolicy(
+    s: string,
+    g: string,
+    a: string,
+    p: string,
+    b: UpdateComputePolicyParameters,
+    o: RequestOptions = {}
   ): Promise<ComputePolicy> {
-    return this.exec("PATCH", `${ACCT}/computePolicies/{computePolicyName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      computePolicyName,
-    }, { body, signal: options.signal });
+    return this.req<ComputePolicy>("PATCH", CP, { ...keys(s, g, a), computePolicyName: p }, o, undefined, b);
   }
 
   /** `PUT .../computePolicies/{computePolicyName}`. */
-  async createOrUpdateComputePolicy(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    computePolicyName: string,
-    body: CreateOrUpdateComputePolicyParameters,
-    options: RequestOptions = {}
+  createOrUpdateComputePolicy(
+    s: string,
+    g: string,
+    a: string,
+    p: string,
+    b: CreateOrUpdateComputePolicyParameters,
+    o: RequestOptions = {}
   ): Promise<ComputePolicy> {
-    return this.exec("PUT", `${ACCT}/computePolicies/{computePolicyName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      computePolicyName,
-    }, { body, signal: options.signal });
+    return this.req<ComputePolicy>("PUT", CP, { ...keys(s, g, a), computePolicyName: p }, o, undefined, b);
   }
 
   /** `GET .../accounts/{accountName}/dataLakeStoreAccounts`. */
-  async listDataLakeStoreAccounts(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
+  listDataLakeStoreAccounts(
+    s: string,
+    g: string,
+    a: string,
+    q: ODataParams = {},
+    o: RequestOptions = {}
   ): Promise<DataLakeStoreAccountInformationListResult> {
-    return this.exec("GET", `${ACCT}/dataLakeStoreAccounts`, { subscriptionId, resourceGroupName, accountName }, {
-      query: odataQuery(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE .../dataLakeStoreAccounts/{dataLakeStoreAccountName}`. */
-  async deleteDataLakeStoreAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    dataLakeStoreAccountName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw(
-      "DELETE",
-      fillPath(`${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        dataLakeStoreAccountName,
-      }),
-      { signal: options.signal }
+    return this.req<DataLakeStoreAccountInformationListResult>(
+      "GET",
+      ACCT + "/dataLakeStoreAccounts",
+      keys(s, g, a),
+      o,
+      odata(q)
     );
   }
 
+  /** `DELETE .../dataLakeStoreAccounts/{dataLakeStoreAccountName}`. */
+  async deleteDataLakeStoreAccount(s: string, g: string, a: string, d: string, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", fillPath(ADLS, { ...keys(s, g, a), dataLakeStoreAccountName: d }), o);
+  }
+
   /** `GET .../dataLakeStoreAccounts/{dataLakeStoreAccountName}`. */
-  async getDataLakeStoreAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    dataLakeStoreAccountName: string,
-    options: RequestOptions = {}
+  getDataLakeStoreAccount(
+    s: string,
+    g: string,
+    a: string,
+    d: string,
+    o: RequestOptions = {}
   ): Promise<DataLakeStoreAccountInformation> {
-    return this.exec("GET", `${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      dataLakeStoreAccountName,
-    }, { signal: options.signal });
+    return this.req<DataLakeStoreAccountInformation>("GET", ADLS, { ...keys(s, g, a), dataLakeStoreAccountName: d }, o);
   }
 
   /** `PUT .../dataLakeStoreAccounts/{dataLakeStoreAccountName}`. */
   async addDataLakeStoreAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    dataLakeStoreAccountName: string,
-    body: AddDataLakeStoreParameters = {},
-    options: RequestOptions = {}
+    s: string,
+    g: string,
+    a: string,
+    d: string,
+    b: AddDataLakeStoreParameters = {},
+    o: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw(
-      "PUT",
-      fillPath(`${ACCT}/dataLakeStoreAccounts/{dataLakeStoreAccountName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        dataLakeStoreAccountName,
-      }),
-      { body, signal: options.signal }
-    );
+    await this.send("PUT", fillPath(ADLS, { ...keys(s, g, a), dataLakeStoreAccountName: d }), o, undefined, b);
   }
 
   /** `GET .../accounts/{accountName}/firewallRules`. */
-  async listFirewallRules(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    options: RequestOptions = {}
-  ): Promise<FirewallRuleListResult> {
-    return this.exec("GET", `${ACCT}/firewallRules`, { subscriptionId, resourceGroupName, accountName }, {
-      signal: options.signal,
-    });
+  listFirewallRules(s: string, g: string, a: string, o: RequestOptions = {}): Promise<FirewallRuleListResult> {
+    return this.req<FirewallRuleListResult>("GET", ACCT + "/firewallRules", keys(s, g, a), o);
   }
 
   /** `DELETE .../firewallRules/{firewallRuleName}`. */
-  async deleteFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw(
-      "DELETE",
-      fillPath(`${ACCT}/firewallRules/{firewallRuleName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        firewallRuleName,
-      }),
-      { signal: options.signal }
-    );
+  async deleteFirewallRule(s: string, g: string, a: string, r: string, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", fillPath(RULE, { ...keys(s, g, a), firewallRuleName: r }), o);
   }
 
   /** `GET .../firewallRules/{firewallRuleName}`. */
-  async getFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    firewallRuleName: string,
-    options: RequestOptions = {}
-  ): Promise<FirewallRule> {
-    return this.exec("GET", `${ACCT}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      firewallRuleName,
-    }, { signal: options.signal });
+  getFirewallRule(s: string, g: string, a: string, r: string, o: RequestOptions = {}): Promise<FirewallRule> {
+    return this.req<FirewallRule>("GET", RULE, { ...keys(s, g, a), firewallRuleName: r }, o);
   }
 
   /** `PATCH .../firewallRules/{firewallRuleName}`. */
-  async updateFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    firewallRuleName: string,
-    body: UpdateFirewallRuleParameters,
-    options: RequestOptions = {}
+  updateFirewallRule(
+    s: string,
+    g: string,
+    a: string,
+    r: string,
+    b: UpdateFirewallRuleParameters,
+    o: RequestOptions = {}
   ): Promise<FirewallRule> {
-    return this.exec("PATCH", `${ACCT}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      firewallRuleName,
-    }, { body, signal: options.signal });
+    return this.req<FirewallRule>("PATCH", RULE, { ...keys(s, g, a), firewallRuleName: r }, o, undefined, b);
   }
 
   /** `PUT .../firewallRules/{firewallRuleName}`. */
-  async createOrUpdateFirewallRule(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    firewallRuleName: string,
-    body: CreateOrUpdateFirewallRuleParameters,
-    options: RequestOptions = {}
+  createOrUpdateFirewallRule(
+    s: string,
+    g: string,
+    a: string,
+    r: string,
+    b: CreateOrUpdateFirewallRuleParameters,
+    o: RequestOptions = {}
   ): Promise<FirewallRule> {
-    return this.exec("PUT", `${ACCT}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      firewallRuleName,
-    }, { body, signal: options.signal });
+    return this.req<FirewallRule>("PUT", RULE, { ...keys(s, g, a), firewallRuleName: r }, o, undefined, b);
   }
 
   /** `GET .../accounts/{accountName}/storageAccounts`. */
-  async listStorageAccounts(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    params: ODataParams = {},
-    options: RequestOptions = {}
+  listStorageAccounts(
+    s: string,
+    g: string,
+    a: string,
+    q: ODataParams = {},
+    o: RequestOptions = {}
   ): Promise<StorageAccountInformationListResult> {
-    return this.exec("GET", `${ACCT}/storageAccounts`, { subscriptionId, resourceGroupName, accountName }, {
-      query: odataQuery(params),
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE .../storageAccounts/{storageAccountName}`. */
-  async deleteStorageAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw(
-      "DELETE",
-      fillPath(`${ACCT}/storageAccounts/{storageAccountName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        storageAccountName,
-      }),
-      { signal: options.signal }
+    return this.req<StorageAccountInformationListResult>(
+      "GET",
+      ACCT + "/storageAccounts",
+      keys(s, g, a),
+      o,
+      odata(q)
     );
   }
 
+  /** `DELETE .../storageAccounts/{storageAccountName}`. */
+  async deleteStorageAccount(s: string, g: string, a: string, t: string, o: RequestOptions = {}): Promise<void> {
+    await this.send("DELETE", fillPath(STORAGE, { ...keys(s, g, a), storageAccountName: t }), o);
+  }
+
   /** `GET .../storageAccounts/{storageAccountName}`. */
-  async getStorageAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    options: RequestOptions = {}
+  getStorageAccount(
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    o: RequestOptions = {}
   ): Promise<StorageAccountInformation> {
-    return this.exec("GET", `${ACCT}/storageAccounts/{storageAccountName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      storageAccountName,
-    }, { signal: options.signal });
+    return this.req<StorageAccountInformation>("GET", STORAGE, { ...keys(s, g, a), storageAccountName: t }, o);
   }
 
   /** `PATCH .../storageAccounts/{storageAccountName}`. */
   async updateStorageAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    body: UpdateStorageAccountParameters,
-    options: RequestOptions = {}
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    b: UpdateStorageAccountParameters,
+    o: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw(
-      "PATCH",
-      fillPath(`${ACCT}/storageAccounts/{storageAccountName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        storageAccountName,
-      }),
-      { body, signal: options.signal }
-    );
+    await this.send("PATCH", fillPath(STORAGE, { ...keys(s, g, a), storageAccountName: t }), o, undefined, b);
   }
 
   /** `PUT .../storageAccounts/{storageAccountName}`. */
   async addStorageAccount(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    body: AddStorageAccountParameters,
-    options: RequestOptions = {}
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    b: AddStorageAccountParameters,
+    o: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw(
-      "PUT",
-      fillPath(`${ACCT}/storageAccounts/{storageAccountName}`, {
-        subscriptionId,
-        resourceGroupName,
-        accountName,
-        storageAccountName,
-      }),
-      { body, signal: options.signal }
-    );
+    await this.send("PUT", fillPath(STORAGE, { ...keys(s, g, a), storageAccountName: t }), o, undefined, b);
   }
 
   /** `GET .../storageAccounts/{storageAccountName}/containers`. */
-  async listStorageContainers(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    options: RequestOptions = {}
+  listStorageContainers(
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    o: RequestOptions = {}
   ): Promise<StorageContainerListResult> {
-    return this.exec("GET", `${ACCT}/storageAccounts/{storageAccountName}/containers`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      storageAccountName,
-    }, { signal: options.signal });
-  }
-
-  /** `GET .../storageAccounts/{storageAccountName}/containers/{containerName}`. */
-  async getStorageContainer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    containerName: string,
-    options: RequestOptions = {}
-  ): Promise<StorageContainer> {
-    return this.exec("GET", `${ACCT}/storageAccounts/{storageAccountName}/containers/{containerName}`, {
-      subscriptionId,
-      resourceGroupName,
-      accountName,
-      storageAccountName,
-      containerName,
-    }, { signal: options.signal });
-  }
-
-  /** `POST .../storageAccounts/{storageAccountName}/containers/{containerName}/listSasTokens`. */
-  async listSasTokens(
-    subscriptionId: string,
-    resourceGroupName: string,
-    accountName: string,
-    storageAccountName: string,
-    containerName: string,
-    options: RequestOptions = {}
-  ): Promise<SasTokenInformationListResult> {
-    return this.exec(
-      "POST",
-      `${ACCT}/storageAccounts/{storageAccountName}/containers/{containerName}/listSasTokens`,
-      { subscriptionId, resourceGroupName, accountName, storageAccountName, containerName },
-      { signal: options.signal }
+    return this.req<StorageContainerListResult>(
+      "GET",
+      STORAGE + "/containers",
+      { ...keys(s, g, a), storageAccountName: t },
+      o
     );
   }
 
-  private async exec<T>(
+  /** `GET .../storageAccounts/{storageAccountName}/containers/{containerName}`. */
+  getStorageContainer(
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    c: string,
+    o: RequestOptions = {}
+  ): Promise<StorageContainer> {
+    return this.req<StorageContainer>(
+      "GET",
+      CONTAINER,
+      { ...keys(s, g, a), storageAccountName: t, containerName: c },
+      o
+    );
+  }
+
+  /** `POST .../storageAccounts/{storageAccountName}/containers/{containerName}/listSasTokens`. */
+  listSasTokens(
+    s: string,
+    g: string,
+    a: string,
+    t: string,
+    c: string,
+    o: RequestOptions = {}
+  ): Promise<SasTokenInformationListResult> {
+    return this.req<SasTokenInformationListResult>(
+      "POST",
+      CONTAINER + "/listSasTokens",
+      { ...keys(s, g, a), storageAccountName: t, containerName: c },
+      o
+    );
+  }
+
+  private async req<T>(
     method: string,
     template: string,
     params: Readonly<Record<string, string>>,
-    options: SendOptions
+    options: RequestOptions = {},
+    query?: Record<string, QueryValue>,
+    body?: unknown
   ): Promise<T> {
-    const result = await this.sendRaw(method, fillPath(template, params), options);
-    return result.data as T;
+    return (await this.send(method, fillPath(template, params), options, query, body)) as T;
   }
 
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
-    const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
-    let lastError: unknown = null;
+  private async send(
+    method: string,
+    path: string,
+    options: RequestOptions,
+    query?: Record<string, QueryValue>,
+    body?: unknown
+  ): Promise<unknown> {
+    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
+    let last: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.extra)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
@@ -1064,48 +901,44 @@ export class DataLakeAnalyticsClient {
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: bodyText,
+          body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const data = parse(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return data;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          await sleep(this.backoff(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        last = error;
+        if (attempt < this.retries) {
+          await sleep(this.delay * (attempt + 1));
           continue;
         }
         throw redactError(error);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw redactError(lastError);
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw redactError(last);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private backoff(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delay * (attempt + 1);
   }
 }
 

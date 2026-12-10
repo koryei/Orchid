@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   DataLakeAnalyticsClient,
   encodeSegment,
-  guardInput,
   redactSecrets,
   sanitizeJson,
   type FetchLike,
 } from "../src/client";
+import { guardInput } from "../src/security";
 import { createMcpServer, createMcpTools } from "../src/mcp";
 
 interface Recorded {

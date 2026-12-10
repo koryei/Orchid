@@ -4,7 +4,6 @@ export {
   SDK_ENDPOINTS,
   createClient,
   encodeSegment,
-  guardInput,
   redactError,
   redactSecrets,
   sanitizeJson,
@@ -78,6 +77,7 @@ export {
   MAX_JSON_DEPTH,
   UNSAFE_KEYS,
   assertSafeKey,
+  guardInput,
   sanitizeHeaders,
   sanitizeHeaderValue,
 } from "./security";
