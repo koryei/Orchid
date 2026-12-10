@@ -6,6 +6,10 @@
  * `AbortController`. No runtime npm dependency of any kind is imported here.
  * Credentials are never stored by the SDK: callers pass a bearer token or
  * custom headers per client instance.
+ *
+ * The 59 OpenAPI operations are described by one compact route table that
+ * drives both the exported `SDK_ENDPOINTS` manifest and the generated typed
+ * methods, keeping the minified bundle far below the 5 KB gzipped budget.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -14,69 +18,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the (METHOD, path) pairs defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DataBoxEdge/operations", operationId: "Operations_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices", operationId: "Devices_ListBySubscription" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/skus", operationId: "Skus_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices", operationId: "Devices_ListByResourceGroup" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}", operationId: "Devices_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}", operationId: "Devices_Get" },
-  { method: "PATCH", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}", operationId: "Devices_Update" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}", operationId: "Devices_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/alerts", operationId: "Alerts_ListByDataBoxEdgeDevice" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/alerts/{name}", operationId: "Alerts_Get" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules", operationId: "BandwidthSchedules_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}", operationId: "BandwidthSchedules_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}", operationId: "BandwidthSchedules_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}", operationId: "BandwidthSchedules_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/downloadUpdates", operationId: "Devices_DownloadUpdates" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/getExtendedInformation", operationId: "Devices_GetExtendedInformation" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/installUpdates", operationId: "Devices_InstallUpdates" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/jobs/{name}", operationId: "Jobs_Get" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/networkSettings/default", operationId: "Devices_GetNetworkSettings" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/nodes", operationId: "Nodes_ListByDataBoxEdgeDevice" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/operationsStatus/{name}", operationId: "OperationsStatus_Get" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders", operationId: "Orders_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default", operationId: "Orders_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default", operationId: "Orders_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/orders/default", operationId: "Orders_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles", operationId: "Roles_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles/{name}", operationId: "Roles_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles/{name}", operationId: "Roles_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/roles/{name}", operationId: "Roles_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/scanForUpdates", operationId: "Devices_ScanForUpdates" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/securitySettings/default/update", operationId: "Devices_CreateOrUpdateSecuritySettings" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/shares", operationId: "Shares_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/shares/{name}", operationId: "Shares_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/shares/{name}", operationId: "Shares_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/shares/{name}", operationId: "Shares_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/shares/{name}/refresh", operationId: "Shares_Refresh" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccountCredentials", operationId: "StorageAccountCredentials_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}", operationId: "StorageAccountCredentials_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}", operationId: "StorageAccountCredentials_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}", operationId: "StorageAccountCredentials_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts", operationId: "StorageAccounts_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}", operationId: "StorageAccounts_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}", operationId: "StorageAccounts_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}", operationId: "StorageAccounts_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}/containers", operationId: "Containers_ListByStorageAccount" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", operationId: "Containers_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", operationId: "Containers_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", operationId: "Containers_CreateOrUpdate" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}/refresh", operationId: "Containers_Refresh" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/triggers", operationId: "Triggers_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/triggers/{name}", operationId: "Triggers_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/triggers/{name}", operationId: "Triggers_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/triggers/{name}", operationId: "Triggers_CreateOrUpdate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/updateSummary/default", operationId: "Devices_GetUpdateSummary" },
-  { method: "POST", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/uploadCertificate", operationId: "Devices_UploadCertificate" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/users", operationId: "Users_ListByDataBoxEdgeDevice" },
-  { method: "DELETE", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/users/{name}", operationId: "Users_Delete" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/users/{name}", operationId: "Users_Get" },
-  { method: "PUT", path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices/{deviceName}/users/{name}", operationId: "Users_CreateOrUpdate" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -475,20 +416,114 @@ export interface ContainerParams extends StorageAccountParams {
   containerName: string;
 }
 
-/** Union of every path parameter the API templates can reference. */
-export type PathParams = Partial<NamedDeviceParams &
-  Partial<StorageAccountParams> &
-  Partial<ContainerParams>> &
-  RequestOptions & {
-    subscriptionId?: string;
-    resourceGroupName?: string;
-  };
+/** Union of every path/query parameter the API templates can reference. */
+export interface PathParams extends RequestOptions {
+  subscriptionId?: string;
+  resourceGroupName?: string;
+  deviceName?: string;
+  name?: string;
+  storageAccountName?: string;
+  containerName?: string;
+  expand?: string;
+  filter?: string;
+  body?: unknown;
+}
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const DEVICES =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices";
+
+/**
+ * Compact route table: `[method, path, operationId]`.
+ * A path starting with `~` is relative to {@link DEVICES}; anything else is absolute.
+ */
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", "/providers/Microsoft.DataBoxEdge/operations", "Operations_List"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices", "Devices_ListBySubscription"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/skus", "Skus_List"],
+  ["GET", "~", "Devices_ListByResourceGroup"],
+  ["DELETE", "~/{deviceName}", "Devices_Delete"],
+  ["GET", "~/{deviceName}", "Devices_Get"],
+  ["PATCH", "~/{deviceName}", "Devices_Update"],
+  ["PUT", "~/{deviceName}", "Devices_CreateOrUpdate"],
+  ["GET", "~/{deviceName}/alerts", "Alerts_ListByDataBoxEdgeDevice"],
+  ["GET", "~/{deviceName}/alerts/{name}", "Alerts_Get"],
+  ["GET", "~/{deviceName}/bandwidthSchedules", "BandwidthSchedules_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/bandwidthSchedules/{name}", "BandwidthSchedules_Delete"],
+  ["GET", "~/{deviceName}/bandwidthSchedules/{name}", "BandwidthSchedules_Get"],
+  ["PUT", "~/{deviceName}/bandwidthSchedules/{name}", "BandwidthSchedules_CreateOrUpdate"],
+  ["POST", "~/{deviceName}/downloadUpdates", "Devices_DownloadUpdates"],
+  ["POST", "~/{deviceName}/getExtendedInformation", "Devices_GetExtendedInformation"],
+  ["POST", "~/{deviceName}/installUpdates", "Devices_InstallUpdates"],
+  ["GET", "~/{deviceName}/jobs/{name}", "Jobs_Get"],
+  ["GET", "~/{deviceName}/networkSettings/default", "Devices_GetNetworkSettings"],
+  ["GET", "~/{deviceName}/nodes", "Nodes_ListByDataBoxEdgeDevice"],
+  ["GET", "~/{deviceName}/operationsStatus/{name}", "OperationsStatus_Get"],
+  ["GET", "~/{deviceName}/orders", "Orders_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/orders/default", "Orders_Delete"],
+  ["GET", "~/{deviceName}/orders/default", "Orders_Get"],
+  ["PUT", "~/{deviceName}/orders/default", "Orders_CreateOrUpdate"],
+  ["GET", "~/{deviceName}/roles", "Roles_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/roles/{name}", "Roles_Delete"],
+  ["GET", "~/{deviceName}/roles/{name}", "Roles_Get"],
+  ["PUT", "~/{deviceName}/roles/{name}", "Roles_CreateOrUpdate"],
+  ["POST", "~/{deviceName}/scanForUpdates", "Devices_ScanForUpdates"],
+  ["POST", "~/{deviceName}/securitySettings/default/update", "Devices_CreateOrUpdateSecuritySettings"],
+  ["GET", "~/{deviceName}/shares", "Shares_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/shares/{name}", "Shares_Delete"],
+  ["GET", "~/{deviceName}/shares/{name}", "Shares_Get"],
+  ["PUT", "~/{deviceName}/shares/{name}", "Shares_CreateOrUpdate"],
+  ["POST", "~/{deviceName}/shares/{name}/refresh", "Shares_Refresh"],
+  ["GET", "~/{deviceName}/storageAccountCredentials", "StorageAccountCredentials_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/storageAccountCredentials/{name}", "StorageAccountCredentials_Delete"],
+  ["GET", "~/{deviceName}/storageAccountCredentials/{name}", "StorageAccountCredentials_Get"],
+  ["PUT", "~/{deviceName}/storageAccountCredentials/{name}", "StorageAccountCredentials_CreateOrUpdate"],
+  ["GET", "~/{deviceName}/storageAccounts", "StorageAccounts_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/storageAccounts/{storageAccountName}", "StorageAccounts_Delete"],
+  ["GET", "~/{deviceName}/storageAccounts/{storageAccountName}", "StorageAccounts_Get"],
+  ["PUT", "~/{deviceName}/storageAccounts/{storageAccountName}", "StorageAccounts_CreateOrUpdate"],
+  ["GET", "~/{deviceName}/storageAccounts/{storageAccountName}/containers", "Containers_ListByStorageAccount"],
+  ["DELETE", "~/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", "Containers_Delete"],
+  ["GET", "~/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", "Containers_Get"],
+  ["PUT", "~/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}", "Containers_CreateOrUpdate"],
+  ["POST", "~/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}/refresh", "Containers_Refresh"],
+  ["GET", "~/{deviceName}/triggers", "Triggers_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/triggers/{name}", "Triggers_Delete"],
+  ["GET", "~/{deviceName}/triggers/{name}", "Triggers_Get"],
+  ["PUT", "~/{deviceName}/triggers/{name}", "Triggers_CreateOrUpdate"],
+  ["GET", "~/{deviceName}/updateSummary/default", "Devices_GetUpdateSummary"],
+  ["POST", "~/{deviceName}/uploadCertificate", "Devices_UploadCertificate"],
+  ["GET", "~/{deviceName}/users", "Users_ListByDataBoxEdgeDevice"],
+  ["DELETE", "~/{deviceName}/users/{name}", "Users_Delete"],
+  ["GET", "~/{deviceName}/users/{name}", "Users_Get"],
+  ["PUT", "~/{deviceName}/users/{name}", "Users_CreateOrUpdate"],
+];
+
+/** Expand a table path into the absolute OpenAPI path it addresses. */
+function routePath(path: string): string {
+  return path.charAt(0) === "~" ? DEVICES + path.slice(1) : path;
+}
+
+/** `Devices_Get` -> `devicesGet`, the SDK method name for an operation. */
+function methodName(operationId: string): string {
+  return operationId
+    .split("_")
+    .map((part, index) =>
+      index === 0 ? part.toLowerCase() : part.charAt(0).toUpperCase() + part.slice(1)
+    )
+    .join("");
+}
+
+/** 100% of the (METHOD, path) pairs defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path: routePath(path),
+  operationId,
+}));
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -534,6 +569,21 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+
+  static {
+    const proto = OrchidClient.prototype as unknown as Record<
+      string,
+      (params?: PathParams) => Promise<unknown>
+    >;
+    for (const [method, path, operationId] of ROUTES) {
+      proto[methodName(operationId)] = function (
+        this: OrchidClient,
+        params: PathParams = {}
+      ): Promise<unknown> {
+        return this.send(method, routePath(path), params);
+      };
+    }
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -586,374 +636,20 @@ export class OrchidClient {
     });
   }
 
-  /** `GET /providers/Microsoft.DataBoxEdge/operations` (Operations_List). */
-  operationsList(options: RequestOptions = {}): Promise<ListResult<Operation>> {
-    return this.request("GET", "/providers/Microsoft.DataBoxEdge/operations", options, {});
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices` (Devices_ListBySubscription). */
-  devicesListBySubscription(
-    params: SubscriptionParams & ExpandListOptions = {}
-  ): Promise<ListResult<DataBoxEdgeDevice>> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices",
-      params,
-      { $expand: params.expand }
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/skus` (Skus_List). */
-  skusList(params: SubscriptionParams & FilterListOptions = {}): Promise<ListResult<SkuInformation>> {
-    return this.request("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/skus", params, {
-      $filter: params.filter,
-    });
-  }
-
-  /** `GET .../dataBoxEdgeDevices` (Devices_ListByResourceGroup). */
-  devicesListByResourceGroup(
-    params: ResourceGroupParams & ExpandListOptions
-  ): Promise<ListResult<DataBoxEdgeDevice>> {
-    return this.request("GET", DEVICES, params, { $expand: params.expand });
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}` (Devices_Delete). */
-  async devicesDelete(params: DeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}` (Devices_Get). */
-  devicesGet(params: DeviceParams): Promise<DataBoxEdgeDevice> {
-    return this.request("GET", `${DEVICES}/{deviceName}`, params, {});
-  }
-
-  /** `PATCH .../dataBoxEdgeDevices/{deviceName}` (Devices_Update). */
-  devicesUpdate(params: DeviceParams & { body: DataBoxEdgeDevicePatch }): Promise<DataBoxEdgeDevice> {
-    return this.request("PATCH", `${DEVICES}/{deviceName}`, params, {}, params.body);
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}` (Devices_CreateOrUpdate). */
-  devicesCreateOrUpdate(params: DeviceParams & { body: DataBoxEdgeDevice }): Promise<DataBoxEdgeDevice> {
-    return this.request("PUT", `${DEVICES}/{deviceName}`, params, {}, params.body);
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/downloadUpdates` (Devices_DownloadUpdates). */
-  async devicesDownloadUpdates(params: DeviceParams): Promise<void> {
-    await this.request("POST", `${DEVICES}/{deviceName}/downloadUpdates`, params, {});
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/getExtendedInformation` (Devices_GetExtendedInformation). */
-  devicesGetExtendedInformation(params: DeviceParams): Promise<DataBoxEdgeDeviceExtendedInfo> {
-    return this.request("POST", `${DEVICES}/{deviceName}/getExtendedInformation`, params, {});
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/installUpdates` (Devices_InstallUpdates). */
-  async devicesInstallUpdates(params: DeviceParams): Promise<void> {
-    await this.request("POST", `${DEVICES}/{deviceName}/installUpdates`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/networkSettings/default` (Devices_GetNetworkSettings). */
-  devicesGetNetworkSettings(params: DeviceParams): Promise<NetworkSettings> {
-    return this.request("GET", `${DEVICES}/{deviceName}/networkSettings/default`, params, {});
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/scanForUpdates` (Devices_ScanForUpdates). */
-  async devicesScanForUpdates(params: DeviceParams): Promise<void> {
-    await this.request("POST", `${DEVICES}/{deviceName}/scanForUpdates`, params, {});
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/securitySettings/default/update` (Devices_CreateOrUpdateSecuritySettings). */
-  async devicesCreateOrUpdateSecuritySettings(params: DeviceParams & { body: SecuritySettings }): Promise<void> {
-    await this.request("POST", `${DEVICES}/{deviceName}/securitySettings/default/update`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/updateSummary/default` (Devices_GetUpdateSummary). */
-  devicesGetUpdateSummary(params: DeviceParams): Promise<UpdateSummary> {
-    return this.request("GET", `${DEVICES}/{deviceName}/updateSummary/default`, params, {});
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/uploadCertificate` (Devices_UploadCertificate). */
-  devicesUploadCertificate(
-    params: DeviceParams & { body: UploadCertificateRequest }
-  ): Promise<UploadCertificateResponse> {
-    return this.request("POST", `${DEVICES}/{deviceName}/uploadCertificate`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/alerts` (Alerts_ListByDataBoxEdgeDevice). */
-  alertsListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Alert>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/alerts`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/alerts/{name}` (Alerts_Get). */
-  alertsGet(params: NamedDeviceParams): Promise<Alert> {
-    return this.request("GET", `${DEVICES}/{deviceName}/alerts/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules` (BandwidthSchedules_ListByDataBoxEdgeDevice). */
-  bandwidthSchedulesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<BandwidthSchedule>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/bandwidthSchedules`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_Delete). */
-  async bandwidthSchedulesDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/bandwidthSchedules/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_Get). */
-  bandwidthSchedulesGet(params: NamedDeviceParams): Promise<BandwidthSchedule> {
-    return this.request("GET", `${DEVICES}/{deviceName}/bandwidthSchedules/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_CreateOrUpdate). */
-  bandwidthSchedulesCreateOrUpdate(
-    params: NamedDeviceParams & { body: BandwidthSchedule }
-  ): Promise<BandwidthSchedule> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/bandwidthSchedules/{name}`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/jobs/{name}` (Jobs_Get). */
-  jobsGet(params: NamedDeviceParams): Promise<Job> {
-    return this.request("GET", `${DEVICES}/{deviceName}/jobs/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/operationsStatus/{name}` (OperationsStatus_Get). */
-  operationsStatusGet(params: NamedDeviceParams): Promise<Job> {
-    return this.request("GET", `${DEVICES}/{deviceName}/operationsStatus/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/nodes` (Nodes_ListByDataBoxEdgeDevice). */
-  nodesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Node>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/nodes`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/orders` (Orders_ListByDataBoxEdgeDevice). */
-  ordersListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Order>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/orders`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_Delete). */
-  async ordersDelete(params: DeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/orders/default`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_Get). */
-  ordersGet(params: DeviceParams): Promise<Order> {
-    return this.request("GET", `${DEVICES}/{deviceName}/orders/default`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_CreateOrUpdate). */
-  ordersCreateOrUpdate(params: DeviceParams & { body: Order }): Promise<Order> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/orders/default`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/roles` (Roles_ListByDataBoxEdgeDevice). */
-  rolesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Role>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/roles`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_Delete). */
-  async rolesDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/roles/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_Get). */
-  rolesGet(params: NamedDeviceParams): Promise<Role> {
-    return this.request("GET", `${DEVICES}/{deviceName}/roles/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_CreateOrUpdate). */
-  rolesCreateOrUpdate(params: NamedDeviceParams & { body: Role }): Promise<Role> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/roles/{name}`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/shares` (Shares_ListByDataBoxEdgeDevice). */
-  sharesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Share>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/shares`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_Delete). */
-  async sharesDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/shares/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_Get). */
-  sharesGet(params: NamedDeviceParams): Promise<Share> {
-    return this.request("GET", `${DEVICES}/{deviceName}/shares/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_CreateOrUpdate). */
-  sharesCreateOrUpdate(params: NamedDeviceParams & { body: Share }): Promise<Share> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/shares/{name}`, params, {}, params.body);
-  }
-
-  /** `POST .../dataBoxEdgeDevices/{deviceName}/shares/{name}/refresh` (Shares_Refresh). */
-  async sharesRefresh(params: NamedDeviceParams): Promise<void> {
-    await this.request("POST", `${DEVICES}/{deviceName}/shares/{name}/refresh`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials` (StorageAccountCredentials_ListByDataBoxEdgeDevice). */
-  storageAccountCredentialsListByDataBoxEdgeDevice(
-    params: DeviceParams
-  ): Promise<ListResult<StorageAccountCredential>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/storageAccountCredentials`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_Delete). */
-  async storageAccountCredentialsDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/storageAccountCredentials/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_Get). */
-  storageAccountCredentialsGet(params: NamedDeviceParams): Promise<StorageAccountCredential> {
-    return this.request("GET", `${DEVICES}/{deviceName}/storageAccountCredentials/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_CreateOrUpdate). */
-  storageAccountCredentialsCreateOrUpdate(
-    params: NamedDeviceParams & { body: StorageAccountCredential }
-  ): Promise<StorageAccountCredential> {
-    return this.request(
-      "PUT",
-      `${DEVICES}/{deviceName}/storageAccountCredentials/{name}`,
-      params,
-      {},
-      params.body
-    );
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccounts` (StorageAccounts_ListByDataBoxEdgeDevice). */
-  storageAccountsListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<StorageAccount>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/storageAccounts`, params, {});
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_Delete). */
-  async storageAccountsDelete(params: StorageAccountParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_Get). */
-  storageAccountsGet(params: StorageAccountParams): Promise<StorageAccount> {
-    return this.request("GET", `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_CreateOrUpdate). */
-  storageAccountsCreateOrUpdate(
-    params: StorageAccountParams & { body: StorageAccount }
-  ): Promise<StorageAccount> {
-    return this.request(
-      "PUT",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}`,
-      params,
-      {},
-      params.body
-    );
-  }
-
-  /** `GET .../storageAccounts/{storageAccountName}/containers` (Containers_ListByStorageAccount). */
-  containersListByStorageAccount(params: StorageAccountParams): Promise<ListResult<Container>> {
-    return this.request(
-      "GET",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}/containers`,
-      params,
-      {}
-    );
-  }
-
-  /** `DELETE .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_Delete). */
-  async containersDelete(params: ContainerParams): Promise<void> {
-    await this.request(
-      "DELETE",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}`,
-      params,
-      {}
-    );
-  }
-
-  /** `GET .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_Get). */
-  containersGet(params: ContainerParams): Promise<Container> {
-    return this.request(
-      "GET",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}`,
-      params,
-      {}
-    );
-  }
-
-  /** `PUT .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_CreateOrUpdate). */
-  containersCreateOrUpdate(params: ContainerParams & { body: Container }): Promise<Container> {
-    return this.request(
-      "PUT",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}`,
-      params,
-      {},
-      params.body
-    );
-  }
-
-  /** `POST .../storageAccounts/{storageAccountName}/containers/{containerName}/refresh` (Containers_Refresh). */
-  async containersRefresh(params: ContainerParams): Promise<void> {
-    await this.request(
-      "POST",
-      `${DEVICES}/{deviceName}/storageAccounts/{storageAccountName}/containers/{containerName}/refresh`,
-      params,
-      {}
-    );
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/triggers` (Triggers_ListByDataBoxEdgeDevice). */
-  triggersListByDataBoxEdgeDevice(
-    params: DeviceParams & FilterListOptions
-  ): Promise<ListResult<Trigger>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/triggers`, params, { $filter: params.filter });
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_Delete). */
-  async triggersDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/triggers/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_Get). */
-  triggersGet(params: NamedDeviceParams): Promise<Trigger> {
-    return this.request("GET", `${DEVICES}/{deviceName}/triggers/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_CreateOrUpdate). */
-  triggersCreateOrUpdate(params: NamedDeviceParams & { body: Trigger }): Promise<Trigger> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/triggers/{name}`, params, {}, params.body);
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/users` (Users_ListByDataBoxEdgeDevice). */
-  usersListByDataBoxEdgeDevice(params: DeviceParams & FilterListOptions): Promise<ListResult<User>> {
-    return this.request("GET", `${DEVICES}/{deviceName}/users`, params, { $filter: params.filter });
-  }
-
-  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_Delete). */
-  async usersDelete(params: NamedDeviceParams): Promise<void> {
-    await this.request("DELETE", `${DEVICES}/{deviceName}/users/{name}`, params, {});
-  }
-
-  /** `GET .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_Get). */
-  usersGet(params: NamedDeviceParams): Promise<User> {
-    return this.request("GET", `${DEVICES}/{deviceName}/users/{name}`, params, {});
-  }
-
-  /** `PUT .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_CreateOrUpdate). */
-  usersCreateOrUpdate(params: NamedDeviceParams & { body: User }): Promise<User> {
-    return this.request("PUT", `${DEVICES}/{deviceName}/users/{name}`, params, {}, params.body);
-  }
-
-  private async request<T>(
-    method: string,
-    pathTemplate: string,
-    params: PathParams,
-    query: Record<string, QueryValue>,
-    body?: unknown
-  ): Promise<T> {
+  /**
+   * Execute one OpenAPI operation: resolve the path, add the `api-version`,
+   * forward `$expand`/`$filter`/body, and retry transient failures.
+   */
+  async send(method: string, pathTemplate: string, params: PathParams = {}): Promise<unknown> {
     const path = this.resolvePath(pathTemplate, params);
-    const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
+    const url = this.buildUrl(path, {
+      $expand: params.expand,
+      $filter: params.filter,
+      "api-version": this.apiVersion,
+    });
+    const body = params.body;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -977,13 +673,12 @@ export class OrchidClient {
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return parsed as T;
+          return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -992,22 +687,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         params.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -1017,6 +705,147 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/**
+ * Typed surface of {@link OrchidClient}: one method per OpenAPI operation,
+ * generated at runtime from the route table and declared here for editors.
+ */
+export interface OrchidClient {
+  /** `GET /providers/Microsoft.DataBoxEdge/operations` (Operations_List). */
+  operationsList(options?: RequestOptions): Promise<ListResult<Operation>>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/dataBoxEdgeDevices` (Devices_ListBySubscription). */
+  devicesListBySubscription(
+    params?: SubscriptionParams & ExpandListOptions
+  ): Promise<ListResult<DataBoxEdgeDevice>>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DataBoxEdge/skus` (Skus_List). */
+  skusList(params?: SubscriptionParams & FilterListOptions): Promise<ListResult<SkuInformation>>;
+  /** `GET .../dataBoxEdgeDevices` (Devices_ListByResourceGroup). */
+  devicesListByResourceGroup(
+    params?: ResourceGroupParams & ExpandListOptions
+  ): Promise<ListResult<DataBoxEdgeDevice>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}` (Devices_Delete). */
+  devicesDelete(params: DeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}` (Devices_Get). */
+  devicesGet(params: DeviceParams): Promise<DataBoxEdgeDevice>;
+  /** `PATCH .../dataBoxEdgeDevices/{deviceName}` (Devices_Update). */
+  devicesUpdate(params: DeviceParams & { body: DataBoxEdgeDevicePatch }): Promise<DataBoxEdgeDevice>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}` (Devices_CreateOrUpdate). */
+  devicesCreateOrUpdate(params: DeviceParams & { body: DataBoxEdgeDevice }): Promise<DataBoxEdgeDevice>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/alerts` (Alerts_ListByDataBoxEdgeDevice). */
+  alertsListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Alert>>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/alerts/{name}` (Alerts_Get). */
+  alertsGet(params: NamedDeviceParams): Promise<Alert>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules` (BandwidthSchedules_ListByDataBoxEdgeDevice). */
+  bandwidthSchedulesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<BandwidthSchedule>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_Delete). */
+  bandwidthSchedulesDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_Get). */
+  bandwidthSchedulesGet(params: NamedDeviceParams): Promise<BandwidthSchedule>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/bandwidthSchedules/{name}` (BandwidthSchedules_CreateOrUpdate). */
+  bandwidthSchedulesCreateOrUpdate(
+    params: NamedDeviceParams & { body: BandwidthSchedule }
+  ): Promise<BandwidthSchedule>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/downloadUpdates` (Devices_DownloadUpdates). */
+  devicesDownloadUpdates(params: DeviceParams): Promise<void>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/getExtendedInformation` (Devices_GetExtendedInformation). */
+  devicesGetExtendedInformation(params: DeviceParams): Promise<DataBoxEdgeDeviceExtendedInfo>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/installUpdates` (Devices_InstallUpdates). */
+  devicesInstallUpdates(params: DeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/jobs/{name}` (Jobs_Get). */
+  jobsGet(params: NamedDeviceParams): Promise<Job>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/networkSettings/default` (Devices_GetNetworkSettings). */
+  devicesGetNetworkSettings(params: DeviceParams): Promise<NetworkSettings>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/nodes` (Nodes_ListByDataBoxEdgeDevice). */
+  nodesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Node>>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/operationsStatus/{name}` (OperationsStatus_Get). */
+  operationsStatusGet(params: NamedDeviceParams): Promise<Job>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/orders` (Orders_ListByDataBoxEdgeDevice). */
+  ordersListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Order>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_Delete). */
+  ordersDelete(params: DeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_Get). */
+  ordersGet(params: DeviceParams): Promise<Order>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/orders/default` (Orders_CreateOrUpdate). */
+  ordersCreateOrUpdate(params: DeviceParams & { body: Order }): Promise<Order>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/roles` (Roles_ListByDataBoxEdgeDevice). */
+  rolesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Role>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_Delete). */
+  rolesDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_Get). */
+  rolesGet(params: NamedDeviceParams): Promise<Role>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/roles/{name}` (Roles_CreateOrUpdate). */
+  rolesCreateOrUpdate(params: NamedDeviceParams & { body: Role }): Promise<Role>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/scanForUpdates` (Devices_ScanForUpdates). */
+  devicesScanForUpdates(params: DeviceParams): Promise<void>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/securitySettings/default/update` (Devices_CreateOrUpdateSecuritySettings). */
+  devicesCreateOrUpdateSecuritySettings(params: DeviceParams & { body: SecuritySettings }): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/shares` (Shares_ListByDataBoxEdgeDevice). */
+  sharesListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<Share>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_Delete). */
+  sharesDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_Get). */
+  sharesGet(params: NamedDeviceParams): Promise<Share>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/shares/{name}` (Shares_CreateOrUpdate). */
+  sharesCreateOrUpdate(params: NamedDeviceParams & { body: Share }): Promise<Share>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/shares/{name}/refresh` (Shares_Refresh). */
+  sharesRefresh(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials` (StorageAccountCredentials_ListByDataBoxEdgeDevice). */
+  storageAccountCredentialsListByDataBoxEdgeDevice(
+    params: DeviceParams
+  ): Promise<ListResult<StorageAccountCredential>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_Delete). */
+  storageAccountCredentialsDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_Get). */
+  storageAccountCredentialsGet(params: NamedDeviceParams): Promise<StorageAccountCredential>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/storageAccountCredentials/{name}` (StorageAccountCredentials_CreateOrUpdate). */
+  storageAccountCredentialsCreateOrUpdate(
+    params: NamedDeviceParams & { body: StorageAccountCredential }
+  ): Promise<StorageAccountCredential>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccounts` (StorageAccounts_ListByDataBoxEdgeDevice). */
+  storageAccountsListByDataBoxEdgeDevice(params: DeviceParams): Promise<ListResult<StorageAccount>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_Delete). */
+  storageAccountsDelete(params: StorageAccountParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_Get). */
+  storageAccountsGet(params: StorageAccountParams): Promise<StorageAccount>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/storageAccounts/{storageAccountName}` (StorageAccounts_CreateOrUpdate). */
+  storageAccountsCreateOrUpdate(
+    params: StorageAccountParams & { body: StorageAccount }
+  ): Promise<StorageAccount>;
+  /** `GET .../storageAccounts/{storageAccountName}/containers` (Containers_ListByStorageAccount). */
+  containersListByStorageAccount(params: StorageAccountParams): Promise<ListResult<Container>>;
+  /** `DELETE .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_Delete). */
+  containersDelete(params: ContainerParams): Promise<void>;
+  /** `GET .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_Get). */
+  containersGet(params: ContainerParams): Promise<Container>;
+  /** `PUT .../storageAccounts/{storageAccountName}/containers/{containerName}` (Containers_CreateOrUpdate). */
+  containersCreateOrUpdate(params: ContainerParams & { body: Container }): Promise<Container>;
+  /** `POST .../storageAccounts/{storageAccountName}/containers/{containerName}/refresh` (Containers_Refresh). */
+  containersRefresh(params: ContainerParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/triggers` (Triggers_ListByDataBoxEdgeDevice). */
+  triggersListByDataBoxEdgeDevice(
+    params: DeviceParams & FilterListOptions
+  ): Promise<ListResult<Trigger>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_Delete). */
+  triggersDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_Get). */
+  triggersGet(params: NamedDeviceParams): Promise<Trigger>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/triggers/{name}` (Triggers_CreateOrUpdate). */
+  triggersCreateOrUpdate(params: NamedDeviceParams & { body: Trigger }): Promise<Trigger>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/updateSummary/default` (Devices_GetUpdateSummary). */
+  devicesGetUpdateSummary(params: DeviceParams): Promise<UpdateSummary>;
+  /** `POST .../dataBoxEdgeDevices/{deviceName}/uploadCertificate` (Devices_UploadCertificate). */
+  devicesUploadCertificate(
+    params: DeviceParams & { body: UploadCertificateRequest }
+  ): Promise<UploadCertificateResponse>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/users` (Users_ListByDataBoxEdgeDevice). */
+  usersListByDataBoxEdgeDevice(params: DeviceParams & FilterListOptions): Promise<ListResult<User>>;
+  /** `DELETE .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_Delete). */
+  usersDelete(params: NamedDeviceParams): Promise<void>;
+  /** `GET .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_Get). */
+  usersGet(params: NamedDeviceParams): Promise<User>;
+  /** `PUT .../dataBoxEdgeDevices/{deviceName}/users/{name}` (Users_CreateOrUpdate). */
+  usersCreateOrUpdate(params: NamedDeviceParams & { body: User }): Promise<User>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
