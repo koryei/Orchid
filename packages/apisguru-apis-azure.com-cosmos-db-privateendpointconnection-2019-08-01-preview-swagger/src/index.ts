@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  CosmosPrivateEndpointConnectionClient,
+  SDK_ENDPOINTS,
+  buildPath,
+  createClient,
+  sanitizePathParam,
+  type AccountScope,
+  type ClientOptions,
+  type ConnectionScope,
+  type CreateOrUpdateParams,
+  type ErrorResponse,
+  type PrivateEndpointConnection,
+  type PrivateEndpointConnectionListResult,
+  type PrivateEndpointConnectionProperties,
+  type PrivateEndpointProperty,
+  type PrivateLinkServiceConnectionStateProperty,
+  type Resource,
+  type RetryOptions,
+  type SdkEndpoint,
+} from "./client.js";
+
+export {
+  MCP_TOOLS,
+  PrivateEndpointConnectionsCreateOrUpdateInput,
+  PrivateEndpointConnectionsDeleteInput,
+  PrivateEndpointConnectionsGetInput,
+  PrivateEndpointConnectionsListByDatabaseAccountInput,
+  createTools,
+  findTool,
+  type McpTool,
+} from "./mcp.js";
