@@ -1,0 +1,70 @@
+export {
+  DEFAULT_BASE_URL,
+  DEFAULT_REGION,
+  EntityResolutionApiError,
+  EntityResolutionClient,
+  SDK_ENDPOINTS,
+  createClient,
+  splitTemplate,
+} from "./client";
+
+export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url";
+
+export type { PathParams, QueryParams, QueryValue } from "./url";
+
+export type {
+  AttributeMatchingModel,
+  CreateMatchingWorkflowInput,
+  CreateMatchingWorkflowOutput,
+  CreateSchemaMappingInput,
+  CreateSchemaMappingOutput,
+  EndpointSpec,
+  EntityName,
+  EntityResolutionClientConfig,
+  ErrorDetails,
+  GetMatchIdOutput,
+  GetMatchingJobOutput,
+  GetMatchingWorkflowOutput,
+  GetSchemaMappingOutput,
+  IncrementalRunConfig,
+  IncrementalRunType,
+  InputSource,
+  JobId,
+  JobMetrics,
+  JobStatus,
+  JobSummary,
+  JsonObject,
+  ListMatchingJobsOutput,
+  ListMatchingWorkflowsOutput,
+  ListSchemaMappingsOutput,
+  ListTagsForResourceOutput,
+  MatchingWorkflowArn,
+  MatchingWorkflowBody,
+  MatchingWorkflowSummary,
+  NextToken,
+  OutputAttribute,
+  OutputSource,
+  PaginationInput,
+  RecordAttributeMap,
+  RecordAttributeMapValueString,
+  RequestOptions,
+  ResolutionTechniques,
+  ResolutionType,
+  Rule,
+  RuleBasedProperties,
+  SdkEndpoint,
+  SchemaAttributeType,
+  SchemaInputAttribute,
+  SchemaMappingArn,
+  SchemaMappingSummary,
+  StartMatchingJobOutput,
+  TagKey,
+  TagMap,
+  TagValue,
+  Timestamp,
+  UpdateMatchingWorkflowOutput,
+} from "./client";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+
+export type { MatchRecord, McpTool, WorkflowBody } from "./mcp";
