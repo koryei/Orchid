@@ -5,6 +5,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import type { TokenProvider } from "./oauth";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -532,10 +534,14 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** Single-flight OAuth token source used instead of a static `accessToken`. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
+  /** Overall budget across every retry attempt in milliseconds (default unlimited). */
+  deadlineMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
@@ -701,8 +707,10 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
+  private readonly deadlineMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
@@ -711,8 +719,10 @@ export class OrchidClient {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.deadlineMs = options.deadlineMs ?? Number.POSITIVE_INFINITY;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
@@ -1108,6 +1118,13 @@ export class OrchidClient {
     );
   }
 
+  private async resolveBearer(): Promise<string | undefined> {
+    if (this.tokenProvider !== undefined) {
+      return this.tokenProvider.getAccessToken();
+    }
+    return this.accessToken;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -1116,11 +1133,29 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, { "api-version": apiVersion ?? this.apiVersion });
+    const deadline = Date.now() + this.deadlineMs;
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        if (lastError instanceof Error) {
+          throw lastError;
+        }
+        throw new Error(`Request deadline exceeded after ${this.deadlineMs}ms`);
+      }
+      const timeout = Math.min(this.timeoutMs, remaining);
+      const bearer = await this.resolveBearer();
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeout);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1129,8 +1164,8 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (bearer !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1145,6 +1180,11 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed && attempt < this.maxRetries) {
+          refreshed = true;
+          this.tokenProvider.invalidate();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
@@ -1153,6 +1193,9 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
+        }
+        if (controller.signal.aborted) {
+          throw new Error(timedOut ? `Request timed out after ${timeout}ms` : "Request aborted by caller");
         }
         lastError = error;
         if (attempt < this.maxRetries) {

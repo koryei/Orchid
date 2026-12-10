@@ -86,6 +86,8 @@ export {
   type ValidateProbeParams,
 } from "./client";
 
+export { OAuthTokenManager, type OAuthTokenManagerOptions, type OAuthTokenSet, type TokenFetcher, type TokenProvider } from "./oauth";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
