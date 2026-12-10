@@ -1,4 +1,4 @@
-# universal-mcp-factory
+# Orchid
 
 Open-source monorepo generating zero-dependency TypeScript SDKs (<15 KB gzipped), semantic MCP servers with strict Zod schemas, and stateful chaos mock HTTP test suites from 2,500+ public OpenAPI 3.x specifications.
 
