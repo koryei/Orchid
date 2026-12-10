@@ -3,6 +3,7 @@ export {
   TerminalApiError,
   SDK_ENDPOINTS,
   DEFAULT_BASE_URL,
+  SecurityError,
   createClient,
 } from "./client";
 
@@ -145,6 +146,21 @@ export type {
   UTMCoordinates,
   RepeatedMessageResponse,
 } from "./client";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_VALUES,
+  MAX_PATH_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  redact,
+  resolveUrl,
+  sanitizeHeaders,
+  sanitizeJson,
+  sanitizePath,
+  stripPollutionKeys,
+  summarizeBody,
+} from "./security";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 

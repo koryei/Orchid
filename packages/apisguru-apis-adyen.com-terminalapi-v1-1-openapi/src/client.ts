@@ -5,6 +5,14 @@
  * POST of a request message that answers with the matching response message.
  * Transport uses only Web Standards: fetch, URL, Headers and AbortController.
  */
+import {
+  SecurityError,
+  assertSafeBaseUrl,
+  resolveUrl,
+  sanitizeHeaders,
+  sanitizeJson,
+  summarizeBody,
+} from "./security";
 
 /** Loose JSON object shape used for free-form terminal payloads. */
 export interface JsonObject {
@@ -46,6 +54,8 @@ export class TerminalApiError extends Error {
     this.body = body;
   }
 }
+
+export { SecurityError };
 
 export const DEFAULT_BASE_URL = "https://terminal-api-test.adyen.com/sync";
 
@@ -1139,7 +1149,9 @@ export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
  * Client for the Adyen Terminal API v1.
  *
  * All transport concerns (timeouts, abort signals, retry with backoff) live in
- * one place so each endpoint method stays a one-liner.
+ * one place so each endpoint method stays a one-liner. Hostile input is
+ * rejected up front: headers are checked for injection, paths are normalized
+ * against the configured origin, and payloads are bounded and pollution-free.
  */
 export class TerminalApiClient {
   private readonly baseUrl: string;
@@ -1150,11 +1162,12 @@ export class TerminalApiClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: TerminalApiClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const rawBase = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = assertSafeBaseUrl(rawBase).toString().replace(/\/+$/, "");
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
+      ...sanitizeHeaders(config.headers ?? {}),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -1164,13 +1177,7 @@ export class TerminalApiClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    const base = new URL(this.baseUrl);
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("Refusing to send a request to a foreign origin");
-    }
-    return url.toString();
+    return resolveUrl(this.baseUrl, path);
   }
 
   private async request<T>(
@@ -1179,8 +1186,10 @@ export class TerminalApiClient {
     body: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    const safePath = resolveUrl(this.baseUrl, path).slice(this.baseUrl.length) || "/";
     const url = this.buildUrl(path);
-    const payload = JSON.stringify(body);
+    const payload = JSON.stringify(sanitizeJson(body));
+    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1191,7 +1200,7 @@ export class TerminalApiClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -1209,14 +1218,15 @@ export class TerminalApiClient {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
+        const detail = summarizeBody(parsed);
         throw new TerminalApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          `HTTP ${response.status} for ${method} ${safePath}${detail ? `: ${detail}` : ""}`,
           response.status,
           parsed
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof TerminalApiError) {
+        if (error instanceof TerminalApiError || error instanceof SecurityError) {
           throw error;
         }
         if (attempt < this.maxRetries) {

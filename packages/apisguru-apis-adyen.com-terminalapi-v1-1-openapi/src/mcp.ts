@@ -3,6 +3,10 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Input is treated as hostile: it is bounded (depth, value count, payload
+ * size), stripped of prototype pollution keys and validated with `safeParse`
+ * so a failure reports issue paths and codes only, never echoed values.
  */
 import { z } from "zod";
 import {
@@ -13,6 +17,27 @@ import {
   type PaymentRequest,
   type StoredValueRequest,
 } from "./client";
+import { MAX_JSON_DEPTH, SecurityError, sanitizeJson } from "./security";
+
+/** Longest free-text string accepted by any schema. */
+const MAX_TEXT_LENGTH = 4096;
+
+/** Longest list accepted by any schema. */
+const MAX_LIST_LENGTH = 256;
+
+/** Largest serialized tool input accepted. */
+const MAX_INPUT_CHARS = 1_000_000;
+
+/** Longest tool name accepted by {@link findTool}. */
+const MAX_TOOL_NAME_LENGTH = 64;
+
+/** Bounded free text: caps the work a hostile string can cause. */
+const textSchema = z.string().max(MAX_TEXT_LENGTH);
+
+/** Bounded list: caps the work a hostile array can cause. */
+function listSchema<T extends z.ZodTypeAny>(item: T): z.ZodArray<T> {
+  return z.array(item).max(MAX_LIST_LENGTH);
+}
 
 const currencySchema = z
   .string()
@@ -24,8 +49,8 @@ const languageSchema = z.string().regex(/^[a-z]{2}$/).describe("ISO 639-1 lowerc
 const amountSchema = z.number().min(0).max(99999999.999999);
 
 const transactionIdSchema = z.object({
-  TransactionID: z.string().min(1).describe("Unique identification of the transaction."),
-  TimeStamp: z.string().min(1).describe("ISO 8601 date-time of the transaction."),
+  TransactionID: z.string().min(1).max(64).describe("Unique identification of the transaction."),
+  TimeStamp: z.string().min(1).max(64).describe("ISO 8601 date-time of the transaction."),
 });
 
 const saleTerminalDataSchema = z.object({
@@ -33,19 +58,19 @@ const saleTerminalDataSchema = z.object({
 });
 
 const saleToIssuerDataSchema = z.object({
-  StatementReference: z.string().min(1).optional(),
+  StatementReference: z.string().min(1).max(256).optional(),
 });
 
 const saleDataSchema = z.object({
   SaleTransactionID: transactionIdSchema,
-  OperatorID: z.string().min(1).optional(),
+  OperatorID: z.string().min(1).max(64).optional(),
   OperatorLanguage: languageSchema.optional(),
-  SaleReferenceID: z.string().min(1).optional(),
-  SaleToAcquirerData: z.string().min(1).optional(),
-  SaleToPOIData: z.string().min(1).optional(),
-  CustomerOrderID: z.string().min(1).optional(),
-  CustomerOrderReq: z.array(z.enum(["Both", "Closed", "Open"])).optional(),
-  ShiftNumber: z.string().min(1).optional(),
+  SaleReferenceID: z.string().min(1).max(64).optional(),
+  SaleToAcquirerData: textSchema.optional(),
+  SaleToPOIData: textSchema.optional(),
+  CustomerOrderID: z.string().min(1).max(64).optional(),
+  CustomerOrderReq: listSchema(z.enum(["Both", "Closed", "Open"])).optional(),
+  ShiftNumber: z.string().min(1).max(16).optional(),
   TokenRequestedType: z.enum(["Customer", "Transaction"]).optional(),
   SaleTerminalData: saleTerminalDataSchema.optional(),
   SaleToIssuerData: saleToIssuerDataSchema.optional(),
@@ -118,9 +143,9 @@ const identificationTypeSchema = z.enum([
 ]);
 
 const loyaltyAccountIdSchema = z.object({
-  EntryMode: z.array(entryModeSchema).min(1),
+  EntryMode: listSchema(entryModeSchema).min(1),
   IdentificationType: identificationTypeSchema,
-  LoyaltyID: z.string().min(1),
+  LoyaltyID: z.string().min(1).max(64),
   IdentificationSupport: z.enum(["HybridCard", "LinkedCard", "LoyaltyCard", "NoCard"]).optional(),
 });
 
@@ -146,59 +171,59 @@ const sensitiveCardDataSchema = z.object({
   PAN: z.number().int().min(8).max(28).optional(),
   CardSeqNumb: z.number().int().min(2).max(3).optional(),
   ExpiryDate: z.number().int().min(4).max(4).optional(),
-  TrackData: z.array(trackDataSchema).optional(),
+  TrackData: listSchema(trackDataSchema).optional(),
 });
 
 const geolocationSchema = z.object({
   GeographicCoordinates: z
-    .object({ Latitude: z.string().min(1), Longitude: z.string().min(1) })
+    .object({ Latitude: z.string().min(1).max(32), Longitude: z.string().min(1).max(32) })
     .optional(),
   UTMCoordinates: z
     .object({
-      UTMZone: z.string().min(1),
-      UTMEastward: z.string().min(1),
-      UTMNorthward: z.string().min(1),
+      UTMZone: z.string().min(1).max(8),
+      UTMEastward: z.string().min(1).max(32),
+      UTMNorthward: z.string().min(1).max(32),
     })
     .optional(),
 });
 
 const storedValueAccountIdSchema = z.object({
   StoredValueAccountType: z.enum(["GiftCard", "Other", "PhoneCard"]),
-  EntryMode: z.array(entryModeSchema).min(1),
+  EntryMode: listSchema(entryModeSchema).min(1),
   IdentificationType: identificationTypeSchema,
-  StoredValueID: z.string().min(1),
+  StoredValueID: z.string().min(1).max(64),
   ExpiryDate: z.number().int().min(4).max(4).optional(),
-  OwnerName: z.string().min(1).optional(),
-  StoredValueProvider: z.string().min(1).optional(),
+  OwnerName: z.string().min(1).max(128).optional(),
+  StoredValueProvider: z.string().min(1).max(64).optional(),
 });
 
 const paymentInstrumentDataSchema = z.object({
   PaymentInstrumentType: z.enum(["Card", "Cash", "Check", "Mobile", "StoredValue"]),
   CardData: z
     .object({
-      PaymentBrand: z.string().min(1).optional(),
-      MaskedPan: z.string().min(1).optional(),
-      PaymentAccountRef: z.string().min(1).optional(),
-      EntryMode: z.array(entryModeSchema).optional(),
-      ProtectedCardData: z.string().min(1).optional(),
-      AllowedProductCode: z.array(z.number().int().min(1).max(20)).optional(),
+      PaymentBrand: z.string().min(1).max(64).optional(),
+      MaskedPan: z.string().min(1).max(32).optional(),
+      PaymentAccountRef: z.string().min(1).max(64).optional(),
+      EntryMode: listSchema(entryModeSchema).optional(),
+      ProtectedCardData: textSchema.optional(),
+      AllowedProductCode: listSchema(z.number().int().min(1).max(20)).optional(),
       CardCountryCode: z.number().int().min(3).max(3).optional(),
       SensitiveCardData: sensitiveCardDataSchema.optional(),
       PaymentToken: z
         .object({
           TokenRequestedType: z.enum(["Customer", "Transaction"]),
-          TokenValue: z.string().min(1),
-          ExpiryDateTime: z.string().min(1).optional(),
+          TokenValue: z.string().min(1).max(512),
+          ExpiryDateTime: z.string().min(1).max(64).optional(),
         })
         .optional(),
     })
     .optional(),
   CheckData: z
     .object({
-      AccountNumber: z.string().min(1).optional(),
-      BankID: z.string().min(1).optional(),
-      CheckCardNumber: z.string().min(1).optional(),
-      CheckNumber: z.string().min(1).optional(),
+      AccountNumber: z.string().min(1).max(64).optional(),
+      BankID: z.string().min(1).max(64).optional(),
+      CheckCardNumber: z.string().min(1).max(64).optional(),
+      CheckNumber: z.string().min(1).max(64).optional(),
       Country: currencySchema.optional(),
       TrackData: trackDataSchema.optional(),
       TypeCode: z.enum(["Company", "Personal"]).optional(),
@@ -209,7 +234,7 @@ const paymentInstrumentDataSchema = z.object({
       MaskedMSISDN: z.number().int().optional(),
       MobileCountryCode: z.number().int().min(3).max(3).optional(),
       MobileNetworkCode: z.number().int().min(2).max(3).optional(),
-      ProtectedMobileData: z.string().min(1).optional(),
+      ProtectedMobileData: textSchema.optional(),
       Geolocation: geolocationSchema.optional(),
       SensitiveMobileData: z
         .object({
@@ -220,7 +245,7 @@ const paymentInstrumentDataSchema = z.object({
         .optional(),
     })
     .optional(),
-  ProtectedCardData: z.string().min(1).optional(),
+  ProtectedCardData: textSchema.optional(),
   StoredValueAccountID: storedValueAccountIdSchema.optional(),
 });
 
@@ -229,10 +254,10 @@ const originalPoiTransactionSchema = z.object({
   HostTransactionID: transactionIdSchema.optional(),
   AcquirerID: z.number().int().optional(),
   AmountValue: amountSchema.optional(),
-  ApprovalCode: z.string().min(1).optional(),
+  ApprovalCode: z.string().min(1).max(32).optional(),
   CustomerLanguage: languageSchema.optional(),
-  POIID: z.string().min(1).optional(),
-  SaleID: z.string().min(1).optional(),
+  POIID: z.string().min(1).max(32).optional(),
+  SaleID: z.string().min(1).max(32).optional(),
   ReuseCardDataFlag: z.boolean().optional(),
 });
 
@@ -240,10 +265,10 @@ const saleItemSchema = z.object({
   ItemID: z.number().int(),
   ProductCode: z.number().int().min(1).max(20),
   ItemAmount: amountSchema,
-  AdditionalProductInfo: z.string().min(1).optional(),
+  AdditionalProductInfo: z.string().min(1).max(256).optional(),
   EanUpc: z.number().int().optional(),
-  ProductLabel: z.string().min(1).optional(),
-  Quantity: z.string().min(1).optional(),
+  ProductLabel: z.string().min(1).max(256).optional(),
+  Quantity: z.string().min(1).max(32).optional(),
   SaleChannel: z.number().int().optional(),
   TaxCode: z.number().int().optional(),
   UnitOfMeasure: z
@@ -273,19 +298,19 @@ const saleItemSchema = z.object({
 });
 
 const transactionConditionsSchema = z.object({
-  AcquirerID: z.array(z.number().int()).optional(),
-  AllowedLoyaltyBrand: z.array(z.string().min(1)).optional(),
-  AllowedPaymentBrand: z.array(z.string().min(1)).optional(),
+  AcquirerID: listSchema(z.number().int()).optional(),
+  AllowedLoyaltyBrand: listSchema(z.string().min(1).max(64)).optional(),
+  AllowedPaymentBrand: listSchema(z.string().min(1).max(64)).optional(),
   CustomerLanguage: languageSchema.optional(),
   DebitPreferredFlag: z.boolean().optional(),
-  ForceEntryMode: z.array(forceEntryModeSchema).optional(),
+  ForceEntryMode: listSchema(forceEntryModeSchema).optional(),
   ForceOnlineFlag: z.boolean().optional(),
   LoyaltyHandling: loyaltyHandlingSchema.optional(),
   MerchantCategoryCode: z.string().min(3).max(4).optional(),
 });
 
 const outputTextSchema = z.object({
-  Text: z.string(),
+  Text: textSchema,
   Alignment: z.enum(["Centred", "Justified", "Left", "Right"]).optional(),
   CharacterHeight: z.enum(["DoubleHeight", "HalfHeight", "SingleHeight"]).optional(),
   CharacterStyle: z.enum(["Bold", "Italic", "Normal", "Underline"]).optional(),
@@ -295,23 +320,23 @@ const outputTextSchema = z.object({
     .enum(["Black", "Blue", "Cyan", "Green", "Magenta", "Red", "White", "Yellow"])
     .optional(),
   EndOfLineFlag: z.boolean().optional(),
-  Font: z.string().min(1).optional(),
+  Font: z.string().min(1).max(64).optional(),
   StartColumn: z.number().int().min(1).max(500).optional(),
   StartRow: z.number().int().min(1).max(500).optional(),
 });
 
 const predefinedContentSchema = z.object({
-  ReferenceID: z.string().min(1),
+  ReferenceID: z.string().min(1).max(64),
   Language: languageSchema.optional(),
 });
 
 const outputContentSchema = z.object({
   OutputFormat: z.enum(["BarCode", "MessageRef", "Text", "XHTML"]),
-  OutputText: z.array(outputTextSchema).optional(),
-  OutputXHTML: z.string().optional(),
+  OutputText: listSchema(outputTextSchema).optional(),
+  OutputXHTML: textSchema.optional(),
   OutputBarcode: z
     .object({
-      BarcodeValue: z.string().min(1),
+      BarcodeValue: z.string().min(1).max(256),
       BarcodeType: z
         .enum(["Code128", "Code25", "EAN13", "EAN8", "PDF417", "QRCode", "UPCA"])
         .optional(),
@@ -322,8 +347,8 @@ const outputContentSchema = z.object({
 
 const menuEntrySchema = z.object({
   OutputFormat: z.enum(["BarCode", "MessageRef", "Text", "XHTML"]),
-  OutputText: z.array(outputTextSchema).optional(),
-  OutputXHTML: z.string().optional(),
+  OutputText: listSchema(outputTextSchema).optional(),
+  OutputXHTML: textSchema.optional(),
   PredefinedContent: predefinedContentSchema.optional(),
   MenuEntryTag: z.enum(["NonSelectable", "NonSelectableSubMenu", "Selectable", "SubMenu"]).optional(),
   DefaultSelectedFlag: z.boolean().optional(),
@@ -350,8 +375,8 @@ const displayOutputSchema = z.object({
   OutputContent: outputContentSchema,
   ResponseRequiredFlag: z.boolean().optional(),
   MinimumDisplayTime: z.number().int().min(0).max(999).optional(),
-  MenuEntry: z.array(menuEntrySchema).optional(),
-  OutputSignature: z.string().min(1).optional(),
+  MenuEntry: listSchema(menuEntrySchema).optional(),
+  OutputSignature: textSchema.optional(),
 });
 
 const documentQualifierSchema = z.enum([
@@ -364,15 +389,15 @@ const documentQualifierSchema = z.enum([
 ]);
 
 const customerOrderSchema = z.object({
-  SaleReferenceID: z.string().min(1),
-  StartDate: z.string().min(1),
+  SaleReferenceID: z.string().min(1).max(64),
+  StartDate: z.string().min(1).max(64),
   ForecastedAmount: amountSchema,
   CurrentAmount: amountSchema,
-  AccessedBy: z.string().min(1).optional(),
-  AdditionalInformation: z.string().min(1).optional(),
+  AccessedBy: z.string().min(1).max(64).optional(),
+  AdditionalInformation: z.string().min(1).max(256).optional(),
   Currency: currencySchema.optional(),
-  CustomerOrderID: z.string().min(1).optional(),
-  EndDate: z.string().min(1).optional(),
+  CustomerOrderID: z.string().min(1).max(64).optional(),
+  EndDate: z.string().min(1).max(64).optional(),
   OpenOrderState: z.boolean().optional(),
 });
 
@@ -402,17 +427,17 @@ const messageReferenceSchema = z.object({
       "TransactionStatus",
     ])
     .optional(),
-  SaleID: z.string().min(1).optional(),
-  POIID: z.string().min(1).optional(),
+  SaleID: z.string().min(1).max(32).optional(),
+  POIID: z.string().min(1).max(32).optional(),
   ServiceID: z.string().min(1).max(10).optional(),
   DeviceID: z.string().min(1).max(10).optional(),
 });
 
 const saleSoftwareSchema = z.object({
-  ManufacturerID: z.string().min(1),
-  ApplicationName: z.string().min(1),
-  SoftwareVersion: z.string().min(1),
-  CertificationCode: z.string().min(1),
+  ManufacturerID: z.string().min(1).max(64),
+  ApplicationName: z.string().min(1).max(64),
+  SoftwareVersion: z.string().min(1).max(32),
+  CertificationCode: z.string().min(1).max(64),
 });
 
 /** Context handed to every MCP tool handler. */
@@ -453,6 +478,36 @@ export function getSharedClient(): TerminalApiClient {
   return sharedClient;
 }
 
+/** Reports at most a handful of issue locations and codes, never the values. */
+function describeIssues(error: z.ZodError): string {
+  const shown = error.issues.slice(0, 5).map((issue) => {
+    const where = issue.path.length > 0 ? issue.path.join(".").slice(0, 120) : "(root)";
+    return `${where}:${issue.code}`;
+  });
+  const hidden = error.issues.length - shown.length;
+  const suffix = hidden > 0 ? ` (+${hidden} more)` : "";
+  return `Invalid MCP tool input: ${shown.join(", ")}${suffix}`;
+}
+
+/**
+ * Validates raw tool input:
+ * 1. bounded, pollution-free copy of the value (depth, count, size),
+ * 2. schema validation with `safeParse`,
+ * 3. a value-free error on failure.
+ */
+function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
+  const safe = sanitizeJson(input, MAX_JSON_DEPTH);
+  const serialized = JSON.stringify(safe);
+  if (typeof serialized === "string" && serialized.length > MAX_INPUT_CHARS) {
+    throw new SecurityError("MCP tool input exceeds the maximum payload size");
+  }
+  const result = schema.safeParse(safe);
+  if (!result.success) {
+    throw new SecurityError(describeIssues(result.error));
+  }
+  return result.data as z.infer<S>;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -461,7 +516,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: TerminalApiClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = parseToolInput(spec.inputSchema, input);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },
@@ -480,6 +535,7 @@ export const MCP_TOOLS: McpTool[] = [
       ServiceIdentification: z
         .string()
         .min(1)
+        .max(64)
         .describe("Identification of the administrative service to process.")
         .optional(),
     }),
@@ -528,12 +584,12 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       SaleData: saleDataSchema,
       CardAcquisitionTransaction: z.object({
-        AllowedLoyaltyBrand: z.array(z.string().min(1)).optional(),
-        AllowedPaymentBrand: z.array(z.string().min(1)).optional(),
+        AllowedLoyaltyBrand: listSchema(z.string().min(1).max(64)).optional(),
+        AllowedPaymentBrand: listSchema(z.string().min(1).max(64)).optional(),
         CashBackFlag: z.boolean().optional(),
         CustomerLanguage: languageSchema.optional(),
         ForceCustomerSelectionFlag: z.boolean().optional(),
-        ForceEntryMode: z.array(forceEntryModeSchema).optional(),
+        ForceEntryMode: listSchema(forceEntryModeSchema).optional(),
         LoyaltyHandling: loyaltyHandlingSchema.optional(),
         PaymentType: paymentTypeSchema.optional(),
         TotalAmount: amountSchema.optional(),
@@ -552,7 +608,12 @@ export const MCP_TOOLS: McpTool[] = [
       APDUInstruction: z.string().length(1).describe("Instruction field of the APDU command (INS)."),
       APDUPar1: z.string().length(1).describe("Parameter 1 field of the APDU command (P1)."),
       APDUPar2: z.string().length(1).describe("Parameter 2 field of the APDU command (P2)."),
-      APDUData: z.string().min(1).optional().describe("Data field of the APDU command (Lc + Data)."),
+      APDUData: z
+        .string()
+        .min(1)
+        .max(1024)
+        .optional()
+        .describe("Data field of the APDU command (Lc + Data)."),
       APDUExpectedLength: z
         .string()
         .length(1)
@@ -567,9 +628,14 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/diagnosis",
     inputSchema: z.object({
-      AcquirerID: z.array(z.number().int()).optional(),
+      AcquirerID: listSchema(z.number().int()).optional(),
       HostDiagnosisFlag: z.boolean().optional(),
-      POIID: z.string().min(1).optional().describe("Terminal identification (MessageHeader.POIID)."),
+      POIID: z
+        .string()
+        .min(1)
+        .max(32)
+        .optional()
+        .describe("Terminal identification (MessageHeader.POIID)."),
     }),
     handler: (input, client) => client.diagnosis(input),
   }),
@@ -579,7 +645,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/display",
     inputSchema: z.object({
-      DisplayOutput: z.array(displayOutputSchema).min(1),
+      DisplayOutput: listSchema(displayOutputSchema).min(1),
     }),
     handler: (input, client) => client.display(input),
   }),
@@ -592,7 +658,7 @@ export const MCP_TOOLS: McpTool[] = [
     inputSchema: z.object({
       TransactionAction: z.enum(["AbortTransaction", "StartTransaction"]),
       DisplayOutput: displayOutputSchema.optional(),
-      ServicesEnabled: z.array(z.enum(["CardAcquisition", "Loyalty", "Payment"])).optional(),
+      ServicesEnabled: listSchema(z.enum(["CardAcquisition", "Loyalty", "Payment"])).optional(),
     }),
     handler: (input, client) => client.enableService(input),
   }),
@@ -602,15 +668,15 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/gettotals",
     inputSchema: z.object({
-      TotalDetails: z
-        .array(z.enum(["OperatorID", "POIID", "SaleID", "ShiftNumber", "TotalsGroupID"]))
-        .optional(),
+      TotalDetails: listSchema(
+        z.enum(["OperatorID", "POIID", "SaleID", "ShiftNumber", "TotalsGroupID"])
+      ).optional(),
       TotalFilter: z
         .object({
-          OperatorID: z.string().min(1).optional(),
-          POIID: z.string().min(1).optional(),
-          SaleID: z.string().min(1).optional(),
-          ShiftNumber: z.string().min(1).optional(),
+          OperatorID: z.string().min(1).max(64).optional(),
+          POIID: z.string().min(1).max(32).optional(),
+          SaleID: z.string().min(1).max(32).optional(),
+          ShiftNumber: z.string().min(1).max(16).optional(),
           TotalsGroupID: z.string().min(1).max(16).optional(),
         })
         .optional(),
@@ -638,8 +704,8 @@ export const MCP_TOOLS: McpTool[] = [
           "TextString",
         ]),
         BeepKeyFlag: z.boolean().optional(),
-        DefaultInputString: z.string().min(1).optional(),
-        DefaultLayoutString: z.string().min(1).optional(),
+        DefaultInputString: z.string().min(1).max(256).optional(),
+        DefaultLayoutString: z.string().min(1).max(256).optional(),
         DisableCancelFlag: z.boolean().optional(),
         DisableCorrectFlag: z.boolean().optional(),
         DisableValidFlag: z.boolean().optional(),
@@ -647,13 +713,13 @@ export const MCP_TOOLS: McpTool[] = [
         GlobalCorrectionFlag: z.boolean().optional(),
         ImmediateResponseFlag: z.boolean().optional(),
         MaskCharactersFlag: z.boolean().optional(),
-        MaxDecimalLength: z.number().int().optional(),
-        MaxInputTime: z.number().int().optional(),
-        MaxLength: z.number().int().optional(),
+        MaxDecimalLength: z.number().int().min(0).max(32).optional(),
+        MaxInputTime: z.number().int().min(0).max(86400).optional(),
+        MaxLength: z.number().int().min(0).max(4096).optional(),
         MenuBackFlag: z.boolean().optional(),
-        MinLength: z.number().int().optional(),
+        MinLength: z.number().int().min(0).max(4096).optional(),
         NotifyCardInputFlag: z.boolean().optional(),
-        StringMask: z.string().min(1).optional(),
+        StringMask: z.string().min(1).max(256).optional(),
         WaitUserValidationFlag: z.boolean().optional(),
       }),
       DisplayOutput: displayOutputSchema.optional(),
@@ -667,14 +733,14 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/login",
     inputSchema: z.object({
-      DateTime: z.string().min(1).describe("ISO 8601 date-time of the login."),
+      DateTime: z.string().min(1).max(64).describe("ISO 8601 date-time of the login."),
       SaleSoftware: saleSoftwareSchema,
       OperatorLanguage: languageSchema,
-      CustomerOrderReq: z.array(z.enum(["Both", "Closed", "Open"])).optional(),
-      OperatorID: z.string().min(1).optional(),
-      POISerialNumber: z.string().min(1).optional(),
+      CustomerOrderReq: listSchema(z.enum(["Both", "Closed", "Open"])).optional(),
+      OperatorID: z.string().min(1).max(64).optional(),
+      POISerialNumber: z.string().min(1).max(64).optional(),
       SaleTerminalData: saleTerminalDataSchema.optional(),
-      ShiftNumber: z.string().min(1).optional(),
+      ShiftNumber: z.string().min(1).max(16).optional(),
       TokenRequestedType: z.enum(["Customer", "Transaction"]).optional(),
       TrainingModeFlag: z.boolean().optional(),
     }),
@@ -708,7 +774,7 @@ export const MCP_TOOLS: McpTool[] = [
         ]),
         Currency: currencySchema.optional(),
         OriginalPOITransaction: originalPoiTransactionSchema.optional(),
-        SaleItem: z.array(saleItemSchema).optional(),
+        SaleItem: listSchema(saleItemSchema).optional(),
         TotalAmount: amountSchema.optional(),
         TransactionConditions: transactionConditionsSchema.optional(),
       }),
@@ -726,7 +792,7 @@ export const MCP_TOOLS: McpTool[] = [
       PaymentTransaction: z.object({
         AmountsReq: amountsReqSchema,
         OriginalPOITransaction: originalPoiTransactionSchema.optional(),
-        SaleItem: z.array(saleItemSchema).optional(),
+        SaleItem: listSchema(saleItemSchema).optional(),
         TransactionConditions: transactionConditionsSchema.optional(),
       }),
       PaymentData: z
@@ -738,24 +804,24 @@ export const MCP_TOOLS: McpTool[] = [
               Charges: amountSchema.optional(),
               CumulativeAmount: amountSchema.optional(),
               FirstAmount: amountSchema.optional(),
-              FirstPaymentDate: z.string().min(1).optional(),
+              FirstPaymentDate: z.string().min(1).max(64).optional(),
               InstalmentType: z
                 .enum(["DeferredInstalments", "EqualInstalments", "InequalInstalments"])
                 .optional(),
-              Period: z.number().int().optional(),
+              Period: z.number().int().min(0).max(1200).optional(),
               PeriodUnit: z.enum(["Annual", "Daily", "Monthly", "Weekly"]).optional(),
-              PlanID: z.string().min(1).optional(),
-              SequenceNumber: z.number().int().optional(),
-              TotalNbOfPayments: z.number().int().optional(),
+              PlanID: z.string().min(1).max(64).optional(),
+              SequenceNumber: z.number().int().min(0).max(1000).optional(),
+              TotalNbOfPayments: z.number().int().min(0).max(1000).optional(),
             })
             .optional(),
           PaymentInstrumentData: paymentInstrumentDataSchema.optional(),
           PaymentType: paymentTypeSchema.optional(),
-          RequestedValidityDate: z.string().min(1).optional(),
+          RequestedValidityDate: z.string().min(1).max(64).optional(),
           SplitPaymentFlag: z.boolean().optional(),
         })
         .optional(),
-      LoyaltyData: z.array(loyaltyDataSchema).optional(),
+      LoyaltyData: listSchema(loyaltyDataSchema).optional(),
     }),
     handler: (input, client) => client.payment(input as PaymentRequest),
   }),
@@ -787,8 +853,8 @@ export const MCP_TOOLS: McpTool[] = [
         "PreviousReconciliation",
         "SaleReconciliation",
       ]),
-      AcquirerID: z.array(z.number().int()).optional(),
-      POIReconciliationID: z.number().int().optional(),
+      AcquirerID: listSchema(z.number().int()).optional(),
+      POIReconciliationID: z.number().int().min(0).max(999999).optional(),
     }),
     handler: (input, client) => client.reconciliation(input),
   }),
@@ -813,27 +879,25 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/storedvalue",
     inputSchema: z.object({
       SaleData: saleDataSchema,
-      StoredValueData: z
-        .array(
-          z.object({
-            StoredValueTransactionType: z.enum([
-              "Activate",
-              "Duplicate",
-              "Load",
-              "Reserve",
-              "Reverse",
-              "Unload",
-            ]),
-            Currency: currencySchema.optional(),
-            EanUpc: z.number().int().optional(),
-            ItemAmount: amountSchema.optional(),
-            OriginalPOITransaction: originalPoiTransactionSchema.optional(),
-            ProductCode: z.number().int().min(1).max(20).optional(),
-            StoredValueAccountID: storedValueAccountIdSchema.optional(),
-            StoredValueProvider: z.string().min(1).optional(),
-          })
-        )
-        .min(1),
+      StoredValueData: listSchema(
+        z.object({
+          StoredValueTransactionType: z.enum([
+            "Activate",
+            "Duplicate",
+            "Load",
+            "Reserve",
+            "Reverse",
+            "Unload",
+          ]),
+          Currency: currencySchema.optional(),
+          EanUpc: z.number().int().optional(),
+          ItemAmount: amountSchema.optional(),
+          OriginalPOITransaction: originalPoiTransactionSchema.optional(),
+          ProductCode: z.number().int().min(1).max(20).optional(),
+          StoredValueAccountID: storedValueAccountIdSchema.optional(),
+          StoredValueProvider: z.string().min(1).max(64).optional(),
+        })
+      ).min(1),
       CustomerLanguage: languageSchema.optional(),
     }),
     handler: (input, client) => client.storedValue(input as StoredValueRequest),
@@ -845,7 +909,7 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/transactionstatus",
     inputSchema: z.object({
-      DocumentQualifier: z.array(documentQualifierSchema).optional(),
+      DocumentQualifier: listSchema(documentQualifierSchema).optional(),
       MessageReference: messageReferenceSchema.optional(),
       ReceiptReprintFlag: z.boolean().optional(),
     }),
@@ -855,6 +919,9 @@ export const MCP_TOOLS: McpTool[] = [
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
+  if (typeof name !== "string" || name.length === 0 || name.length > MAX_TOOL_NAME_LENGTH) {
+    return undefined;
+  }
   return MCP_TOOLS.find((tool) => tool.name === name);
 }
 
@@ -866,7 +933,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${String(name).slice(0, MAX_TOOL_NAME_LENGTH)}`);
   }
   return tool.handler(input, client);
 }
