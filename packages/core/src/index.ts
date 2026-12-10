@@ -300,3 +300,5 @@ export function appendQuery(
   const sep = head.includes("?") ? "&" : "?";
   return `${head}${sep}${qs}${tail}`;
 }
+
+export * from "./customer-insights";
