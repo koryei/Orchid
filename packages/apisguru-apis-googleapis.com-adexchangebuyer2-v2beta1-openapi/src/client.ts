@@ -309,66 +309,6 @@ export interface WatchCreativeRequest extends JsonObject {
   topic?: string;
 }
 
-/** Error thrown for every non-2xx response. */
-export class AdExchangeBuyerApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "AdExchangeBuyerApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-/** Default API origin taken from the OpenAPI `servers` entry. */
-export const DEFAULT_BASE_URL = "https://adexchangebuyer.googleapis.com";
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-/**
- * Encodes one path parameter, keeping `/` separators so that Google resource
- * names such as `bidders/123/filterSets/abc` stay valid path segments while
- * dot segments are rejected to block path traversal.
- */
-function encodePathValue(value: string): string {
-  return value
-    .split("/")
-    .map((segment) => {
-      if (segment === "." || segment === "..") {
-        throw new Error(`Invalid path parameter segment: ${segment}`);
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-}
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? 0 : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 /** Request body of `proposals.cancelNegotiation`. */
 export interface CancelNegotiationRequest extends JsonObject {}
 
@@ -442,59 +382,99 @@ export interface ListNonBillableWinningBidsResponse extends JsonObject {
   nonBillableWinningBidStatusRows?: JsonObject[];
 }
 
+/** Error thrown for every non-2xx response. */
+export class AdExchangeBuyerApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "AdExchangeBuyerApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+/** Default API origin taken from the OpenAPI `servers` entry. */
+export const DEFAULT_BASE_URL = "https://adexchangebuyer.googleapis.com";
+
+/** One route of the API: HTTP method plus path template. */
+export type Route = readonly [method: string, path: string];
+
+/** Every route of the API, in the order the SDK methods are declared. */
+export const ROUTES = [
+  ["GET", "/v2beta1/accounts/{accountId}/clients"],
+  ["POST", "/v2beta1/accounts/{accountId}/clients"],
+  ["GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}"],
+  ["PUT", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}"],
+  ["GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations"],
+  ["POST", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations"],
+  ["GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations/{invitationId}"],
+  ["GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users"],
+  ["GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}"],
+  ["PUT", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}"],
+  ["GET", "/v2beta1/accounts/{accountId}/creatives"],
+  ["POST", "/v2beta1/accounts/{accountId}/creatives"],
+  ["GET", "/v2beta1/accounts/{accountId}/creatives/{creativeId}"],
+  ["PUT", "/v2beta1/accounts/{accountId}/creatives/{creativeId}"],
+  ["GET", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations"],
+  ["POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:add"],
+  ["POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:remove"],
+  ["POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}:stopWatching"],
+  ["POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}:watch"],
+  ["GET", "/v2beta1/accounts/{accountId}/finalizedProposals"],
+  ["POST", "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:pause"],
+  ["POST", "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:resume"],
+  ["GET", "/v2beta1/accounts/{accountId}/products"],
+  ["GET", "/v2beta1/accounts/{accountId}/products/{productId}"],
+  ["GET", "/v2beta1/accounts/{accountId}/proposals"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals"],
+  ["GET", "/v2beta1/accounts/{accountId}/proposals/{proposalId}"],
+  ["PUT", "/v2beta1/accounts/{accountId}/proposals/{proposalId}"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:accept"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:addNote"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:cancelNegotiation"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:completeSetup"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:pause"],
+  ["POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:resume"],
+  ["GET", "/v2beta1/accounts/{accountId}/publisherProfiles"],
+  ["GET", "/v2beta1/accounts/{accountId}/publisherProfiles/{publisherProfileId}"],
+  ["GET", "/v2beta1/{filterSetName}/bidMetrics"],
+  ["GET", "/v2beta1/{filterSetName}/bidResponseErrors"],
+  ["GET", "/v2beta1/{filterSetName}/bidResponsesWithoutBids"],
+  ["GET", "/v2beta1/{filterSetName}/filteredBidRequests"],
+  ["GET", "/v2beta1/{filterSetName}/filteredBids"],
+  ["GET", "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/creatives"],
+  ["GET", "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/details"],
+  ["GET", "/v2beta1/{filterSetName}/impressionMetrics"],
+  ["GET", "/v2beta1/{filterSetName}/losingBids"],
+  ["GET", "/v2beta1/{filterSetName}/nonBillableWinningBids"],
+  ["DELETE", "/v2beta1/{name}"],
+  ["GET", "/v2beta1/{name}"],
+  ["GET", "/v2beta1/{ownerName}/filterSets"],
+  ["POST", "/v2beta1/{ownerName}/filterSets"],
+] as const satisfies readonly Route[];
+
+/**
+ * Derives the canonical operation id of a route from its path segments, for
+ * example `/v2beta1/accounts/{accountId}/clients` becomes
+ * `adexchangebuyer2.accounts.clients.get`.
+ */
+export function operationId(method: string, path: string): string {
+  const segments = path
+    .slice(8)
+    .split("/")
+    .filter((segment) => !segment.startsWith("{"))
+    .map((segment) => segment.replace(":", "."));
+  return `adexchangebuyer2.${segments.join(".") || "root"}.${method.toLowerCase()}`;
+}
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients", operationId: "adexchangebuyer2.accounts.clients.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/clients", operationId: "adexchangebuyer2.accounts.clients.create" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}", operationId: "adexchangebuyer2.accounts.clients.get" },
-  { method: "PUT", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}", operationId: "adexchangebuyer2.accounts.clients.update" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations", operationId: "adexchangebuyer2.accounts.clients.invitations.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations", operationId: "adexchangebuyer2.accounts.clients.invitations.create" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations/{invitationId}", operationId: "adexchangebuyer2.accounts.clients.invitations.get" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users", operationId: "adexchangebuyer2.accounts.clients.users.list" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}", operationId: "adexchangebuyer2.accounts.clients.users.get" },
-  { method: "PUT", path: "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}", operationId: "adexchangebuyer2.accounts.clients.users.update" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/creatives", operationId: "adexchangebuyer2.accounts.creatives.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/creatives", operationId: "adexchangebuyer2.accounts.creatives.create" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}", operationId: "adexchangebuyer2.accounts.creatives.get" },
-  { method: "PUT", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}", operationId: "adexchangebuyer2.accounts.creatives.update" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations", operationId: "adexchangebuyer2.accounts.creatives.dealAssociations.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:add", operationId: "adexchangebuyer2.accounts.creatives.dealAssociations.add" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:remove", operationId: "adexchangebuyer2.accounts.creatives.dealAssociations.remove" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}:stopWatching", operationId: "adexchangebuyer2.accounts.creatives.stopWatching" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/creatives/{creativeId}:watch", operationId: "adexchangebuyer2.accounts.creatives.watch" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/finalizedProposals", operationId: "adexchangebuyer2.accounts.finalizedProposals.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:pause", operationId: "adexchangebuyer2.accounts.finalizedProposals.pause" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:resume", operationId: "adexchangebuyer2.accounts.finalizedProposals.resume" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/products", operationId: "adexchangebuyer2.accounts.products.list" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/products/{productId}", operationId: "adexchangebuyer2.accounts.products.get" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/proposals", operationId: "adexchangebuyer2.accounts.proposals.list" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals", operationId: "adexchangebuyer2.accounts.proposals.create" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}", operationId: "adexchangebuyer2.accounts.proposals.get" },
-  { method: "PUT", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}", operationId: "adexchangebuyer2.accounts.proposals.update" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:accept", operationId: "adexchangebuyer2.accounts.proposals.accept" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:addNote", operationId: "adexchangebuyer2.accounts.proposals.addNote" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:cancelNegotiation", operationId: "adexchangebuyer2.accounts.proposals.cancelNegotiation" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:completeSetup", operationId: "adexchangebuyer2.accounts.proposals.completeSetup" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:pause", operationId: "adexchangebuyer2.accounts.proposals.pause" },
-  { method: "POST", path: "/v2beta1/accounts/{accountId}/proposals/{proposalId}:resume", operationId: "adexchangebuyer2.accounts.proposals.resume" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/publisherProfiles", operationId: "adexchangebuyer2.accounts.publisherProfiles.list" },
-  { method: "GET", path: "/v2beta1/accounts/{accountId}/publisherProfiles/{publisherProfileId}", operationId: "adexchangebuyer2.accounts.publisherProfiles.get" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/bidMetrics", operationId: "adexchangebuyer2.buyers.filterSets.bidMetrics.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/bidResponseErrors", operationId: "adexchangebuyer2.buyers.filterSets.bidResponseErrors.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/bidResponsesWithoutBids", operationId: "adexchangebuyer2.buyers.filterSets.bidResponsesWithoutBids.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/filteredBidRequests", operationId: "adexchangebuyer2.buyers.filterSets.filteredBidRequests.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/filteredBids", operationId: "adexchangebuyer2.buyers.filterSets.filteredBids.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/creatives", operationId: "adexchangebuyer2.buyers.filterSets.filteredBids.creatives.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/details", operationId: "adexchangebuyer2.buyers.filterSets.filteredBids.details.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/impressionMetrics", operationId: "adexchangebuyer2.buyers.filterSets.impressionMetrics.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/losingBids", operationId: "adexchangebuyer2.buyers.filterSets.losingBids.list" },
-  { method: "GET", path: "/v2beta1/{filterSetName}/nonBillableWinningBids", operationId: "adexchangebuyer2.buyers.filterSets.nonBillableWinningBids.list" },
-  { method: "DELETE", path: "/v2beta1/{name}", operationId: "adexchangebuyer2.buyers.filterSets.delete" },
-  { method: "GET", path: "/v2beta1/{name}", operationId: "adexchangebuyer2.buyers.filterSets.get" },
-  { method: "GET", path: "/v2beta1/{ownerName}/filterSets", operationId: "adexchangebuyer2.buyers.filterSets.list" },
-  { method: "POST", path: "/v2beta1/{ownerName}/filterSets", operationId: "adexchangebuyer2.buyers.filterSets.create" },
-] as const;
+export const SDK_ENDPOINTS: EndpointSpec[] = ROUTES.map(([method, path]) => ({
+  method,
+  path,
+  operationId: operationId(method, path),
+}));
 
 /** One entry of {@link SDK_ENDPOINTS}. */
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
@@ -502,12 +482,61 @@ export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 /** Parameters of one request: path parameters plus optional query parameters. */
 export type CallParams = Params;
 
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/** Path parameter names of a path template, in order of appearance. */
+function pathNames(template: string): string[] {
+  return (template.match(/\{[^}]+\}/g) ?? []).map((name) => name.slice(1, -1));
+}
+
+/**
+ * Encodes one path parameter, keeping `/` separators so that Google resource
+ * names such as `bidders/123/filterSets/abc` stay valid path segments while
+ * dot segments are rejected to block path traversal.
+ */
+function encodePathValue(value: string): string {
+  return value
+    .split("/")
+    .map((segment) => {
+      if (segment === "." || segment === "..") {
+        throw new Error(`Invalid path parameter segment: ${segment}`);
+      }
+      return encodeURIComponent(segment);
+    })
+    .join("/");
+}
+
+function parseBody(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? 0 : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, 2000);
+  }
+  return baseDelayMs * (attempt + 1);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /**
  * Client for the Ad Exchange Buyer API II.
  *
  * All transport concerns (URL building, timeouts, abort signals, retry with
  * backoff) live in {@link AdExchangeBuyerClient.call} so each endpoint method
- * stays a one-liner.
+ * stays a one-liner over its entry of {@link ROUTES}.
  */
 export class AdExchangeBuyerClient {
   private readonly baseUrl: string;
@@ -558,14 +587,13 @@ export class AdExchangeBuyerClient {
   }
 
   private async call<T>(
-    method: string,
-    template: string,
-    pathParams: readonly string[],
+    route: Route,
     params: CallParams | undefined,
-    body: JsonObject | undefined,
-    options?: RequestOptions
+    options?: RequestOptions,
+    body?: JsonObject
   ): Promise<T> {
-    const url = this.resolveUrl(template, pathParams, params).toString();
+    const [method, template] = route;
+    const url = this.resolveUrl(template, pathNames(template), params).toString();
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
@@ -623,252 +651,252 @@ export class AdExchangeBuyerClient {
 
   /** Lists all the clients for the current sponsor buyer. */
   accountsClientsList(params: { accountId: string } & ListClientsParams, options?: RequestOptions): Promise<ListClientsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[0], params, options);
   }
 
   /** Creates a new client buyer. */
   accountsClientsCreate(params: { accountId: string }, body: Client, options?: RequestOptions): Promise<Client> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/clients", ["accountId"], params, body, options);
+    return this.call(ROUTES[1], params, options, body);
   }
 
   /** Gets a client buyer with a given client account ID. */
   accountsClientsGet(params: { accountId: string; clientAccountId: string }, options?: RequestOptions): Promise<Client> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}", ["accountId", "clientAccountId"], params, undefined, options);
+    return this.call(ROUTES[2], params, options);
   }
 
   /** Updates an existing client buyer. */
   accountsClientsUpdate(params: { accountId: string; clientAccountId: string }, body: Client, options?: RequestOptions): Promise<Client> {
-    return this.call("PUT", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}", ["accountId", "clientAccountId"], params, body, options);
+    return this.call(ROUTES[3], params, options, body);
   }
 
   /** Lists all the client users invitations for a client with a given account ID. */
   accountsClientsInvitationsList(params: { accountId: string; clientAccountId: string } & PageParams, options?: RequestOptions): Promise<ListClientUserInvitationsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations", ["accountId", "clientAccountId"], params, undefined, options);
+    return this.call(ROUTES[4], params, options);
   }
 
   /** Creates and sends out an email invitation to access a client buyer account. */
   accountsClientsInvitationsCreate(params: { accountId: string; clientAccountId: string }, body: ClientUserInvitation, options?: RequestOptions): Promise<ClientUserInvitation> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations", ["accountId", "clientAccountId"], params, body, options);
+    return this.call(ROUTES[5], params, options, body);
   }
 
   /** Retrieves an existing client user invitation. */
   accountsClientsInvitationsGet(params: { accountId: string; clientAccountId: string; invitationId: string }, options?: RequestOptions): Promise<ClientUserInvitation> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/invitations/{invitationId}", ["accountId", "clientAccountId", "invitationId"], params, undefined, options);
+    return this.call(ROUTES[6], params, options);
   }
 
   /** Lists all the known client users for a specified sponsor buyer account ID. */
   accountsClientsUsersList(params: { accountId: string; clientAccountId: string } & PageParams, options?: RequestOptions): Promise<ListClientUsersResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users", ["accountId", "clientAccountId"], params, undefined, options);
+    return this.call(ROUTES[7], params, options);
   }
 
   /** Retrieves an existing client user. */
   accountsClientsUsersGet(params: { accountId: string; clientAccountId: string; userId: string }, options?: RequestOptions): Promise<ClientUser> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}", ["accountId", "clientAccountId", "userId"], params, undefined, options);
+    return this.call(ROUTES[8], params, options);
   }
 
   /** Updates an existing client user. */
   accountsClientsUsersUpdate(params: { accountId: string; clientAccountId: string; userId: string }, body: ClientUser, options?: RequestOptions): Promise<ClientUser> {
-    return this.call("PUT", "/v2beta1/accounts/{accountId}/clients/{clientAccountId}/users/{userId}", ["accountId", "clientAccountId", "userId"], params, body, options);
+    return this.call(ROUTES[9], params, options, body);
   }
 
   /** Lists creatives. */
   accountsCreativesList(params: { accountId: string } & ListCreativesParams, options?: RequestOptions): Promise<ListCreativesResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/creatives", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[10], params, options);
   }
 
   /** Creates a creative. */
   accountsCreativesCreate(params: { accountId: string } & CreateCreativeParams, body: Creative, options?: RequestOptions): Promise<Creative> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/creatives", ["accountId"], params, body, options);
+    return this.call(ROUTES[11], params, options, body);
   }
 
   /** Gets a creative. */
   accountsCreativesGet(params: { accountId: string; creativeId: string }, options?: RequestOptions): Promise<Creative> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/creatives/{creativeId}", ["accountId", "creativeId"], params, undefined, options);
+    return this.call(ROUTES[12], params, options);
   }
 
   /** Updates a creative. */
   accountsCreativesUpdate(params: { accountId: string; creativeId: string }, body: Creative, options?: RequestOptions): Promise<Creative> {
-    return this.call("PUT", "/v2beta1/accounts/{accountId}/creatives/{creativeId}", ["accountId", "creativeId"], params, body, options);
+    return this.call(ROUTES[13], params, options, body);
   }
 
   /** List all creative-deal associations. */
   accountsCreativesDealAssociationsList(params: { accountId: string; creativeId: string } & ListDealAssociationsParams, options?: RequestOptions): Promise<ListDealAssociationsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations", ["accountId", "creativeId"], params, undefined, options);
+    return this.call(ROUTES[14], params, options);
   }
 
   /** Associate an existing deal with a creative. */
   accountsCreativesDealAssociationsAdd(params: { accountId: string; creativeId: string }, body: AddDealAssociationRequest, options?: RequestOptions): Promise<Empty> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:add", ["accountId", "creativeId"], params, body, options);
+    return this.call(ROUTES[15], params, options, body);
   }
 
   /** Remove the association between a deal and a creative. */
   accountsCreativesDealAssociationsRemove(params: { accountId: string; creativeId: string }, body: RemoveDealAssociationRequest, options?: RequestOptions): Promise<Empty> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}/dealAssociations:remove", ["accountId", "creativeId"], params, body, options);
+    return this.call(ROUTES[16], params, options, body);
   }
 
   /** Stops watching a creative. */
   accountsCreativesStopWatching(params: { accountId: string; creativeId: string }, body: StopWatchingCreativeRequest, options?: RequestOptions): Promise<Empty> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}:stopWatching", ["accountId", "creativeId"], params, body, options);
+    return this.call(ROUTES[17], params, options, body);
   }
 
   /** Watches a creative. */
   accountsCreativesWatch(params: { accountId: string; creativeId: string }, body: WatchCreativeRequest, options?: RequestOptions): Promise<Empty> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/creatives/{creativeId}:watch", ["accountId", "creativeId"], params, body, options);
+    return this.call(ROUTES[18], params, options, body);
   }
 
   /** List finalized proposals, regardless of renegotiation. */
   accountsFinalizedProposalsList(params: { accountId: string } & ListProposalsParams, options?: RequestOptions): Promise<ListProposalsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/finalizedProposals", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[19], params, options);
   }
 
   /** Updates given deals to pause serving. */
   accountsFinalizedProposalsPause(params: { accountId: string; proposalId: string }, body: PauseProposalDealsRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:pause", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[20], params, options, body);
   }
 
   /** Updates given deals to resume serving. */
   accountsFinalizedProposalsResume(params: { accountId: string; proposalId: string }, body: ResumeProposalDealsRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/finalizedProposals/{proposalId}:resume", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[21], params, options, body);
   }
 
   /** Lists all products visible to the buyer. */
   accountsProductsList(params: { accountId: string } & PageParams & { filter?: string }, options?: RequestOptions): Promise<ListProductsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/products", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[22], params, options);
   }
 
   /** Gets the requested product by ID. */
   accountsProductsGet(params: { accountId: string; productId: string }, options?: RequestOptions): Promise<Product> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/products/{productId}", ["accountId", "productId"], params, undefined, options);
+    return this.call(ROUTES[23], params, options);
   }
 
   /** Lists proposals. */
   accountsProposalsList(params: { accountId: string } & ListProposalsParams, options?: RequestOptions): Promise<ListProposalsResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/proposals", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[24], params, options);
   }
 
   /** Creates the given proposal. */
   accountsProposalsCreate(params: { accountId: string }, body: Proposal, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals", ["accountId"], params, body, options);
+    return this.call(ROUTES[25], params, options, body);
   }
 
   /** Gets a proposal given its ID. */
   accountsProposalsGet(params: { accountId: string; proposalId: string }, options?: RequestOptions): Promise<Proposal> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/proposals/{proposalId}", ["accountId", "proposalId"], params, undefined, options);
+    return this.call(ROUTES[26], params, options);
   }
 
   /** Updates the given proposal at the client known revision number. */
   accountsProposalsUpdate(params: { accountId: string; proposalId: string }, body: Proposal, options?: RequestOptions): Promise<Proposal> {
-    return this.call("PUT", "/v2beta1/accounts/{accountId}/proposals/{proposalId}", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[27], params, options, body);
   }
 
   /** Marks the proposal as accepted at the given revision number. */
   accountsProposalsAccept(params: { accountId: string; proposalId: string }, body: AcceptProposalRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:accept", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[28], params, options, body);
   }
 
   /** Creates a new note and attaches it to the proposal. */
   accountsProposalsAddNote(params: { accountId: string; proposalId: string }, body: AddNoteRequest, options?: RequestOptions): Promise<Note> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:addNote", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[29], params, options, body);
   }
 
   /** Cancels an ongoing negotiation on a proposal. */
   accountsProposalsCancelNegotiation(params: { accountId: string; proposalId: string }, body: CancelNegotiationRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:cancelNegotiation", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[30], params, options, body);
   }
 
   /** Marks the proposal's setup step as complete. */
   accountsProposalsCompleteSetup(params: { accountId: string; proposalId: string }, body: CompleteSetupRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:completeSetup", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[31], params, options, body);
   }
 
   /** Updates the given proposal to pause serving. */
   accountsProposalsPause(params: { accountId: string; proposalId: string }, body: PauseProposalRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:pause", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[32], params, options, body);
   }
 
   /** Updates the given proposal to resume serving. */
   accountsProposalsResume(params: { accountId: string; proposalId: string }, body: ResumeProposalRequest, options?: RequestOptions): Promise<Proposal> {
-    return this.call("POST", "/v2beta1/accounts/{accountId}/proposals/{proposalId}:resume", ["accountId", "proposalId"], params, body, options);
+    return this.call(ROUTES[33], params, options, body);
   }
 
   /** Lists all publisher profiles visible to the buyer. */
   accountsPublisherProfilesList(params: { accountId: string } & PageParams, options?: RequestOptions): Promise<ListPublisherProfilesResponse> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/publisherProfiles", ["accountId"], params, undefined, options);
+    return this.call(ROUTES[34], params, options);
   }
 
   /** Gets the requested publisher profile by id. */
   accountsPublisherProfilesGet(params: { accountId: string; publisherProfileId: string }, options?: RequestOptions): Promise<PublisherProfile> {
-    return this.call("GET", "/v2beta1/accounts/{accountId}/publisherProfiles/{publisherProfileId}", ["accountId", "publisherProfileId"], params, undefined, options);
+    return this.call(ROUTES[35], params, options);
   }
 
   /** Lists all metrics that are measured in terms of number of bids. */
   buyersFilterSetsBidMetricsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListBidMetricsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/bidMetrics", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[36], params, options);
   }
 
   /** Lists all errors that occurred in bid responses. */
   buyersFilterSetsBidResponseErrorsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListBidResponseErrorsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/bidResponseErrors", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[37], params, options);
   }
 
   /** Lists all reasons bid responses were considered to have no applicable bids. */
   buyersFilterSetsBidResponsesWithoutBidsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListBidResponsesWithoutBidsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/bidResponsesWithoutBids", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[38], params, options);
   }
 
   /** Lists all reasons that caused a bid request not to be sent for an impression. */
   buyersFilterSetsFilteredBidRequestsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListFilteredBidRequestsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/filteredBidRequests", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[39], params, options);
   }
 
   /** Lists all reasons for which bids were filtered. */
   buyersFilterSetsFilteredBidsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListFilteredBidsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/filteredBids", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[40], params, options);
   }
 
   /** Lists all creatives associated with a specific reason for filtered bids. */
   buyersFilterSetsFilteredBidsCreativesList(params: { filterSetName: string; creativeStatusId: number } & PageParams, options?: RequestOptions): Promise<ListCreativeStatusBreakdownByCreativeResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/creatives", ["filterSetName", "creativeStatusId"], params, undefined, options);
+    return this.call(ROUTES[41], params, options);
   }
 
   /** Lists all details associated with a specific reason for filtered bids. */
   buyersFilterSetsFilteredBidsDetailsList(params: { filterSetName: string; creativeStatusId: number } & PageParams, options?: RequestOptions): Promise<ListCreativeStatusBreakdownByDetailResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/filteredBids/{creativeStatusId}/details", ["filterSetName", "creativeStatusId"], params, undefined, options);
+    return this.call(ROUTES[42], params, options);
   }
 
   /** Lists all metrics that are measured in terms of number of impressions. */
   buyersFilterSetsImpressionMetricsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListImpressionMetricsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/impressionMetrics", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[43], params, options);
   }
 
   /** Lists all reasons for which bids lost in the auction. */
   buyersFilterSetsLosingBidsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListLosingBidsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/losingBids", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[44], params, options);
   }
 
   /** Lists all reasons for which winning bids were not billable. */
   buyersFilterSetsNonBillableWinningBidsList(params: { filterSetName: string } & PageParams, options?: RequestOptions): Promise<ListNonBillableWinningBidsResponse> {
-    return this.call("GET", "/v2beta1/{filterSetName}/nonBillableWinningBids", ["filterSetName"], params, undefined, options);
+    return this.call(ROUTES[45], params, options);
   }
 
   /** Deletes the requested filter set. */
   buyersFilterSetsDelete(params: { name: string }, options?: RequestOptions): Promise<Empty> {
-    return this.call("DELETE", "/v2beta1/{name}", ["name"], params, undefined, options);
+    return this.call(ROUTES[46], params, options);
   }
 
   /** Retrieves the requested filter set. */
   buyersFilterSetsGet(params: { name: string }, options?: RequestOptions): Promise<FilterSet> {
-    return this.call("GET", "/v2beta1/{name}", ["name"], params, undefined, options);
+    return this.call(ROUTES[47], params, options);
   }
 
   /** Lists all filter sets for the account with the given account ID. */
   buyersFilterSetsList(params: { ownerName: string } & PageParams, options?: RequestOptions): Promise<ListFilterSetsResponse> {
-    return this.call("GET", "/v2beta1/{ownerName}/filterSets", ["ownerName"], params, undefined, options);
+    return this.call(ROUTES[48], params, options);
   }
 
   /** Creates the specified filter set for the account with the given account ID. */
   buyersFilterSetsCreate(params: { ownerName: string } & CreateFilterSetParams, body: FilterSet, options?: RequestOptions): Promise<FilterSet> {
-    return this.call("POST", "/v2beta1/{ownerName}/filterSets", ["ownerName"], params, body, options);
+    return this.call(ROUTES[49], params, options, body);
   }
 }
 
