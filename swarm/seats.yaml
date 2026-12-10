@@ -1,0 +1,299 @@
+# Atrui roster for universal-mcp-factory (15 SubQ keys, 45 total slots)
+#
+# - priority: 1 on all 15 accounts -> least-recently-picked round-robin rotation.
+# - max_concurrent: 3 per key -> 45 slots total (fits 39 workers + 1 orchestrator
+#   with 5 spare slots for 429 cooldown headroom).
+# - global_daily_budget_usd: 0 -> no global daily sleep cap during free promo.
+# - Prices match the shadow-cost receipt ($0.10/1M in, $0.01/1M cached, $0.50/1M out).
+#   Per-account budgets are set high so shadow-cost tracking never pauses keys.
+#   NOTE: Before running huge-context prompts, review Atrui's DefaultLimits
+#   (MaxContextTokens=8000, MaxCostUSD=1.00, MaxTurns=15) -- see readiness audit.
+
+global_daily_budget_usd: 0
+
+accounts:
+  - id: subq_1
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_1
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_2
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_2
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_3
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_3
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_4
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_4
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_5
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_5
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_6
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_6
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_7
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_7
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_8
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_8
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_9
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_9
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_10
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_10
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_11
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_11
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_12
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_12
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_13
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_13
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_14
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_14
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
+  - id: subq_15
+    provider_type: openai_compatible
+    base_url: "${SUBQ_BASE_URL}"
+    api_key_env: SUBQ_API_KEY_15
+    tiers:
+      tier1_particle:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier2_openai:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+      tier3_astra:
+        model: "${SUBQ_MODEL}"
+        prices: { input_per_mtok: 0.10, cached_input_per_mtok: 0.01, output_per_mtok: 0.50 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 50000.00
+    total_budget_usd: 500000.00
+
