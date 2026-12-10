@@ -229,3 +229,23 @@ describe("MCP server", () => {
     expect(server.listTools()).toHaveLength(SDK_ENDPOINTS.length);
   });
 });
+
+describe("Manifest routing", () => {
+  test("every manifest endpoint resolves to a same-origin url", () => {
+    const client = new OrchidClient({ subscriptionId: SUB });
+    const values: Record<string, string> = {
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      name: ASE,
+      workerPoolName: "default",
+      instance: "instance-0",
+      diagnosticsName: "diag",
+    };
+    for (const endpoint of SDK_ENDPOINTS) {
+      const concrete = endpoint.path.replace(/\{(\w+)\}/g, (_match: string, key: string) => values[key] ?? key);
+      const url = client.buildUrl(concrete);
+      expect(url.origin).toBe("https://management.azure.com");
+      expect(url.pathname.startsWith(`/subscriptions/${SUB}`)).toBe(true);
+    }
+  });
+});

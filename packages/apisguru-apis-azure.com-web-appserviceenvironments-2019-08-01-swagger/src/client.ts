@@ -4,512 +4,103 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+export type * from "./types";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import type {
+  AddressResponse,
+  AppServiceEnvironmentPatchResource,
+  AppServiceEnvironmentResource,
+  ArmResource,
+  ClientOptions,
+  EndpointSpec,
+  FetchLike,
+  HostingEnvironmentDiagnostics,
+  InboundEnvironmentEndpointCollection,
+  ListUsagesParams,
+  ListWebAppsParams,
+  Operation,
+  OutboundEnvironmentEndpointCollection,
+  PagingParams,
+  QueryValue,
+  RequestOptions,
+  ResourceCollection,
+  ResourceMetricDefinition,
+  SkuInfo,
+  StampCapacity,
+  Usage,
+  VirtualNetworkProfile,
+  WorkerPoolResource,
+} from "./types";
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments",
-    operationId: "AppServiceEnvironments_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments",
-    operationId: "AppServiceEnvironments_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}",
-    operationId: "AppServiceEnvironments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}",
-    operationId: "AppServiceEnvironments_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}",
-    operationId: "AppServiceEnvironments_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}",
-    operationId: "AppServiceEnvironments_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/capacities/compute",
-    operationId: "AppServiceEnvironments_ListCapacities",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/capacities/virtualip",
-    operationId: "AppServiceEnvironments_GetVipInfo",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/changeVirtualNetwork",
-    operationId: "AppServiceEnvironments_ChangeVnet",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/diagnostics",
-    operationId: "AppServiceEnvironments_ListDiagnostics",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/diagnostics/{diagnosticsName}",
-    operationId: "AppServiceEnvironments_GetDiagnosticsItem",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/inboundNetworkDependenciesEndpoints",
-    operationId: "AppServiceEnvironments_GetInboundNetworkDependenciesEndpoints",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools",
-    operationId: "AppServiceEnvironments_ListMultiRolePools",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default",
-    operationId: "AppServiceEnvironments_GetMultiRolePool",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default",
-    operationId: "AppServiceEnvironments_UpdateMultiRolePool",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default",
-    operationId: "AppServiceEnvironments_CreateOrUpdateMultiRolePool",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/instances/{instance}/metricdefinitions",
-    operationId: "AppServiceEnvironments_ListMultiRolePoolInstanceMetricDefinitions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/metricdefinitions",
-    operationId: "AppServiceEnvironments_ListMultiRoleMetricDefinitions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/skus",
-    operationId: "AppServiceEnvironments_ListMultiRolePoolSkus",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/multiRolePools/default/usages",
-    operationId: "AppServiceEnvironments_ListMultiRoleUsages",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/operations",
-    operationId: "AppServiceEnvironments_ListOperations",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/outboundNetworkDependenciesEndpoints",
-    operationId: "AppServiceEnvironments_GetOutboundNetworkDependenciesEndpoints",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/reboot",
-    operationId: "AppServiceEnvironments_Reboot",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/resume",
-    operationId: "AppServiceEnvironments_Resume",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/serverfarms",
-    operationId: "AppServiceEnvironments_ListAppServicePlans",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/sites",
-    operationId: "AppServiceEnvironments_ListWebApps",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/suspend",
-    operationId: "AppServiceEnvironments_Suspend",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/usages",
-    operationId: "AppServiceEnvironments_ListUsages",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools",
-    operationId: "AppServiceEnvironments_ListWorkerPools",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}",
-    operationId: "AppServiceEnvironments_GetWorkerPool",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}",
-    operationId: "AppServiceEnvironments_UpdateWorkerPool",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}",
-    operationId: "AppServiceEnvironments_CreateOrUpdateWorkerPool",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}/instances/{instance}/metricdefinitions",
-    operationId: "AppServiceEnvironments_ListWorkerPoolInstanceMetricDefinitions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}/metricdefinitions",
-    operationId: "AppServiceEnvironments_ListWebWorkerMetricDefinitions",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}/skus",
-    operationId: "AppServiceEnvironments_ListWorkerPoolSkus",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments/{name}/workerPools/{workerPoolName}/usages",
-    operationId: "AppServiceEnvironments_ListWebWorkerUsages",
-  },
+const BASE = "https://management.azure.com";
+const VERSION = "2019-08-01";
+const WEB = "Microsoft.Web/hostingEnvironments";
+const ENV = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/${WEB}`;
+const SUB = `/subscriptions/{subscriptionId}/providers/${WEB}`;
+const NAME = `${ENV}/{name}`;
+const POOL = `${NAME}/workerPools/{workerPoolName}`;
+const MULTI = `${NAME}/multiRolePools/default`;
+
+/** Compact `[method, path, operationId]` routing table for every operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", SUB, "AppServiceEnvironments_List"],
+  ["GET", ENV, "AppServiceEnvironments_ListByResourceGroup"],
+  ["DELETE", NAME, "AppServiceEnvironments_Delete"],
+  ["GET", NAME, "AppServiceEnvironments_Get"],
+  ["PATCH", NAME, "AppServiceEnvironments_Update"],
+  ["PUT", NAME, "AppServiceEnvironments_CreateOrUpdate"],
+  ["GET", `${NAME}/capacities/compute`, "AppServiceEnvironments_ListCapacities"],
+  ["GET", `${NAME}/capacities/virtualip`, "AppServiceEnvironments_GetVipInfo"],
+  ["POST", `${NAME}/changeVirtualNetwork`, "AppServiceEnvironments_ChangeVnet"],
+  ["GET", `${NAME}/diagnostics`, "AppServiceEnvironments_ListDiagnostics"],
+  ["GET", `${NAME}/diagnostics/{diagnosticsName}`, "AppServiceEnvironments_GetDiagnosticsItem"],
+  ["GET", `${NAME}/inboundNetworkDependenciesEndpoints`, "AppServiceEnvironments_GetInboundNetworkDependenciesEndpoints"],
+  ["GET", `${NAME}/multiRolePools`, "AppServiceEnvironments_ListMultiRolePools"],
+  ["GET", MULTI, "AppServiceEnvironments_GetMultiRolePool"],
+  ["PATCH", MULTI, "AppServiceEnvironments_UpdateMultiRolePool"],
+  ["PUT", MULTI, "AppServiceEnvironments_CreateOrUpdateMultiRolePool"],
+  ["GET", `${MULTI}/instances/{instance}/metricdefinitions`, "AppServiceEnvironments_ListMultiRolePoolInstanceMetricDefinitions"],
+  ["GET", `${MULTI}/metricdefinitions`, "AppServiceEnvironments_ListMultiRoleMetricDefinitions"],
+  ["GET", `${MULTI}/skus`, "AppServiceEnvironments_ListMultiRolePoolSkus"],
+  ["GET", `${MULTI}/usages`, "AppServiceEnvironments_ListMultiRoleUsages"],
+  ["GET", `${NAME}/operations`, "AppServiceEnvironments_ListOperations"],
+  ["GET", `${NAME}/outboundNetworkDependenciesEndpoints`, "AppServiceEnvironments_GetOutboundNetworkDependenciesEndpoints"],
+  ["POST", `${NAME}/reboot`, "AppServiceEnvironments_Reboot"],
+  ["POST", `${NAME}/resume`, "AppServiceEnvironments_Resume"],
+  ["GET", `${NAME}/serverfarms`, "AppServiceEnvironments_ListAppServicePlans"],
+  ["GET", `${NAME}/sites`, "AppServiceEnvironments_ListWebApps"],
+  ["POST", `${NAME}/suspend`, "AppServiceEnvironments_Suspend"],
+  ["GET", `${NAME}/usages`, "AppServiceEnvironments_ListUsages"],
+  ["GET", `${NAME}/workerPools`, "AppServiceEnvironments_ListWorkerPools"],
+  ["GET", POOL, "AppServiceEnvironments_GetWorkerPool"],
+  ["PATCH", POOL, "AppServiceEnvironments_UpdateWorkerPool"],
+  ["PUT", POOL, "AppServiceEnvironments_CreateOrUpdateWorkerPool"],
+  ["GET", `${POOL}/instances/{instance}/metricdefinitions`, "AppServiceEnvironments_ListWorkerPoolInstanceMetricDefinitions"],
+  ["GET", `${POOL}/metricdefinitions`, "AppServiceEnvironments_ListWebWorkerMetricDefinitions"],
+  ["GET", `${POOL}/skus`, "AppServiceEnvironments_ListWorkerPoolSkus"],
+  ["GET", `${POOL}/usages`, "AppServiceEnvironments_ListWebWorkerUsages"],
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Base shape of every Azure Resource Manager resource. */
-export interface ArmResource {
-  id?: string;
-  kind?: string;
-  name?: string;
-  type?: string;
-  location?: string;
-  tags?: Record<string, string>;
-}
-
-/** A page of resources returned by a list operation. */
-export interface ResourceCollection<T> {
-  value: T[];
-  nextLink?: string;
-}
-
-/** Detailed error information returned by the App Service API. */
-export interface ErrorEntity {
-  code?: string;
-  message?: string;
-  target?: string;
-  details?: ErrorEntity[];
-  innererror?: string;
-}
-
-/** The App Service error envelope returned for failed requests. */
-export interface AppServiceErrorResponse {
-  error?: ErrorEntity;
-}
-
-/** Specification for using a Virtual Network. */
-export interface VirtualNetworkProfile {
-  id?: string;
-  name?: string;
-  subnet?: string;
-  type?: string;
-}
-
-/** Worker pool of an App Service Environment. */
-export interface WorkerPool {
-  computeMode?: "Shared" | "Dedicated" | "Dynamic";
-  instanceNames?: string[];
-  workerCount?: number;
-  workerSize?: string;
-  workerSizeId?: number;
-}
-
-/** Description of a SKU for a scalable resource. */
-export interface SkuDescription {
-  capabilities?: { name?: string; reason?: string; value?: string }[];
-  capacity?: number;
-  family?: string;
-  locations?: string[];
-  name?: string;
-  size?: string;
-  tier?: string;
-}
-
-/** Description of an App Service Environment. */
-export interface AppServiceEnvironment {
-  allowedMultiSizes?: string;
-  allowedWorkerSizes?: string;
-  apiManagementAccountId?: string;
-  clusterSettings?: { name?: string; value?: string }[];
-  dnsSuffix?: string;
-  dynamicCacheEnabled?: boolean;
-  environmentIsHealthy?: boolean;
-  environmentStatus?: string;
-  frontEndScaleFactor?: number;
-  hasLinuxWorkers?: boolean;
-  internalLoadBalancingMode?: "None" | "Web" | "Publishing";
-  ipsslAddressCount?: number;
-  location?: string;
-  maximumNumberOfMachines?: number;
-  multiRoleCount?: number;
-  multiSize?: string;
-  name?: string;
-  provisioningState?: string;
-  resourceGroup?: string;
-  sslCertKeyVaultId?: string;
-  sslCertKeyVaultSecretName?: string;
-  status?: string;
-  subscriptionId?: string;
-  suspended?: boolean;
-  upgradeDomains?: number;
-  userWhitelistedIpRanges?: string[];
-  virtualNetwork?: VirtualNetworkProfile;
-  vnetName?: string;
-  vnetResourceGroupName?: string;
-  vnetSubnetName?: string;
-  workerPools?: WorkerPool[];
-}
-
-/** App Service Environment ARM resource. */
-export interface AppServiceEnvironmentResource extends ArmResource {
-  properties?: AppServiceEnvironment;
-}
-
-/** ARM resource for an App Service Environment patch operation. */
-export interface AppServiceEnvironmentPatchResource extends ArmResource {
-  properties?: AppServiceEnvironment;
-}
-
-/** Worker pool of an App Service Environment ARM resource. */
-export interface WorkerPoolResource extends ArmResource {
-  properties?: WorkerPool;
-  sku?: SkuDescription;
-}
-
-/** Virtual IP mapping of an App Service Environment. */
-export interface VirtualIPMapping {
-  inUse?: boolean;
-  internalHttpPort?: number;
-  internalHttpsPort?: number;
-  serviceName?: string;
-  virtualIP?: string;
-}
-
-/** Describes main public IP address and any extra virtual IPs. */
-export interface AddressResponse extends ArmResource {
-  properties?: {
-    internalIpAddress?: string;
-    outboundIpAddresses?: string[];
-    serviceIpAddress?: string;
-    vipMappings?: VirtualIPMapping[];
-  };
-}
-
-/** Diagnostics for an App Service Environment. */
-export interface HostingEnvironmentDiagnostics {
-  diagnosticsOutput?: string;
-  name?: string;
-}
-
-/** An operation on a resource. */
-export interface Operation {
-  createdTime?: string;
-  errors?: AppServiceErrorResponse[];
-  expirationTime?: string;
-  geoMasterOperationId?: string;
-  id?: string;
-  modifiedTime?: string;
-  name?: string;
-  status?: "InProgress" | "Failed" | "Succeeded" | "TimedOut" | "Created";
-}
-
-/** Stamp capacity information. */
-export interface StampCapacity {
-  availableCapacity?: number;
-  computeMode?: "Shared" | "Dedicated" | "Dynamic";
-  excludeFromCapacityAllocation?: boolean;
-  isApplicableForAllComputeModes?: boolean;
-  isLinux?: boolean;
-  name?: string;
-  siteMode?: string;
-  totalCapacity?: number;
-  unit?: string;
-  workerSize?: string;
-  workerSizeId?: number;
-}
-
-/** The IP Addresses and Ports that require inbound network access. */
-export interface InboundEnvironmentEndpoint {
-  description?: string;
-  endpoints?: string[];
-  ports?: string[];
-}
-
-/** Collection of inbound environment endpoints. */
-export interface InboundEnvironmentEndpointCollection {
-  value: InboundEnvironmentEndpoint[];
-  nextLink?: string;
-}
-
-/** Current TCP connectivity information to a single endpoint. */
-export interface EndpointDetail {
-  ipAddress?: string;
-  isAccessible?: boolean;
-  latency?: number;
-  port?: number;
-}
-
-/** A domain name that a service is reached at. */
-export interface EndpointDependency {
-  domainName?: string;
-  endpointDetails?: EndpointDetail[];
-}
-
-/** Endpoints accessed for a common purpose requiring outbound access. */
-export interface OutboundEnvironmentEndpoint {
-  category?: string;
-  endpoints?: EndpointDependency[];
-}
-
-/** Collection of outbound environment endpoints. */
-export interface OutboundEnvironmentEndpointCollection {
-  value: OutboundEnvironmentEndpoint[];
-  nextLink?: string;
-}
-
-/** Metrics availability and retention. */
-export interface ResourceMetricAvailability {
-  retention?: string;
-  timeGrain?: string;
-}
-
-/** Metadata for a resource metric. */
-export interface ResourceMetricDefinition extends ArmResource {
-  properties?: {
-    metricAvailabilities?: ResourceMetricAvailability[];
-    primaryAggregationType?: string;
-    properties?: Record<string, string>;
-    resourceUri?: string;
-    unit?: string;
-  };
-}
-
-/** SKU discovery information. */
-export interface SkuInfo {
-  capacity?: { default?: number; maximum?: number; minimum?: number; scaleType?: string };
-  resourceType?: string;
-  sku?: SkuDescription;
-}
-
-/** Usage of a quota resource. */
-export interface Usage extends ArmResource {
-  properties?: {
-    computeMode?: string;
-    currentValue?: number;
-    displayName?: string;
-    limit?: number;
-    nextResetTime?: string;
-    resourceName?: string;
-    siteMode?: string;
-    unit?: string;
-  };
-}
-
-/** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
-  /** API root, defaults to `https://management.azure.com`. */
-  baseUrl?: string;
-  /** ARM API version, defaults to `2019-08-01`. */
-  apiVersion?: string;
-  /** Default subscription id used by subscription-scoped operations. */
-  subscriptionId?: string;
-  /** Extra headers merged into every request. */
-  headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
-  maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  fetch?: FetchLike;
-}
-
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
-/** Options accepted by list operations supporting paging. */
-export interface PagingParams {
-  subscriptionId?: string;
-  skipToken?: string;
-  top?: number;
-}
-
-/** Options accepted by `listUsages`. */
-export interface ListUsagesParams {
-  subscriptionId?: string;
-  filter?: string;
-  skipToken?: string;
-}
-
-/** Options accepted by `listWebApps`. */
-export interface ListWebAppsParams {
-  subscriptionId?: string;
-  propertiesToInclude?: string;
-}
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-08-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string | number | boolean): string {
+function enc(value: string | number | boolean): string {
   const raw = String(value);
   if (/[\r\n]/.test(raw)) {
     throw new Error("Invalid CRLF sequence in path parameter");
@@ -558,8 +149,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.subscriptionId = options.subscriptionId;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -571,8 +162,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -587,542 +177,340 @@ export class OrchidClient {
     return url;
   }
 
-  private subscriptionOf(subscriptionId: string | undefined): string {
+  /** Resolve and encode a subscription id from an argument or the client default. */
+  private sub(subscriptionId?: string): string {
     const resolved = subscriptionId ?? this.subscriptionId;
     if (!resolved) {
       throw new Error("Missing required path parameter: subscriptionId");
     }
-    return resolved;
+    return enc(resolved);
   }
 
-  private environmentPath(sub: string, resourceGroupName: string, name: string): string {
-    return `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-      resourceGroupName
-    )}/providers/Microsoft.Web/hostingEnvironments/${encodeSegment(name)}`;
+  /** App Service Environment path, optionally extended with a route tail. */
+  private env(subscriptionId: string | undefined, resourceGroupName: string, name: string, tail = ""): string {
+    const sub = this.sub(subscriptionId);
+    return `/subscriptions/${sub}/resourceGroups/${enc(resourceGroupName)}/providers/${WEB}/${enc(name)}${tail}`;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Web/hostingEnvironments` — list all App Service Environments. */
-  async list(
-    params: PagingParams = {},
-    options: RequestOptions = {}
-  ): Promise<ResourceCollection<AppServiceEnvironmentResource>> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ResourceCollection<AppServiceEnvironmentResource>>(
-      "GET",
-      `/subscriptions/${encodeSegment(sub)}/providers/Microsoft.Web/hostingEnvironments`,
-      { $top: params.top, $skipToken: params.skipToken },
-      undefined,
-      options
-    );
+  list(params: PagingParams = {}, options: RequestOptions = {}): Promise<ResourceCollection<AppServiceEnvironmentResource>> {
+    const path = `/subscriptions/${this.sub(params.subscriptionId)}/providers/${WEB}`;
+    return this.send("GET", path, options, undefined, { $top: params.top, $skipToken: params.skipToken });
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Web/hostingEnvironments` — list by resource group. */
-  async listByResourceGroup(
+  listByResourceGroup(
     resourceGroupName: string,
     params: PagingParams = {},
     options: RequestOptions = {}
   ): Promise<ResourceCollection<AppServiceEnvironmentResource>> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ResourceCollection<AppServiceEnvironmentResource>>(
-      "GET",
-      `/subscriptions/${encodeSegment(sub)}/resourceGroups/${encodeSegment(
-        resourceGroupName
-      )}/providers/Microsoft.Web/hostingEnvironments`,
-      { $top: params.top, $skipToken: params.skipToken },
-      undefined,
-      options
-    );
+    const sub = this.sub(params.subscriptionId);
+    const path = `/subscriptions/${sub}/resourceGroups/${enc(resourceGroupName)}/providers/${WEB}`;
+    return this.send("GET", path, options, undefined, { $top: params.top, $skipToken: params.skipToken });
   }
 
   /** `DELETE .../hostingEnvironments/{name}` — delete an App Service Environment. */
-  async delete(
+  delete(
     resourceGroupName: string,
     name: string,
     forceDelete?: boolean,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const sub = this.subscriptionOf(subscriptionId);
-    await this.request<unknown>(
-      "DELETE",
-      this.environmentPath(sub, resourceGroupName, name),
-      { forceDelete },
-      undefined,
-      options
-    );
+    return this.send("DELETE", this.env(subscriptionId, resourceGroupName, name), options, undefined, { forceDelete });
   }
 
   /** `GET .../hostingEnvironments/{name}` — get the properties of an App Service Environment. */
-  async get(
+  get(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<AppServiceEnvironmentResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<AppServiceEnvironmentResource>(
-      "GET",
-      this.environmentPath(sub, resourceGroupName, name),
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name), options);
   }
 
   /** `PATCH .../hostingEnvironments/{name}` — update an App Service Environment. */
-  async update(
+  update(
     resourceGroupName: string,
     name: string,
     body: AppServiceEnvironmentPatchResource,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<AppServiceEnvironmentResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<AppServiceEnvironmentResource>(
-      "PATCH",
-      this.environmentPath(sub, resourceGroupName, name),
-      {},
-      body,
-      options
-    );
+    return this.send("PATCH", this.env(subscriptionId, resourceGroupName, name), options, body);
   }
 
   /** `PUT .../hostingEnvironments/{name}` — create or update an App Service Environment. */
-  async createOrUpdate(
+  createOrUpdate(
     resourceGroupName: string,
     name: string,
     body: AppServiceEnvironmentResource,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<AppServiceEnvironmentResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<AppServiceEnvironmentResource>(
-      "PUT",
-      this.environmentPath(sub, resourceGroupName, name),
-      {},
-      body,
-      options
-    );
+    return this.send("PUT", this.env(subscriptionId, resourceGroupName, name), options, body);
   }
 
   /** `GET .../capacities/compute` — list worker capacities of an App Service Environment. */
-  async listCapacities(
+  listCapacities(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<StampCapacity>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<StampCapacity>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/capacities/compute`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/capacities/compute"), options);
   }
 
   /** `GET .../capacities/virtualip` — get IP addresses assigned to an App Service Environment. */
-  async getVipInfo(
+  getVipInfo(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<AddressResponse> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<AddressResponse>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/capacities/virtualip`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/capacities/virtualip"), options);
   }
 
   /** `POST .../changeVirtualNetwork` — move an App Service Environment to a different VNET. */
-  async changeVnet(
+  changeVnet(
     resourceGroupName: string,
     name: string,
     body: VirtualNetworkProfile,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<unknown>(
-      "POST",
-      `${this.environmentPath(sub, resourceGroupName, name)}/changeVirtualNetwork`,
-      {},
-      body,
-      options
-    );
+    return this.send("POST", this.env(subscriptionId, resourceGroupName, name, "/changeVirtualNetwork"), options, body);
   }
 
   /** `GET .../diagnostics` — list diagnostic information for an App Service Environment. */
-  async listDiagnostics(
+  listDiagnostics(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<HostingEnvironmentDiagnostics[]> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<HostingEnvironmentDiagnostics[]>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/diagnostics`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/diagnostics"), options);
   }
 
   /** `GET .../diagnostics/{diagnosticsName}` — get a diagnostics item. */
-  async getDiagnosticsItem(
+  getDiagnosticsItem(
     resourceGroupName: string,
     name: string,
     diagnosticsName: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<HostingEnvironmentDiagnostics> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<HostingEnvironmentDiagnostics>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/diagnostics/${encodeSegment(diagnosticsName)}`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/diagnostics/${enc(diagnosticsName)}`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../inboundNetworkDependenciesEndpoints` — inbound network dependencies. */
-  async getInboundNetworkDependenciesEndpoints(
+  getInboundNetworkDependenciesEndpoints(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<InboundEnvironmentEndpointCollection> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<InboundEnvironmentEndpointCollection>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/inboundNetworkDependenciesEndpoints`,
-      {},
-      undefined,
-      options
-    );
+    const tail = "/inboundNetworkDependenciesEndpoints";
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../multiRolePools` — list multi-role pools. */
-  async listMultiRolePools(
+  listMultiRolePools(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<WorkerPoolResource>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<WorkerPoolResource>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/multiRolePools"), options);
   }
 
   /** `GET .../multiRolePools/default` — get multi-role pool properties. */
-  async getMultiRolePool(
+  getMultiRolePool(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/multiRolePools/default"), options);
   }
 
   /** `PATCH .../multiRolePools/default` — update a multi-role pool. */
-  async updateMultiRolePool(
+  updateMultiRolePool(
     resourceGroupName: string,
     name: string,
     body: WorkerPoolResource,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "PATCH",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default`,
-      {},
-      body,
-      options
-    );
+    const tail = "/multiRolePools/default";
+    return this.send("PATCH", this.env(subscriptionId, resourceGroupName, name, tail), options, body);
   }
 
   /** `PUT .../multiRolePools/default` — create or update a multi-role pool. */
-  async createOrUpdateMultiRolePool(
+  createOrUpdateMultiRolePool(
     resourceGroupName: string,
     name: string,
     body: WorkerPoolResource,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "PUT",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default`,
-      {},
-      body,
-      options
-    );
+    const tail = "/multiRolePools/default";
+    return this.send("PUT", this.env(subscriptionId, resourceGroupName, name, tail), options, body);
   }
 
   /** `GET .../multiRolePools/default/instances/{instance}/metricdefinitions`. */
-  async listMultiRolePoolInstanceMetricDefinitions(
+  listMultiRolePoolInstanceMetricDefinitions(
     resourceGroupName: string,
     name: string,
     instance: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ResourceMetricDefinition>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<ResourceMetricDefinition>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default/instances/${encodeSegment(
-        instance
-      )}/metricdefinitions`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/multiRolePools/default/instances/${enc(instance)}/metricdefinitions`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../multiRolePools/default/metricdefinitions` — multi-role pool metric definitions. */
-  async listMultiRoleMetricDefinitions(
+  listMultiRoleMetricDefinitions(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ResourceMetricDefinition>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<ResourceMetricDefinition>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default/metricdefinitions`,
-      {},
-      undefined,
-      options
-    );
+    const tail = "/multiRolePools/default/metricdefinitions";
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../multiRolePools/default/skus` — available SKUs for scaling a multi-role pool. */
-  async listMultiRolePoolSkus(
+  listMultiRolePoolSkus(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<SkuInfo>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<SkuInfo>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default/skus`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/multiRolePools/default/skus"), options);
   }
 
   /** `GET .../multiRolePools/default/usages` — usage metrics for a multi-role pool. */
-  async listMultiRoleUsages(
+  listMultiRoleUsages(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<Usage>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<Usage>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/multiRolePools/default/usages`,
-      {},
-      undefined,
-      options
-    );
+    const tail = "/multiRolePools/default/usages";
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../operations` — list currently running operations. */
-  async listOperations(
+  listOperations(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<Operation[]> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<Operation[]>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/operations`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/operations"), options);
   }
 
   /** `GET .../outboundNetworkDependenciesEndpoints` — outbound network dependencies. */
-  async getOutboundNetworkDependenciesEndpoints(
+  getOutboundNetworkDependenciesEndpoints(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<OutboundEnvironmentEndpointCollection> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<OutboundEnvironmentEndpointCollection>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/outboundNetworkDependenciesEndpoints`,
-      {},
-      undefined,
-      options
-    );
+    const tail = "/outboundNetworkDependenciesEndpoints";
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `POST .../reboot` — reboot all machines in an App Service Environment. */
-  async reboot(
+  reboot(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const sub = this.subscriptionOf(subscriptionId);
-    await this.request<unknown>(
-      "POST",
-      `${this.environmentPath(sub, resourceGroupName, name)}/reboot`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("POST", this.env(subscriptionId, resourceGroupName, name, "/reboot"), options);
   }
 
   /** `POST .../resume` — resume an App Service Environment. */
-  async resume(
+  resume(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<unknown>(
-      "POST",
-      `${this.environmentPath(sub, resourceGroupName, name)}/resume`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("POST", this.env(subscriptionId, resourceGroupName, name, "/resume"), options);
   }
 
   /** `GET .../serverfarms` — list App Service plans in an App Service Environment. */
-  async listAppServicePlans(
+  listAppServicePlans(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ArmResource>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<ArmResource>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/serverfarms`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/serverfarms"), options);
   }
 
   /** `GET .../sites` — list apps in an App Service Environment. */
-  async listWebApps(
+  listWebApps(
     resourceGroupName: string,
     name: string,
     params: ListWebAppsParams = {},
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ArmResource>> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ResourceCollection<ArmResource>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/sites`,
-      { propertiesToInclude: params.propertiesToInclude },
-      undefined,
-      options
-    );
+    const path = this.env(params.subscriptionId, resourceGroupName, name, "/sites");
+    return this.send("GET", path, options, undefined, { propertiesToInclude: params.propertiesToInclude });
   }
 
   /** `POST .../suspend` — suspend an App Service Environment. */
-  async suspend(
+  suspend(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<unknown>(
-      "POST",
-      `${this.environmentPath(sub, resourceGroupName, name)}/suspend`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("POST", this.env(subscriptionId, resourceGroupName, name, "/suspend"), options);
   }
 
   /** `GET .../usages` — global usage metrics of an App Service Environment. */
-  async listUsages(
+  listUsages(
     resourceGroupName: string,
     name: string,
     params: ListUsagesParams = {},
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ArmResource>> {
-    const sub = this.subscriptionOf(params.subscriptionId);
-    return this.request<ResourceCollection<ArmResource>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/usages`,
-      { $filter: params.filter, $skipToken: params.skipToken },
-      undefined,
-      options
-    );
+    const path = this.env(params.subscriptionId, resourceGroupName, name, "/usages");
+    return this.send("GET", path, options, undefined, { $filter: params.filter, $skipToken: params.skipToken });
   }
 
   /** `GET .../workerPools` — list worker pools. */
-  async listWorkerPools(
+  listWorkerPools(
     resourceGroupName: string,
     name: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<WorkerPoolResource>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<WorkerPoolResource>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools`,
-      {},
-      undefined,
-      options
-    );
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, "/workerPools"), options);
   }
 
   /** `GET .../workerPools/{workerPoolName}` — get worker pool properties. */
-  async getWorkerPool(
+  getWorkerPool(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(workerPoolName)}`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `PATCH .../workerPools/{workerPoolName}` — update a worker pool. */
-  async updateWorkerPool(
+  updateWorkerPool(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
@@ -1130,18 +518,12 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "PATCH",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(workerPoolName)}`,
-      {},
-      body,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}`;
+    return this.send("PATCH", this.env(subscriptionId, resourceGroupName, name, tail), options, body);
   }
 
   /** `PUT .../workerPools/{workerPoolName}` — create or update a worker pool. */
-  async createOrUpdateWorkerPool(
+  createOrUpdateWorkerPool(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
@@ -1149,18 +531,12 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<WorkerPoolResource> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<WorkerPoolResource>(
-      "PUT",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(workerPoolName)}`,
-      {},
-      body,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}`;
+    return this.send("PUT", this.env(subscriptionId, resourceGroupName, name, tail), options, body);
   }
 
   /** `GET .../workerPools/{workerPoolName}/instances/{instance}/metricdefinitions`. */
-  async listWorkerPoolInstanceMetricDefinitions(
+  listWorkerPoolInstanceMetricDefinitions(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
@@ -1168,146 +544,93 @@ export class OrchidClient {
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ResourceMetricDefinition>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<ResourceMetricDefinition>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(
-        workerPoolName
-      )}/instances/${encodeSegment(instance)}/metricdefinitions`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}/instances/${enc(instance)}/metricdefinitions`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../workerPools/{workerPoolName}/metricdefinitions` — worker pool metric definitions. */
-  async listWebWorkerMetricDefinitions(
+  listWebWorkerMetricDefinitions(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<ResourceMetricDefinition>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<ResourceMetricDefinition>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(
-        workerPoolName
-      )}/metricdefinitions`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}/metricdefinitions`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../workerPools/{workerPoolName}/skus` — available SKUs for scaling a worker pool. */
-  async listWorkerPoolSkus(
+  listWorkerPoolSkus(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<SkuInfo>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<SkuInfo>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(workerPoolName)}/skus`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}/skus`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
   /** `GET .../workerPools/{workerPoolName}/usages` — usage metrics for a worker pool. */
-  async listWebWorkerUsages(
+  listWebWorkerUsages(
     resourceGroupName: string,
     name: string,
     workerPoolName: string,
     subscriptionId?: string,
     options: RequestOptions = {}
   ): Promise<ResourceCollection<Usage>> {
-    const sub = this.subscriptionOf(subscriptionId);
-    return this.request<ResourceCollection<Usage>>(
-      "GET",
-      `${this.environmentPath(sub, resourceGroupName, name)}/workerPools/${encodeSegment(workerPoolName)}/usages`,
-      {},
-      undefined,
-      options
-    );
+    const tail = `/workerPools/${enc(workerPoolName)}/usages`;
+    return this.send("GET", this.env(subscriptionId, resourceGroupName, name, tail), options);
   }
 
-  private async request<T>(
+  /** Execute one operation with timeout, abort forwarding and retry handling. */
+  private async send<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    options: RequestOptions = {},
+    body?: unknown,
+    query?: Record<string, QueryValue>
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const headers = new Headers(this.headers);
         headers.set("Accept", "application/json");
-        let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: payload,
+          body: body === undefined ? undefined : JSON.stringify(body),
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const wait = Number(response.headers.get("Retry-After") ?? 0);
+        const retryable = response.status === 429 || (response.status - 502 >>> 0) < 3;
+        if (retryable && attempt < this.maxRetries) {
+          await sleep(wait > 0 ? Math.min(wait * 1e3, 2e3) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
