@@ -1,0 +1,1 @@
+Package notes: src/client.ts holds the zero-dependency fetch-based SDK and the SDK_ENDPOINTS manifest; src/mcp.ts exposes one MCP tool per OpenAPI operation with a strict Zod input schema and an executable handler; test/sdk.test.ts exercises every tool handler against a mocked fetch.

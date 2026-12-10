@@ -1,0 +1,1 @@
+Test note: every HTTP interaction is mocked with an in-memory fetch queue, so the suite never touches the network. Endpoint assertions map recorded request paths back onto the OpenAPI path templates declared in SDK_ENDPOINTS and MCP_TOOLS.
