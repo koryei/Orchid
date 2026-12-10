@@ -26,6 +26,28 @@ import {
   type UpdateNetworkTokenRequest,
   type UpdateSweepConfigurationV2,
 } from "./client";
+import { assertSafePathParam, findHostileInput } from "./security";
+
+// ---------------------------------------------------------------------------
+// Hostile-input guard
+// ---------------------------------------------------------------------------
+
+/**
+ * Wraps `schema` so hostile input is rejected before the recursive schema runs.
+ *
+ * The guard walks the input iteratively (no recursion) and enforces payload
+ * size, node count, nesting depth, string length and prototype-pollution key
+ * limits, which keeps ReDoS-style and stack-exhausting payloads cheap to reject.
+ */
+export function hardenSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
+  const guard = z.unknown().superRefine((value, ctx) => {
+    const problem = findHostileInput(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  });
+  return guard.pipe(schema);
+}
 
 // ---------------------------------------------------------------------------
 // Reusable Zod fragments
@@ -257,15 +279,39 @@ export function getSharedClient(): BalancePlatformClient {
   return sharedClient;
 }
 
+/**
+ * Rejects path parameters that could escape the configured API path.
+ *
+ * Runs on the parsed tool input so every tool is covered by the same rule.
+ */
+export function assertPathParameters(pathTemplate: string, input: unknown): void {
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  const record = input as Record<string, unknown>;
+  for (const match of pathTemplate.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1];
+    if (name === undefined) {
+      continue;
+    }
+    const value = record[name];
+    if (typeof value === "string") {
+      assertSafePathParam(name, value);
+    }
+  }
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+  const inputSchema: z.ZodTypeAny = hardenSchema(spec.inputSchema);
   return {
     name: spec.name,
     description: spec.description,
     method: spec.method,
     path: spec.path,
-    inputSchema: spec.inputSchema,
+    inputSchema,
     handler: (input: unknown, client?: BalancePlatformClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = inputSchema.parse(input) as z.infer<S>;
+      assertPathParameters(spec.path, parsed);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },

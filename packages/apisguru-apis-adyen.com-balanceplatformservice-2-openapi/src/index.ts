@@ -2,12 +2,21 @@ export {
   BalancePlatformClient,
   BalancePlatformApiError,
   DEFAULT_BASE_URL,
+  FORBIDDEN_JSON_KEYS,
   SDK_ENDPOINTS,
   SDK_OPERATIONS,
+  TokenRefresher,
+  assertSafeHeader,
+  assertSafePathParam,
   buildQuery,
   createClient,
   fillPath,
+  findHostileInput,
+  redactUrl,
+  sanitizeJsonValue,
 } from "./client";
+
+export type { HardeningLimits, JsonObject, RequestOptions } from "./client";
 
 export type {
   AccountHolder,
@@ -32,7 +41,6 @@ export type {
   GrantOffer,
   GrantOffers,
   HttpMethod,
-  JsonObject,
   ListNetworkTokensResponse,
   NetworkToken,
   OperationDescriptor,
@@ -52,7 +60,6 @@ export type {
   PinChangeRequest,
   PinChangeResponse,
   PublicKeyResponse,
-  RequestOptions,
   RestServiceError,
   RevealPinRequest,
   RevealPinResponse,
@@ -70,6 +77,14 @@ export type {
   UpdateSweepConfigurationV2,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MCP_TOOLS,
+  assertPathParameters,
+  callTool,
+  findTool,
+  getSharedClient,
+  hardenSchema,
+  listTools,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

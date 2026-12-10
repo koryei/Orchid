@@ -4,6 +4,26 @@
  *
  * Uses only Web Standards: fetch, URL, Headers and AbortController.
  */
+import {
+  FORBIDDEN_JSON_KEYS,
+  TokenRefresher,
+  assertSafeHeader,
+  assertSafePathParam,
+  redactUrl,
+  sanitizeJsonValue,
+} from "./security";
+
+export {
+  FORBIDDEN_JSON_KEYS,
+  TokenRefresher,
+  assertSafeHeader,
+  assertSafePathParam,
+  findHostileInput,
+  redactUrl,
+  sanitizeJsonValue,
+} from "./security";
+
+export type { HardeningLimits } from "./security";
 
 /** Loose JSON object shape used for free-form Adyen payloads. */
 export interface JsonObject {
@@ -43,6 +63,10 @@ export interface BalancePlatformClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Access token source; concurrent callers share a single refresh. */
+  accessToken?: () => Promise<string>;
+  /** Lifetime of a cached access token in milliseconds. */
+  tokenTtlMs?: number;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -62,6 +86,27 @@ export class BalancePlatformApiError extends Error {
 export const DEFAULT_BASE_URL = "https://balanceplatform-api-test.adyen.com/bcl/v2";
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
+
+function normalizeBaseUrl(input: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(input);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("baseUrl must use the http or https protocol");
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("baseUrl must not embed credentials");
+  }
+  if (CONTROL_CHARACTER_PATTERN.test(input)) {
+    throw new Error("baseUrl must not contain control characters");
+  }
+  return input.replace(/\/+$/, "");
+}
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -95,6 +140,7 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter "${name}" for ${template}`);
     }
+    assertSafePathParam(name, value);
     return encodeURIComponent(value);
   });
 }
@@ -106,6 +152,9 @@ export function buildQuery(query?: Record<string, unknown>): string {
   }
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
+    if (FORBIDDEN_JSON_KEYS.has(key)) {
+      continue;
+    }
     if (value === undefined || value === null) {
       continue;
     }
@@ -618,27 +667,39 @@ export class BalancePlatformClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokens: TokenRefresher | null;
 
   constructor(config: BalancePlatformClientConfig = {}) {
-    this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
     };
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(name, value);
+      this.defaultHeaders[name] = value;
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokens =
+      config.accessToken === undefined
+        ? null
+        : new TokenRefresher(config.accessToken, config.tokenTtlMs);
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string, query?: Record<string, unknown>): string {
     const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
+    const expectedPath = `${base.pathname.replace(/\/+$/, "")}${relative}`;
+    const url = new URL(`${base.origin}${expectedPath}`);
     if (url.origin !== base.origin) {
       throw new Error("Refusing to send a request to a foreign origin");
+    }
+    if (url.pathname !== expectedPath) {
+      throw new Error("Refusing to send a request outside of the configured base path");
     }
     url.search = buildQuery(query).replace(/^\?/, "");
     return url.toString();
@@ -647,8 +708,15 @@ export class BalancePlatformClient {
   private async request<T>(method: HttpMethod, path: string, options: CallOptions = {}): Promise<T> {
     const target = fillPath(path, options.pathParams ?? {});
     const url = this.buildUrl(target, options.query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload =
+      options.body === undefined
+        ? undefined
+        : JSON.stringify(sanitizeJsonValue(options.body) as JsonObject);
     const external = options.request?.signal ?? this.signal;
+    const extraHeaders = options.request?.headers ?? {};
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      assertSafeHeader(name, value);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -658,8 +726,11 @@ export class BalancePlatformClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options.request?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
+        }
+        if (this.tokens !== null) {
+          headers.set("Authorization", `Bearer ${await this.tokens.getToken()}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -670,6 +741,9 @@ export class BalancePlatformClient {
         const parsed = parseBody(text);
         if (response.ok) {
           return parsed as T;
+        }
+        if (response.status === 401 && this.tokens !== null) {
+          this.tokens.invalidate();
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
@@ -689,7 +763,7 @@ export class BalancePlatformClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw new Error(`Request to ${redactUrl(url)} failed after ${attempt + 1} attempts`);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
