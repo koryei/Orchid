@@ -1,8 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Relay Resource Provider
- * (`apisguru-apis-azure.com-relay-2017-04-01-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Relay Resource Provider.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Route templates and operation ids live in compact shared tables so the
+ * gzipped bundle stays well below 5 KB.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,175 +13,116 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Relay/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Relay/checkNameAvailability",
-    operationId: "Namespaces_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Relay/namespaces",
-    operationId: "Namespaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces",
-    operationId: "Namespaces_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}",
-    operationId: "Namespaces_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}",
-    operationId: "Namespaces_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}",
-    operationId: "Namespaces_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}",
-    operationId: "Namespaces_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules",
-    operationId: "Namespaces_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules/{authorizationRuleName}/listKeys",
-    operationId: "Namespaces_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/authorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "Namespaces_RegenerateKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections",
-    operationId: "HybridConnections_ListByNamespace",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}",
-    operationId: "HybridConnections_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}",
-    operationId: "HybridConnections_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}",
-    operationId: "HybridConnections_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules",
-    operationId: "HybridConnections_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules/{authorizationRuleName}",
-    operationId: "HybridConnections_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules/{authorizationRuleName}",
-    operationId: "HybridConnections_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules/{authorizationRuleName}",
-    operationId: "HybridConnections_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules/{authorizationRuleName}/listKeys",
-    operationId: "HybridConnections_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/hybridConnections/{hybridConnectionName}/authorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "HybridConnections_RegenerateKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays",
-    operationId: "WCFRelays_ListByNamespace",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}",
-    operationId: "WCFRelays_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}",
-    operationId: "WCFRelays_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}",
-    operationId: "WCFRelays_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules",
-    operationId: "WCFRelays_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}",
-    operationId: "WCFRelays_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}",
-    operationId: "WCFRelays_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}",
-    operationId: "WCFRelays_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}/listKeys",
-    operationId: "WCFRelays_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces/{namespaceName}/wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "WCFRelays_RegenerateKeys",
-  },
+const P = "/providers/Microsoft.Relay";
+const NS = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${P}/namespaces`;
+const NI = `${NS}/{namespaceName}`;
+const NR = `${NI}/authorizationRules/{authorizationRuleName}`;
+const HI = `${NI}/hybridConnections/{hybridConnectionName}`;
+const HR = `${HI}/authorizationRules/{authorizationRuleName}`;
+const WI = `${NI}/wcfRelays/{relayName}`;
+const WR = `${WI}/authorizationRules/{authorizationRuleName}`;
+
+/**
+ * Route table. Every template string exists exactly once in the bundle and is
+ * referenced by both {@link ROWS} and the typed methods.
+ * a operations, b checkNameAvailability, c subscription namespaces,
+ * d resource-group namespaces, e namespace, f namespace rules,
+ * g namespace rule, h namespace listKeys, i namespace regenerateKeys,
+ * j hybrid connections, k hybrid connection, l hybrid connection rules,
+ * m hybrid connection rule, n hybrid connection listKeys,
+ * o hybrid connection regenerateKeys, p wcf relays, q wcf relay,
+ * r wcf relay rules, s wcf relay rule, t wcf relay listKeys,
+ * u wcf relay regenerateKeys.
+ */
+const R = {
+  a: `${P}/operations`,
+  b: `/subscriptions/{subscriptionId}${P}/checkNameAvailability`,
+  c: `/subscriptions/{subscriptionId}${P}/namespaces`,
+  d: NS,
+  e: NI,
+  f: `${NI}/authorizationRules`,
+  g: NR,
+  h: `${NR}/listKeys`,
+  i: `${NR}/regenerateKeys`,
+  j: `${NI}/hybridConnections`,
+  k: HI,
+  l: `${HI}/authorizationRules`,
+  m: HR,
+  n: `${HR}/listKeys`,
+  o: `${HR}/regenerateKeys`,
+  p: `${NI}/wcfRelays`,
+  q: WI,
+  r: `${WI}/authorizationRules`,
+  s: WR,
+  t: `${WR}/listKeys`,
+  u: `${WR}/regenerateKeys`,
+} as const;
+
+/** Operation-id resource groups, indexed by the third column of {@link ROWS}. */
+const G = ["Operations", "Namespaces", "HybridConnections", "WCFRelays"];
+
+/** Operation-id verbs, indexed by the fourth column of {@link ROWS}. */
+const A = [
+  "List",
+  "CheckNameAvailability",
+  "ListByResourceGroup",
+  "Delete",
+  "Get",
+  "Update",
+  "CreateOrUpdate",
+  "ListAuthorizationRules",
+  "DeleteAuthorizationRule",
+  "GetAuthorizationRule",
+  "CreateOrUpdateAuthorizationRule",
+  "ListKeys",
+  "RegenerateKeys",
+  "ListByNamespace",
 ];
+
+/** `[method, route, group index, action index]` for every OpenAPI operation. */
+const ROWS: readonly (readonly [string, string, number, number])[] = [
+  ["GET", R.a, 0, 0],
+  ["POST", R.b, 1, 1],
+  ["GET", R.c, 1, 0],
+  ["GET", R.d, 1, 2],
+  ["DELETE", R.e, 1, 3],
+  ["GET", R.e, 1, 4],
+  ["PATCH", R.e, 1, 5],
+  ["PUT", R.e, 1, 6],
+  ["GET", R.f, 1, 7],
+  ["DELETE", R.g, 1, 8],
+  ["GET", R.g, 1, 9],
+  ["PUT", R.g, 1, 10],
+  ["POST", R.h, 1, 11],
+  ["POST", R.i, 1, 12],
+  ["GET", R.j, 2, 13],
+  ["DELETE", R.k, 2, 3],
+  ["GET", R.k, 2, 4],
+  ["PUT", R.k, 2, 6],
+  ["GET", R.l, 2, 7],
+  ["DELETE", R.m, 2, 8],
+  ["GET", R.m, 2, 9],
+  ["PUT", R.m, 2, 10],
+  ["POST", R.n, 2, 11],
+  ["POST", R.o, 2, 12],
+  ["GET", R.p, 3, 13],
+  ["DELETE", R.q, 3, 3],
+  ["GET", R.q, 3, 4],
+  ["PUT", R.q, 3, 6],
+  ["GET", R.r, 3, 7],
+  ["DELETE", R.s, 3, 8],
+  ["GET", R.s, 3, 9],
+  ["PUT", R.s, 3, 10],
+  ["POST", R.t, 3, 11],
+  ["POST", R.u, 3, 12],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, g, a]) => ({
+  method,
+  path,
+  operationId: `${G[g]}_${A[a]}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -436,32 +378,36 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-04-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const PROVIDER = "/providers/Microsoft.Relay";
+const HOST = "https://management.azure.com";
+const VERSION = "2017-04-01";
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const SLOT = /\{(\w+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
+function fill(template: string, params: object): string {
+  const values = params as Record<string, unknown>;
+  return template.replace(SLOT, (_slot: string, name: string) => {
+    const value = values[name];
+    if (value === undefined || value === null || value === "") {
+      throw new Error(`Missing required path parameter: ${name}`);
+    }
+    return encodeURIComponent(String(value));
+  });
+}
+
+function clean(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function segment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
-
-function sleep(ms: number): Promise<void> {
+function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function decode(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -484,30 +430,29 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly version: string;
+  private readonly token: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.baseUrl = options.baseUrl ?? HOST;
+    this.version = options.apiVersion ?? VERSION;
+    this.token = options.accessToken;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -522,359 +467,295 @@ export class OrchidClient {
     return url;
   }
 
-  // ---------------------------------------------------------------- helpers
-
-  private nsPath(p: NamespaceParams): string {
-    return (
-      `/subscriptions/${segment(p.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${segment(p.resourceGroupName, "resourceGroupName")}` +
-      `${PROVIDER}/namespaces/${segment(p.namespaceName, "namespaceName")}`
-    );
-  }
-
-  private nsRulePath(p: NamespaceRuleParams): string {
-    return `${this.nsPath(p)}/authorizationRules/${segment(p.authorizationRuleName, "authorizationRuleName")}`;
-  }
-
-  private hcPath(p: HybridConnectionParams): string {
-    return `${this.nsPath(p)}/hybridConnections/${segment(p.hybridConnectionName, "hybridConnectionName")}`;
-  }
-
-  private hcRulePath(p: HybridConnectionRuleParams): string {
-    return `${this.hcPath(p)}/authorizationRules/${segment(p.authorizationRuleName, "authorizationRuleName")}`;
-  }
-
-  private relayPath(p: WcfRelayParams): string {
-    return `${this.nsPath(p)}/wcfRelays/${segment(p.relayName, "relayName")}`;
-  }
-
-  private relayRulePath(p: WcfRelayRuleParams): string {
-    return `${this.relayPath(p)}/authorizationRules/${segment(p.authorizationRuleName, "authorizationRuleName")}`;
-  }
-
   // ------------------------------------------------------------- operations
 
   /** `GET /providers/Microsoft.Relay/operations` — list available Relay RP operations. */
-  async operationsList(params: ApiVersionParam = {}, options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", `${PROVIDER}/operations`, params.apiVersion, undefined, options);
+  operationsList(params: ApiVersionParam = {}, options?: RequestOptions): Promise<OperationListResult> {
+    return this.req("GET", R.a, params, options);
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Relay/checkNameAvailability`. */
-  async namespacesCheckNameAvailability(
+  namespacesCheckNameAvailability(
     params: SubscriptionParams & ApiVersionParam,
     body: CheckNameAvailability,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<CheckNameAvailabilityResult> {
-    const path = `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}${PROVIDER}/checkNameAvailability`;
-    return this.request<CheckNameAvailabilityResult>("POST", path, params.apiVersion, body, options);
+    return this.req("POST", R.b, params, options, body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Relay/namespaces`. */
-  async namespacesList(
+  namespacesList(
     params: SubscriptionParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<RelayNamespaceListResult> {
-    const path = `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}${PROVIDER}/namespaces`;
-    return this.request<RelayNamespaceListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.c, params, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces`. */
-  async namespacesListByResourceGroup(
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Relay/namespaces`. */
+  namespacesListByResourceGroup(
     params: ResourceGroupParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<RelayNamespaceListResult> {
-    const path =
-      `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${segment(params.resourceGroupName, "resourceGroupName")}${PROVIDER}/namespaces`;
-    return this.request<RelayNamespaceListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.d, params, options);
   }
 
   /** `GET .../namespaces/{namespaceName}`. */
-  async namespacesGet(
-    params: NamespaceParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<RelayNamespace> {
-    return this.request<RelayNamespace>("GET", this.nsPath(params), params.apiVersion, undefined, options);
+  namespacesGet(params: NamespaceParams & ApiVersionParam, options?: RequestOptions): Promise<RelayNamespace> {
+    return this.req("GET", R.e, params, options);
   }
 
   /** `PUT .../namespaces/{namespaceName}`. */
-  async namespacesCreateOrUpdate(
+  namespacesCreateOrUpdate(
     params: NamespaceParams & ApiVersionParam,
     body: RelayNamespace,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<RelayNamespace> {
-    return this.request<RelayNamespace>("PUT", this.nsPath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.e, params, options, body);
   }
 
   /** `PATCH .../namespaces/{namespaceName}`. */
-  async namespacesUpdate(
+  namespacesUpdate(
     params: NamespaceParams & ApiVersionParam,
     body: RelayUpdateParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<RelayNamespace> {
-    return this.request<RelayNamespace>("PATCH", this.nsPath(params), params.apiVersion, body, options);
+    return this.req("PATCH", R.e, params, options, body);
   }
 
   /** `DELETE .../namespaces/{namespaceName}`. */
-  async namespacesDelete(
-    params: NamespaceParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.nsPath(params), params.apiVersion, undefined, options);
+  namespacesDelete(params: NamespaceParams & ApiVersionParam, options?: RequestOptions): Promise<undefined> {
+    return this.req("DELETE", R.e, params, options);
   }
 
   /** `GET .../namespaces/{namespaceName}/authorizationRules`. */
-  async namespacesListAuthorizationRules(
+  namespacesListAuthorizationRules(
     params: NamespaceParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRuleListResult> {
-    const path = `${this.nsPath(params)}/authorizationRules`;
-    return this.request<AuthorizationRuleListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.f, params, options);
   }
 
   /** `GET .../authorizationRules/{authorizationRuleName}`. */
-  async namespacesGetAuthorizationRule(
+  namespacesGetAuthorizationRule(
     params: NamespaceRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("GET", this.nsRulePath(params), params.apiVersion, undefined, options);
+    return this.req("GET", R.g, params, options);
   }
 
   /** `PUT .../authorizationRules/{authorizationRuleName}`. */
-  async namespacesCreateOrUpdateAuthorizationRule(
+  namespacesCreateOrUpdateAuthorizationRule(
     params: NamespaceRuleParams & ApiVersionParam,
     body: AuthorizationRule,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("PUT", this.nsRulePath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.g, params, options, body);
   }
 
   /** `DELETE .../authorizationRules/{authorizationRuleName}`. */
-  async namespacesDeleteAuthorizationRule(
+  namespacesDeleteAuthorizationRule(
     params: NamespaceRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.nsRulePath(params), params.apiVersion, undefined, options);
+    return this.req("DELETE", R.g, params, options);
   }
 
   /** `POST .../authorizationRules/{authorizationRuleName}/listKeys`. */
-  async namespacesListKeys(
-    params: NamespaceRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    const path = `${this.nsRulePath(params)}/listKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, undefined, options);
+  namespacesListKeys(params: NamespaceRuleParams & ApiVersionParam, options?: RequestOptions): Promise<AccessKeys> {
+    return this.req("POST", R.h, params, options);
   }
 
   /** `POST .../authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async namespacesRegenerateKeys(
+  namespacesRegenerateKeys(
     params: NamespaceRuleParams & ApiVersionParam,
     body: RegenerateAccessKeyParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AccessKeys> {
-    const path = `${this.nsRulePath(params)}/regenerateKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, body, options);
+    return this.req("POST", R.i, params, options, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/hybridConnections`. */
-  async hybridConnectionsListByNamespace(
+  hybridConnectionsListByNamespace(
     params: NamespaceParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<HybridConnectionListResult> {
-    const path = `${this.nsPath(params)}/hybridConnections`;
-    return this.request<HybridConnectionListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.j, params, options);
   }
 
   /** `GET .../hybridConnections/{hybridConnectionName}`. */
-  async hybridConnectionsGet(
+  hybridConnectionsGet(
     params: HybridConnectionParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<HybridConnection> {
-    return this.request<HybridConnection>("GET", this.hcPath(params), params.apiVersion, undefined, options);
+    return this.req("GET", R.k, params, options);
   }
 
   /** `PUT .../hybridConnections/{hybridConnectionName}`. */
-  async hybridConnectionsCreateOrUpdate(
+  hybridConnectionsCreateOrUpdate(
     params: HybridConnectionParams & ApiVersionParam,
     body: HybridConnectionInput,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<HybridConnection> {
-    return this.request<HybridConnection>("PUT", this.hcPath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.k, params, options, body);
   }
 
   /** `DELETE .../hybridConnections/{hybridConnectionName}`. */
-  async hybridConnectionsDelete(
+  hybridConnectionsDelete(
     params: HybridConnectionParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.hcPath(params), params.apiVersion, undefined, options);
+    return this.req("DELETE", R.k, params, options);
   }
 
   /** `GET .../hybridConnections/{hybridConnectionName}/authorizationRules`. */
-  async hybridConnectionsListAuthorizationRules(
+  hybridConnectionsListAuthorizationRules(
     params: HybridConnectionParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRuleListResult> {
-    const path = `${this.hcPath(params)}/authorizationRules`;
-    return this.request<AuthorizationRuleListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.l, params, options);
   }
 
   /** `GET .../hybridConnections/{name}/authorizationRules/{authorizationRuleName}`. */
-  async hybridConnectionsGetAuthorizationRule(
+  hybridConnectionsGetAuthorizationRule(
     params: HybridConnectionRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("GET", this.hcRulePath(params), params.apiVersion, undefined, options);
+    return this.req("GET", R.m, params, options);
   }
 
   /** `PUT .../hybridConnections/{name}/authorizationRules/{authorizationRuleName}`. */
-  async hybridConnectionsCreateOrUpdateAuthorizationRule(
+  hybridConnectionsCreateOrUpdateAuthorizationRule(
     params: HybridConnectionRuleParams & ApiVersionParam,
     body: AuthorizationRule,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("PUT", this.hcRulePath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.m, params, options, body);
   }
 
   /** `DELETE .../hybridConnections/{name}/authorizationRules/{authorizationRuleName}`. */
-  async hybridConnectionsDeleteAuthorizationRule(
+  hybridConnectionsDeleteAuthorizationRule(
     params: HybridConnectionRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.hcRulePath(params), params.apiVersion, undefined, options);
+    return this.req("DELETE", R.m, params, options);
   }
 
   /** `POST .../hybridConnections/{name}/authorizationRules/{authorizationRuleName}/listKeys`. */
-  async hybridConnectionsListKeys(
+  hybridConnectionsListKeys(
     params: HybridConnectionRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AccessKeys> {
-    const path = `${this.hcRulePath(params)}/listKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, undefined, options);
+    return this.req("POST", R.n, params, options);
   }
 
   /** `POST .../hybridConnections/{name}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async hybridConnectionsRegenerateKeys(
+  hybridConnectionsRegenerateKeys(
     params: HybridConnectionRuleParams & ApiVersionParam,
     body: RegenerateAccessKeyParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AccessKeys> {
-    const path = `${this.hcRulePath(params)}/regenerateKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, body, options);
+    return this.req("POST", R.o, params, options, body);
   }
 
   /** `GET .../namespaces/{namespaceName}/wcfRelays`. */
-  async wcfRelaysListByNamespace(
+  wcfRelaysListByNamespace(
     params: NamespaceParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<WcfRelaysListResult> {
-    const path = `${this.nsPath(params)}/wcfRelays`;
-    return this.request<WcfRelaysListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.p, params, options);
   }
 
   /** `GET .../wcfRelays/{relayName}`. */
-  async wcfRelaysGet(
-    params: WcfRelayParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<WcfRelay> {
-    return this.request<WcfRelay>("GET", this.relayPath(params), params.apiVersion, undefined, options);
+  wcfRelaysGet(params: WcfRelayParams & ApiVersionParam, options?: RequestOptions): Promise<WcfRelay> {
+    return this.req("GET", R.q, params, options);
   }
 
   /** `PUT .../wcfRelays/{relayName}`. */
-  async wcfRelaysCreateOrUpdate(
+  wcfRelaysCreateOrUpdate(
     params: WcfRelayParams & ApiVersionParam,
     body: WcfRelayInput,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<WcfRelay> {
-    return this.request<WcfRelay>("PUT", this.relayPath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.q, params, options, body);
   }
 
   /** `DELETE .../wcfRelays/{relayName}`. */
-  async wcfRelaysDelete(
-    params: WcfRelayParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.relayPath(params), params.apiVersion, undefined, options);
+  wcfRelaysDelete(params: WcfRelayParams & ApiVersionParam, options?: RequestOptions): Promise<undefined> {
+    return this.req("DELETE", R.q, params, options);
   }
 
   /** `GET .../wcfRelays/{relayName}/authorizationRules`. */
-  async wcfRelaysListAuthorizationRules(
+  wcfRelaysListAuthorizationRules(
     params: WcfRelayParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRuleListResult> {
-    const path = `${this.relayPath(params)}/authorizationRules`;
-    return this.request<AuthorizationRuleListResult>("GET", path, params.apiVersion, undefined, options);
+    return this.req("GET", R.r, params, options);
   }
 
   /** `GET .../wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}`. */
-  async wcfRelaysGetAuthorizationRule(
+  wcfRelaysGetAuthorizationRule(
     params: WcfRelayRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("GET", this.relayRulePath(params), params.apiVersion, undefined, options);
+    return this.req("GET", R.s, params, options);
   }
 
   /** `PUT .../wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}`. */
-  async wcfRelaysCreateOrUpdateAuthorizationRule(
+  wcfRelaysCreateOrUpdateAuthorizationRule(
     params: WcfRelayRuleParams & ApiVersionParam,
     body: AuthorizationRule,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AuthorizationRule> {
-    return this.request<AuthorizationRule>("PUT", this.relayRulePath(params), params.apiVersion, body, options);
+    return this.req("PUT", R.s, params, options, body);
   }
 
   /** `DELETE .../wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}`. */
-  async wcfRelaysDeleteAuthorizationRule(
+  wcfRelaysDeleteAuthorizationRule(
     params: WcfRelayRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<undefined> {
-    return this.request<undefined>("DELETE", this.relayRulePath(params), params.apiVersion, undefined, options);
+    return this.req("DELETE", R.s, params, options);
   }
 
   /** `POST .../wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}/listKeys`. */
-  async wcfRelaysListKeys(
-    params: WcfRelayRuleParams & ApiVersionParam,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    const path = `${this.relayRulePath(params)}/listKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, undefined, options);
+  wcfRelaysListKeys(params: WcfRelayRuleParams & ApiVersionParam, options?: RequestOptions): Promise<AccessKeys> {
+    return this.req("POST", R.t, params, options);
   }
 
   /** `POST .../wcfRelays/{relayName}/authorizationRules/{authorizationRuleName}/regenerateKeys`. */
-  async wcfRelaysRegenerateKeys(
+  wcfRelaysRegenerateKeys(
     params: WcfRelayRuleParams & ApiVersionParam,
     body: RegenerateAccessKeyParameters,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<AccessKeys> {
-    const path = `${this.relayRulePath(params)}/regenerateKeys`;
-    return this.request<AccessKeys>("POST", path, params.apiVersion, body, options);
+    return this.req("POST", R.u, params, options, body);
   }
 
   // ---------------------------------------------------------------- request
 
-  private async request<T>(
+  private async req<Out>(
     method: string,
-    path: string,
-    apiVersion: string | undefined,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, { "api-version": apiVersion ?? this.apiVersion });
-    let lastError: unknown = null;
+    template: string,
+    params: ApiVersionParam,
+    options?: RequestOptions,
+    body?: object
+  ): Promise<Out> {
+    const path = fill(template, params);
+    const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.version });
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      options?.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers.set(key, clean(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${clean(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -883,45 +764,26 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = decode(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return parsed as Out;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await wait(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.delay * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.retries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await wait(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options?.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
