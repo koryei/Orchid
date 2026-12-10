@@ -23,6 +23,7 @@ import {
   type TopicUpdateParameters,
   type TopicsListResult,
 } from "./client";
+import { assertNoPrototypePollution, assertPayloadSize, scrubSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -70,50 +71,113 @@ const TOPIC = `${GROUP_PROVIDER}/topics/{topicName}`;
 const RESOURCE_PROVIDER = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/{providerNamespace}/{resourceTypeName}/{resourceName}${PROVIDER}`;
 const SCOPED = "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}";
 
+/** Longest free-text value accepted by any MCP schema. */
+const MAX_TEXT = 1_024;
+/** Longest single ARM resource name accepted by any MCP schema. */
+const MAX_NAME = 256;
+/** Longest ARM scope path accepted by any MCP schema. */
+const MAX_SCOPE = 2_048;
+/** Largest accepted collection in an MCP payload. */
+const MAX_COLLECTION = 100;
+
+/** Traversal separators, encoded dots/slashes, and control characters. */
+const TRAVERSAL = /\.\.|%2e|%2f|%5c|[\\/\u0000-\u001f\u007f]/i;
+/** Keys that would rewrite the prototype chain of a merged object. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function hasForbiddenKeys(value: Record<string, unknown>): boolean {
+  return Object.keys(value).some((key) => FORBIDDEN_KEYS.has(key));
+}
+
+/** Bounded single path segment that cannot escape its template slot. */
+const segment = (label: string) =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_NAME)
+    .describe(label)
+    .refine((value) => !TRAVERSAL.test(value), {
+      message: `${label} must not contain traversal sequences, separators, or control characters`,
+    });
+
 const apiVersion = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Client API version query parameter, e.g. 2019-02-01-preview");
-const filter = z.string().optional().describe("OData filter expression used to narrow the results");
-const top = z.number().int().positive().optional().describe("Maximum number of results to return");
-const label = z.string().optional().describe("Label used to filter event subscription results");
-const subscriptionId = z.string().min(1).describe("The Microsoft Azure subscription ID");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group within the subscription");
-const location = z.string().min(1).describe("Name of the Azure location, e.g. westus2");
-const topicTypeName = z.string().min(1).describe("Name of the topic type, e.g. Microsoft.Storage.StorageAccounts");
-const domainName = z.string().min(1).describe("Name of the Event Grid domain");
-const domainTopicName = z.string().min(1).describe("Name of the domain topic");
-const topicName = z.string().min(1).describe("Name of the Event Grid topic");
-const eventSubscriptionName = z
+const filter = z
   .string()
-  .min(3)
-  .max(64)
-  .describe("Name of the event subscription (3-64 characters)");
+  .max(MAX_TEXT)
+  .optional()
+  .describe("OData filter expression used to narrow the results");
+const top = z.number().int().positive().max(1_000).optional().describe("Maximum number of results to return");
+const label = z.string().max(MAX_NAME).optional().describe("Label used to filter event subscription results");
+const subscriptionId = segment("The Microsoft Azure subscription ID");
+const resourceGroupName = segment("The name of the resource group within the subscription");
+const location = segment("Name of the Azure location, e.g. westus2");
+const topicTypeName = segment("Name of the topic type, e.g. Microsoft.Storage.StorageAccounts");
+const domainName = segment("Name of the Event Grid domain");
+const domainTopicName = segment("Name of the domain topic");
+const topicName = segment("Name of the Event Grid topic");
+const eventSubscriptionName = segment("Name of the event subscription (3-64 characters)").pipe(
+  z.string().min(3).max(64)
+);
 const scope = z
   .string()
   .min(1)
+  .max(MAX_SCOPE)
   .describe(
     "Scope of the event subscription: a subscription, resource group, resource or Event Grid topic path without the leading slash"
+  )
+  .refine(
+    (value) => {
+      const trimmed = value.replace(/^\/+|\/+$/g, "");
+      if (!trimmed || /\\|[\u0000-\u001f\u007f]|%2e|%2f|%5c/i.test(trimmed)) {
+        return false;
+      }
+      return trimmed
+        .split("/")
+        .every((part) => part.length > 0 && part.length <= MAX_NAME && part !== "." && part !== "..");
+    },
+    { message: "scope must be a safe ARM resource path without traversal segments" }
   );
-const providerNamespace = z.string().min(1).describe("Namespace of the resource provider of the topic");
-const resourceTypeName = z.string().min(1).describe("Resource type of the topic");
-const resourceName = z.string().min(1).describe("Name of the topic resource");
-const tags = z.record(z.string()).describe("ARM resource tags");
-const keyName = (resource: string): z.ZodString =>
-  z.string().min(1).describe(`Key name of the ${resource} to regenerate (key1 or key2)`);
+const providerNamespace = segment("Namespace of the resource provider of the topic");
+const resourceTypeName = segment("Resource type of the topic");
+const resourceName = segment("Name of the topic resource");
+const tags = z
+  .record(z.string().max(MAX_NAME))
+  .describe("ARM resource tags")
+  .refine((value) => Object.keys(value).length <= 50 && !hasForbiddenKeys(value), {
+    message: "tags must not contain prototype-polluting keys and may hold at most 50 entries",
+  });
+const keyName = (resource: string) =>
+  z
+    .string()
+    .min(1)
+    .max(64)
+    .describe(`Key name of the ${resource} to regenerate (key1 or key2)`);
 
 const inputSchemaMapping = z
   .object({
     inputSchemaMappingType: z.literal("Json").optional().describe("Type of the custom mapping"),
     properties: z
       .object({
-        dataVersion: z.object({ sourceField: z.string().optional(), defaultValue: z.string().optional() }).strict().optional(),
-        eventTime: z.object({ sourceField: z.string().optional() }).strict().optional(),
-        eventType: z.object({ sourceField: z.string().optional(), defaultValue: z.string().optional() }).strict().optional(),
-        id: z.object({ sourceField: z.string().optional() }).strict().optional(),
-        subject: z.object({ sourceField: z.string().optional(), defaultValue: z.string().optional() }).strict().optional(),
-        topic: z.object({ sourceField: z.string().optional() }).strict().optional(),
+        dataVersion: z
+          .object({ sourceField: z.string().max(MAX_NAME).optional(), defaultValue: z.string().max(MAX_TEXT).optional() })
+          .strict()
+          .optional(),
+        eventTime: z.object({ sourceField: z.string().max(MAX_NAME).optional() }).strict().optional(),
+        eventType: z
+          .object({ sourceField: z.string().max(MAX_NAME).optional(), defaultValue: z.string().max(MAX_TEXT).optional() })
+          .strict()
+          .optional(),
+        id: z.object({ sourceField: z.string().max(MAX_NAME).optional() }).strict().optional(),
+        subject: z
+          .object({ sourceField: z.string().max(MAX_NAME).optional(), defaultValue: z.string().max(MAX_TEXT).optional() })
+          .strict()
+          .optional(),
+        topic: z.object({ sourceField: z.string().max(MAX_NAME).optional() }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -122,7 +186,7 @@ const inputSchemaMapping = z
 
 const resourceProperties = z
   .object({
-    endpoint: z.string().optional().describe("Endpoint for the resource"),
+    endpoint: z.string().max(MAX_TEXT).optional().describe("Endpoint for the resource"),
     inputSchema: z
       .enum(["EventGridSchema", "CustomEventSchema", "CloudEventV01Schema"])
       .optional()
@@ -137,29 +201,35 @@ const resourceProperties = z
 
 const topicBody = z
   .object({
-    location: z.string().min(1).describe("Location of the resource"),
+    location: z.string().min(1).max(MAX_NAME).describe("Location of the resource"),
     tags: tags.optional(),
     properties: resourceProperties.optional(),
   })
   .strict()
   .describe("The Event Grid topic definition");
 
-const topicUpdateBody = z.object({ tags: tags.optional() }).strict().describe("Properties to update on the topic");
+const topicUpdateBody = z
+  .object({ tags: tags.optional() })
+  .strict()
+  .describe("Properties to update on the topic");
 
 const domainBody = z
   .object({
-    location: z.string().min(1).describe("Location of the resource"),
+    location: z.string().min(1).max(MAX_NAME).describe("Location of the resource"),
     tags: tags.optional(),
     properties: resourceProperties.optional(),
   })
   .strict()
   .describe("The Event Grid domain definition");
 
-const domainUpdateBody = z.object({ tags: tags.optional() }).strict().describe("Properties to update on the domain");
+const domainUpdateBody = z
+  .object({ tags: tags.optional() })
+  .strict()
+  .describe("Properties to update on the domain");
 
 const advancedFilter = z
   .object({
-    key: z.string().optional().describe("Field of the event used for filtering"),
+    key: z.string().max(MAX_NAME).optional().describe("Field of the event used for filtering"),
     operatorType: z
       .enum([
         "NumberIn",
@@ -176,18 +246,22 @@ const advancedFilter = z
         "StringContains",
       ])
       .describe("Operator used for filtering"),
-    value: z.union([z.string(), z.number(), z.boolean()]).optional().describe("Single comparison value"),
-    values: z.array(z.union([z.string(), z.number()])).optional().describe("Set of comparison values"),
+    value: z.union([z.string().max(MAX_TEXT), z.number(), z.boolean()]).optional().describe("Single comparison value"),
+    values: z
+      .array(z.union([z.string().max(MAX_TEXT), z.number()]))
+      .max(MAX_COLLECTION)
+      .optional()
+      .describe("Set of comparison values"),
   })
   .strict();
 
 const eventSubscriptionFilter = z
   .object({
-    advancedFilters: z.array(advancedFilter).optional(),
-    includedEventTypes: z.array(z.string()).optional(),
+    advancedFilters: z.array(advancedFilter).max(MAX_COLLECTION).optional(),
+    includedEventTypes: z.array(z.string().max(MAX_NAME)).max(MAX_COLLECTION).optional(),
     isSubjectCaseSensitive: z.boolean().optional(),
-    subjectBeginsWith: z.string().optional(),
-    subjectEndsWith: z.string().optional(),
+    subjectBeginsWith: z.string().max(MAX_TEXT).optional(),
+    subjectEndsWith: z.string().max(MAX_TEXT).optional(),
   })
   .strict();
 
@@ -203,9 +277,9 @@ const destination = z
     endpointType: z.enum(["WebHook", "EventHub", "StorageQueue", "HybridConnection", "ServiceBusQueue"]),
     properties: z
       .object({
-        endpointUrl: z.string().optional(),
-        queueName: z.string().optional(),
-        resourceId: z.string().optional(),
+        endpointUrl: z.string().max(MAX_TEXT).optional(),
+        queueName: z.string().max(MAX_NAME).optional(),
+        resourceId: z.string().max(MAX_TEXT).optional(),
       })
       .strict()
       .optional(),
@@ -216,7 +290,7 @@ const deadLetterDestination = z
   .object({
     endpointType: z.literal("StorageBlob"),
     properties: z
-      .object({ blobContainerName: z.string().optional(), resourceId: z.string().optional() })
+      .object({ blobContainerName: z.string().max(MAX_NAME).optional(), resourceId: z.string().max(MAX_TEXT).optional() })
       .strict()
       .optional(),
   })
@@ -231,9 +305,9 @@ const eventSubscriptionBody = z
         deadLetterDestination: deadLetterDestination.optional(),
         destination: destination.optional(),
         eventDeliverySchema: eventDeliverySchema.optional(),
-        expirationTimeUtc: z.string().optional(),
+        expirationTimeUtc: z.string().max(64).optional(),
         filter: eventSubscriptionFilter.optional(),
-        labels: z.array(z.string()).optional(),
+        labels: z.array(z.string().max(MAX_NAME)).max(20).optional(),
         retryPolicy: retryPolicy.optional(),
       })
       .strict()
@@ -247,9 +321,9 @@ const eventSubscriptionUpdateBody = z
     deadLetterDestination: deadLetterDestination.optional(),
     destination: destination.optional(),
     eventDeliverySchema: eventDeliverySchema.optional(),
-    expirationTimeUtc: z.string().optional(),
+    expirationTimeUtc: z.string().max(64).optional(),
     filter: eventSubscriptionFilter.optional(),
-    labels: z.array(z.string()).optional(),
+    labels: z.array(z.string().max(MAX_NAME)).max(20).optional(),
     retryPolicy: retryPolicy.optional(),
   })
   .strict()
@@ -307,7 +381,7 @@ function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     text = "null";
   } else if (typeof data === "string") {
-    text = data;
+    text = scrubSecrets(data);
   } else {
     text = JSON.stringify(data);
   }
@@ -319,12 +393,25 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = scrubSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
   };
+}
+
+/** Reject oversized or prototype-polluting payloads before schema parsing. */
+function guardInput(input: unknown): void {
+  if (typeof input === "string") {
+    assertPayloadSize(input, "tool input");
+    return;
+  }
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  assertPayloadSize(JSON.stringify(input), "tool input");
+  assertNoPrototypePollution(input);
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -334,6 +421,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    guardInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -1064,7 +1152,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${scrubSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
