@@ -3,6 +3,10 @@
  *
  * Built exclusively on Web Standards (`fetch`, `URL`, `Headers`,
  * `AbortController`) so it runs unchanged in browsers, Bun, Deno and Node 18+.
+ *
+ * Every operation is declared exactly once in {@link ROUTES}. The exported
+ * {@link SDK_ENDPOINTS} manifest and the typed client methods are both derived
+ * from that single table, so there is no duplicated routing boilerplate.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -21,6 +25,9 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
+
+/** One OpenAPI operation: HTTP method, path template and operation id. */
+export type Route = readonly [method: HttpMethod, path: string, operationId: string];
 
 export interface RequestOptions {
   readonly query?: QueryParams;
@@ -121,6 +128,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.increase.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_CHARS = /[\r\n\0]/;
+const PATH_PARAM = /\{([^}]+)\}/g;
 
 function assertSafeHeader(name: string, value: string): string {
   if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
@@ -158,7 +166,7 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Pat
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+  const resolved = pathTemplate.replace(PATH_PARAM, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
     return encodePathSegment(value);
@@ -181,139 +189,168 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Pat
   return url;
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/account_numbers", operationId: "list_account_numbers" },
-  { method: "POST", path: "/account_numbers", operationId: "create_an_account_number" },
-  { method: "GET", path: "/account_numbers/{account_number_id}", operationId: "retrieve_an_account_number" },
-  { method: "PATCH", path: "/account_numbers/{account_number_id}", operationId: "update_an_account_number" },
-  { method: "GET", path: "/account_statements", operationId: "list_account_statements" },
-  { method: "GET", path: "/account_statements/{account_statement_id}", operationId: "retrieve_an_account_statement" },
-  { method: "GET", path: "/account_transfers", operationId: "list_account_transfers" },
-  { method: "POST", path: "/account_transfers", operationId: "create_an_account_transfer" },
-  { method: "GET", path: "/account_transfers/{account_transfer_id}", operationId: "retrieve_an_account_transfer" },
-  { method: "POST", path: "/account_transfers/{account_transfer_id}/approve", operationId: "approve_an_account_transfer" },
-  { method: "POST", path: "/account_transfers/{account_transfer_id}/cancel", operationId: "cancel_an_account_transfer" },
-  { method: "GET", path: "/accounts", operationId: "list_accounts" },
-  { method: "POST", path: "/accounts", operationId: "create_an_account" },
-  { method: "GET", path: "/accounts/{account_id}", operationId: "retrieve_an_account" },
-  { method: "PATCH", path: "/accounts/{account_id}", operationId: "update_an_account" },
-  { method: "POST", path: "/accounts/{account_id}/close", operationId: "close_an_account" },
-  { method: "GET", path: "/ach_prenotifications", operationId: "list_ach_prenotifications" },
-  { method: "POST", path: "/ach_prenotifications", operationId: "create_an_ach_prenotification" },
-  { method: "GET", path: "/ach_prenotifications/{ach_prenotification_id}", operationId: "retrieve_an_ach_prenotification" },
-  { method: "GET", path: "/ach_transfers", operationId: "list_ach_transfers" },
-  { method: "POST", path: "/ach_transfers", operationId: "create_an_ach_transfer" },
-  { method: "GET", path: "/ach_transfers/{ach_transfer_id}", operationId: "retrieve_an_ach_transfer" },
-  { method: "POST", path: "/ach_transfers/{ach_transfer_id}/approve", operationId: "approve_an_ach_transfer" },
-  { method: "POST", path: "/ach_transfers/{ach_transfer_id}/cancel", operationId: "cancel_a_pending_ach_transfer" },
-  { method: "POST", path: "/balance_lookups", operationId: "look_up_the_balance_for_an_account" },
-  { method: "GET", path: "/bookkeeping_accounts", operationId: "list_bookkeeping_accounts" },
-  { method: "POST", path: "/bookkeeping_accounts", operationId: "create_a_bookkeeping_account" },
-  { method: "GET", path: "/bookkeeping_entries", operationId: "list_bookkeeping_entries" },
-  { method: "POST", path: "/bookkeeping_entry_sets", operationId: "create_a_bookkeeping_entry_set" },
-  { method: "GET", path: "/card_disputes", operationId: "list_card_disputes" },
-  { method: "POST", path: "/card_disputes", operationId: "create_a_card_dispute" },
-  { method: "GET", path: "/card_disputes/{card_dispute_id}", operationId: "retrieve_a_card_dispute" },
-  { method: "GET", path: "/card_profiles", operationId: "list_card_profiles" },
-  { method: "POST", path: "/card_profiles", operationId: "create_a_card_profile" },
-  { method: "GET", path: "/card_profiles/{card_profile_id}", operationId: "retrieve_a_card_profile" },
-  { method: "GET", path: "/cards", operationId: "list_cards" },
-  { method: "POST", path: "/cards", operationId: "create_a_card" },
-  { method: "GET", path: "/cards/{card_id}", operationId: "retrieve_a_card" },
-  { method: "PATCH", path: "/cards/{card_id}", operationId: "update_a_card" },
-  { method: "GET", path: "/cards/{card_id}/details", operationId: "retrieve_sensitive_details_for_a_card" },
-  { method: "GET", path: "/check_deposits", operationId: "list_check_deposits" },
-  { method: "POST", path: "/check_deposits", operationId: "create_a_check_deposit" },
-  { method: "GET", path: "/check_deposits/{check_deposit_id}", operationId: "retrieve_a_check_deposit" },
-  { method: "GET", path: "/check_transfers", operationId: "list_check_transfers" },
-  { method: "POST", path: "/check_transfers", operationId: "create_a_check_transfer" },
-  { method: "GET", path: "/check_transfers/{check_transfer_id}", operationId: "retrieve_a_check_transfer" },
-  { method: "POST", path: "/check_transfers/{check_transfer_id}/approve", operationId: "approve_a_check_transfer" },
-  { method: "POST", path: "/check_transfers/{check_transfer_id}/cancel", operationId: "cancel_a_pending_check_transfer" },
-  { method: "POST", path: "/check_transfers/{check_transfer_id}/stop_payment", operationId: "request_a_stop_payment_on_a_check_transfer" },
-  { method: "GET", path: "/declined_transactions", operationId: "list_declined_transactions" },
-  { method: "GET", path: "/declined_transactions/{declined_transaction_id}", operationId: "retrieve_a_declined_transaction" },
-  { method: "GET", path: "/digital_wallet_tokens", operationId: "list_digital_wallet_tokens" },
-  { method: "GET", path: "/digital_wallet_tokens/{digital_wallet_token_id}", operationId: "retrieve_a_digital_wallet_token" },
-  { method: "GET", path: "/documents", operationId: "list_documents" },
-  { method: "GET", path: "/documents/{document_id}", operationId: "retrieve_a_document" },
-  { method: "GET", path: "/entities", operationId: "list_entities" },
-  { method: "POST", path: "/entities", operationId: "create_an_entity" },
-  { method: "GET", path: "/entities/{entity_id}", operationId: "retrieve_an_entity" },
-  { method: "POST", path: "/entities/{entity_id}/supplemental_documents", operationId: "create_a_supplemental_document_for_an_entity" },
-  { method: "GET", path: "/event_subscriptions", operationId: "list_event_subscriptions" },
-  { method: "POST", path: "/event_subscriptions", operationId: "create_an_event_subscription" },
-  { method: "GET", path: "/event_subscriptions/{event_subscription_id}", operationId: "retrieve_an_event_subscription" },
-  { method: "PATCH", path: "/event_subscriptions/{event_subscription_id}", operationId: "update_an_event_subscription" },
-  { method: "GET", path: "/events", operationId: "list_events" },
-  { method: "GET", path: "/events/{event_id}", operationId: "retrieve_an_event" },
-  { method: "GET", path: "/exports", operationId: "list_exports" },
-  { method: "POST", path: "/exports", operationId: "create_an_export" },
-  { method: "GET", path: "/exports/{export_id}", operationId: "retrieve_an_export" },
-  { method: "GET", path: "/external_accounts", operationId: "list_external_accounts" },
-  { method: "POST", path: "/external_accounts", operationId: "create_an_external_account" },
-  { method: "GET", path: "/external_accounts/{external_account_id}", operationId: "retrieve_an_external_account" },
-  { method: "PATCH", path: "/external_accounts/{external_account_id}", operationId: "update_an_external_account" },
-  { method: "GET", path: "/files", operationId: "list_files" },
-  { method: "POST", path: "/files", operationId: "create_a_file" },
-  { method: "GET", path: "/files/{file_id}", operationId: "retrieve_a_file" },
-  { method: "GET", path: "/groups/current", operationId: "retrieve_group_details" },
-  { method: "GET", path: "/inbound_ach_transfer_returns", operationId: "list_inbound_ach_transfer_returns" },
-  { method: "POST", path: "/inbound_ach_transfer_returns", operationId: "create_an_ach_return" },
-  { method: "GET", path: "/inbound_ach_transfer_returns/{inbound_ach_transfer_return_id}", operationId: "retrieve_an_inbound_ach_transfer_return" },
-  { method: "GET", path: "/inbound_wire_drawdown_requests", operationId: "list_inbound_wire_drawdown_requests" },
-  { method: "GET", path: "/inbound_wire_drawdown_requests/{inbound_wire_drawdown_request_id}", operationId: "retrieve_an_inbound_wire_drawdown_request" },
-  { method: "GET", path: "/limits", operationId: "list_limits" },
-  { method: "POST", path: "/limits", operationId: "create_a_limit" },
-  { method: "GET", path: "/limits/{limit_id}", operationId: "retrieve_a_limit" },
-  { method: "PATCH", path: "/limits/{limit_id}", operationId: "update_a_limit" },
-  { method: "GET", path: "/oauth_connections", operationId: "list_oauth_connections" },
-  { method: "GET", path: "/oauth_connections/{oauth_connection_id}", operationId: "retrieve_an_oauth_connection" },
-  { method: "GET", path: "/pending_transactions", operationId: "list_pending_transactions" },
-  { method: "GET", path: "/pending_transactions/{pending_transaction_id}", operationId: "retrieve_a_pending_transaction" },
-  { method: "GET", path: "/programs", operationId: "list_programs" },
-  { method: "GET", path: "/programs/{program_id}", operationId: "retrieve_a_program" },
-  { method: "GET", path: "/real_time_decisions/{real_time_decision_id}", operationId: "retrieve_a_real_time_decision" },
-  { method: "POST", path: "/real_time_decisions/{real_time_decision_id}/action", operationId: "action_a_real_time_decision" },
-  { method: "GET", path: "/real_time_payments_transfers", operationId: "list_real_time_payments_transfers" },
-  { method: "POST", path: "/real_time_payments_transfers", operationId: "create_a_real_time_payments_transfer" },
-  { method: "GET", path: "/real_time_payments_transfers/{real_time_payments_transfer_id}", operationId: "retrieve_a_real_time_payments_transfer" },
-  { method: "GET", path: "/routing_numbers", operationId: "list_routing_numbers" },
-  { method: "POST", path: "/simulations/account_statements", operationId: "simulate_an_account_statement_being_created" },
-  { method: "POST", path: "/simulations/account_transfers/{account_transfer_id}/complete", operationId: "complete_a_sandbox_account_transfer" },
-  { method: "POST", path: "/simulations/ach_transfers/{ach_transfer_id}/return", operationId: "return_a_sandbox_ach_transfer" },
-  { method: "POST", path: "/simulations/ach_transfers/{ach_transfer_id}/submit", operationId: "submit_a_sandbox_ach_transfer" },
-  { method: "POST", path: "/simulations/card_authorizations", operationId: "simulate_an_authorization_on_a_card" },
-  { method: "POST", path: "/simulations/card_disputes/{card_dispute_id}/action", operationId: "simulates_advancing_the_state_of_a_card_dispute" },
-  { method: "POST", path: "/simulations/card_refunds", operationId: "simulate_a_refund_on_a_card" },
-  { method: "POST", path: "/simulations/card_settlements", operationId: "simulate_settling_a_card_authorization" },
-  { method: "POST", path: "/simulations/check_deposits/{check_deposit_id}/reject", operationId: "reject_a_sandbox_check_deposit" },
-  { method: "POST", path: "/simulations/check_deposits/{check_deposit_id}/return", operationId: "return_a_sandbox_check_deposit" },
-  { method: "POST", path: "/simulations/check_deposits/{check_deposit_id}/submit", operationId: "submit_a_sandbox_check_deposit" },
-  { method: "POST", path: "/simulations/check_transfers/{check_transfer_id}/deposit", operationId: "deposit_a_sandbox_check_transfer" },
-  { method: "POST", path: "/simulations/check_transfers/{check_transfer_id}/mail", operationId: "mail_a_sandbox_check_transfer" },
-  { method: "POST", path: "/simulations/check_transfers/{check_transfer_id}/return", operationId: "return_a_sandbox_check_transfer" },
-  { method: "POST", path: "/simulations/digital_wallet_token_requests", operationId: "simulate_digital_wallet_provisioning_for_a_card" },
-  { method: "POST", path: "/simulations/documents", operationId: "simulate_a_tax_document_being_created" },
-  { method: "POST", path: "/simulations/inbound_ach_transfers", operationId: "simulate_an_ach_transfer_to_your_account" },
-  { method: "POST", path: "/simulations/inbound_real_time_payments_transfers", operationId: "simulate_a_real_time_payments_transfer_to_your_account" },
-  { method: "POST", path: "/simulations/inbound_wire_drawdown_requests", operationId: "simulate_an_inbound_wire_drawdown_request_being_created" },
-  { method: "POST", path: "/simulations/inbound_wire_transfers", operationId: "simulate_a_wire_transfer_to_your_account" },
-  { method: "POST", path: "/simulations/interest_payment", operationId: "simulate_an_interest_payment_to_your_account" },
-  { method: "POST", path: "/simulations/real_time_payments_transfers/{real_time_payments_transfer_id}/complete", operationId: "complete_a_sandbox_real_time_payments_transfer" },
-  { method: "POST", path: "/simulations/wire_transfers/{wire_transfer_id}/reverse", operationId: "reverse_a_sandbox_wire_transfer" },
-  { method: "POST", path: "/simulations/wire_transfers/{wire_transfer_id}/submit", operationId: "submit_a_sandbox_wire_transfer" },
-  { method: "GET", path: "/transactions", operationId: "list_transactions" },
-  { method: "GET", path: "/transactions/{transaction_id}", operationId: "retrieve_a_transaction" },
-  { method: "GET", path: "/wire_drawdown_requests", operationId: "list_wire_drawdown_requests" },
-  { method: "POST", path: "/wire_drawdown_requests", operationId: "create_a_wire_drawdown_request" },
-  { method: "GET", path: "/wire_drawdown_requests/{wire_drawdown_request_id}", operationId: "retrieve_a_wire_drawdown_request" },
-  { method: "GET", path: "/wire_transfers", operationId: "list_wire_transfers" },
-  { method: "POST", path: "/wire_transfers", operationId: "create_a_wire_transfer" },
-  { method: "GET", path: "/wire_transfers/{wire_transfer_id}", operationId: "retrieve_a_wire_transfer" },
-  { method: "POST", path: "/wire_transfers/{wire_transfer_id}/approve", operationId: "approve_a_wire_transfer" },
-  { method: "POST", path: "/wire_transfers/{wire_transfer_id}/cancel", operationId: "cancel_a_pending_wire_transfer" },
+/** Single source of truth for every OpenAPI operation of the Increase API. */
+const ROUTES: readonly Route[] = [
+  ["GET", "/account_numbers", "list_account_numbers"],
+  ["POST", "/account_numbers", "create_an_account_number"],
+  ["GET", "/account_numbers/{account_number_id}", "retrieve_an_account_number"],
+  ["PATCH", "/account_numbers/{account_number_id}", "update_an_account_number"],
+  ["GET", "/account_statements", "list_account_statements"],
+  ["GET", "/account_statements/{account_statement_id}", "retrieve_an_account_statement"],
+  ["GET", "/account_transfers", "list_account_transfers"],
+  ["POST", "/account_transfers", "create_an_account_transfer"],
+  ["GET", "/account_transfers/{account_transfer_id}", "retrieve_an_account_transfer"],
+  ["POST", "/account_transfers/{account_transfer_id}/approve", "approve_an_account_transfer"],
+  ["POST", "/account_transfers/{account_transfer_id}/cancel", "cancel_an_account_transfer"],
+  ["GET", "/accounts", "list_accounts"],
+  ["POST", "/accounts", "create_an_account"],
+  ["GET", "/accounts/{account_id}", "retrieve_an_account"],
+  ["PATCH", "/accounts/{account_id}", "update_an_account"],
+  ["POST", "/accounts/{account_id}/close", "close_an_account"],
+  ["GET", "/ach_prenotifications", "list_ach_prenotifications"],
+  ["POST", "/ach_prenotifications", "create_an_ach_prenotification"],
+  ["GET", "/ach_prenotifications/{ach_prenotification_id}", "retrieve_an_ach_prenotification"],
+  ["GET", "/ach_transfers", "list_ach_transfers"],
+  ["POST", "/ach_transfers", "create_an_ach_transfer"],
+  ["GET", "/ach_transfers/{ach_transfer_id}", "retrieve_an_ach_transfer"],
+  ["POST", "/ach_transfers/{ach_transfer_id}/approve", "approve_an_ach_transfer"],
+  ["POST", "/ach_transfers/{ach_transfer_id}/cancel", "cancel_a_pending_ach_transfer"],
+  ["POST", "/balance_lookups", "look_up_the_balance_for_an_account"],
+  ["GET", "/bookkeeping_accounts", "list_bookkeeping_accounts"],
+  ["POST", "/bookkeeping_accounts", "create_a_bookkeeping_account"],
+  ["GET", "/bookkeeping_entries", "list_bookkeeping_entries"],
+  ["POST", "/bookkeeping_entry_sets", "create_a_bookkeeping_entry_set"],
+  ["GET", "/card_disputes", "list_card_disputes"],
+  ["POST", "/card_disputes", "create_a_card_dispute"],
+  ["GET", "/card_disputes/{card_dispute_id}", "retrieve_a_card_dispute"],
+  ["GET", "/card_profiles", "list_card_profiles"],
+  ["POST", "/card_profiles", "create_a_card_profile"],
+  ["GET", "/card_profiles/{card_profile_id}", "retrieve_a_card_profile"],
+  ["GET", "/cards", "list_cards"],
+  ["POST", "/cards", "create_a_card"],
+  ["GET", "/cards/{card_id}", "retrieve_a_card"],
+  ["PATCH", "/cards/{card_id}", "update_a_card"],
+  ["GET", "/cards/{card_id}/details", "retrieve_sensitive_details_for_a_card"],
+  ["GET", "/check_deposits", "list_check_deposits"],
+  ["POST", "/check_deposits", "create_a_check_deposit"],
+  ["GET", "/check_deposits/{check_deposit_id}", "retrieve_a_check_deposit"],
+  ["GET", "/check_transfers", "list_check_transfers"],
+  ["POST", "/check_transfers", "create_a_check_transfer"],
+  ["GET", "/check_transfers/{check_transfer_id}", "retrieve_a_check_transfer"],
+  ["POST", "/check_transfers/{check_transfer_id}/approve", "approve_a_check_transfer"],
+  ["POST", "/check_transfers/{check_transfer_id}/cancel", "cancel_a_pending_check_transfer"],
+  ["POST", "/check_transfers/{check_transfer_id}/stop_payment", "request_a_stop_payment_on_a_check_transfer"],
+  ["GET", "/declined_transactions", "list_declined_transactions"],
+  ["GET", "/declined_transactions/{declined_transaction_id}", "retrieve_a_declined_transaction"],
+  ["GET", "/digital_wallet_tokens", "list_digital_wallet_tokens"],
+  ["GET", "/digital_wallet_tokens/{digital_wallet_token_id}", "retrieve_a_digital_wallet_token"],
+  ["GET", "/documents", "list_documents"],
+  ["GET", "/documents/{document_id}", "retrieve_a_document"],
+  ["GET", "/entities", "list_entities"],
+  ["POST", "/entities", "create_an_entity"],
+  ["GET", "/entities/{entity_id}", "retrieve_an_entity"],
+  ["POST", "/entities/{entity_id}/supplemental_documents", "create_a_supplemental_document_for_an_entity"],
+  ["GET", "/event_subscriptions", "list_event_subscriptions"],
+  ["POST", "/event_subscriptions", "create_an_event_subscription"],
+  ["GET", "/event_subscriptions/{event_subscription_id}", "retrieve_an_event_subscription"],
+  ["PATCH", "/event_subscriptions/{event_subscription_id}", "update_an_event_subscription"],
+  ["GET", "/events", "list_events"],
+  ["GET", "/events/{event_id}", "retrieve_an_event"],
+  ["GET", "/exports", "list_exports"],
+  ["POST", "/exports", "create_an_export"],
+  ["GET", "/exports/{export_id}", "retrieve_an_export"],
+  ["GET", "/external_accounts", "list_external_accounts"],
+  ["POST", "/external_accounts", "create_an_external_account"],
+  ["GET", "/external_accounts/{external_account_id}", "retrieve_an_external_account"],
+  ["PATCH", "/external_accounts/{external_account_id}", "update_an_external_account"],
+  ["GET", "/files", "list_files"],
+  ["POST", "/files", "create_a_file"],
+  ["GET", "/files/{file_id}", "retrieve_a_file"],
+  ["GET", "/groups/current", "retrieve_group_details"],
+  ["GET", "/inbound_ach_transfer_returns", "list_inbound_ach_transfer_returns"],
+  ["POST", "/inbound_ach_transfer_returns", "create_an_ach_return"],
+  ["GET", "/inbound_ach_transfer_returns/{inbound_ach_transfer_return_id}", "retrieve_an_inbound_ach_transfer_return"],
+  ["GET", "/inbound_wire_drawdown_requests", "list_inbound_wire_drawdown_requests"],
+  ["GET", "/inbound_wire_drawdown_requests/{inbound_wire_drawdown_request_id}", "retrieve_an_inbound_wire_drawdown_request"],
+  ["GET", "/limits", "list_limits"],
+  ["POST", "/limits", "create_a_limit"],
+  ["GET", "/limits/{limit_id}", "retrieve_a_limit"],
+  ["PATCH", "/limits/{limit_id}", "update_a_limit"],
+  ["GET", "/oauth_connections", "list_oauth_connections"],
+  ["GET", "/oauth_connections/{oauth_connection_id}", "retrieve_an_oauth_connection"],
+  ["GET", "/pending_transactions", "list_pending_transactions"],
+  ["GET", "/pending_transactions/{pending_transaction_id}", "retrieve_a_pending_transaction"],
+  ["GET", "/programs", "list_programs"],
+  ["GET", "/programs/{program_id}", "retrieve_a_program"],
+  ["GET", "/real_time_decisions/{real_time_decision_id}", "retrieve_a_real_time_decision"],
+  ["POST", "/real_time_decisions/{real_time_decision_id}/action", "action_a_real_time_decision"],
+  ["GET", "/real_time_payments_transfers", "list_real_time_payments_transfers"],
+  ["POST", "/real_time_payments_transfers", "create_a_real_time_payments_transfer"],
+  ["GET", "/real_time_payments_transfers/{real_time_payments_transfer_id}", "retrieve_a_real_time_payments_transfer"],
+  ["GET", "/routing_numbers", "list_routing_numbers"],
+  ["POST", "/simulations/account_statements", "simulate_an_account_statement_being_created"],
+  ["POST", "/simulations/account_transfers/{account_transfer_id}/complete", "complete_a_sandbox_account_transfer"],
+  ["POST", "/simulations/ach_transfers/{ach_transfer_id}/return", "return_a_sandbox_ach_transfer"],
+  ["POST", "/simulations/ach_transfers/{ach_transfer_id}/submit", "submit_a_sandbox_ach_transfer"],
+  ["POST", "/simulations/card_authorizations", "simulate_an_authorization_on_a_card"],
+  ["POST", "/simulations/card_disputes/{card_dispute_id}/action", "simulates_advancing_the_state_of_a_card_dispute"],
+  ["POST", "/simulations/card_refunds", "simulate_a_refund_on_a_card"],
+  ["POST", "/simulations/card_settlements", "simulate_settling_a_card_authorization"],
+  ["POST", "/simulations/check_deposits/{check_deposit_id}/reject", "reject_a_sandbox_check_deposit"],
+  ["POST", "/simulations/check_deposits/{check_deposit_id}/return", "return_a_sandbox_check_deposit"],
+  ["POST", "/simulations/check_deposits/{check_deposit_id}/submit", "submit_a_sandbox_check_deposit"],
+  ["POST", "/simulations/check_transfers/{check_transfer_id}/deposit", "deposit_a_sandbox_check_transfer"],
+  ["POST", "/simulations/check_transfers/{check_transfer_id}/mail", "mail_a_sandbox_check_transfer"],
+  ["POST", "/simulations/check_transfers/{check_transfer_id}/return", "return_a_sandbox_check_transfer"],
+  ["POST", "/simulations/digital_wallet_token_requests", "simulate_digital_wallet_provisioning_for_a_card"],
+  ["POST", "/simulations/documents", "simulate_a_tax_document_being_created"],
+  ["POST", "/simulations/inbound_ach_transfers", "simulate_an_ach_transfer_to_your_account"],
+  ["POST", "/simulations/inbound_real_time_payments_transfers", "simulate_a_real_time_payments_transfer_to_your_account"],
+  ["POST", "/simulations/inbound_wire_drawdown_requests", "simulate_an_inbound_wire_drawdown_request_being_created"],
+  ["POST", "/simulations/inbound_wire_transfers", "simulate_a_wire_transfer_to_your_account"],
+  ["POST", "/simulations/interest_payment", "simulate_an_interest_payment_to_your_account"],
+  ["POST", "/simulations/real_time_payments_transfers/{real_time_payments_transfer_id}/complete", "complete_a_sandbox_real_time_payments_transfer"],
+  ["POST", "/simulations/wire_transfers/{wire_transfer_id}/reverse", "reverse_a_sandbox_wire_transfer"],
+  ["POST", "/simulations/wire_transfers/{wire_transfer_id}/submit", "submit_a_sandbox_wire_transfer"],
+  ["GET", "/transactions", "list_transactions"],
+  ["GET", "/transactions/{transaction_id}", "retrieve_a_transaction"],
+  ["GET", "/wire_drawdown_requests", "list_wire_drawdown_requests"],
+  ["POST", "/wire_drawdown_requests", "create_a_wire_drawdown_request"],
+  ["GET", "/wire_drawdown_requests/{wire_drawdown_request_id}", "retrieve_a_wire_drawdown_request"],
+  ["GET", "/wire_transfers", "list_wire_transfers"],
+  ["POST", "/wire_transfers", "create_a_wire_transfer"],
+  ["GET", "/wire_transfers/{wire_transfer_id}", "retrieve_a_wire_transfer"],
+  ["POST", "/wire_transfers/{wire_transfer_id}/approve", "approve_a_wire_transfer"],
+  ["POST", "/wire_transfers/{wire_transfer_id}/cancel", "cancel_a_pending_wire_transfer"],
 ];
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** `list_accounts` -> `listAccounts`. */
+function toMethodName(operationId: string): string {
+  return operationId.replace(/_([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
+}
+
+/**
+ * Map positional method arguments onto the request: leading arguments fill the
+ * path parameters in template order, the next one is the query (GET) or the
+ * JSON body (everything else).
+ */
+function callOperation(client: IncreaseClient, method: HttpMethod, path: string, args: readonly unknown[]): Promise<unknown> {
+  const keys = Array.from(path.matchAll(PATH_PARAM), (match) => match[1] as string);
+  let pathParams: { [key: string]: string } | undefined;
+  for (let index = 0; index < keys.length; index += 1) {
+    pathParams = { ...pathParams, [keys[index] as string]: String(args[index]) };
+  }
+  const rest = args[keys.length];
+  return method === "GET"
+    ? client.request(method, path, pathParams, { query: rest as QueryParams | undefined })
+    : client.request(method, path, pathParams, { body: rest });
+}
 
 export class IncreaseClient {
   readonly baseUrl: string;
@@ -388,530 +425,153 @@ export class IncreaseClient {
       }
     }
   }
-
-  listAccountNumbers(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/account_numbers", undefined, { query });
-  }
-
-  createAnAccountNumber(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/account_numbers", undefined, { body });
-  }
-
-  retrieveAnAccountNumber(accountNumberId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/account_numbers/{account_number_id}", { account_number_id: accountNumberId });
-  }
-
-  updateAnAccountNumber(accountNumberId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("PATCH", "/account_numbers/{account_number_id}", { account_number_id: accountNumberId }, { body });
-  }
-
-  listAccountStatements(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/account_statements", undefined, { query });
-  }
-
-  retrieveAnAccountStatement(accountStatementId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/account_statements/{account_statement_id}", { account_statement_id: accountStatementId });
-  }
-
-  listAccountTransfers(query: QueryParams = {}): Promise<ListPage<AccountTransfer>> {
-    return this.request<ListPage<AccountTransfer>>("GET", "/account_transfers", undefined, { query });
-  }
-
-  createAnAccountTransfer(body: Resource = {}): Promise<AccountTransfer> {
-    return this.request<AccountTransfer>("POST", "/account_transfers", undefined, { body });
-  }
-
-  retrieveAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer> {
-    return this.request<AccountTransfer>("GET", "/account_transfers/{account_transfer_id}", { account_transfer_id: accountTransferId });
-  }
-
-  approveAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer> {
-    return this.request<AccountTransfer>("POST", "/account_transfers/{account_transfer_id}/approve", { account_transfer_id: accountTransferId });
-  }
-
-  cancelAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer> {
-    return this.request<AccountTransfer>("POST", "/account_transfers/{account_transfer_id}/cancel", { account_transfer_id: accountTransferId });
-  }
-
-  listAccounts(query: QueryParams = {}): Promise<ListPage<Account>> {
-    return this.request<ListPage<Account>>("GET", "/accounts", undefined, { query });
-  }
-
-  createAnAccount(body: Resource = {}): Promise<Account> {
-    return this.request<Account>("POST", "/accounts", undefined, { body });
-  }
-
-  retrieveAnAccount(accountId: string): Promise<Account> {
-    return this.request<Account>("GET", "/accounts/{account_id}", { account_id: accountId });
-  }
-
-  updateAnAccount(accountId: string, body: Resource = {}): Promise<Account> {
-    return this.request<Account>("PATCH", "/accounts/{account_id}", { account_id: accountId }, { body });
-  }
-
-  closeAnAccount(accountId: string): Promise<Account> {
-    return this.request<Account>("POST", "/accounts/{account_id}/close", { account_id: accountId });
-  }
-
-  listAchPrenotifications(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/ach_prenotifications", undefined, { query });
-  }
-
-  createAnAchPrenotification(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/ach_prenotifications", undefined, { body });
-  }
-
-  retrieveAnAchPrenotification(achPrenotificationId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/ach_prenotifications/{ach_prenotification_id}", { ach_prenotification_id: achPrenotificationId });
-  }
-
-  listAchTransfers(query: QueryParams = {}): Promise<ListPage<AchTransfer>> {
-    return this.request<ListPage<AchTransfer>>("GET", "/ach_transfers", undefined, { query });
-  }
-
-  createAnAchTransfer(body: Resource = {}): Promise<AchTransfer> {
-    return this.request<AchTransfer>("POST", "/ach_transfers", undefined, { body });
-  }
-
-  retrieveAnAchTransfer(achTransferId: string): Promise<AchTransfer> {
-    return this.request<AchTransfer>("GET", "/ach_transfers/{ach_transfer_id}", { ach_transfer_id: achTransferId });
-  }
-
-  approveAnAchTransfer(achTransferId: string): Promise<AchTransfer> {
-    return this.request<AchTransfer>("POST", "/ach_transfers/{ach_transfer_id}/approve", { ach_transfer_id: achTransferId });
-  }
-
-  cancelAPendingAchTransfer(achTransferId: string): Promise<AchTransfer> {
-    return this.request<AchTransfer>("POST", "/ach_transfers/{ach_transfer_id}/cancel", { ach_transfer_id: achTransferId });
-  }
-
-  lookUpTheBalanceForAnAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/balance_lookups", undefined, { body });
-  }
-
-  listBookkeepingAccounts(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/bookkeeping_accounts", undefined, { query });
-  }
-
-  createABookkeepingAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/bookkeeping_accounts", undefined, { body });
-  }
-
-  listBookkeepingEntries(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/bookkeeping_entries", undefined, { query });
-  }
-
-  createABookkeepingEntrySet(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/bookkeeping_entry_sets", undefined, { body });
-  }
-
-  listCardDisputes(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/card_disputes", undefined, { query });
-  }
-
-  createACardDispute(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/card_disputes", undefined, { body });
-  }
-
-  retrieveACardDispute(cardDisputeId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/card_disputes/{card_dispute_id}", { card_dispute_id: cardDisputeId });
-  }
-
-  listCardProfiles(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/card_profiles", undefined, { query });
-  }
-
-  createACardProfile(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/card_profiles", undefined, { body });
-  }
-
-  retrieveACardProfile(cardProfileId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/card_profiles/{card_profile_id}", { card_profile_id: cardProfileId });
-  }
-
-  listCards(query: QueryParams = {}): Promise<ListPage<Card>> {
-    return this.request<ListPage<Card>>("GET", "/cards", undefined, { query });
-  }
-
-  createACard(body: Resource = {}): Promise<Card> {
-    return this.request<Card>("POST", "/cards", undefined, { body });
-  }
-
-  retrieveACard(cardId: string): Promise<Card> {
-    return this.request<Card>("GET", "/cards/{card_id}", { card_id: cardId });
-  }
-
-  updateACard(cardId: string, body: Resource = {}): Promise<Card> {
-    return this.request<Card>("PATCH", "/cards/{card_id}", { card_id: cardId }, { body });
-  }
-
-  retrieveSensitiveDetailsForACard(cardId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/cards/{card_id}/details", { card_id: cardId });
-  }
-
-  listCheckDeposits(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/check_deposits", undefined, { query });
-  }
-
-  createACheckDeposit(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/check_deposits", undefined, { body });
-  }
-
-  retrieveACheckDeposit(checkDepositId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/check_deposits/{check_deposit_id}", { check_deposit_id: checkDepositId });
-  }
-
-  listCheckTransfers(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/check_transfers", undefined, { query });
-  }
-
-  createACheckTransfer(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/check_transfers", undefined, { body });
-  }
-
-  retrieveACheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/check_transfers/{check_transfer_id}", { check_transfer_id: checkTransferId });
-  }
-
-  approveACheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/check_transfers/{check_transfer_id}/approve", { check_transfer_id: checkTransferId });
-  }
-
-  cancelAPendingCheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/check_transfers/{check_transfer_id}/cancel", { check_transfer_id: checkTransferId });
-  }
-
-  requestAStopPaymentOnACheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/check_transfers/{check_transfer_id}/stop_payment", { check_transfer_id: checkTransferId });
-  }
-
-  listDeclinedTransactions(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/declined_transactions", undefined, { query });
-  }
-
-  retrieveADeclinedTransaction(declinedTransactionId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/declined_transactions/{declined_transaction_id}", { declined_transaction_id: declinedTransactionId });
-  }
-
-  listDigitalWalletTokens(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/digital_wallet_tokens", undefined, { query });
-  }
-
-  retrieveADigitalWalletToken(digitalWalletTokenId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/digital_wallet_tokens/{digital_wallet_token_id}", { digital_wallet_token_id: digitalWalletTokenId });
-  }
-
-  listDocuments(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/documents", undefined, { query });
-  }
-
-  retrieveADocument(documentId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/documents/{document_id}", { document_id: documentId });
-  }
-
-  listEntities(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/entities", undefined, { query });
-  }
-
-  createAnEntity(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/entities", undefined, { body });
-  }
-
-  retrieveAnEntity(entityId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/entities/{entity_id}", { entity_id: entityId });
-  }
-
-  createASupplementalDocumentForAnEntity(entityId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/entities/{entity_id}/supplemental_documents", { entity_id: entityId }, { body });
-  }
-
-  listEventSubscriptions(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/event_subscriptions", undefined, { query });
-  }
-
-  createAnEventSubscription(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/event_subscriptions", undefined, { body });
-  }
-
-  retrieveAnEventSubscription(eventSubscriptionId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/event_subscriptions/{event_subscription_id}", { event_subscription_id: eventSubscriptionId });
-  }
-
-  updateAnEventSubscription(eventSubscriptionId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("PATCH", "/event_subscriptions/{event_subscription_id}", { event_subscription_id: eventSubscriptionId }, { body });
-  }
-
-  listEvents(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/events", undefined, { query });
-  }
-
-  retrieveAnEvent(eventId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/events/{event_id}", { event_id: eventId });
-  }
-
-  listExports(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/exports", undefined, { query });
-  }
-
-  createAnExport(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/exports", undefined, { body });
-  }
-
-  retrieveAnExport(exportId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/exports/{export_id}", { export_id: exportId });
-  }
-
-  listExternalAccounts(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/external_accounts", undefined, { query });
-  }
-
-  createAnExternalAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/external_accounts", undefined, { body });
-  }
-
-  retrieveAnExternalAccount(externalAccountId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/external_accounts/{external_account_id}", { external_account_id: externalAccountId });
-  }
-
-  updateAnExternalAccount(externalAccountId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("PATCH", "/external_accounts/{external_account_id}", { external_account_id: externalAccountId }, { body });
-  }
-
-  listFiles(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/files", undefined, { query });
-  }
-
-  createAFile(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/files", undefined, { body });
-  }
-
-  retrieveAFile(fileId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/files/{file_id}", { file_id: fileId });
-  }
-
-  retrieveGroupDetails(): Promise<Resource> {
-    return this.request<Resource>("GET", "/groups/current");
-  }
-
-  listInboundAchTransferReturns(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/inbound_ach_transfer_returns", undefined, { query });
-  }
-
-  createAnAchReturn(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/inbound_ach_transfer_returns", undefined, { body });
-  }
-
-  retrieveAnInboundAchTransferReturn(inboundAchTransferReturnId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/inbound_ach_transfer_returns/{inbound_ach_transfer_return_id}", { inbound_ach_transfer_return_id: inboundAchTransferReturnId });
-  }
-
-  listInboundWireDrawdownRequests(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/inbound_wire_drawdown_requests", undefined, { query });
-  }
-
-  retrieveAnInboundWireDrawdownRequest(inboundWireDrawdownRequestId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/inbound_wire_drawdown_requests/{inbound_wire_drawdown_request_id}", { inbound_wire_drawdown_request_id: inboundWireDrawdownRequestId });
-  }
-
-  listLimits(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/limits", undefined, { query });
-  }
-
-  createALimit(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/limits", undefined, { body });
-  }
-
-  retrieveALimit(limitId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/limits/{limit_id}", { limit_id: limitId });
-  }
-
-  updateALimit(limitId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("PATCH", "/limits/{limit_id}", { limit_id: limitId }, { body });
-  }
-
-  listOauthConnections(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/oauth_connections", undefined, { query });
-  }
-
-  retrieveAnOauthConnection(oauthConnectionId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/oauth_connections/{oauth_connection_id}", { oauth_connection_id: oauthConnectionId });
-  }
-
-  listPendingTransactions(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/pending_transactions", undefined, { query });
-  }
-
-  retrieveAPendingTransaction(pendingTransactionId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/pending_transactions/{pending_transaction_id}", { pending_transaction_id: pendingTransactionId });
-  }
-
-  listPrograms(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/programs", undefined, { query });
-  }
-
-  retrieveAProgram(programId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/programs/{program_id}", { program_id: programId });
-  }
-
-  retrieveARealTimeDecision(realTimeDecisionId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/real_time_decisions/{real_time_decision_id}", { real_time_decision_id: realTimeDecisionId });
-  }
-
-  actionARealTimeDecision(realTimeDecisionId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/real_time_decisions/{real_time_decision_id}/action", { real_time_decision_id: realTimeDecisionId }, { body });
-  }
-
-  listRealTimePaymentsTransfers(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/real_time_payments_transfers", undefined, { query });
-  }
-
-  createARealTimePaymentsTransfer(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/real_time_payments_transfers", undefined, { body });
-  }
-
-  retrieveARealTimePaymentsTransfer(realTimePaymentsTransferId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/real_time_payments_transfers/{real_time_payments_transfer_id}", { real_time_payments_transfer_id: realTimePaymentsTransferId });
-  }
-
-  listRoutingNumbers(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/routing_numbers", undefined, { query });
-  }
-
-  simulateAnAccountStatementBeingCreated(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/account_statements", undefined, { body });
-  }
-
-  completeASandboxAccountTransfer(accountTransferId: string): Promise<AccountTransfer> {
-    return this.request<AccountTransfer>("POST", "/simulations/account_transfers/{account_transfer_id}/complete", { account_transfer_id: accountTransferId });
-  }
-
-  returnASandboxAchTransfer(achTransferId: string, body: Resource = {}): Promise<AchTransfer> {
-    return this.request<AchTransfer>("POST", "/simulations/ach_transfers/{ach_transfer_id}/return", { ach_transfer_id: achTransferId }, { body });
-  }
-
-  submitASandboxAchTransfer(achTransferId: string): Promise<AchTransfer> {
-    return this.request<AchTransfer>("POST", "/simulations/ach_transfers/{ach_transfer_id}/submit", { ach_transfer_id: achTransferId });
-  }
-
-  simulateAnAuthorizationOnACard(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/card_authorizations", undefined, { body });
-  }
-
-  simulatesAdvancingTheStateOfACardDispute(cardDisputeId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/card_disputes/{card_dispute_id}/action", { card_dispute_id: cardDisputeId }, { body });
-  }
-
-  simulateARefundOnACard(body: Resource = {}): Promise<Transaction> {
-    return this.request<Transaction>("POST", "/simulations/card_refunds", undefined, { body });
-  }
-
-  simulateSettlingACardAuthorization(body: Resource = {}): Promise<Transaction> {
-    return this.request<Transaction>("POST", "/simulations/card_settlements", undefined, { body });
-  }
-
-  rejectASandboxCheckDeposit(checkDepositId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_deposits/{check_deposit_id}/reject", { check_deposit_id: checkDepositId });
-  }
-
-  returnASandboxCheckDeposit(checkDepositId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_deposits/{check_deposit_id}/return", { check_deposit_id: checkDepositId });
-  }
-
-  submitASandboxCheckDeposit(checkDepositId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_deposits/{check_deposit_id}/submit", { check_deposit_id: checkDepositId });
-  }
-
-  depositASandboxCheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_transfers/{check_transfer_id}/deposit", { check_transfer_id: checkTransferId });
-  }
-
-  mailASandboxCheckTransfer(checkTransferId: string): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_transfers/{check_transfer_id}/mail", { check_transfer_id: checkTransferId });
-  }
-
-  returnASandboxCheckTransfer(checkTransferId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/check_transfers/{check_transfer_id}/return", { check_transfer_id: checkTransferId }, { body });
-  }
-
-  simulateDigitalWalletProvisioningForACard(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/digital_wallet_token_requests", undefined, { body });
-  }
-
-  simulateATaxDocumentBeingCreated(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/documents", undefined, { body });
-  }
-
-  simulateAnAchTransferToYourAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/inbound_ach_transfers", undefined, { body });
-  }
-
-  simulateARealTimePaymentsTransferToYourAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/inbound_real_time_payments_transfers", undefined, { body });
-  }
-
-  simulateAnInboundWireDrawdownRequestBeingCreated(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/inbound_wire_drawdown_requests", undefined, { body });
-  }
-
-  simulateAWireTransferToYourAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/inbound_wire_transfers", undefined, { body });
-  }
-
-  simulateAnInterestPaymentToYourAccount(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/interest_payment", undefined, { body });
-  }
-
-  completeASandboxRealTimePaymentsTransfer(realTimePaymentsTransferId: string, body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/simulations/real_time_payments_transfers/{real_time_payments_transfer_id}/complete", { real_time_payments_transfer_id: realTimePaymentsTransferId }, { body });
-  }
-
-  reverseASandboxWireTransfer(wireTransferId: string): Promise<WireTransfer> {
-    return this.request<WireTransfer>("POST", "/simulations/wire_transfers/{wire_transfer_id}/reverse", { wire_transfer_id: wireTransferId });
-  }
-
-  submitASandboxWireTransfer(wireTransferId: string): Promise<WireTransfer> {
-    return this.request<WireTransfer>("POST", "/simulations/wire_transfers/{wire_transfer_id}/submit", { wire_transfer_id: wireTransferId });
-  }
-
-  listTransactions(query: QueryParams = {}): Promise<ListPage<Transaction>> {
-    return this.request<ListPage<Transaction>>("GET", "/transactions", undefined, { query });
-  }
-
-  retrieveATransaction(transactionId: string): Promise<Transaction> {
-    return this.request<Transaction>("GET", "/transactions/{transaction_id}", { transaction_id: transactionId });
-  }
-
-  listWireDrawdownRequests(query: QueryParams = {}): Promise<ListPage<Resource>> {
-    return this.request<ListPage<Resource>>("GET", "/wire_drawdown_requests", undefined, { query });
-  }
-
-  createAWireDrawdownRequest(body: Resource = {}): Promise<Resource> {
-    return this.request<Resource>("POST", "/wire_drawdown_requests", undefined, { body });
-  }
-
-  retrieveAWireDrawdownRequest(wireDrawdownRequestId: string): Promise<Resource> {
-    return this.request<Resource>("GET", "/wire_drawdown_requests/{wire_drawdown_request_id}", { wire_drawdown_request_id: wireDrawdownRequestId });
-  }
-
-  listWireTransfers(query: QueryParams = {}): Promise<ListPage<WireTransfer>> {
-    return this.request<ListPage<WireTransfer>>("GET", "/wire_transfers", undefined, { query });
-  }
-
-  createAWireTransfer(body: Resource = {}): Promise<WireTransfer> {
-    return this.request<WireTransfer>("POST", "/wire_transfers", undefined, { body });
-  }
-
-  retrieveAWireTransfer(wireTransferId: string): Promise<WireTransfer> {
-    return this.request<WireTransfer>("GET", "/wire_transfers/{wire_transfer_id}", { wire_transfer_id: wireTransferId });
-  }
-
-  approveAWireTransfer(wireTransferId: string): Promise<WireTransfer> {
-    return this.request<WireTransfer>("POST", "/wire_transfers/{wire_transfer_id}/approve", { wire_transfer_id: wireTransferId });
-  }
-
-  cancelAPendingWireTransfer(wireTransferId: string): Promise<WireTransfer> {
-    return this.request<WireTransfer>("POST", "/wire_transfers/{wire_transfer_id}/cancel", { wire_transfer_id: wireTransferId });
-  }
+}
+
+/** Typed, per-operation surface of {@link IncreaseClient}. */
+export interface IncreaseClientApi {
+  listAccountNumbers(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnAccountNumber(body?: Resource): Promise<Resource>;
+  retrieveAnAccountNumber(accountNumberId: string): Promise<Resource>;
+  updateAnAccountNumber(accountNumberId: string, body?: Resource): Promise<Resource>;
+  listAccountStatements(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAnAccountStatement(accountStatementId: string): Promise<Resource>;
+  listAccountTransfers(query?: QueryParams): Promise<ListPage<AccountTransfer>>;
+  createAnAccountTransfer(body?: Resource): Promise<AccountTransfer>;
+  retrieveAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer>;
+  approveAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer>;
+  cancelAnAccountTransfer(accountTransferId: string): Promise<AccountTransfer>;
+  listAccounts(query?: QueryParams): Promise<ListPage<Account>>;
+  createAnAccount(body?: Resource): Promise<Account>;
+  retrieveAnAccount(accountId: string): Promise<Account>;
+  updateAnAccount(accountId: string, body?: Resource): Promise<Account>;
+  closeAnAccount(accountId: string): Promise<Account>;
+  listAchPrenotifications(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnAchPrenotification(body?: Resource): Promise<Resource>;
+  retrieveAnAchPrenotification(achPrenotificationId: string): Promise<Resource>;
+  listAchTransfers(query?: QueryParams): Promise<ListPage<AchTransfer>>;
+  createAnAchTransfer(body?: Resource): Promise<AchTransfer>;
+  retrieveAnAchTransfer(achTransferId: string): Promise<AchTransfer>;
+  approveAnAchTransfer(achTransferId: string): Promise<AchTransfer>;
+  cancelAPendingAchTransfer(achTransferId: string): Promise<AchTransfer>;
+  lookUpTheBalanceForAnAccount(body?: Resource): Promise<Resource>;
+  listBookkeepingAccounts(query?: QueryParams): Promise<ListPage<Resource>>;
+  createABookkeepingAccount(body?: Resource): Promise<Resource>;
+  listBookkeepingEntries(query?: QueryParams): Promise<ListPage<Resource>>;
+  createABookkeepingEntrySet(body?: Resource): Promise<Resource>;
+  listCardDisputes(query?: QueryParams): Promise<ListPage<Resource>>;
+  createACardDispute(body?: Resource): Promise<Resource>;
+  retrieveACardDispute(cardDisputeId: string): Promise<Resource>;
+  listCardProfiles(query?: QueryParams): Promise<ListPage<Resource>>;
+  createACardProfile(body?: Resource): Promise<Resource>;
+  retrieveACardProfile(cardProfileId: string): Promise<Resource>;
+  listCards(query?: QueryParams): Promise<ListPage<Card>>;
+  createACard(body?: Resource): Promise<Card>;
+  retrieveACard(cardId: string): Promise<Card>;
+  updateACard(cardId: string, body?: Resource): Promise<Card>;
+  retrieveSensitiveDetailsForACard(cardId: string): Promise<Resource>;
+  listCheckDeposits(query?: QueryParams): Promise<ListPage<Resource>>;
+  createACheckDeposit(body?: Resource): Promise<Resource>;
+  retrieveACheckDeposit(checkDepositId: string): Promise<Resource>;
+  listCheckTransfers(query?: QueryParams): Promise<ListPage<Resource>>;
+  createACheckTransfer(body?: Resource): Promise<Resource>;
+  retrieveACheckTransfer(checkTransferId: string): Promise<Resource>;
+  approveACheckTransfer(checkTransferId: string): Promise<Resource>;
+  cancelAPendingCheckTransfer(checkTransferId: string): Promise<Resource>;
+  requestAStopPaymentOnACheckTransfer(checkTransferId: string): Promise<Resource>;
+  listDeclinedTransactions(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveADeclinedTransaction(declinedTransactionId: string): Promise<Resource>;
+  listDigitalWalletTokens(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveADigitalWalletToken(digitalWalletTokenId: string): Promise<Resource>;
+  listDocuments(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveADocument(documentId: string): Promise<Resource>;
+  listEntities(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnEntity(body?: Resource): Promise<Resource>;
+  retrieveAnEntity(entityId: string): Promise<Resource>;
+  createASupplementalDocumentForAnEntity(entityId: string, body?: Resource): Promise<Resource>;
+  listEventSubscriptions(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnEventSubscription(body?: Resource): Promise<Resource>;
+  retrieveAnEventSubscription(eventSubscriptionId: string): Promise<Resource>;
+  updateAnEventSubscription(eventSubscriptionId: string, body?: Resource): Promise<Resource>;
+  listEvents(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAnEvent(eventId: string): Promise<Resource>;
+  listExports(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnExport(body?: Resource): Promise<Resource>;
+  retrieveAnExport(exportId: string): Promise<Resource>;
+  listExternalAccounts(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnExternalAccount(body?: Resource): Promise<Resource>;
+  retrieveAnExternalAccount(externalAccountId: string): Promise<Resource>;
+  updateAnExternalAccount(externalAccountId: string, body?: Resource): Promise<Resource>;
+  listFiles(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAFile(body?: Resource): Promise<Resource>;
+  retrieveAFile(fileId: string): Promise<Resource>;
+  retrieveGroupDetails(): Promise<Resource>;
+  listInboundAchTransferReturns(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAnAchReturn(body?: Resource): Promise<Resource>;
+  retrieveAnInboundAchTransferReturn(inboundAchTransferReturnId: string): Promise<Resource>;
+  listInboundWireDrawdownRequests(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAnInboundWireDrawdownRequest(inboundWireDrawdownRequestId: string): Promise<Resource>;
+  listLimits(query?: QueryParams): Promise<ListPage<Resource>>;
+  createALimit(body?: Resource): Promise<Resource>;
+  retrieveALimit(limitId: string): Promise<Resource>;
+  updateALimit(limitId: string, body?: Resource): Promise<Resource>;
+  listOauthConnections(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAnOauthConnection(oauthConnectionId: string): Promise<Resource>;
+  listPendingTransactions(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAPendingTransaction(pendingTransactionId: string): Promise<Resource>;
+  listPrograms(query?: QueryParams): Promise<ListPage<Resource>>;
+  retrieveAProgram(programId: string): Promise<Resource>;
+  retrieveARealTimeDecision(realTimeDecisionId: string): Promise<Resource>;
+  actionARealTimeDecision(realTimeDecisionId: string, body?: Resource): Promise<Resource>;
+  listRealTimePaymentsTransfers(query?: QueryParams): Promise<ListPage<Resource>>;
+  createARealTimePaymentsTransfer(body?: Resource): Promise<Resource>;
+  retrieveARealTimePaymentsTransfer(realTimePaymentsTransferId: string): Promise<Resource>;
+  listRoutingNumbers(query?: QueryParams): Promise<ListPage<Resource>>;
+  simulateAnAccountStatementBeingCreated(body?: Resource): Promise<Resource>;
+  completeASandboxAccountTransfer(accountTransferId: string): Promise<AccountTransfer>;
+  returnASandboxAchTransfer(achTransferId: string, body?: Resource): Promise<AchTransfer>;
+  submitASandboxAchTransfer(achTransferId: string): Promise<AchTransfer>;
+  simulateAnAuthorizationOnACard(body?: Resource): Promise<Resource>;
+  simulatesAdvancingTheStateOfACardDispute(cardDisputeId: string, body?: Resource): Promise<Resource>;
+  simulateARefundOnACard(body?: Resource): Promise<Transaction>;
+  simulateSettlingACardAuthorization(body?: Resource): Promise<Transaction>;
+  rejectASandboxCheckDeposit(checkDepositId: string): Promise<Resource>;
+  returnASandboxCheckDeposit(checkDepositId: string): Promise<Resource>;
+  submitASandboxCheckDeposit(checkDepositId: string): Promise<Resource>;
+  depositASandboxCheckTransfer(checkTransferId: string): Promise<Resource>;
+  mailASandboxCheckTransfer(checkTransferId: string): Promise<Resource>;
+  returnASandboxCheckTransfer(checkTransferId: string, body?: Resource): Promise<Resource>;
+  simulateDigitalWalletProvisioningForACard(body?: Resource): Promise<Resource>;
+  simulateATaxDocumentBeingCreated(body?: Resource): Promise<Resource>;
+  simulateAnAchTransferToYourAccount(body?: Resource): Promise<Resource>;
+  simulateARealTimePaymentsTransferToYourAccount(body?: Resource): Promise<Resource>;
+  simulateAnInboundWireDrawdownRequestBeingCreated(body?: Resource): Promise<Resource>;
+  simulateAWireTransferToYourAccount(body?: Resource): Promise<Resource>;
+  simulateAnInterestPaymentToYourAccount(body?: Resource): Promise<Resource>;
+  completeASandboxRealTimePaymentsTransfer(realTimePaymentsTransferId: string, body?: Resource): Promise<Resource>;
+  reverseASandboxWireTransfer(wireTransferId: string): Promise<WireTransfer>;
+  submitASandboxWireTransfer(wireTransferId: string): Promise<WireTransfer>;
+  listTransactions(query?: QueryParams): Promise<ListPage<Transaction>>;
+  retrieveATransaction(transactionId: string): Promise<Transaction>;
+  listWireDrawdownRequests(query?: QueryParams): Promise<ListPage<Resource>>;
+  createAWireDrawdownRequest(body?: Resource): Promise<Resource>;
+  retrieveAWireDrawdownRequest(wireDrawdownRequestId: string): Promise<Resource>;
+  listWireTransfers(query?: QueryParams): Promise<ListPage<WireTransfer>>;
+  createAWireTransfer(body?: Resource): Promise<WireTransfer>;
+  retrieveAWireTransfer(wireTransferId: string): Promise<WireTransfer>;
+  approveAWireTransfer(wireTransferId: string): Promise<WireTransfer>;
+  cancelAPendingWireTransfer(wireTransferId: string): Promise<WireTransfer>;
+}
+
+export interface IncreaseClient extends IncreaseClientApi {}
+
+const dispatch = IncreaseClient.prototype as unknown as {
+  [name: string]: (...args: unknown[]) => Promise<unknown>;
+};
+
+for (const [method, path, operationId] of ROUTES) {
+  dispatch[toMethodName(operationId)] = function (this: IncreaseClient, ...args: unknown[]): Promise<unknown> {
+    return callOperation(this, method, path, args);
+  };
 }
 
 export function createClient(config: ClientConfig = {}): IncreaseClient {
