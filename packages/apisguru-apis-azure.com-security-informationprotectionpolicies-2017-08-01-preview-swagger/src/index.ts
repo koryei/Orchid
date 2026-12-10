@@ -1,0 +1,32 @@
+export {
+  InformationProtectionPoliciesClient,
+  ApiError,
+  SDK_ENDPOINTS,
+  createClient,
+  type AzureResource,
+  type ClientOptions,
+  type EndpointSpec,
+  type ErrorDetails,
+  type ErrorResponse,
+  type FetchLike,
+  type InformationProtectionKeyword,
+  type InformationProtectionPolicy,
+  type InformationProtectionPolicyList,
+  type InformationProtectionPolicyName,
+  type InformationProtectionPolicyProperties,
+  type InformationType,
+  type QueryValue,
+  type RequestOptions,
+  type SensitivityLabel,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
