@@ -1,0 +1,30 @@
+export {
+  ApiError,
+  NamegenClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ApiErrorBody,
+  type CategoriesParams,
+  type CategoriesResponse,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type GenerateParams,
+  type GenerateResponse,
+  type GeneratedNames,
+  type NameCategory,
+  type QueryValue,
+  type RequestOptions,
+  type SuccessEnvelope,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
