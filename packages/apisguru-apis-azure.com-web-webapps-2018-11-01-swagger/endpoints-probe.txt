@@ -1,0 +1,22 @@
+# Endpoint inventory (generated)
+
+This file is produced by `scripts/generate-endpoints.ts`, which derives
+`src/endpoints.generated.ts` from
+`specs/valid/apisguru-apis-azure.com-web-webapps-2018-11-01-swagger.json`.
+
+The WebApps `2018-11-01` document defines 349 operations across two shared
+path prefixes:
+
+- `SITE` = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web/sites/{name}`
+- `SLOT` = `${SITE}/slots/{slot}`
+
+Every row in `ENDPOINTS` is a tuple of
+`[method, path, operationId, query params, has request body]`, and both
+`SDK_ENDPOINTS` (`src/client.ts`) and `MCP_TOOLS` (`src/mcp.ts`) are built from
+it, guaranteeing 100% endpoint parity by construction.
+
+Regenerate with:
+
+```sh
+bun scripts/generate-endpoints.ts
+```
