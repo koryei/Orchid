@@ -2,7 +2,7 @@
  * Zero-dependency TypeScript SDK for the Azure VirtualWAN REST API
  * (`apisguru-apis-azure.com-network-virtualwan-2019-07-01-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Uses only Web Standards: `fetch`, `URL` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -19,132 +19,81 @@ const SUB_NET = `${SUB}/providers/Microsoft.Network`;
 const P2S = `${NET}/p2svpnGateways`;
 const HUB = `${NET}/virtualHubs`;
 const WAN = `${NET}/virtualWans`;
-const VPN_GW = `${NET}/vpnGateways`;
-const VPN_SITE = `${NET}/vpnSites`;
+const GW = `${NET}/vpnGateways`;
+const SITE = `${NET}/vpnSites`;
+const WAN_NAME = `${WAN}/{virtualWANName}`;
+const P2S_CFG = `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`;
+const HUBS = `${HUB}/{virtualHubName}`;
+const CONNS = `${GW}/{gatewayName}/vpnConnections/{connectionName}`;
+const SITE_NAME = `${SITE}/{vpnSiteName}`;
+
+type Route = readonly [method: string, path: string, operationId: string];
+
+const SUB_ROUTES: readonly Route[] = [
+  ["GET", "p2svpnGateways", "P2sVpnGateways_List"],
+  ["GET", "virtualHubs", "VirtualHubs_List"],
+  ["GET", "virtualWans", "VirtualWans_List"],
+  ["GET", "vpnGateways", "VpnGateways_List"],
+  ["GET", "vpnSites", "VpnSites_List"],
+];
+
+const RG_ROUTES: readonly Route[] = [
+  ["GET", "p2svpnGateways", "P2sVpnGateways_ListByResourceGroup"],
+  ["DELETE", "p2svpnGateways/{gatewayName}", "P2sVpnGateways_Delete"],
+  ["GET", "p2svpnGateways/{gatewayName}", "P2sVpnGateways_Get"],
+  ["PATCH", "p2svpnGateways/{gatewayName}", "P2sVpnGateways_UpdateTags"],
+  ["PUT", "p2svpnGateways/{gatewayName}", "P2sVpnGateways_CreateOrUpdate"],
+  ["POST", "p2svpnGateways/{gatewayName}/generatevpnprofile", "P2sVpnGateways_GenerateVpnProfile"],
+  ["POST", "p2svpnGateways/{gatewayName}/getP2sVpnConnectionHealth", "P2sVpnGateways_GetP2sVpnConnectionHealth"],
+  ["GET", "virtualHubs", "VirtualHubs_ListByResourceGroup"],
+  ["DELETE", "virtualHubs/{virtualHubName}", "VirtualHubs_Delete"],
+  ["GET", "virtualHubs/{virtualHubName}", "VirtualHubs_Get"],
+  ["PATCH", "virtualHubs/{virtualHubName}", "VirtualHubs_UpdateTags"],
+  ["PUT", "virtualHubs/{virtualHubName}", "VirtualHubs_CreateOrUpdate"],
+  ["GET", "virtualHubs/{virtualHubName}/hubVirtualNetworkConnections", "HubVirtualNetworkConnections_List"],
+  ["GET", "virtualHubs/{virtualHubName}/hubVirtualNetworkConnections/{connectionName}", "HubVirtualNetworkConnections_Get"],
+  ["GET", "virtualWans", "VirtualWans_ListByResourceGroup"],
+  ["DELETE", "virtualWans/{VirtualWANName}", "VirtualWans_Delete"],
+  ["GET", "virtualWans/{VirtualWANName}", "VirtualWans_Get"],
+  ["PATCH", "virtualWans/{VirtualWANName}", "VirtualWans_UpdateTags"],
+  ["PUT", "virtualWans/{VirtualWANName}", "VirtualWans_CreateOrUpdate"],
+  ["GET", "virtualWans/{virtualWANName}/supportedSecurityProviders", "SupportedSecurityProviders"],
+  ["POST", "virtualWans/{virtualWANName}/vpnConfiguration", "VpnSitesConfiguration_Download"],
+  ["GET", "virtualWans/{virtualWanName}/p2sVpnServerConfigurations", "P2sVpnServerConfigurations_ListByVirtualWan"],
+  ["DELETE", "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}", "P2sVpnServerConfigurations_Delete"],
+  ["GET", "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}", "P2sVpnServerConfigurations_Get"],
+  ["PUT", "virtualWans/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}", "P2sVpnServerConfigurations_CreateOrUpdate"],
+  ["GET", "vpnGateways", "VpnGateways_ListByResourceGroup"],
+  ["DELETE", "vpnGateways/{gatewayName}", "VpnGateways_Delete"],
+  ["GET", "vpnGateways/{gatewayName}", "VpnGateways_Get"],
+  ["PATCH", "vpnGateways/{gatewayName}", "VpnGateways_UpdateTags"],
+  ["PUT", "vpnGateways/{gatewayName}", "VpnGateways_CreateOrUpdate"],
+  ["POST", "vpnGateways/{gatewayName}/reset", "VpnGateways_Reset"],
+  ["GET", "vpnGateways/{gatewayName}/vpnConnections", "VpnConnections_ListByVpnGateway"],
+  ["DELETE", "vpnGateways/{gatewayName}/vpnConnections/{connectionName}", "VpnConnections_Delete"],
+  ["GET", "vpnGateways/{gatewayName}/vpnConnections/{connectionName}", "VpnConnections_Get"],
+  ["PUT", "vpnGateways/{gatewayName}/vpnConnections/{connectionName}", "VpnConnections_CreateOrUpdate"],
+  ["GET", "vpnGateways/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections", "VpnLinkConnections_ListByVpnConnection"],
+  ["GET", "vpnGateways/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections/{linkConnectionName}", "VpnSiteLinkConnections_Get"],
+  ["GET", "vpnSites", "VpnSites_ListByResourceGroup"],
+  ["DELETE", "vpnSites/{vpnSiteName}", "VpnSites_Delete"],
+  ["GET", "vpnSites/{vpnSiteName}", "VpnSites_Get"],
+  ["PATCH", "vpnSites/{vpnSiteName}", "VpnSites_UpdateTags"],
+  ["PUT", "vpnSites/{vpnSiteName}", "VpnSites_CreateOrUpdate"],
+  ["GET", "vpnSites/{vpnSiteName}/vpnSiteLinks", "VpnSiteLinks_ListByVpnSite"],
+  ["GET", "vpnSites/{vpnSiteName}/vpnSiteLinks/{vpnSiteLinkName}", "VpnSiteLinks_Get"],
+];
+
+const expand = (prefix: string) => (r: Route): EndpointSpec => ({
+  method: r[0],
+  path: `${prefix}/${r[1]}`,
+  operationId: r[2],
+});
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: `${SUB_NET}/p2svpnGateways`, operationId: "P2sVpnGateways_List" },
-  { method: "GET", path: `${SUB_NET}/virtualHubs`, operationId: "VirtualHubs_List" },
-  { method: "GET", path: `${SUB_NET}/virtualWans`, operationId: "VirtualWans_List" },
-  { method: "GET", path: `${SUB_NET}/vpnGateways`, operationId: "VpnGateways_List" },
-  { method: "GET", path: `${SUB_NET}/vpnSites`, operationId: "VpnSites_List" },
-  { method: "GET", path: P2S, operationId: "P2sVpnGateways_ListByResourceGroup" },
-  { method: "DELETE", path: `${P2S}/{gatewayName}`, operationId: "P2sVpnGateways_Delete" },
-  { method: "GET", path: `${P2S}/{gatewayName}`, operationId: "P2sVpnGateways_Get" },
-  { method: "PATCH", path: `${P2S}/{gatewayName}`, operationId: "P2sVpnGateways_UpdateTags" },
-  { method: "PUT", path: `${P2S}/{gatewayName}`, operationId: "P2sVpnGateways_CreateOrUpdate" },
-  {
-    method: "POST",
-    path: `${P2S}/{gatewayName}/generatevpnprofile`,
-    operationId: "P2sVpnGateways_GenerateVpnProfile",
-  },
-  {
-    method: "POST",
-    path: `${P2S}/{gatewayName}/getP2sVpnConnectionHealth`,
-    operationId: "P2sVpnGateways_GetP2sVpnConnectionHealth",
-  },
-  { method: "GET", path: HUB, operationId: "VirtualHubs_ListByResourceGroup" },
-  { method: "DELETE", path: `${HUB}/{virtualHubName}`, operationId: "VirtualHubs_Delete" },
-  { method: "GET", path: `${HUB}/{virtualHubName}`, operationId: "VirtualHubs_Get" },
-  { method: "PATCH", path: `${HUB}/{virtualHubName}`, operationId: "VirtualHubs_UpdateTags" },
-  { method: "PUT", path: `${HUB}/{virtualHubName}`, operationId: "VirtualHubs_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${HUB}/{virtualHubName}/hubVirtualNetworkConnections`,
-    operationId: "HubVirtualNetworkConnections_List",
-  },
-  {
-    method: "GET",
-    path: `${HUB}/{virtualHubName}/hubVirtualNetworkConnections/{connectionName}`,
-    operationId: "HubVirtualNetworkConnections_Get",
-  },
-  { method: "GET", path: WAN, operationId: "VirtualWans_ListByResourceGroup" },
-  { method: "DELETE", path: `${WAN}/{VirtualWANName}`, operationId: "VirtualWans_Delete" },
-  { method: "GET", path: `${WAN}/{VirtualWANName}`, operationId: "VirtualWans_Get" },
-  { method: "PATCH", path: `${WAN}/{VirtualWANName}`, operationId: "VirtualWans_UpdateTags" },
-  { method: "PUT", path: `${WAN}/{VirtualWANName}`, operationId: "VirtualWans_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${WAN}/{virtualWANName}/supportedSecurityProviders`,
-    operationId: "SupportedSecurityProviders",
-  },
-  {
-    method: "POST",
-    path: `${WAN}/{virtualWANName}/vpnConfiguration`,
-    operationId: "VpnSitesConfiguration_Download",
-  },
-  {
-    method: "GET",
-    path: `${WAN}/{virtualWanName}/p2sVpnServerConfigurations`,
-    operationId: "P2sVpnServerConfigurations_ListByVirtualWan",
-  },
-  {
-    method: "DELETE",
-    path: `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-    operationId: "P2sVpnServerConfigurations_Delete",
-  },
-  {
-    method: "GET",
-    path: `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-    operationId: "P2sVpnServerConfigurations_Get",
-  },
-  {
-    method: "PUT",
-    path: `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-    operationId: "P2sVpnServerConfigurations_CreateOrUpdate",
-  },
-  { method: "GET", path: VPN_GW, operationId: "VpnGateways_ListByResourceGroup" },
-  { method: "DELETE", path: `${VPN_GW}/{gatewayName}`, operationId: "VpnGateways_Delete" },
-  { method: "GET", path: `${VPN_GW}/{gatewayName}`, operationId: "VpnGateways_Get" },
-  { method: "PATCH", path: `${VPN_GW}/{gatewayName}`, operationId: "VpnGateways_UpdateTags" },
-  { method: "PUT", path: `${VPN_GW}/{gatewayName}`, operationId: "VpnGateways_CreateOrUpdate" },
-  { method: "POST", path: `${VPN_GW}/{gatewayName}/reset`, operationId: "VpnGateways_Reset" },
-  {
-    method: "GET",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections`,
-    operationId: "VpnConnections_ListByVpnGateway",
-  },
-  {
-    method: "DELETE",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`,
-    operationId: "VpnConnections_Delete",
-  },
-  {
-    method: "GET",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`,
-    operationId: "VpnConnections_Get",
-  },
-  {
-    method: "PUT",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`,
-    operationId: "VpnConnections_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections`,
-    operationId: "VpnLinkConnections_ListByVpnConnection",
-  },
-  {
-    method: "GET",
-    path: `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections/{linkConnectionName}`,
-    operationId: "VpnSiteLinkConnections_Get",
-  },
-  { method: "GET", path: VPN_SITE, operationId: "VpnSites_ListByResourceGroup" },
-  { method: "DELETE", path: `${VPN_SITE}/{vpnSiteName}`, operationId: "VpnSites_Delete" },
-  { method: "GET", path: `${VPN_SITE}/{vpnSiteName}`, operationId: "VpnSites_Get" },
-  { method: "PATCH", path: `${VPN_SITE}/{vpnSiteName}`, operationId: "VpnSites_UpdateTags" },
-  { method: "PUT", path: `${VPN_SITE}/{vpnSiteName}`, operationId: "VpnSites_CreateOrUpdate" },
-  {
-    method: "GET",
-    path: `${VPN_SITE}/{vpnSiteName}/vpnSiteLinks`,
-    operationId: "VpnSiteLinks_ListByVpnSite",
-  },
-  {
-    method: "GET",
-    path: `${VPN_SITE}/{vpnSiteName}/vpnSiteLinks/{vpnSiteLinkName}`,
-    operationId: "VpnSiteLinks_Get",
-  },
+  ...SUB_ROUTES.map(expand(SUB_NET)),
+  ...RG_ROUTES.map(expand(NET)),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -565,51 +514,27 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-07-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-07-01";
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const PLACEHOLDER = /\{([^}]+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const safe = (value: string): string => {
+  if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
   return value;
-}
+};
 
-function pathParam(name: string, value: string): string {
-  const unsafe = value.length === 0 || /[\\/\u0000-\u001f\u007f]/.test(value) || value.includes("..");
-  if (unsafe) {
-    throw new Error(`Invalid path parameter "${name}": ${JSON.stringify(value)}`);
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
+const parse = (text: string, ok: boolean): unknown => {
+  if (!text) return undefined;
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
+    if (ok) throw new ApiError("Malformed JSON response", 200, text);
     return text;
   }
-}
-
-interface CallInit {
-  readonly pathParams?: Readonly<Record<string, string>>;
-  readonly query?: Readonly<Record<string, QueryValue>>;
-  readonly body?: unknown;
-  readonly options?: CallOptions;
-}
+};
 
 /**
  * Typed client for the Azure VirtualWAN REST API.
@@ -621,7 +546,7 @@ interface CallInit {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly subscriptionId: string | undefined;
+  private readonly subId: string | undefined;
   private readonly token: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -630,9 +555,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.subscriptionId = options.subscriptionId;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
+    this.subId = options.subscriptionId;
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -643,711 +568,305 @@ export class OrchidClient {
 
   /** Fill `{name}` placeholders of an OpenAPI path template. */
   static fillPath(template: string, params: Readonly<Record<string, string>>): string {
-    return template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
+    return template.replace(PLACEHOLDER, (_match: string, name: string): string => {
       const value = params[name];
-      if (value === undefined) {
-        throw new Error(`Missing path parameter "${name}"`);
+      if (value === undefined) throw new Error(`Missing path parameter "${name}"`);
+      if (!value || /[\\/\u0000-\u001f\u007f]/.test(value) || value.includes("..")) {
+        throw new Error(`Invalid path parameter "${name}": ${JSON.stringify(value)}`);
       }
-      return pathParam(name, value);
+      return value;
     });
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    if (url.origin !== new URL(base).origin) throw new Error("URL origin mismatch (SSRF blocked)");
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+      if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
     }
     return url;
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/p2svpnGateways` */
-  async p2sVpnGatewaysList(options: CallOptions = {}): Promise<ListResult<P2SVpnGateway>> {
-    return this.call<ListResult<P2SVpnGateway>>("GET", `${SUB_NET}/p2svpnGateways`, {
-      pathParams: { subscriptionId: this.sub(options) },
-      options,
-    });
+  p2sVpnGatewaysList(o: CallOptions = {}): Promise<ListResult<P2SVpnGateway>> {
+    return this.go("GET", `${SUB_NET}/p2svpnGateways`, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualHubs` */
-  async virtualHubsList(options: CallOptions = {}): Promise<ListResult<VirtualHub>> {
-    return this.call<ListResult<VirtualHub>>("GET", `${SUB_NET}/virtualHubs`, {
-      pathParams: { subscriptionId: this.sub(options) },
-      options,
-    });
+  virtualHubsList(o: CallOptions = {}): Promise<ListResult<VirtualHub>> {
+    return this.go("GET", `${SUB_NET}/virtualHubs`, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/virtualWans` */
-  async virtualWansList(options: CallOptions = {}): Promise<ListResult<VirtualWAN>> {
-    return this.call<ListResult<VirtualWAN>>("GET", `${SUB_NET}/virtualWans`, {
-      pathParams: { subscriptionId: this.sub(options) },
-      options,
-    });
+  virtualWansList(o: CallOptions = {}): Promise<ListResult<VirtualWAN>> {
+    return this.go("GET", `${SUB_NET}/virtualWans`, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnGateways` */
-  async vpnGatewaysList(options: CallOptions = {}): Promise<ListResult<VpnGateway>> {
-    return this.call<ListResult<VpnGateway>>("GET", `${SUB_NET}/vpnGateways`, {
-      pathParams: { subscriptionId: this.sub(options) },
-      options,
-    });
+  vpnGatewaysList(o: CallOptions = {}): Promise<ListResult<VpnGateway>> {
+    return this.go("GET", `${SUB_NET}/vpnGateways`, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/vpnSites` */
-  async vpnSitesList(options: CallOptions = {}): Promise<ListResult<VpnSite>> {
-    return this.call<ListResult<VpnSite>>("GET", `${SUB_NET}/vpnSites`, {
-      pathParams: { subscriptionId: this.sub(options) },
-      options,
-    });
+  vpnSitesList(o: CallOptions = {}): Promise<ListResult<VpnSite>> {
+    return this.go("GET", `${SUB_NET}/vpnSites`, o);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/p2svpnGateways` */
-  async p2sVpnGatewaysListByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<P2SVpnGateway>> {
-    return this.call<ListResult<P2SVpnGateway>>("GET", P2S, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName },
-      options,
-    });
+  p2sVpnGatewaysListByResourceGroup(rg: string, o: CallOptions = {}): Promise<ListResult<P2SVpnGateway>> {
+    return this.go("GET", P2S, o, [rg]);
   }
 
-  /** `DELETE .../p2svpnGateways/{gatewayName}` */
-  async p2sVpnGatewaysDelete(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${P2S}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  p2sVpnGatewaysDelete(rg: string, gateway: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", `${P2S}/{gatewayName}`, o, [rg, gateway]);
   }
 
-  /** `GET .../p2svpnGateways/{gatewayName}` */
-  async p2sVpnGatewaysGet(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<P2SVpnGateway> {
-    return this.call<P2SVpnGateway>("GET", `${P2S}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  p2sVpnGatewaysGet(rg: string, gateway: string, o: CallOptions = {}): Promise<P2SVpnGateway> {
+    return this.go("GET", `${P2S}/{gatewayName}`, o, [rg, gateway]);
   }
 
-  /** `PATCH .../p2svpnGateways/{gatewayName}` */
-  async p2sVpnGatewaysUpdateTags(
-    resourceGroupName: string,
-    gatewayName: string,
-    body: TagsObject,
-    options: CallOptions = {}
-  ): Promise<P2SVpnGateway> {
-    return this.call<P2SVpnGateway>("PATCH", `${P2S}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      body,
-      options,
-    });
+  p2sVpnGatewaysUpdateTags(rg: string, gateway: string, body: TagsObject, o: CallOptions = {}): Promise<P2SVpnGateway> {
+    return this.go("PATCH", `${P2S}/{gatewayName}`, o, [rg, gateway], body);
   }
 
-  /** `PUT .../p2svpnGateways/{gatewayName}` */
-  async p2sVpnGatewaysCreateOrUpdate(
-    resourceGroupName: string,
-    gatewayName: string,
+  p2sVpnGatewaysCreateOrUpdate(
+    rg: string,
+    gateway: string,
     body: P2SVpnGateway,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<P2SVpnGateway> {
-    return this.call<P2SVpnGateway>("PUT", `${P2S}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      body,
-      options,
-    });
+    return this.go("PUT", `${P2S}/{gatewayName}`, o, [rg, gateway], body);
   }
 
-  /** `POST .../p2svpnGateways/{gatewayName}/generatevpnprofile` */
-  async p2sVpnGatewaysGenerateVpnProfile(
-    resourceGroupName: string,
-    gatewayName: string,
+  p2sVpnGatewaysGenerateVpnProfile(
+    rg: string,
+    gateway: string,
     body: P2SVpnProfileParameters,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<VpnProfileResponse> {
-    return this.call<VpnProfileResponse>("POST", `${P2S}/{gatewayName}/generatevpnprofile`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      body,
-      options,
-    });
+    return this.go("POST", `${P2S}/{gatewayName}/generatevpnprofile`, o, [rg, gateway], body);
   }
 
-  /** `POST .../p2svpnGateways/{gatewayName}/getP2sVpnConnectionHealth` */
-  async p2sVpnGatewaysGetP2sVpnConnectionHealth(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<P2SVpnGateway> {
-    return this.call<P2SVpnGateway>("POST", `${P2S}/{gatewayName}/getP2sVpnConnectionHealth`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  p2sVpnGatewaysGetP2sVpnConnectionHealth(rg: string, gateway: string, o: CallOptions = {}): Promise<P2SVpnGateway> {
+    return this.go("POST", `${P2S}/{gatewayName}/getP2sVpnConnectionHealth`, o, [rg, gateway]);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualHubs` */
-  async virtualHubsListByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VirtualHub>> {
-    return this.call<ListResult<VirtualHub>>("GET", HUB, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName },
-      options,
-    });
+  virtualHubsListByResourceGroup(rg: string, o: CallOptions = {}): Promise<ListResult<VirtualHub>> {
+    return this.go("GET", HUB, o, [rg]);
   }
 
-  /** `DELETE .../virtualHubs/{virtualHubName}` */
-  async virtualHubsDelete(
-    resourceGroupName: string,
-    virtualHubName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${HUB}/{virtualHubName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualHubName },
-      options,
-    });
+  virtualHubsDelete(rg: string, hub: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", HUBS, o, [rg, hub]);
   }
 
-  /** `GET .../virtualHubs/{virtualHubName}` */
-  async virtualHubsGet(
-    resourceGroupName: string,
-    virtualHubName: string,
-    options: CallOptions = {}
-  ): Promise<VirtualHub> {
-    return this.call<VirtualHub>("GET", `${HUB}/{virtualHubName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualHubName },
-      options,
-    });
+  virtualHubsGet(rg: string, hub: string, o: CallOptions = {}): Promise<VirtualHub> {
+    return this.go("GET", HUBS, o, [rg, hub]);
   }
 
-  /** `PATCH .../virtualHubs/{virtualHubName}` */
-  async virtualHubsUpdateTags(
-    resourceGroupName: string,
-    virtualHubName: string,
-    body: TagsObject,
-    options: CallOptions = {}
-  ): Promise<VirtualHub> {
-    return this.call<VirtualHub>("PATCH", `${HUB}/{virtualHubName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualHubName },
-      body,
-      options,
-    });
+  virtualHubsUpdateTags(rg: string, hub: string, body: TagsObject, o: CallOptions = {}): Promise<VirtualHub> {
+    return this.go("PATCH", HUBS, o, [rg, hub], body);
   }
 
-  /** `PUT .../virtualHubs/{virtualHubName}` */
-  async virtualHubsCreateOrUpdate(
-    resourceGroupName: string,
-    virtualHubName: string,
-    body: VirtualHub,
-    options: CallOptions = {}
-  ): Promise<VirtualHub> {
-    return this.call<VirtualHub>("PUT", `${HUB}/{virtualHubName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualHubName },
-      body,
-      options,
-    });
+  virtualHubsCreateOrUpdate(rg: string, hub: string, body: VirtualHub, o: CallOptions = {}): Promise<VirtualHub> {
+    return this.go("PUT", HUBS, o, [rg, hub], body);
   }
 
-  /** `GET .../virtualHubs/{virtualHubName}/hubVirtualNetworkConnections` */
-  async hubVirtualNetworkConnectionsList(
-    resourceGroupName: string,
-    virtualHubName: string,
-    options: CallOptions = {}
+  hubVirtualNetworkConnectionsList(
+    rg: string,
+    hub: string,
+    o: CallOptions = {}
   ): Promise<ListResult<HubVirtualNetworkConnection>> {
-    return this.call<ListResult<HubVirtualNetworkConnection>>(
-      "GET",
-      `${HUB}/{virtualHubName}/hubVirtualNetworkConnections`,
-      {
-        pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualHubName },
-        options,
-      }
-    );
+    return this.go("GET", `${HUBS}/hubVirtualNetworkConnections`, o, [rg, hub]);
   }
 
-  /** `GET .../hubVirtualNetworkConnections/{connectionName}` */
-  async hubVirtualNetworkConnectionsGet(
-    resourceGroupName: string,
-    virtualHubName: string,
-    connectionName: string,
-    options: CallOptions = {}
+  hubVirtualNetworkConnectionsGet(
+    rg: string,
+    hub: string,
+    connection: string,
+    o: CallOptions = {}
   ): Promise<HubVirtualNetworkConnection> {
-    return this.call<HubVirtualNetworkConnection>(
-      "GET",
-      `${HUB}/{virtualHubName}/hubVirtualNetworkConnections/{connectionName}`,
-      {
-        pathParams: {
-          subscriptionId: this.sub(options),
-          resourceGroupName,
-          virtualHubName,
-          connectionName,
-        },
-        options,
-      }
-    );
+    return this.go("GET", `${HUBS}/hubVirtualNetworkConnections/{connectionName}`, o, [rg, hub, connection]);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualWans` */
-  async virtualWansListByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VirtualWAN>> {
-    return this.call<ListResult<VirtualWAN>>("GET", WAN, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName },
-      options,
-    });
+  virtualWansListByResourceGroup(rg: string, o: CallOptions = {}): Promise<ListResult<VirtualWAN>> {
+    return this.go("GET", WAN, o, [rg]);
   }
 
-  /** `DELETE .../virtualWans/{VirtualWANName}` */
-  async virtualWansDelete(
-    resourceGroupName: string,
-    virtualWANName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${WAN}/{VirtualWANName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, VirtualWANName: virtualWANName },
-      options,
-    });
+  virtualWansDelete(rg: string, wan: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", WAN_NAME, o, [rg, wan]);
   }
 
-  /** `GET .../virtualWans/{VirtualWANName}` */
-  async virtualWansGet(
-    resourceGroupName: string,
-    virtualWANName: string,
-    options: CallOptions = {}
-  ): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("GET", `${WAN}/{VirtualWANName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, VirtualWANName: virtualWANName },
-      options,
-    });
+  virtualWansGet(rg: string, wan: string, o: CallOptions = {}): Promise<VirtualWAN> {
+    return this.go("GET", WAN_NAME, o, [rg, wan]);
   }
 
-  /** `PATCH .../virtualWans/{VirtualWANName}` */
-  async virtualWansUpdateTags(
-    resourceGroupName: string,
-    virtualWANName: string,
-    body: TagsObject,
-    options: CallOptions = {}
-  ): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("PATCH", `${WAN}/{VirtualWANName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, VirtualWANName: virtualWANName },
-      body,
-      options,
-    });
+  virtualWansUpdateTags(rg: string, wan: string, body: TagsObject, o: CallOptions = {}): Promise<VirtualWAN> {
+    return this.go("PATCH", WAN_NAME, o, [rg, wan], body);
   }
 
-  /** `PUT .../virtualWans/{VirtualWANName}` */
-  async virtualWansCreateOrUpdate(
-    resourceGroupName: string,
-    virtualWANName: string,
-    body: VirtualWAN,
-    options: CallOptions = {}
-  ): Promise<VirtualWAN> {
-    return this.call<VirtualWAN>("PUT", `${WAN}/{VirtualWANName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, VirtualWANName: virtualWANName },
-      body,
-      options,
-    });
+  virtualWansCreateOrUpdate(rg: string, wan: string, body: VirtualWAN, o: CallOptions = {}): Promise<VirtualWAN> {
+    return this.go("PUT", WAN_NAME, o, [rg, wan], body);
   }
 
-  /** `GET .../virtualWans/{virtualWANName}/supportedSecurityProviders` */
-  async supportedSecurityProviders(
-    resourceGroupName: string,
-    virtualWANName: string,
-    options: CallOptions = {}
-  ): Promise<VirtualWanSecurityProviders> {
-    return this.call<VirtualWanSecurityProviders>(
-      "GET",
-      `${WAN}/{virtualWANName}/supportedSecurityProviders`,
-      {
-        pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualWANName },
-        options,
-      }
-    );
+  supportedSecurityProviders(rg: string, wan: string, o: CallOptions = {}): Promise<VirtualWanSecurityProviders> {
+    return this.go("GET", `${WAN}/{virtualWANName}/supportedSecurityProviders`, o, [rg, wan]);
   }
 
-  /** `POST .../virtualWans/{virtualWANName}/vpnConfiguration` */
-  async vpnSitesConfigurationDownload(
-    resourceGroupName: string,
-    virtualWANName: string,
+  vpnSitesConfigurationDownload(
+    rg: string,
+    wan: string,
     body: GetVpnSitesConfigurationRequest,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<void> {
-    await this.call<void>("POST", `${WAN}/{virtualWANName}/vpnConfiguration`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualWANName },
-      body,
-      options,
-    });
+    return this.go("POST", `${WAN}/{virtualWANName}/vpnConfiguration`, o, [rg, wan], body);
   }
 
-  /** `GET .../virtualWans/{virtualWanName}/p2sVpnServerConfigurations` */
-  async p2sVpnServerConfigurationsListByVirtualWan(
-    resourceGroupName: string,
-    virtualWanName: string,
-    options: CallOptions = {}
+  p2sVpnServerConfigurationsListByVirtualWan(
+    rg: string,
+    wan: string,
+    o: CallOptions = {}
   ): Promise<ListResult<P2SVpnServerConfiguration>> {
-    return this.call<ListResult<P2SVpnServerConfiguration>>(
-      "GET",
-      `${WAN}/{virtualWanName}/p2sVpnServerConfigurations`,
-      {
-        pathParams: { subscriptionId: this.sub(options), resourceGroupName, virtualWanName },
-        options,
-      }
-    );
+    return this.go("GET", `${WAN}/{virtualWanName}/p2sVpnServerConfigurations`, o, [rg, wan]);
   }
 
-  /** `DELETE .../p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}` */
-  async p2sVpnServerConfigurationsDelete(
-    resourceGroupName: string,
-    virtualWanName: string,
-    p2SVpnServerConfigurationName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>(
-      "DELETE",
-      `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-      {
-        pathParams: {
-          subscriptionId: this.sub(options),
-          resourceGroupName,
-          virtualWanName,
-          p2SVpnServerConfigurationName,
-        },
-        options,
-      }
-    );
+  p2sVpnServerConfigurationsDelete(rg: string, wan: string, cfg: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", P2S_CFG, o, [rg, wan, cfg]);
   }
 
-  /** `GET .../p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}` */
-  async p2sVpnServerConfigurationsGet(
-    resourceGroupName: string,
-    virtualWanName: string,
-    p2SVpnServerConfigurationName: string,
-    options: CallOptions = {}
+  p2sVpnServerConfigurationsGet(
+    rg: string,
+    wan: string,
+    cfg: string,
+    o: CallOptions = {}
   ): Promise<P2SVpnServerConfiguration> {
-    return this.call<P2SVpnServerConfiguration>(
-      "GET",
-      `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-      {
-        pathParams: {
-          subscriptionId: this.sub(options),
-          resourceGroupName,
-          virtualWanName,
-          p2SVpnServerConfigurationName,
-        },
-        options,
-      }
-    );
+    return this.go("GET", P2S_CFG, o, [rg, wan, cfg]);
   }
 
-  /** `PUT .../p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}` */
-  async p2sVpnServerConfigurationsCreateOrUpdate(
-    resourceGroupName: string,
-    virtualWanName: string,
-    p2SVpnServerConfigurationName: string,
+  p2sVpnServerConfigurationsCreateOrUpdate(
+    rg: string,
+    wan: string,
+    cfg: string,
     body: P2SVpnServerConfiguration,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<P2SVpnServerConfiguration> {
-    return this.call<P2SVpnServerConfiguration>(
-      "PUT",
-      `${WAN}/{virtualWanName}/p2sVpnServerConfigurations/{p2SVpnServerConfigurationName}`,
-      {
-        pathParams: {
-          subscriptionId: this.sub(options),
-          resourceGroupName,
-          virtualWanName,
-          p2SVpnServerConfigurationName,
-        },
-        body,
-        options,
-      }
-    );
+    return this.go("PUT", P2S_CFG, o, [rg, wan, cfg], body);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnGateways` */
-  async vpnGatewaysListByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VpnGateway>> {
-    return this.call<ListResult<VpnGateway>>("GET", VPN_GW, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName },
-      options,
-    });
+  vpnGatewaysListByResourceGroup(rg: string, o: CallOptions = {}): Promise<ListResult<VpnGateway>> {
+    return this.go("GET", GW, o, [rg]);
   }
 
-  /** `DELETE .../vpnGateways/{gatewayName}` */
-  async vpnGatewaysDelete(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${VPN_GW}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  vpnGatewaysDelete(rg: string, gateway: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", `${GW}/{gatewayName}`, o, [rg, gateway]);
   }
 
-  /** `GET .../vpnGateways/{gatewayName}` */
-  async vpnGatewaysGet(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("GET", `${VPN_GW}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  vpnGatewaysGet(rg: string, gateway: string, o: CallOptions = {}): Promise<VpnGateway> {
+    return this.go("GET", `${GW}/{gatewayName}`, o, [rg, gateway]);
   }
 
-  /** `PATCH .../vpnGateways/{gatewayName}` */
-  async vpnGatewaysUpdateTags(
-    resourceGroupName: string,
-    gatewayName: string,
-    body: TagsObject,
-    options: CallOptions = {}
-  ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("PATCH", `${VPN_GW}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      body,
-      options,
-    });
+  vpnGatewaysUpdateTags(rg: string, gateway: string, body: TagsObject, o: CallOptions = {}): Promise<VpnGateway> {
+    return this.go("PATCH", `${GW}/{gatewayName}`, o, [rg, gateway], body);
   }
 
-  /** `PUT .../vpnGateways/{gatewayName}` */
-  async vpnGatewaysCreateOrUpdate(
-    resourceGroupName: string,
-    gatewayName: string,
-    body: VpnGateway,
-    options: CallOptions = {}
-  ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("PUT", `${VPN_GW}/{gatewayName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      body,
-      options,
-    });
+  vpnGatewaysCreateOrUpdate(rg: string, gateway: string, body: VpnGateway, o: CallOptions = {}): Promise<VpnGateway> {
+    return this.go("PUT", `${GW}/{gatewayName}`, o, [rg, gateway], body);
   }
 
-  /** `POST .../vpnGateways/{gatewayName}/reset` */
-  async vpnGatewaysReset(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<VpnGateway> {
-    return this.call<VpnGateway>("POST", `${VPN_GW}/{gatewayName}/reset`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  vpnGatewaysReset(rg: string, gateway: string, o: CallOptions = {}): Promise<VpnGateway> {
+    return this.go("POST", `${GW}/{gatewayName}/reset`, o, [rg, gateway]);
   }
 
-  /** `GET .../vpnGateways/{gatewayName}/vpnConnections` */
-  async vpnConnectionsListByVpnGateway(
-    resourceGroupName: string,
-    gatewayName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VpnConnection>> {
-    return this.call<ListResult<VpnConnection>>("GET", `${VPN_GW}/{gatewayName}/vpnConnections`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName },
-      options,
-    });
+  vpnConnectionsListByVpnGateway(rg: string, gateway: string, o: CallOptions = {}): Promise<ListResult<VpnConnection>> {
+    return this.go("GET", `${GW}/{gatewayName}/vpnConnections`, o, [rg, gateway]);
   }
 
-  /** `DELETE .../vpnConnections/{connectionName}` */
-  async vpnConnectionsDelete(
-    resourceGroupName: string,
-    gatewayName: string,
-    connectionName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName, connectionName },
-      options,
-    });
+  vpnConnectionsDelete(rg: string, gateway: string, connection: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", CONNS, o, [rg, gateway, connection]);
   }
 
-  /** `GET .../vpnConnections/{connectionName}` */
-  async vpnConnectionsGet(
-    resourceGroupName: string,
-    gatewayName: string,
-    connectionName: string,
-    options: CallOptions = {}
-  ): Promise<VpnConnection> {
-    return this.call<VpnConnection>("GET", `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName, connectionName },
-      options,
-    });
+  vpnConnectionsGet(rg: string, gateway: string, connection: string, o: CallOptions = {}): Promise<VpnConnection> {
+    return this.go("GET", CONNS, o, [rg, gateway, connection]);
   }
 
-  /** `PUT .../vpnConnections/{connectionName}` */
-  async vpnConnectionsCreateOrUpdate(
-    resourceGroupName: string,
-    gatewayName: string,
-    connectionName: string,
+  vpnConnectionsCreateOrUpdate(
+    rg: string,
+    gateway: string,
+    connection: string,
     body: VpnConnection,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<VpnConnection> {
-    return this.call<VpnConnection>("PUT", `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName, connectionName },
-      body,
-      options,
-    });
+    return this.go("PUT", CONNS, o, [rg, gateway, connection], body);
   }
 
-  /** `GET .../vpnConnections/{connectionName}/vpnLinkConnections` */
-  async vpnLinkConnectionsListByVpnConnection(
-    resourceGroupName: string,
-    gatewayName: string,
-    connectionName: string,
-    options: CallOptions = {}
+  vpnLinkConnectionsListByVpnConnection(
+    rg: string,
+    gateway: string,
+    connection: string,
+    o: CallOptions = {}
   ): Promise<ListResult<VpnSiteLinkConnection>> {
-    return this.call<ListResult<VpnSiteLinkConnection>>(
-      "GET",
-      `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections`,
-      {
-        pathParams: { subscriptionId: this.sub(options), resourceGroupName, gatewayName, connectionName },
-        options,
-      }
-    );
+    return this.go("GET", `${CONNS}/vpnLinkConnections`, o, [rg, gateway, connection]);
   }
 
-  /** `GET .../vpnLinkConnections/{linkConnectionName}` */
-  async vpnSiteLinkConnectionsGet(
-    resourceGroupName: string,
-    gatewayName: string,
-    connectionName: string,
-    linkConnectionName: string,
-    options: CallOptions = {}
+  vpnSiteLinkConnectionsGet(
+    rg: string,
+    gateway: string,
+    connection: string,
+    link: string,
+    o: CallOptions = {}
   ): Promise<VpnSiteLinkConnection> {
-    return this.call<VpnSiteLinkConnection>(
-      "GET",
-      `${VPN_GW}/{gatewayName}/vpnConnections/{connectionName}/vpnLinkConnections/{linkConnectionName}`,
-      {
-        pathParams: {
-          subscriptionId: this.sub(options),
-          resourceGroupName,
-          gatewayName,
-          connectionName,
-          linkConnectionName,
-        },
-        options,
-      }
-    );
+    return this.go("GET", `${CONNS}/vpnLinkConnections/{linkConnectionName}`, o, [rg, gateway, connection, link]);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/vpnSites` */
-  async vpnSitesListByResourceGroup(
-    resourceGroupName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VpnSite>> {
-    return this.call<ListResult<VpnSite>>("GET", VPN_SITE, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName },
-      options,
-    });
+  vpnSitesListByResourceGroup(rg: string, o: CallOptions = {}): Promise<ListResult<VpnSite>> {
+    return this.go("GET", SITE, o, [rg]);
   }
 
-  /** `DELETE .../vpnSites/{vpnSiteName}` */
-  async vpnSitesDelete(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    options: CallOptions = {}
-  ): Promise<void> {
-    await this.call<void>("DELETE", `${VPN_SITE}/{vpnSiteName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName },
-      options,
-    });
+  vpnSitesDelete(rg: string, site: string, o: CallOptions = {}): Promise<void> {
+    return this.go("DELETE", SITE_NAME, o, [rg, site]);
   }
 
-  /** `GET .../vpnSites/{vpnSiteName}` */
-  async vpnSitesGet(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    options: CallOptions = {}
-  ): Promise<VpnSite> {
-    return this.call<VpnSite>("GET", `${VPN_SITE}/{vpnSiteName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName },
-      options,
-    });
+  vpnSitesGet(rg: string, site: string, o: CallOptions = {}): Promise<VpnSite> {
+    return this.go("GET", SITE_NAME, o, [rg, site]);
   }
 
-  /** `PATCH .../vpnSites/{vpnSiteName}` */
-  async vpnSitesUpdateTags(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    body: TagsObject,
-    options: CallOptions = {}
-  ): Promise<VpnSite> {
-    return this.call<VpnSite>("PATCH", `${VPN_SITE}/{vpnSiteName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName },
-      body,
-      options,
-    });
+  vpnSitesUpdateTags(rg: string, site: string, body: TagsObject, o: CallOptions = {}): Promise<VpnSite> {
+    return this.go("PATCH", SITE_NAME, o, [rg, site], body);
   }
 
-  /** `PUT .../vpnSites/{vpnSiteName}` */
-  async vpnSitesCreateOrUpdate(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    body: VpnSite,
-    options: CallOptions = {}
-  ): Promise<VpnSite> {
-    return this.call<VpnSite>("PUT", `${VPN_SITE}/{vpnSiteName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName },
-      body,
-      options,
-    });
+  vpnSitesCreateOrUpdate(rg: string, site: string, body: VpnSite, o: CallOptions = {}): Promise<VpnSite> {
+    return this.go("PUT", SITE_NAME, o, [rg, site], body);
   }
 
-  /** `GET .../vpnSites/{vpnSiteName}/vpnSiteLinks` */
-  async vpnSiteLinksListByVpnSite(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    options: CallOptions = {}
-  ): Promise<ListResult<VpnSiteLink>> {
-    return this.call<ListResult<VpnSiteLink>>("GET", `${VPN_SITE}/{vpnSiteName}/vpnSiteLinks`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName },
-      options,
-    });
+  vpnSiteLinksListByVpnSite(rg: string, site: string, o: CallOptions = {}): Promise<ListResult<VpnSiteLink>> {
+    return this.go("GET", `${SITE_NAME}/vpnSiteLinks`, o, [rg, site]);
   }
 
-  /** `GET .../vpnSites/{vpnSiteName}/vpnSiteLinks/{vpnSiteLinkName}` */
-  async vpnSiteLinksGet(
-    resourceGroupName: string,
-    vpnSiteName: string,
-    vpnSiteLinkName: string,
-    options: CallOptions = {}
-  ): Promise<VpnSiteLink> {
-    return this.call<VpnSiteLink>("GET", `${VPN_SITE}/{vpnSiteName}/vpnSiteLinks/{vpnSiteLinkName}`, {
-      pathParams: { subscriptionId: this.sub(options), resourceGroupName, vpnSiteName, vpnSiteLinkName },
-      options,
-    });
+  vpnSiteLinksGet(rg: string, site: string, link: string, o: CallOptions = {}): Promise<VpnSiteLink> {
+    return this.go("GET", `${SITE_NAME}/vpnSiteLinks/{vpnSiteLinkName}`, o, [rg, site, link]);
   }
 
-  private sub(options: CallOptions): string {
-    const subscriptionId = options.subscriptionId ?? this.subscriptionId;
-    if (!subscriptionId) {
-      throw new Error("Missing subscriptionId");
+  private async go<T>(
+    method: string,
+    template: string,
+    options: CallOptions,
+    vals: readonly string[] = [],
+    body?: unknown
+  ): Promise<T> {
+    const params: Record<string, string> = {};
+    let index = 0;
+    for (const [, name] of template.matchAll(PLACEHOLDER)) {
+      if (name === undefined) continue;
+      const first = index++ === 0;
+      const value = first ? options.subscriptionId ?? this.subId : vals[index - 2];
+      if (first && !value) throw new Error("Missing subscriptionId");
+      if (value !== undefined) params[name] = value;
     }
-    return subscriptionId;
-  }
-
-  private async call<T>(method: string, template: string, init: CallInit): Promise<T> {
-    const options = init.options ?? {};
-    const path = OrchidClient.fillPath(template, init.pathParams ?? {});
-    const url = this.buildUrl(path, { ...init.query, "api-version": options.apiVersion ?? this.apiVersion });
-    let lastError: unknown = null;
+    const path = OrchidClient.fillPath(template, params);
+    const url = this.buildUrl(path, { "api-version": options.apiVersion ?? this.apiVersion });
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1355,42 +874,27 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.token) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
+        const headers: Record<string, string> = { Accept: "application/json" };
+        for (const [key, value] of Object.entries(this.headers)) headers[key] = safe(value);
+        if (this.token) headers.Authorization = `Bearer ${safe(this.token)}`;
         let payload: string | undefined;
-        if (init.body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(init.body);
+        if (body !== undefined) {
+          headers["Content-Type"] = "application/json";
+          payload = JSON.stringify(body);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const parsed = parse(await response.text(), response.ok);
 
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (response.ok) return parsed as T;
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
+        if (error instanceof ApiError) throw error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1402,18 +906,7 @@ export class OrchidClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
