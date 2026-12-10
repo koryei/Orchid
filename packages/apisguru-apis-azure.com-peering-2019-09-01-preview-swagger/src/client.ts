@@ -3,7 +3,21 @@
  * (`apisguru-apis-azure.com-peering-2019-09-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (path parameters, headers, request bodies, response
+ * payloads, base URLs) is validated by the hardening primitives in
+ * `./security` before it can reach the transport.
  */
+
+import {
+  MAX_RESPONSE_BODY_BYTES,
+  assertSafeHeaderName,
+  assertSafePathParam,
+  assertSameOrigin,
+  inspectParsedPayload,
+  redactSecret,
+  sanitizeHeaderValue,
+  serializeRequestBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -492,6 +506,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-09-01-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -510,21 +525,6 @@ interface SendOptions {
 /** Path parameters of a single operation. */
 type PathParams = Readonly<Record<string, string>>;
 
-/** Query parameters of a single operation. */
-interface ListQuery {
-  readonly "$expand"?: string;
-  readonly kind?: string;
-  readonly directPeeringType?: string;
-  readonly peeringLocation?: string;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -536,13 +536,10 @@ function fillPath(template: string, params: PathParams): string {
     .replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
       const key = rawKey.trim();
       const value = params[key];
-      if (value === undefined || value.length === 0) {
+      if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      if (value === "." || value === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
-      return encodeURIComponent(value);
+      return assertSafePathParam(key, value);
     })
     .replace(/\/{2,}/g, "/");
 }
@@ -551,14 +548,17 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  inspectParsedPayload(parsed);
+  return parsed;
 }
 
 /**
@@ -587,6 +587,13 @@ export class PeeringClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.headers)) {
+      assertSafeHeaderName(name);
+      sanitizeHeaderValue(name, value);
+    }
+    if (this.token !== undefined) {
+      sanitizeHeaderValue("Authorization", this.token);
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -594,12 +601,7 @@ export class PeeringClient {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSameOrigin(base, url);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -973,7 +975,7 @@ export class PeeringClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = options.body === undefined ? undefined : serializeRequestBody(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -984,14 +986,14 @@ export class PeeringClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitizeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue("Authorization", this.token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -1001,6 +1003,9 @@ export class PeeringClient {
           signal: controller.signal,
         });
         const text = await response.text();
+        if (text.length > MAX_RESPONSE_BODY_BYTES) {
+          throw new ApiError("Response body too large", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -1010,7 +1015,11 @@ export class PeeringClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecret(`HTTP ${response.status} for ${method} ${path}`, this.token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1020,6 +1029,9 @@ export class PeeringClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecret(error.message, this.token));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -1028,7 +1040,7 @@ export class PeeringClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecret(lastError.message, this.token));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
@@ -1036,7 +1048,7 @@ export class PeeringClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

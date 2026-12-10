@@ -17,6 +17,12 @@ import {
   type ResourceTags,
   type ServiceProviderAvailability,
 } from "./client";
+import {
+  MAX_PATH_PARAM_LENGTH,
+  assertBoundedInput,
+  assertSafePathParam,
+  isUnsafeKey,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,29 +58,67 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-peering-2019-09-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_TEXT_FIELD = 1_024;
+const MAX_COLLECTION_ITEMS = 256;
+const MAX_ERROR_TEXT = 512;
 
-const subscriptionIdSchema = z.string().min(1).describe("The Azure subscription ID.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group.");
-const peeringServiceNameSchema = z.string().min(1).describe("The name of the peering service.");
-const peeringNameSchema = z.string().min(1).describe("The name of the peering.");
-const prefixNameSchema = z.string().min(1).describe("The name of the prefix.");
-const peerAsnNameSchema = z.string().min(1).describe("The peer ASN name.");
-const expandSchema = z.string().optional().describe("The properties to be expanded.");
+/**
+ * Path segment schema: bounded length, no separators or control characters and
+ * no traversal segment after repeated percent-decoding (`../`, `%2e%2e`,
+ * `%252e%252e`, encoded slashes).
+ */
+function pathParamSchema(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine(
+      (value: string): boolean => {
+        try {
+          assertSafePathParam(label, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: `${label} must not contain path separators, control characters or traversal segments` }
+    )
+    .describe(label);
+}
+
+const subscriptionIdSchema = pathParamSchema("The Azure subscription ID.");
+const resourceGroupNameSchema = pathParamSchema("The name of the resource group.");
+const peeringServiceNameSchema = pathParamSchema("The name of the peering service.");
+const peeringNameSchema = pathParamSchema("The name of the peering.");
+const prefixNameSchema = pathParamSchema("The name of the prefix.");
+const peerAsnNameSchema = pathParamSchema("The peer ASN name.");
+const expandSchema = z
+  .string()
+  .max(256)
+  .regex(/^[A-Za-z0-9_,.$\-]+$/, "The expand expression must be a comma separated list of property names")
+  .optional()
+  .describe("The properties to be expanded.");
 const peeringKindSchema = z.enum(["Direct", "Exchange"]).describe("The kind of the peering.");
 const directPeeringTypeSchema = z
   .enum(["Edge", "Transit", "Cdn", "Internal"])
   .optional()
   .describe("The type of direct peering.");
-const tagsSchema = z.record(z.string()).optional().describe("The resource tags.");
+const tagsSchema = z
+  .record(z.string().max(MAX_TEXT_FIELD))
+  .refine((tags: Record<string, string>): boolean => Object.keys(tags).every((key) => !isUnsafeKey(key)), {
+    message: "Prototype pollution key rejected in tags",
+  })
+  .optional()
+  .describe("The resource tags.");
 const provisioningStateSchema = z
   .enum(["Succeeded", "Updating", "Deleting", "Failed"])
   .optional()
   .describe("The provisioning state of the resource.");
 
 const resourceShape = {
-  id: z.string().optional().describe("The ID of the resource."),
-  name: z.string().optional().describe("The name of the resource."),
-  type: z.string().optional().describe("The type of the resource."),
+  id: z.string().max(MAX_TEXT_FIELD).optional().describe("The ID of the resource."),
+  name: z.string().max(MAX_TEXT_FIELD).optional().describe("The name of the resource."),
+  type: z.string().max(MAX_TEXT_FIELD).optional().describe("The type of the resource."),
 };
 
 const resourceTagsSchema: z.ZodType<ResourceTags> = z.object({ tags: tagsSchema }).strict();
@@ -83,29 +127,41 @@ const bgpSessionSchema = z
   .object({
     maxPrefixesAdvertisedV4: z.number().int().optional().describe("The maximum number of IPv4 prefixes advertised."),
     maxPrefixesAdvertisedV6: z.number().int().optional().describe("The maximum number of IPv6 prefixes advertised."),
-    md5AuthenticationKey: z.string().optional().describe("The MD5 authentication key of the session."),
-    microsoftSessionIPv4Address: z.string().optional().describe("The IPv4 session address on Microsoft's end."),
-    microsoftSessionIPv6Address: z.string().optional().describe("The IPv6 session address on Microsoft's end."),
-    peerSessionIPv4Address: z.string().optional().describe("The IPv4 session address on peer's end."),
-    peerSessionIPv6Address: z.string().optional().describe("The IPv6 session address on peer's end."),
-    sessionPrefixV4: z.string().optional().describe("The IPv4 prefix that contains both ends' IPv4 addresses."),
-    sessionPrefixV6: z.string().optional().describe("The IPv6 prefix that contains both ends' IPv6 addresses."),
-    sessionStateV4: z.string().optional().describe("The state of the IPv4 session."),
-    sessionStateV6: z.string().optional().describe("The state of the IPv6 session."),
+    md5AuthenticationKey: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The MD5 authentication key of the session."),
+    microsoftSessionIPv4Address: z.string().max(64).optional().describe("The IPv4 session address on Microsoft's end."),
+    microsoftSessionIPv6Address: z.string().max(64).optional().describe("The IPv6 session address on Microsoft's end."),
+    peerSessionIPv4Address: z.string().max(64).optional().describe("The IPv4 session address on peer's end."),
+    peerSessionIPv6Address: z.string().max(64).optional().describe("The IPv6 session address on peer's end."),
+    sessionPrefixV4: z.string().max(64).optional().describe("The IPv4 prefix that contains both ends' IPv4 addresses."),
+    sessionPrefixV6: z.string().max(64).optional().describe("The IPv6 prefix that contains both ends' IPv6 addresses."),
+    sessionStateV4: z.string().max(64).optional().describe("The state of the IPv4 session."),
+    sessionStateV6: z.string().max(64).optional().describe("The state of the IPv6 session."),
   })
   .strict();
 
 const subResourceSchema = z
-  .object({ id: z.string().optional().describe("The identifier of the referenced resource.") })
+  .object({ id: z.string().max(MAX_TEXT_FIELD).optional().describe("The identifier of the referenced resource.") })
   .strict();
 
 const directConnectionSchema = z
   .object({
     bandwidthInMbps: z.number().int().optional().describe("The bandwidth of the connection."),
     bgpSession: bgpSessionSchema.optional(),
-    connectionIdentifier: z.string().optional().describe("The unique identifier (GUID) for the connection."),
-    connectionState: z.string().optional().describe("The state of the connection."),
-    errorMessage: z.string().optional().describe("The error message related to the connection state, if any."),
+    connectionIdentifier: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The unique identifier (GUID) for the connection."),
+    connectionState: z.string().max(64).optional().describe("The state of the connection."),
+    errorMessage: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The error message related to the connection state, if any."),
     peeringDBFacilityId: z.number().int().optional().describe("The PeeringDB.com ID of the facility."),
     provisionedBandwidthInMbps: z.number().int().optional().describe("The bandwidth that is actually provisioned."),
     sessionAddressProvider: z
@@ -119,9 +175,17 @@ const directConnectionSchema = z
 const exchangeConnectionSchema = z
   .object({
     bgpSession: bgpSessionSchema.optional(),
-    connectionIdentifier: z.string().optional().describe("The unique identifier (GUID) for the connection."),
-    connectionState: z.string().optional().describe("The state of the connection."),
-    errorMessage: z.string().optional().describe("The error message related to the connection state, if any."),
+    connectionIdentifier: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The unique identifier (GUID) for the connection."),
+    connectionState: z.string().max(64).optional().describe("The state of the connection."),
+    errorMessage: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The error message related to the connection state, if any."),
     peeringDBFacilityId: z.number().int().optional().describe("The PeeringDB.com ID of the facility."),
   })
   .strict();
@@ -149,7 +213,11 @@ const peeringPropertiesSchema = z
   .object({
     direct: z
       .object({
-        connections: z.array(directConnectionSchema).optional().describe("The set of direct connections."),
+        connections: z
+          .array(directConnectionSchema)
+          .max(MAX_COLLECTION_ITEMS)
+          .optional()
+          .describe("The set of direct connections."),
         directPeeringType: directPeeringTypeSchema,
         peerAsn: subResourceSchema.optional(),
         useForPeeringService: z.boolean().optional().describe("Whether the peering is used for peering service."),
@@ -158,12 +226,16 @@ const peeringPropertiesSchema = z
       .optional(),
     exchange: z
       .object({
-        connections: z.array(exchangeConnectionSchema).optional().describe("The set of exchange connections."),
+        connections: z
+          .array(exchangeConnectionSchema)
+          .max(MAX_COLLECTION_ITEMS)
+          .optional()
+          .describe("The set of exchange connections."),
         peerAsn: subResourceSchema.optional(),
       })
       .strict()
       .optional(),
-    peeringLocation: z.string().optional().describe("The location of the peering."),
+    peeringLocation: z.string().max(MAX_TEXT_FIELD).optional().describe("The location of the peering."),
     provisioningState: provisioningStateSchema,
   })
   .strict();
@@ -172,7 +244,7 @@ const peeringSchema: z.ZodType<Peering> = z
   .object({
     ...resourceShape,
     kind: peeringKindSchema.optional(),
-    location: z.string().optional().describe("The location of the resource."),
+    location: z.string().max(MAX_TEXT_FIELD).optional().describe("The location of the resource."),
     properties: peeringPropertiesSchema.optional(),
     sku: peeringSkuSchema.optional(),
     tags: tagsSchema,
@@ -181,8 +253,12 @@ const peeringSchema: z.ZodType<Peering> = z
 
 const peeringServicePropertiesSchema = z
   .object({
-    peeringServiceLocation: z.string().optional().describe("The PeeringServiceLocation of the Customer."),
-    peeringServiceProvider: z.string().optional().describe("The MAPS Provider Name."),
+    peeringServiceLocation: z
+      .string()
+      .max(MAX_TEXT_FIELD)
+      .optional()
+      .describe("The PeeringServiceLocation of the Customer."),
+    peeringServiceProvider: z.string().max(MAX_TEXT_FIELD).optional().describe("The MAPS Provider Name."),
     provisioningState: provisioningStateSchema,
   })
   .strict();
@@ -190,7 +266,7 @@ const peeringServicePropertiesSchema = z
 const peeringServiceSchema: z.ZodType<PeeringService> = z
   .object({
     ...resourceShape,
-    location: z.string().optional().describe("The location of the resource."),
+    location: z.string().max(MAX_TEXT_FIELD).optional().describe("The location of the resource."),
     properties: peeringServicePropertiesSchema.optional(),
     tags: tagsSchema,
   })
@@ -198,23 +274,24 @@ const peeringServiceSchema: z.ZodType<PeeringService> = z
 
 const peeringServicePrefixPropertiesSchema = z
   .object({
-    errorMessage: z.string().optional().describe("The error message for validation state."),
+    errorMessage: z.string().max(MAX_TEXT_FIELD).optional().describe("The error message for validation state."),
     events: z
       .array(
         z
           .object({
-            eventDescription: z.string().optional().describe("The description of the event."),
-            eventLevel: z.string().optional().describe("The level of the event."),
-            eventSummary: z.string().optional().describe("The summary of the event."),
-            eventTimestamp: z.string().optional().describe("The timestamp of the event."),
-            eventType: z.string().optional().describe("The type of the event."),
+            eventDescription: z.string().max(MAX_TEXT_FIELD).optional().describe("The description of the event."),
+            eventLevel: z.string().max(64).optional().describe("The level of the event."),
+            eventSummary: z.string().max(MAX_TEXT_FIELD).optional().describe("The summary of the event."),
+            eventTimestamp: z.string().max(64).optional().describe("The timestamp of the event."),
+            eventType: z.string().max(64).optional().describe("The type of the event."),
           })
           .strict()
       )
+      .max(MAX_COLLECTION_ITEMS)
       .optional()
       .describe("The list of events for peering service prefix."),
     learnedType: z.enum(["None", "ViaServiceProvider", "ViaSession"]).optional().describe("The prefix learned type."),
-    prefix: z.string().optional().describe("The prefix from which your traffic originates."),
+    prefix: z.string().max(MAX_TEXT_FIELD).optional().describe("The prefix from which your traffic originates."),
     prefixValidationState: z
       .enum(["None", "Invalid", "Verified", "Failed", "Pending", "Warning", "Unknown"])
       .optional()
@@ -232,16 +309,16 @@ const peeringServicePrefixSchema: z.ZodType<PeeringServicePrefix> = z
 
 const peerAsnPropertiesSchema = z
   .object({
-    errorMessage: z.string().optional().describe("The error message for the validation state."),
+    errorMessage: z.string().max(MAX_TEXT_FIELD).optional().describe("The error message for the validation state."),
     peerAsn: z.number().int().optional().describe("The Autonomous System Number (ASN) of the peer."),
     peerContactInfo: z
       .object({
-        emails: z.array(z.string()).optional().describe("The list of email addresses."),
-        phone: z.array(z.string()).optional().describe("The list of contact numbers."),
+        emails: z.array(z.string().max(MAX_TEXT_FIELD)).max(MAX_COLLECTION_ITEMS).optional().describe("The list of email addresses."),
+        phone: z.array(z.string().max(MAX_TEXT_FIELD)).max(MAX_COLLECTION_ITEMS).optional().describe("The list of contact numbers."),
       })
       .strict()
       .optional(),
-    peerName: z.string().optional().describe("The name of the peer."),
+    peerName: z.string().max(MAX_TEXT_FIELD).optional().describe("The name of the peer."),
     validationState: z
       .enum(["None", "Pending", "Approved", "Failed"])
       .optional()
@@ -261,8 +338,16 @@ const checkAvailabilitySchema = z
     subscriptionId: subscriptionIdSchema,
     body: z
       .object({
-        peeringServiceLocation: z.string().optional().describe("Gets or sets the PeeringServiceLocation."),
-        peeringServiceProvider: z.string().optional().describe("Gets or sets the PeeringServiceProvider."),
+        peeringServiceLocation: z
+          .string()
+          .max(MAX_TEXT_FIELD)
+          .optional()
+          .describe("Gets or sets the PeeringServiceLocation."),
+        peeringServiceProvider: z
+          .string()
+          .max(MAX_TEXT_FIELD)
+          .optional()
+          .describe("Gets or sets the PeeringServiceProvider."),
       })
       .strict()
       .describe("The CheckServiceProviderAvailabilityInput indicating customer location and service provider."),
@@ -276,7 +361,7 @@ const subscriptionOnlySchema = z.object({ subscriptionId: subscriptionIdSchema }
 const legacyPeeringsSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
-    peeringLocation: z.string().min(1).describe("The location of the peering."),
+    peeringLocation: z.string().min(1).max(MAX_TEXT_FIELD).describe("The location of the peering."),
     kind: peeringKindSchema,
   })
   .strict();
@@ -400,8 +485,17 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function sanitizeErrorMessage(message: string): string {
+  const withoutSecrets = message
+    .replace(/Bearer\s+[^\s"']+/gi, "Bearer [REDACTED]")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .trim();
+  return withoutSecrets.length > MAX_ERROR_TEXT ? `${withoutSecrets.slice(0, MAX_ERROR_TEXT)}[truncated]` : withoutSecrets;
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = sanitizeErrorMessage(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -414,6 +508,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertBoundedInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -815,7 +914,7 @@ export function createMcpServer(client: PeeringClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${sanitizeErrorMessage(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
