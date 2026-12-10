@@ -490,8 +490,29 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single backoff delay in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+}
+
+/** Supplies a bearer token, possibly refreshing it when it has expired. */
+export type TokenProvider = () => string | Promise<string> | null | undefined;
+
+/** Options accepted by the OAuth token helpers. */
+export interface TokenRefreshOptions {
+  /** Fetches a fresh bearer token (one network call per single-flight refresh). */
+  refresh: () => Promise<string>;
+  /** Milliseconds subtracted from the expiry to refresh early (default 60000). */
+  expirySkewMs?: number;
+  /** Clock injection used by tests (default `Date.now`). */
+  now?: () => number;
+}
+
+/** Extra client wiring for OAuth-managed access tokens. */
+export interface TokenClientOptions {
+  /** Single-flight token manager; when present its token replaces `accessToken`. */
+  tokenManager?: OAuthTokenManager;
 }
 
 /** Parameters shared by every operation. */
@@ -644,9 +665,21 @@ export class ApiError extends Error {
   }
 }
 
+/** Error raised when a refreshed OAuth token cannot be obtained. */
+export class TokenRefreshError extends Error {
+  readonly cause: unknown;
+
+  constructor(message: string, cause: unknown) {
+    super(message);
+    this.name = "TokenRefreshError";
+    this.cause = cause;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-03-31";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const DIAGNOSTIC_HEADERS = new Set(["x-ms-retry-after-ms", "x-ms-error-occurred", "retry-after-ms"]);
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -668,6 +701,38 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Read the aborted flag through a call so TypeScript cannot narrow it. */
+export function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Parse a `Retry-After` header given in seconds, milliseconds or HTTP-date form. */
+function parseRetryAfter(response: Response, now: number = Date.now()): number | undefined {
+  const raw = response.headers.get("Retry-After") ?? response.headers.get("retry-after");
+  if (raw !== null && raw.trim().length > 0) {
+    const trimmed = raw.trim();
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds)) {
+      return seconds > 0 ? seconds * 1000 : 0;
+    }
+    const date = Date.parse(trimmed);
+    if (!Number.isNaN(date)) {
+      return Math.max(0, date - now);
+    }
+  }
+  const millis = Number(response.headers.get("x-ms-retry-after-ms") ?? "");
+  if (Number.isFinite(millis) && millis > 0) {
+    return millis;
+  }
+  return undefined;
+}
+
+/** Cap exponent-based backoff so a long outage never sleeps for minutes. */
+export function backoffDelay(baseDelayMs: number, attempt: number, maxDelayMs = 2_000): number {
+  const exponential = baseDelayMs * 2 ** Math.min(Math.max(attempt, 0), 16);
+  return Math.min(Math.max(exponential, 0), maxDelayMs);
+}
+
 function decode<T>(text: string): T {
   if (text.length === 0) {
     return undefined as T;
@@ -677,6 +742,106 @@ function decode<T>(text: string): T {
   } catch {
     throw new ApiError("Malformed JSON response", 200, text);
   }
+}
+
+/** Strip CRLF and control characters so a header value can never inject headers. */
+function scrubHeaderValue(value: string): string {
+  return value.replace(/[\r\n\u0000]+/g, " ").trim();
+}
+
+/**
+ * Single-flight cache around a token refresh callback.
+ *
+ * Concurrent callers that observe an expired token share one in-flight
+ * refresh promise, so a burst of parallel requests performs exactly one
+ * refresh call. A rejected refresh is not cached: the next caller retries.
+ */
+export class OAuthTokenManager {
+  private token: string | undefined;
+  private expiresAt = 0;
+  private pending: Promise<string> | undefined;
+  private refreshCount = 0;
+  private readonly refreshFn: () => Promise<string>;
+  private readonly expirySkewMs: number;
+  private readonly ttlMs: number;
+  private readonly now: () => number;
+
+  constructor(options: TokenRefreshOptions & { ttlMs?: number }) {
+    this.refreshFn = options.refresh;
+    this.expirySkewMs = options.expirySkewMs ?? 60_000;
+    this.ttlMs = options.ttlMs ?? 600_000;
+    this.now = options.now ?? Date.now;
+  }
+
+  /** Number of refresh calls actually performed (one per single-flight burst). */
+  get refreshCalls(): number {
+    return this.refreshCount;
+  }
+
+  /** Seed a token without calling the refresh callback. */
+  seed(token: string, expiresInMs: number): void {
+    this.token = token;
+    this.expiresAt = this.now() + expiresInMs;
+  }
+
+  /** True when the cached token is missing or inside the expiry skew window. */
+  get expired(): boolean {
+    return this.token === undefined || this.expiresAt - this.expirySkewMs <= this.now();
+  }
+
+  /** Returns a valid token, sharing one refresh across concurrent callers. */
+  async getToken(): Promise<string> {
+    const cached = this.token;
+    if (!this.expired && cached !== undefined) {
+      return cached;
+    }
+    if (this.pending === undefined) {
+      this.pending = this.refresh();
+    }
+    return this.pending;
+  }
+
+  private refresh(): Promise<string> {
+    this.refreshCount += 1;
+    const inFlight = this.refreshFn().then(
+      (token) => {
+        this.token = token;
+        this.expiresAt = this.now() + this.ttlMs;
+        this.pending = undefined;
+        return token;
+      },
+      (error: unknown) => {
+        this.pending = undefined;
+        throw new TokenRefreshError("OAuth token refresh failed", error);
+      }
+    );
+    return inFlight;
+  }
+}
+
+/** Full constructor configuration of {@link ConsumptionClient}. */
+export type ClientConfig = ClientOptions & TokenClientOptions;
+
+/** Adapt a sync or async token supplier into the async refresher OAuth needs. */
+export function tokenRefresher(provider: TokenProvider): () => Promise<string> {
+  return async () => {
+    const token = await provider();
+    if (token === undefined || token === null || token.length === 0) {
+      throw new Error("Token provider returned an empty token");
+    }
+    return token;
+  };
+}
+
+/** Collect retry diagnostics exposed by Azure for a failed response. */
+function responseDiagnostics(response: Response): Record<string, string> {
+  const out: Record<string, string> = {};
+  response.headers.forEach((value, key) => {
+    if (DIAGNOSTIC_HEADERS.has(key.toLowerCase())) {
+      out[key.toLowerCase()] = value;
+    }
+  });
+  return out;
 }
 
 /**
@@ -690,20 +855,24 @@ export class ConsumptionClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenManager: OAuthTokenManager | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
-  constructor(options: ClientOptions = {}) {
+  constructor(options: ClientConfig = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenManager = options.tokenManager;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -1175,6 +1344,9 @@ export class ConsumptionClient {
     body?: unknown;
   }): Promise<T> {
     const response = await this.send(request);
+    if (response.status === 204) {
+      return undefined as T;
+    }
     return decode<T>(await response.text());
   }
 
@@ -1189,20 +1361,25 @@ export class ConsumptionClient {
       "api-version": request.params.apiVersion ?? this.apiVersion,
       ...request.query,
     });
+    const callerSignal = request.params.signal;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(callerSignal)) {
+        throw new ApiError(`Request aborted by caller for ${request.method} ${request.path}`, 0, undefined);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      request.params.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const token = await this.authorization();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method: request.method, headers, signal: controller.signal };
         if (request.body !== undefined) {
@@ -1210,7 +1387,7 @@ export class ConsumptionClient {
           init.body = JSON.stringify(request.body);
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.fetchWithSignal(url, init, controller.signal);
         if (response.ok) {
           return response;
         }
@@ -1227,37 +1404,77 @@ export class ConsumptionClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${request.method} ${request.path}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(this.httpMessage(request, response), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof TokenRefreshError) {
           throw error;
         }
+        if (isAborted(callerSignal)) {
+          throw new ApiError(`Request aborted by caller for ${request.method} ${request.path}`, 0, error);
+        }
+        if (controller.signal.aborted) {
+          throw new ApiError(
+            `Request timed out after ${this.timeoutMs}ms for ${request.method} ${request.path}`,
+            0,
+            error
+          );
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        request.params.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+  private async authorization(): Promise<string | undefined> {
+    const token =
+      this.tokenManager === undefined ? this.accessToken : await this.tokenManager.getToken();
+    return token === undefined ? undefined : scrubHeaderValue(token);
+  }
+
+  private async fetchWithSignal(url: URL, init: RequestInit, signal: AbortSignal): Promise<Response> {
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new Error("Request aborted"));
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([this.fetchFn(url, init), aborted]);
+    } finally {
+      if (onAbort !== undefined) {
+        signal.removeEventListener("abort", onAbort);
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
+  }
+
+  private httpMessage(request: { method: string; path: string }, response: Response): string {
+    const diagnostics = responseDiagnostics(response);
+    const suffix = Object.entries(diagnostics)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(", ");
+    const base = `HTTP ${response.status} for ${request.method} ${request.path}`;
+    return suffix.length > 0 ? `${base} (${suffix})` : base;
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const hinted = parseRetryAfter(response);
+    if (hinted !== undefined) {
+      return Math.min(hinted, this.maxDelayMs);
+    }
+    return backoffDelay(this.baseDelayMs, attempt, this.maxDelayMs);
   }
 }
 
 /** Convenience factory mirroring `new ConsumptionClient(options)`. */
-export function createClient(options: ClientOptions = {}): ConsumptionClient {
+export function createClient(options: ClientConfig = {}): ConsumptionClient {
   return new ConsumptionClient(options);
 }
