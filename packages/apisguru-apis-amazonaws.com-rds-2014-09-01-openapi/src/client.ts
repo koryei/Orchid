@@ -7,6 +7,10 @@
  * `POST /#Action=<Name>` (parameters form-encoded in the body). This SDK
  * implements both verb variants for all 54 actions using only Web Standards:
  * `fetch`, `URL`, `URLSearchParams`, `Headers` and `AbortController`.
+ *
+ * Every untrusted input (base URL, region, paths, parameter names, headers,
+ * bearer tokens and response payloads) passes through the guards defined in
+ * this module before it can reach the network or an error message.
  */
 
 /** Primitive value accepted as an AWS Query parameter. */
@@ -97,6 +101,83 @@ export interface RdsResult {
   readonly data: unknown;
 }
 
+export const API_VERSION = "2014-09-01";
+export const DEFAULT_REGION = "us-east-1";
+export const DEFAULT_BASE_URL = `https://rds.${DEFAULT_REGION}.amazonaws.com`;
+
+/** Maximum number of response characters retained from a single payload. */
+export const MAX_RESPONSE_CHARS = 4_000_000;
+/** Maximum number of characters of an error payload scanned for codes. */
+export const MAX_ERROR_SCAN = 65_536;
+/** Maximum length of a `Retry-After` value that is parsed. */
+export const MAX_RETRY_AFTER_CHARS = 128;
+/** Maximum length of a resolved request URL. */
+export const MAX_URL_CHARS = 8_192;
+/** Maximum length of a single header value. */
+export const MAX_HEADER_VALUE_CHARS = 4_096;
+
+/** Keys that can mutate object prototypes when copied into a target object. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** RFC 7230 token characters allowed in a header name. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** Lower-case AWS region identifiers (for example `us-east-1`, `cn-north-1`). */
+const REGION_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Carriage return, line feed and NUL are the header-splitting characters. */
+const CONTROL_CHARS = /[\r\n\0]/;
+
+/** Percent-encoded path traversal, separator and null-byte sequences. */
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+
+/** Credential-shaped substrings that must never reach an error or a log. */
+const BEARER_PATTERN = /\bBearer\s+[^\s"',;]+/gi;
+const SECRET_PATTERN =
+  /\b(access_token|refresh_token|id_token|client_secret|session_token)(["']?\s*[:=]\s*["']?)[^\s"',;&]+/gi;
+
+/**
+ * Removes credentials from text that may be surfaced in errors, logs or
+ * telemetry so a hostile upstream payload cannot leak a bearer token.
+ */
+export function redact(text: string): string {
+  return text
+    .replace(BEARER_PATTERN, "Bearer [redacted]")
+    .replace(SECRET_PATTERN, (_match, key: string, separator: string) => `${key}${separator}[redacted]`);
+}
+
+/** Rejects object keys that could pollute a prototype when copied. */
+export function assertSafeKey(key: string): string {
+  if (UNSAFE_KEYS.has(key)) {
+    throw new Error(`Refusing unsafe object key: ${key}`);
+  }
+  return key;
+}
+
+/** Rejects header names or values that could smuggle an extra header. */
+export function assertSafeHeader(name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Refusing invalid header name");
+  }
+  if (CONTROL_CHARS.test(name) || CONTROL_CHARS.test(value)) {
+    throw new Error(`Refusing header ${name} containing control characters`);
+  }
+  if (value.length > MAX_HEADER_VALUE_CHARS) {
+    throw new Error(`Refusing oversized value for header ${name}`);
+  }
+}
+
+/** Rejects bearer tokens containing control characters or an empty value. */
+export function assertSafeToken(token: string): string {
+  if (token.length === 0) {
+    throw new Error("Refusing empty bearer token");
+  }
+  if (CONTROL_CHARS.test(token)) {
+    throw new Error("Refusing bearer token containing control characters");
+  }
+  return token;
+}
+
 /** Error thrown for every non-2xx response. */
 export class RdsApiError extends Error {
   readonly status: number;
@@ -104,11 +185,11 @@ export class RdsApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, code: string, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "RdsApiError";
     this.status = status;
     this.code = code;
-    this.body = body;
+    this.body = typeof body === "string" ? redact(body) : body;
   }
 }
 
@@ -130,10 +211,6 @@ export class RdsAbortError extends Error {
     this.name = "RdsAbortError";
   }
 }
-
-export const API_VERSION = "2014-09-01";
-export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://rds.${DEFAULT_REGION}.amazonaws.com`;
 
 const p = (name: string, kind: ParamKind = "str", required = false): OperationParam => ({
   name,
@@ -725,8 +802,8 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.flatMap((operat
   }))
 );
 
-const RETRYABLE_STATUS = new Set([429, 480, 500, 502, 503, 504]);
-const RETRYABLE_CODES = new Set([
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 480, 500, 502, 503, 504]);
+const RETRYABLE_CODES: ReadonlySet<string> = new Set([
   "Throttling",
   "ThrottlingException",
   "RequestLimitExceeded",
@@ -736,6 +813,7 @@ const RETRYABLE_CODES = new Set([
   "SlowDown",
 ]);
 
+/** Upper bound applied to any server-supplied retry hint. */
 const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
@@ -750,19 +828,35 @@ function isAborted(signal: AbortSignal | undefined): boolean {
 
 /**
  * Parses a `Retry-After` header value, accepting either delay-seconds or an
- * HTTP-date. Returns `undefined` for absent, malformed or past values.
+ * HTTP-date. Returns `undefined` for absent, malformed, oversized or past
+ * values. The numeric form is validated with a linear scan instead of a
+ * backtracking regular expression.
  */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
-  if (value === null) {
+  if (value === null || value.length > MAX_RETRY_AFTER_CHARS) {
     return undefined;
   }
   const trimmed = value.trim();
   if (trimmed.length === 0) {
     return undefined;
   }
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+  let numeric = true;
+  let dots = 0;
+  for (const char of trimmed) {
+    if (char === ".") {
+      dots += 1;
+      if (dots > 1) {
+        numeric = false;
+        break;
+      }
+    } else if (char < "0" || char > "9") {
+      numeric = false;
+      break;
+    }
+  }
+  if (numeric) {
     const seconds = Number(trimmed);
-    return seconds > 0 ? seconds * 1000 : undefined;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined;
   }
   const at = Date.parse(trimmed);
   if (Number.isNaN(at)) {
@@ -785,61 +879,130 @@ function backoffMs(
   return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
 }
 
-function parseData(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
+/** Walks a parsed payload looking for `__proto__`, `constructor` or `prototype`. */
+export function containsUnsafeKey(value: unknown, depth: number): boolean {
+  if (depth > 64 || value === null || typeof value !== "object") {
+    return false;
   }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsUnsafeKey(item, depth + 1));
   }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      return true;
+    }
+    if (containsUnsafeKey((value as Record<string, unknown>)[key], depth + 1)) {
+      return true;
+    }
+  }
+  return false;
 }
 
+/**
+ * Parses a response payload defensively: oversized payloads are truncated,
+ * JSON is parsed and JSON documents carrying prototype-mutating keys are
+ * rejected instead of being handed to the caller as trusted data.
+ */
+export function parseData(text: string): unknown {
+  const bounded = text.length > MAX_RESPONSE_CHARS ? text.slice(0, MAX_RESPONSE_CHARS) : text;
+  if (bounded.length === 0) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bounded) as unknown;
+  } catch {
+    return bounded;
+  }
+  if (containsUnsafeKey(parsed, 0)) {
+    throw new Error("Refusing response payload containing prototype-polluting keys");
+  }
+  return parsed;
+}
+
+/** Extracts the first `<tag>value</tag>` field with a linear, non-backtracking scan. */
 function xmlField(text: string, tag: string): string | undefined {
-  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
-  return match?.[1];
+  const open = `<${tag}>`;
+  const close = `</${tag}>`;
+  const start = text.indexOf(open);
+  if (start < 0) {
+    return undefined;
+  }
+  const from = start + open.length;
+  const end = text.indexOf(close, from);
+  return end < 0 ? undefined : text.slice(from, end);
 }
 
 function errorCode(text: string, status: number): string {
-  const code = xmlField(text, "Code");
-  if (code !== undefined && code.length > 0) {
-    return code;
-  }
-  return `HttpStatus${status}`;
+  const code = xmlField(text.slice(0, MAX_ERROR_SCAN), "Code");
+  return code !== undefined && code.length > 0 ? code : `HttpStatus${status}`;
 }
 
 function errorMessage(text: string, status: number, code: string): string {
-  const message = xmlField(text, "Message");
-  return message !== undefined && message.length > 0
-    ? `${code}: ${message}`
-    : `HTTP ${status} ${code}`;
+  const message = xmlField(text.slice(0, MAX_ERROR_SCAN), "Message");
+  return redact(
+    message !== undefined && message.length > 0 ? `${code}: ${message}` : `HTTP ${status} ${code}`
+  );
+}
+
+/**
+ * Splits a path into its head (path part) and tail (query plus fragment), so
+ * traversal checks only ever inspect the part that influences the origin.
+ */
+function splitPath(path: string): { head: string; tail: string } {
+  const cut = path.search(/[?#]/);
+  return cut < 0 ? { head: path, tail: "" } : { head: path.slice(0, cut), tail: path.slice(cut) };
 }
 
 /**
  * Resolves `path` against the origin of `baseUrl`, refusing protocol-relative,
- * absolute or backslash-smuggled paths that would escape it (SSRF guard).
+ * absolute, backslash-smuggled, credential-bearing or path-traversing paths
+ * that would escape it (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  let base: URL;
+  try {
+    base = new URL(baseUrl);
+  } catch {
+    throw new Error("Refusing to use an invalid base URL");
+  }
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error("Refusing to use a non-HTTP base URL");
+  }
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Refusing to use a base URL with embedded credentials");
+  }
+  const { head, tail } = splitPath(path);
+  const traversal = /(?:^|\/)\.\.(?:\/|$)/.test(head);
+  if (/[\s\\]/.test(head) || traversal || ENCODED_TRAVERSAL.test(head)) {
+    throw new Error("Refusing to send a request with a suspicious path");
+  }
+  const relative = head.startsWith("/") ? `${head}${tail}` : `/${head}${tail}`;
+  if (relative.startsWith("//")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (url.toString().length > MAX_URL_CHARS) {
+    throw new Error("Refusing to send an oversized request URL");
+  }
   return url.toString();
 }
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined` and
- * empty values are dropped and array values repeat the key.
+ * empty values are dropped and array values repeat the key. Prototype-mutating
+ * keys, nested objects and non-finite numbers are rejected.
  */
 export function appendQuery(path: string, params: Record<string, ParamValue>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    assertSafeKey(key);
     if (value === undefined || value === "") {
       continue;
     }
@@ -847,17 +1010,22 @@ export function appendQuery(path: string, params: Record<string, ParamValue>): s
       for (const item of value) {
         search.append(key, String(item));
       }
-    } else {
+    } else if (typeof value === "string" || typeof value === "boolean") {
       search.append(key, String(value));
+    } else if (typeof value === "number") {
+      if (!Number.isFinite(value)) {
+        throw new Error(`Parameter "${key}" must be a finite number`);
+      }
+      search.append(key, String(value));
+    } else {
+      throw new Error(`Parameter "${key}" must be a primitive value`);
     }
   }
   const qs = search.toString();
   if (qs.length === 0) {
     return path;
   }
-  const hashAt = path.indexOf("#");
-  const head = hashAt < 0 ? path : path.slice(0, hashAt);
-  const tail = hashAt < 0 ? "" : path.slice(hashAt);
+  const { head, tail } = splitPath(path);
   const separator = head.includes("?") ? "&" : "?";
   return `${head}${separator}${qs}${tail}`;
 }
@@ -872,9 +1040,9 @@ interface AttemptOutcome {
 /**
  * Client for Amazon RDS (2014-09-01).
  *
- * Origin locking, timeouts, abort forwarding, single-flight token refresh and
- * retry with exponential backoff live in {@link RdsClient.invoke}; each action
- * method is a thin typed wrapper around it.
+ * Origin locking, header/token validation, response bounding, timeouts, abort
+ * forwarding, single-flight token refresh and retry with exponential backoff
+ * live in {@link RdsClient.invoke}; each action method is a thin typed wrapper.
  */
 export class RdsClient {
   private readonly baseUrl: string;
@@ -890,11 +1058,17 @@ export class RdsClient {
 
   constructor(config: RdsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://rds.${region}.amazonaws.com`).replace(/\/+$/, "");
+    if (!REGION_NAME.test(region)) {
+      throw new Error("Refusing invalid AWS region");
+    }
+    this.baseUrl = resolveBaseUrl(config.baseUrl ?? `https://rds.${region}.amazonaws.com`);
     this.defaultHeaders = {
       Accept: "text/xml, application/xml",
       ...config.headers,
     };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -917,14 +1091,24 @@ export class RdsClient {
     }
     const known = new Map(operation.params.map((param) => [param.name, param]));
     for (const [name, value] of Object.entries(params)) {
+      assertSafeKey(name);
       if (!known.has(name)) {
         throw new Error(`Unknown parameter "${name}" for ${operationId}`);
       }
       if (value === undefined || value === "") {
         continue;
       }
-      if (Array.isArray(value) && value.length === 0) {
-        throw new Error(`Parameter "${name}" must not be an empty list`);
+      if (Array.isArray(value)) {
+        if (value.length === 0) {
+          throw new Error(`Parameter "${name}" must not be an empty list`);
+        }
+        continue;
+      }
+      if (typeof value === "number" && !Number.isFinite(value)) {
+        throw new Error(`Parameter "${name}" must be a finite number`);
+      }
+      if (typeof value === "object") {
+        throw new Error(`Parameter "${name}" must be a primitive value`);
       }
     }
     for (const param of operation.params) {
@@ -945,7 +1129,7 @@ export class RdsClient {
       return null;
     }
     if (this.cachedToken === null) {
-      this.cachedToken = await this.tokens.getToken();
+      this.cachedToken = assertSafeToken(await this.tokens.getToken());
     }
     return this.cachedToken;
   }
@@ -958,7 +1142,7 @@ export class RdsClient {
     if (this.tokens === undefined) {
       return;
     }
-    this.cachedToken = await this.tokens.refreshIfStale(seenGeneration);
+    this.cachedToken = assertSafeToken(await this.tokens.refreshIfStale(seenGeneration));
   }
 
   private buildRequest(
@@ -973,9 +1157,11 @@ export class RdsClient {
       merged.set("Content-Type", "application/x-www-form-urlencoded");
     }
     for (const [key, value] of Object.entries(headers)) {
+      assertSafeHeader(key, value);
       merged.set(key, value);
     }
     if (token !== null) {
+      assertSafeHeader("Authorization", `Bearer ${token}`);
       merged.set("Authorization", `Bearer ${token}`);
     }
     return { method: verb, headers: merged, body, signal: controller.signal };
@@ -1007,13 +1193,14 @@ export class RdsClient {
       );
       const text = await response.text();
       if (response.ok) {
+        const bounded = text.length > MAX_RESPONSE_CHARS ? text.slice(0, MAX_RESPONSE_CHARS) : text;
         return {
           kind: "ok",
           result: {
             status: response.status,
             headers: response.headers,
-            text,
-            data: parseData(text),
+            text: bounded,
+            data: parseData(bounded),
           },
         };
       }
@@ -1026,7 +1213,7 @@ export class RdsClient {
           errorMessage(text, response.status, code),
           response.status,
           code,
-          text
+          text.slice(0, MAX_ERROR_SCAN)
         ),
       };
     } catch (error) {
@@ -1069,7 +1256,7 @@ export class RdsClient {
           continue;
         }
         if (Array.isArray(value)) {
-          value.forEach((item, index) => form.append(`${key}.member.${index + 1}`, String(item)));
+          value.forEach((item, index) => form.append(`${key}.member.${index + 1}`, item));
         } else {
           form.append(key, String(value));
         }
@@ -1378,6 +1565,23 @@ export class RdsClient {
   revokeDBSecurityGroupIngress(params: Record<string, ParamValue>, options?: RequestOptions): Promise<RdsResult> {
     return this.invoke("GET", "RevokeDBSecurityGroupIngress", params, options);
   }
+}
+
+/** Validates and normalises a configured base URL (scheme, host, path prefix). */
+export function resolveBaseUrl(baseUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Refusing to use an invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("Refusing to use a non-HTTP base URL");
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Refusing to use a base URL with embedded credentials");
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
 }
 
 /** Creates a client with the given configuration. */

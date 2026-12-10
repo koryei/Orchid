@@ -5,6 +5,11 @@ export {
   API_VERSION,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  MAX_ERROR_SCAN,
+  MAX_HEADER_VALUE_CHARS,
+  MAX_RESPONSE_CHARS,
+  MAX_RETRY_AFTER_CHARS,
+  MAX_URL_CHARS,
   OPERATIONS,
   OPERATION_IDS,
   RdsAbortError,
@@ -14,8 +19,15 @@ export {
   SDK_ENDPOINTS,
   actionPath,
   appendQuery,
+  assertSafeHeader,
+  assertSafeKey,
+  assertSafeToken,
+  containsUnsafeKey,
   createClient,
+  parseData,
   parseRetryAfter,
+  redact,
+  resolveBaseUrl,
   resolveSameOrigin,
 } from "./client";
 export type {
@@ -30,5 +42,17 @@ export type {
   RdsResult,
   TokenSource,
 } from "./client";
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MAX_INPUT_DEPTH,
+  MAX_PARAM_LIST,
+  MAX_PARAM_NUMBER,
+  MAX_PARAM_STRING,
+  MCP_TOOLS,
+  assertBoundedInput,
+  callTool,
+  findTool,
+  getSharedClient,
+  listTools,
+  parseToolInput,
+} from "./mcp";
 export type { McpTool } from "./mcp";
