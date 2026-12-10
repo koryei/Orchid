@@ -1,0 +1,8 @@
+Pagination parameter types
+==========================
+
+Every list operation of the AWS Panorama API exposes both the modelled
+pagination parameters (lowercase `maxResults` / `nextToken`, integers and
+tokens) and the legacy string-typed `MaxResults` / `NextToken` aliases that the
+upstream OpenAPI document also declares. Both spellings are forwarded verbatim
+as query parameters; see `PageParams` in `client.ts`.
