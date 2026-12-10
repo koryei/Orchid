@@ -1,0 +1,206 @@
+GET /account | op=Get account | tags=Account | body=n | 
+POST /account | op=Create a new account | tags=Account | body=n | 
+PUT /account | op=Update Account | tags=Account | body=n | 
+PUT /account-verify/send | op=Send account activation token | tags=Account | body=n | 
+PUT /account-verify/verify/{activation_token} | op=Verify new account | tags=Account | body=n | activation_token(path,req)
+GET /account/usage/{year}/{month}/{type} | op=Account Usage | tags=Account | body=n | year(path,req) month(path,req) type(path,req)
+GET /automations/email/receipt | op= | tags=Automation Rules | body=n | 
+POST /automations/email/receipt | op= | tags=Automation Rules | body=n | 
+GET /automations/email/receipt/{rule_id} | op= | tags=Automation Rules | body=n | rule_id(path,req)
+PUT /automations/email/receipt/{rule_id} | op= | tags=Automation Rules | body=n | rule_id(path,req)
+DELETE /automations/email/receipt/{rule_id} | op= | tags=Automation Rules | body=n | rule_id(path,req)
+GET /automations/fax/inbound | op= | tags=Automation Rules | body=n | 
+POST /automations/fax/inbound | op= | tags=Automation Rules | body=n | 
+GET /automations/fax/inbound/{inbound_rule_id} | op= | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+PUT /automations/fax/inbound/{inbound_rule_id} | op= | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+DELETE /automations/fax/inbound/{inbound_rule_id} | op= | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+GET /automations/fax/receipts | op=List Rules | tags=Automation Rules | body=n | 
+POST /automations/fax/receipts | op=Create a New Rule | tags=Automation Rules | body=n | 
+GET /automations/fax/receipts/{rule_id} | op=Get a Specific Rule | tags=Automation Rules | body=n | rule_id(path,req)
+PUT /automations/fax/receipts/{rule_id} | op=Update a Rule | tags=Automation Rules | body=n | rule_id(path,req)
+DELETE /automations/fax/receipts/{rule_id} | op=Delete a Rule | tags=Automation Rules | body=n | rule_id(path,req)
+GET /automations/sms/inbound | op=List rules | tags=Automation Rules | body=n | 
+POST /automations/sms/inbound/ | op=Create a new rule | tags=Automation Rules | body=n | 
+GET /automations/sms/inbound/{inbound_rule_id} | op=Get a specific rule | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+PUT /automations/sms/inbound/{inbound_rule_id} | op=Update a rule | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+DELETE /automations/sms/inbound/{inbound_rule_id} | op=Delete a rule | tags=Automation Rules | body=n | inbound_rule_id(path,req)
+GET /automations/sms/receipts | op= | tags=Automation Rules | body=n | 
+POST /automations/sms/receipts | op= | tags=Automation Rules | body=n | 
+GET /automations/sms/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+PUT /automations/sms/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+DELETE /automations/sms/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+GET /automations/voice/receipts | op= | tags=Automation Rules | body=n | 
+POST /automations/voice/receipts | op= | tags=Automation Rules | body=n | 
+GET /automations/voice/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+PUT /automations/voice/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+DELETE /automations/voice/receipts/{receipt_rule_id} | op= | tags=Automation Rules | body=n | receipt_rule_id(path,req)
+GET /contact-suggestions | op=List Contact Suggestions | tags=Contact Suggestions | body=n | 
+GET /countries | op=Get all Countries | tags=Countries | body=n | 
+GET /delivery-issues | op=Get Delivery Issues | tags=Delivery Issues | body=n | 
+POST /delivery-issues | op=Create Delivery Issue | tags=Delivery Issues | body=n | 
+GET /email-campaigns | op=Get All Email Campaigns | tags=Email Marketing | body=n | 
+POST /email-campaigns/price | op=Calculate Price | tags=Email Marketing | body=n | 
+POST /email-campaigns/send | op=Create Email Campaign | tags=Email Marketing | body=n | 
+GET /email-campaigns/{campaign_id}/history | op=Get Specific Email Campaign History | tags=Email Marketing | body=n | campaign_id(path,req)
+GET /email-campaigns/{email_campaign_id} | op=Get Specific Email Campaign | tags=Email Marketing | body=n | email_campaign_id(path,req)
+PUT /email-campaigns/{email_campaign_id} | op=Update Email Campaign | tags=Email Marketing | body=n | email_campaign_id(path,req)
+PUT /email-campaigns/{email_campaign_id}/cancel | op=Cancel Email Campaign | tags=Email Marketing | body=n | email_campaign_id(path,req)
+PUT /email/address-verify/{email_address_id}/send | op=Send Verification Token | tags=Email Marketing | body=n | email_address_id(path,req)
+PUT /email/address-verify/{email_address_id}/verify/{activation_token} | op=Verify Allowed Email Address | tags=Email Marketing | body=n | email_address_id(path,req) activation_token(path,req)
+GET /email/addresses | op=Get All Allowed Email Addresses | tags=Email Marketing | body=n | 
+POST /email/addresses | op=Create Allowed Email Address | tags=Email Marketing | body=n | 
+GET /email/addresses/{email_address_id} | op=Get Specific Allowed Email Address | tags=Email Marketing | body=n | email_address_id(path,req)
+DELETE /email/addresses/{email_address_id} | op=Delete Allowed Email Address | tags=Email Marketing | body=n | email_address_id(path,req)
+GET /email/history | op=Email History | tags=Transactional Email | body=n | 
+GET /email/history/export?filename={filename} | op=Export History | tags=Transactional Email | body=n | filename(path,req)
+GET /email/master-templates | op=Get All Master Email Templates | tags=Email Marketing | body=n | 
+GET /email/master-templates-categories | op=Get All Master Template Categories | tags=Email Marketing | body=n | 
+GET /email/master-templates-categories/{category_id} | op=Get Specific Email Template Category | tags=Email Marketing | body=n | category_id(path,req)
+GET /email/master-templates-categories/{category_id}/master-templates | op=Get All Templates For Category | tags=Email Marketing | body=n | category_id(path,req)
+GET /email/master-templates/{template_id} | op=Get Specific Master Template | tags=Email Marketing | body=n | template_id(path,req)
+POST /email/price | op=Email Price | tags=Transactional Email | body=n | 
+POST /email/receipts | op= | tags=Transactional Email | body=n | 
+POST /email/send | op=Email Send | tags=Transactional Email | body=n | 
+GET /email/templates | op=Get All Email Templates | tags=Email Marketing | body=n | 
+POST /email/templates | op=Create New Email Template from Master Template | tags=Email Marketing | body=n | 
+POST /email/templates-images/{template_id} | op=Upload Image to Specific Template | tags=Email Marketing | body=n | template_id(path,req)
+GET /email/templates/{template_id} | op=Get Specific Email Template | tags=Email Marketing | body=n | template_id(path,req)
+PUT /email/templates/{template_id} | op=Update an Email Template | tags=Email Marketing | body=n | template_id(path,req)
+DELETE /email/templates/{template_id} | op=Delete Email Template | tags=Email Marketing | body=n | template_id(path,req)
+GET /fax/history/export?filename={filename} | op=Export Fax History | tags=Fax | body=n | filename(path,req)
+GET /fax/history?date_from={date_from}&date_to={date_to}&q={q}&order_by={order_by} | op=Get Fax History | tags=Fax | body=n | date_from(path,req) date_to(path,req) q(path,req) order_by(path,req)
+POST /fax/price | op= | tags=Fax | body=n | 
+GET /fax/receipts | op=List of Fax Delivery Receipts | tags=Fax | body=n | 
+POST /fax/receipts | op=Add a Test Delivery Receipt | tags=Fax | body=n | 
+PUT /fax/receipts-read | op=Mark Fax Delivery Receipts as read | tags=Fax | body=n | 
+GET /fax/receipts/{message_id} | op=Get a Specific Fax Delivery Receipt | tags=Fax | body=n | message_id(path,req)
+POST /fax/send | op=Send Fax | tags=Fax | body=n | 
+PUT /forgot-password | op=Forgot Password | tags=Forgot Account | body=n | 
+PUT /forgot-password/verify | op=Verify Forgot Password | tags=Forgot Account | body=n | 
+PUT /forgot-username | op=Forgot Username | tags=Forgot Account | body=n | 
+GET /lists | op=Get all Contact Lists | tags=Contact Lists | body=n | 
+POST /lists | op=Create a new contact list | tags=Contact Lists | body=n | 
+PUT /lists/{from_list_id}/contacts/{contact_id}/{to_list_id} | op=Transfer a Contact | tags=Contacts | body=n | from_list_id(path,req) contact_id(path,req) to_list_id(path,req)
+GET /lists/{list_id} | op=Get a specific contact list | tags=Contact Lists | body=n | list_id(path,req)
+PUT /lists/{list_id} | op=Update a specific contact list | tags=Contact Lists | body=n | list_id(path,req)
+DELETE /lists/{list_id} | op=Delete a specific contact list | tags=Contact Lists | body=n | list_id(path,req)
+GET /lists/{list_id}/contacts | op=Get all Contacts in a List | tags=Contacts | body=n | list_id(path,req)
+POST /lists/{list_id}/contacts | op=Create a new contact | tags=Contacts | body=n | list_id(path,req)
+GET /lists/{list_id}/contacts/{contact_id} | op=Get a specific contact | tags=Contacts | body=n | list_id(path,req) contact_id(path,req)
+PUT /lists/{list_id}/contacts/{contact_id} | op=Update a specific contact | tags=Contacts | body=n | list_id(path,req) contact_id(path,req)
+DELETE /lists/{list_id}/contacts/{contact_id} | op=Delete a specific contact | tags=Contacts | body=n | list_id(path,req) contact_id(path,req)
+GET /lists/{list_id}/export?filename={filename} | op=Export Contacts List | tags=Contact Lists | body=n | filename(path,req) list_id(path,req)
+POST /lists/{list_id}/import | op=Import Contacts to List | tags=Contact Lists | body=n | list_id(path,req)
+POST /lists/{list_id}/import-csv-preview | op=Show CSV Import File Preview | tags=Contact Lists | body=n | list_id(path,req)
+GET /lists/{list_id}/import-fields | op=Get List of Acceptable Import Fields | tags=Contact Lists | body=n | list_id(path,req)
+PUT /lists/{list_id}/remove-duplicates | op=Remove Duplicate Contacts | tags=Contact Lists | body=n | list_id(path,req)
+PUT /lists/{list_id}/remove-opted-out-contacts/{opt_out_list_id} | op=Remove Opted Out Contacts | tags=Contacts | body=n | list_id(path,req) opt_out_list_id(path,req)
+PUT /mms/cancel-all | op=Cancel All MMS | tags=MMS | body=n | 
+GET /mms/history/export?filename={filename} | op=Export MMS History | tags=MMS | body=n | filename(path,req)
+GET /mms/history?q={q}&order_by={order_by}&date_from={date_from}&date_to={date_to} | op=Get MMS History | tags=MMS | body=n | q(path,req) order_by(path,req) date_from(path,req) date_to(path,req)
+POST /mms/price | op=Get Price | tags=MMS | body=n | 
+GET /mms/receipts | op=Get all Delivery Receipts | tags=MMS | body=n | 
+PUT /mms/receipts-read | op=Mark Receipts As Read | tags=MMS | body=n | 
+GET /mms/receipts/{message_id} | op=Get Delivery Receipt | tags=MMS | body=n | message_id(path,req)
+POST /mms/send | op=Send MMS | tags=MMS | body=n | 
+PUT /mms/{message_id}/cancel | op=Cancel MMS | tags=MMS | body=n | message_id(path,req)
+GET /numbers | op=Get all Dedicated Numbers | tags=Numbers | body=n | 
+POST /numbers/buy/{dedicated_number} | op=Buy dedicated number | tags=Numbers | body=n | dedicated_number(path,req)
+GET /numbers/search/{country}?{search}=1&{search_type}=2 | op=Search Dedicated Numbers by Country | tags=Numbers | body=n | country(path,req) search(path,req) search_type(path,req)
+GET /post/direct-mail/campaigns | op=List Direct Mail Campaigns | tags=Post Direct Mail | body=n | 
+POST /post/direct-mail/campaigns/price | op=Calculate Direct Mail Campaign Price | tags=Post Direct Mail | body=n | 
+POST /post/direct-mail/campaigns/send | op=Create New Campaign | tags=Post Direct Mail | body=n | 
+GET /post/direct-mail/locations/search/{country}/?q={query} | op=Search Locations | tags=Post Direct Mail | body=n | country(path,req) query(path,req)
+POST /post/letters/detect-address | op=Detect Address | tags=Post Address Detection | body=n | 
+GET /post/letters/history | op=Get Post Letter History | tags=Post Letter | body=n | 
+GET /post/letters/history/export?filename={filename} | op=Export Post Letter History | tags=Post Letter | body=n | filename(path,req)
+POST /post/letters/price | op= | tags=Post Letter | body=n | 
+POST /post/letters/send | op=Send Post Letter | tags=Post Letter | body=n | 
+GET /post/postcards/export?filename={filename} | op=Export Postcard History | tags=Postcards | body=n | filename(path,req)
+GET /post/postcards/history | op=Get Postcard History | tags=Postcards | body=n | 
+POST /post/postcards/price | op=Calculate Pricing | tags=Postcards | body=n | 
+POST /post/postcards/send | op=Send Postcard | tags=Postcards | body=n | 
+GET /post/return-addresses | op=Get List of Post Return Addresses | tags=Post Letter | body=n | 
+POST /post/return-addresses | op=Create a Post Return Address | tags=Post Letter | body=n | 
+GET /post/return-addresses/{return_address_id} | op=Get Post Return Address | tags=Post Letter | body=n | return_address_id(path,req)
+PUT /post/return-addresses/{return_address_id} | op=Update Post Return Address | tags=Post Letter | body=n | return_address_id(path,req)
+DELETE /post/return-addresses/{return_address_id} | op=Delete Post Return Address | tags=Post Letter | body=n | return_address_id(path,req)
+GET /pricing/{country}?currency={currency} | op=Get Country Pricing | tags=Pricing | body=n | country(path,req) currency(path,req)
+GET /recharge/credit-card | op=Get Credit Card info | tags=Account Recharge | body=n | 
+PUT /recharge/credit-card | op=Update Credit Card info | tags=Account Recharge | body=n | 
+GET /recharge/packages?country={country} | op=List of Packages | tags=Account Recharge | body=n | country(path,req)
+PUT /recharge/purchase/{package_id} | op=Purchase a Package | tags=Account Recharge | body=n | package_id(path,req)
+GET /recharge/transactions | op=Get Transactions | tags=Account Recharge | body=n | 
+GET /recharge/transactions/{transaction_id} | op=Get a specific transaction | tags=Account Recharge | body=n | transaction_id(path,req)
+GET /referral/accounts | op=Get List of Referral Accounts | tags=Referral Accounts | body=n | 
+GET /reseller | op=Get Reseller Setting | tags=Reseller | body=n | 
+PUT /reseller | op=Update Reseller Setting | tags=Reseller | body=n | 
+GET /reseller/accounts | op=List of Reseller Accounts | tags=Reseller Accounts | body=n | 
+POST /reseller/accounts | op=Create Reseller Account | tags=Reseller Accounts | body=n | 
+POST /reseller/accounts-public | op=Create Reseller Account - Public | tags=Reseller Accounts | body=n | 
+GET /reseller/accounts/{client_user_id} | op=Get Reseller Account | tags=Reseller Accounts | body=n | client_user_id(path,req)
+PUT /reseller/accounts/{client_user_id} | op=Update Reseller Account | tags=Reseller Accounts | body=n | client_user_id(path,req)
+PUT /reseller/transfer-credit | op=Transfer Credit | tags=Reseller Accounts | body=n | 
+GET /reseller/{subdomain} | op=Reseller By Subdomain | tags=Reseller | body=n | subdomain(path,req)
+GET /sdk-download/{type} | op=SDK Download | tags=SDK | body=n | type(path,req)
+GET /search/contacts-lists?q={q} | op=Search Contacts-Lists | tags=Search | body=n | q(path,req)
+GET /sms-campaigns | op=Get list of SMS Campaigns | tags=SMS Campaigns | body=n | 
+POST /sms-campaigns/price | op=Calculate Price for SMS Campaign | tags=SMS Campaigns | body=n | 
+POST /sms-campaigns/send | op=Use Short URL | tags=SMS Campaigns | body=n | 
+GET /sms-campaigns/{campaign_id}/link-export?filename={filename} | op=Link Tracking Export | tags=SMS Campaigns | body=n | campaign_id(path,req) filename(path,req)
+GET /sms-campaigns/{campaign_id}/link-statistics | op=Link Statistics | tags=SMS Campaigns | body=n | campaign_id(path,req)
+GET /sms-campaigns/{campaign_id}/link-tracking | op=Link Tracking | tags=SMS Campaigns | body=n | campaign_id(path,req)
+GET /sms-campaigns/{sms_campaign_id} | op=Get SMS Campaign | tags=SMS Campaigns | body=n | sms_campaign_id(path,req)
+PUT /sms-campaigns/{sms_campaign_id} | op=Update an SMS Campaign | tags=SMS Campaigns | body=n | sms_campaign_id(path,req)
+PUT /sms-campaigns/{sms_campaign_id}/cancel | op=Cancel an SMS Campaign | tags=SMS Campaigns | body=n | sms_campaign_id(path,req)
+PUT /sms/cancel-all | op=Cancel all Scheduled Messages | tags=SMS | body=n | 
+GET /sms/email-sms | op=List of Email-to-SMS Allowed Address | tags=Email-to-SMS Allowed Address | body=n | 
+POST /sms/email-sms | op=Create Email to SMS Allowed Address | tags=Email-to-SMS Allowed Address | body=n | 
+GET /sms/email-sms-stripped-strings | op=List Stripped Strings | tags=Email-to-SMS Stripped Strings | body=n | 
+POST /sms/email-sms-stripped-strings | op=Create Stripped String | tags=Email-to-SMS Stripped Strings | body=n | 
+GET /sms/email-sms-stripped-strings/{rule_id} | op=Find Specific Stripped String | tags=Email-to-SMS Stripped Strings | body=n | rule_id(path,req)
+PUT /sms/email-sms-stripped-strings/{rule_id} | op=Update Stripped String | tags=Email-to-SMS Stripped Strings | body=n | rule_id(path,req)
+DELETE /sms/email-sms-stripped-strings/{rule_id} | op=Delete Stripped String | tags=Email-to-SMS Stripped Strings | body=n | rule_id(path,req)
+GET /sms/email-sms/{email_address_id} | op=Get specific Email-to-SMS Allowed Address | tags=Email-to-SMS Allowed Address | body=n | email_address_id(path,req)
+PUT /sms/email-sms/{email_address_id} | op=Update Email-to-SMS Allowed Address | tags=Email-to-SMS Allowed Address | body=n | email_address_id(path,req)
+DELETE /sms/email-sms/{email_address_id} | op=Delete Email-to-SMS Allowed Address | tags=Email-to-SMS Allowed Address | body=n | email_address_id(path,req)
+GET /sms/history/export?filename={filename} | op=Export SMS History | tags=SMS | body=n | filename(path,req)
+GET /sms/history?date_from={date_from}&date_to={date_to} | op=Get all History | tags=SMS | body=n | date_from(path,req) date_to(path,req)
+GET /sms/inbound | op=Get all Inbound SMS - Pull | tags=SMS | body=n | 
+POST /sms/inbound | op=Add a Test Inbound SMS | tags=SMS | body=n | 
+PUT /sms/inbound-read | op=Mark all Inbound SMS as read | tags=SMS | body=n | 
+PUT /sms/inbound-read/{message_id} | op=Mark a specific Inbound SMS as read | tags=SMS | body=n | message_id(path,req)
+GET /sms/inbound/{outbound_message_id} | op=Get Specific Inbound - Pull | tags=SMS | body=n | outbound_message_id(path,req)
+POST /sms/price | op= | tags=SMS | body=n | 
+GET /sms/receipts | op= | tags=SMS | body=n | 
+POST /sms/receipts | op= | tags=SMS | body=n | 
+PUT /sms/receipts-read | op=Mark Delivery Receipts as read | tags=SMS | body=n | 
+GET /sms/receipts/{message_id} | op=Get a Specific Delivery Receipt | tags=SMS | body=n | message_id(path,req)
+POST /sms/send | op=Send an SMS | tags=SMS | body=n | 
+GET /sms/templates | op=List of Templates | tags=SMS Templates | body=n | 
+POST /sms/templates | op=Create a Template | tags=SMS Templates | body=n | 
+PUT /sms/templates/{template_id} | op=Update a Template | tags=SMS Templates | body=n | template_id(path,req)
+DELETE /sms/templates/{template_id} | op=Delete a Template | tags=SMS Templates | body=n | template_id(path,req)
+PUT /sms/{message_id}/cancel | op=Cancel a Scheduled Message | tags=SMS | body=n | message_id(path,req)
+GET /statistics/sms | op=Get SMS Statistics | tags=Statistics | body=n | 
+GET /statistics/voice | op=Get Voice Statistics | tags=Statistics | body=n | 
+GET /subaccounts | op=Get all Subaccounts | tags=Subaccounts | body=n | 
+POST /subaccounts | op=Create a new subaccount | tags=Subaccounts | body=n | 
+GET /subaccounts/{subaccount_id} | op=Get a specific subaccount | tags=Subaccounts | body=n | subaccount_id(path,req)
+PUT /subaccounts/{subaccount_id} | op=Update a specific subaccount | tags=Subaccounts | body=n | subaccount_id(path,req)
+DELETE /subaccounts/{subaccount_id} | op=Delete a specific subaccount | tags=Subaccounts | body=n | subaccount_id(path,req)
+PUT /subaccounts/{subaccount_id}/regen-api-key | op=Regenerate API Key | tags=Subaccounts | body=n | subaccount_id(path,req)
+GET /timezones | op=Get Timezones | tags=Timezones | body=n | 
+POST /uploads?convert={convert} | op=Upload a file | tags=Uploads | body=n | 
+PUT /voice/cancel-all | op=Cancel all Voice Calls | tags=Voice | body=n | 
+GET /voice/history/export?filename={filename} | op=Export Voice History | tags=Voice | body=n | filename(path,req)
+GET /voice/history?date_from={date_from}&date_to={date_to} | op=Get Voice History | tags=Voice | body=n | date_from(path,req) date_to(path,req)
+GET /voice/lang | op=Voice Languages | tags=Voice | body=n | 
+POST /voice/price | op= | tags=Voice | body=n | 
+GET /voice/receipts | op=Get Voice receipts | tags=Voice | body=n | 
+POST /voice/receipts | op= | tags=Voice | body=n | 
+PUT /voice/receipts-read?date_before={date_before} | op=Marked Voice Receipts as Read | tags=Voice | body=n | date_before(path,req)
+GET /voice/receipts/{message_id} | op=Get Specific Voice Receipt | tags=Voice | body=n | message_id(path,req)
+POST /voice/send | op=Send a Voice Call | tags=Voice | body=n | 
+PUT /voice/{message_id}/cancel | op=Cancel a Specific Voice Call | tags=Voice | body=n | message_id(path,req)
+TOTAL 205
