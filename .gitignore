@@ -1,9 +1,10 @@
 .env
-.env.*
-!.env.example
 .atrui/
 node_modules/
-dist/
-*.log
+bun.lock
+bun.lockb
 specs/raw/
 specs/quarantine/
+.factory-tmp/
+*.log
+__pycache__/

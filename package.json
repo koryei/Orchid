@@ -1,0 +1,16 @@
+{
+  "name": "universal-mcp-factory",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}
