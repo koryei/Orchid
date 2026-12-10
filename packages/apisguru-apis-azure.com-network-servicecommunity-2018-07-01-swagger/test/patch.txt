@@ -1,0 +1,1 @@
+{"value": [{"id": "/subscriptions/subid/providers/Microsoft.Network/bgpServiceCommunities/skype", "name": "skype"
