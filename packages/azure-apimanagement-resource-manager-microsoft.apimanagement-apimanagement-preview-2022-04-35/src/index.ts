@@ -1,0 +1,30 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type EndpointSpec,
+  type EntityState,
+  type FetchLike,
+  type PathValue,
+  type QueryValue,
+  type RequestOptions,
+  type TagCollection,
+  type TagContract,
+  type TagCreateUpdateParameters,
+  type TagListParams,
+  type TagScope,
+  type TagTarget,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
