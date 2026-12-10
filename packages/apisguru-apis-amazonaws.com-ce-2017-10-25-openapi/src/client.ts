@@ -1,13 +1,6 @@
-/**
- * Zero-dependency TypeScript SDK for AWS Cost Explorer Service (2017-10-25).
- *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
- * is a POST to the service root with an `X-Amz-Target` header naming the
- * operation and a JSON body.
- */
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
+import { redactSecrets, sanitizeHeaders, stripUnsafeKeys, UnsafeInputError } from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -45,7 +38,7 @@ export class CostExplorerApiError extends Error {
   readonly code: string | undefined;
 
   constructor(message: string, status: number, body: unknown, code?: string) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "CostExplorerApiError";
     this.status = status;
     this.body = body;
@@ -58,6 +51,20 @@ export const DEFAULT_BASE_URL = `https://ce.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "AWSInsightsIndexService";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const BASE_URL = /^https?:\/\/[^\s/\\?#]+(:\d{1,5})?(\/[^\s\\]*)?$/;
+
+/** Validates a caller-supplied base URL so requests cannot be pointed elsewhere. */
+function assertSafeBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (!BASE_URL.test(trimmed) || trimmed.includes("..")) {
+    throw new UnsafeInputError("Refusing to use an invalid base URL");
+  }
+  const parsed = new URL(trimmed);
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new UnsafeInputError("Refusing to use a base URL with embedded credentials");
+  }
+  return trimmed;
+}
 
 /** Amazon Resource Name of an AWS resource. */
 export type Arn = string;
@@ -958,8 +965,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for AWS Cost Explorer Service.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, header and
+ * payload hardening) live in one place so each endpoint method stays a thin,
+ * typed wrapper.
  */
 export class CostExplorerClient {
   private readonly baseUrl: string;
@@ -971,11 +979,14 @@ export class CostExplorerClient {
 
   constructor(config: CostExplorerClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://ce.${region}.amazonaws.com`).replace(/\/+$/, "");
+    if (!/^[a-z0-9-]+$/.test(region)) {
+      throw new UnsafeInputError("Refusing to use an invalid region");
+    }
+    this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? `https://ce.${region}.amazonaws.com`);
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
-      ...config.headers,
+      ...sanitizeHeaders(config.headers ?? {}),
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
@@ -1001,7 +1012,9 @@ export class CostExplorerClient {
   ): Promise<T> {
     const path = appendQuery(this.operationPath(operationId), query ?? {});
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload =
+      body === undefined ? undefined : JSON.stringify(stripUnsafeKeys(body) as JsonObject);
+    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1018,7 +1031,7 @@ export class CostExplorerClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -1043,7 +1056,11 @@ export class CostExplorerClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof CostExplorerApiError || external?.aborted === true) {
+        if (
+          error instanceof CostExplorerApiError ||
+          error instanceof UnsafeInputError ||
+          external?.aborted === true
+        ) {
           throw error;
         }
         if (attempt < this.maxRetries) {

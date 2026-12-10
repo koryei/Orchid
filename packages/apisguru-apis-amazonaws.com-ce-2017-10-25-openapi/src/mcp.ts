@@ -3,6 +3,10 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are deliberately linear (no unbounded recursive descent on
+ * attacker-controlled arrays), every object rejects unknown keys, and every
+ * handler bounds the raw payload before parsing it, so hostile input cannot
+ * trigger catastrophic backtracking or stack exhaustion.
  */
 import { z } from "zod";
 import {
@@ -48,6 +52,7 @@ import {
   type UpdateCostAllocationTagsStatusRequest,
   type UpdateCostCategoryDefinitionRequest,
 } from "./client";
+import { assertBoundedPayload } from "./bounds";
 
 const yearMonthDaySchema = z
   .string()
@@ -60,6 +65,7 @@ const dateIntervalSchema = z
     Start: yearMonthDaySchema.describe("Inclusive start of the time period."),
     End: yearMonthDaySchema.describe("Exclusive end of the time period."),
   })
+  .strict()
   .describe("Time period of the request; the end date is exclusive.");
 
 const genericStringSchema = z.string().min(0).max(1024).describe("Opaque string value.");
@@ -149,6 +155,7 @@ const metricSchema = z
 
 const metricNamesSchema = z
   .array(z.string().max(1024))
+  .max(100)
   .describe("Metrics returned in the query, e.g. BlendedCost or UsageQuantity.");
 
 const sortOrderSchema = z.enum(["ASCENDING", "DESCENDING"]).describe("Order used to sort the data.");
@@ -158,58 +165,101 @@ const sortDefinitionSchema = z
     Key: z.string().max(1024).describe("Key that is used to sort the data."),
     SortOrder: sortOrderSchema.optional(),
   })
+  .strict()
   .describe("How to sort the data.");
 
-const sortDefinitionsSchema = z.array(sortDefinitionSchema).describe("One or more sort definitions.");
+const sortDefinitionsSchema = z
+  .array(sortDefinitionSchema)
+  .max(10)
+  .describe("One or more sort definitions.");
 
 const groupDefinitionSchema = z
   .object({
     Type: z.enum(["DIMENSION", "TAG", "COST_CATEGORY"]).optional().describe("Type of group."),
     Key: z.string().max(1024).optional().describe("Key for the group."),
   })
+  .strict()
   .describe("Grouping criterion applied to the query.");
 
-const groupDefinitionsSchema = z.array(groupDefinitionSchema).describe("Up to two grouping criteria.");
+const groupDefinitionsSchema = z
+  .array(groupDefinitionSchema)
+  .max(2)
+  .describe("Up to two grouping criteria.");
 
-const expressionSchema: z.ZodType<JsonObject> = z.lazy(() =>
-  z
+const filterValuesSchema = z
+  .array(z.string().max(1024))
+  .max(100)
+  .describe("Filter values to match.");
+
+const matchOptionsListSchema = z.array(matchOptionSchema).max(10);
+
+const dimensionsFilterSchema = z
+  .object({
+    Key: dimensionSchema.optional(),
+    Values: filterValuesSchema.optional(),
+    MatchOptions: matchOptionsListSchema.optional(),
+  })
+  .strict()
+  .describe("Filter on a dimension.");
+
+const tagsFilterSchema = z
+  .object({
+    Key: z.string().max(1024).optional().describe("Tag key."),
+    Values: filterValuesSchema.optional().describe("Tag values to match."),
+    MatchOptions: matchOptionsListSchema.optional(),
+  })
+  .strict()
+  .describe("Filter on a cost allocation tag.");
+
+const costCategoriesFilterSchema = z
+  .object({
+    Key: z.string().min(1).max(50).optional().describe("Cost category name."),
+    Values: z.array(z.string().min(1).max(50)).max(100).optional().describe("Cost category values."),
+    MatchOptions: matchOptionsListSchema.optional(),
+  })
+  .strict()
+  .describe("Filter on cost category values.");
+
+/**
+ * Cost filter expression. Nesting is bounded to {@link MAX_EXPRESSION_DEPTH}
+ * levels so a hostile payload cannot force unbounded recursion, and every
+ * level rejects unknown keys so a deeper payload fails fast at the leaf.
+ */
+const MAX_EXPRESSION_DEPTH = 6;
+
+const expressionLeavesShape = {
+  Dimensions: dimensionsFilterSchema.optional(),
+  Tags: tagsFilterSchema.optional(),
+  CostCategories: costCategoriesFilterSchema.optional(),
+};
+
+function expressionAtDepth(depth: number): z.ZodType<JsonObject> {
+  if (depth >= MAX_EXPRESSION_DEPTH) {
+    return z
+      .object(expressionLeavesShape)
+      .strict()
+      .describe("Cost filter expression leaf; no further nesting is allowed.");
+  }
+  const nested = expressionAtDepth(depth + 1);
+  return z
     .object({
-      Or: z.array(expressionSchema).optional().describe("Match either expression."),
-      And: z.array(expressionSchema).optional().describe("Match both expressions."),
-      Not: expressionSchema.optional().describe("Negate an expression."),
-      Dimensions: z
-        .object({
-          Key: dimensionSchema.optional(),
-          Values: z.array(z.string().max(1024)).optional().describe("Dimension values to match."),
-          MatchOptions: z.array(matchOptionSchema).optional(),
-        })
-        .optional()
-        .describe("Filter on a dimension."),
-      Tags: z
-        .object({
-          Key: z.string().max(1024).optional().describe("Tag key."),
-          Values: z.array(z.string().max(1024)).optional().describe("Tag values to match."),
-          MatchOptions: z.array(matchOptionSchema).optional(),
-        })
-        .optional()
-        .describe("Filter on a cost allocation tag."),
-      CostCategories: z
-        .object({
-          Key: z.string().min(1).max(50).optional().describe("Cost category name."),
-          Values: z.array(z.string().min(1).max(50)).optional().describe("Cost category values."),
-          MatchOptions: z.array(matchOptionSchema).optional(),
-        })
-        .optional()
-        .describe("Filter on cost category values."),
+      Or: z.array(nested).max(20).optional().describe("Match either expression."),
+      And: z.array(nested).max(20).optional().describe("Match both expressions."),
+      Not: nested.optional().describe("Negate an expression."),
+      ...expressionLeavesShape,
     })
-    .describe("Cost filter expression.")
-);
+    .strict()
+    .describe("Cost filter expression.");
+}
+
+const expressionSchema: z.ZodType<JsonObject> = expressionAtDepth(0);
 
 const resourceTagSchema = z
   .object({
     Key: z.string().min(1).max(128).describe("Tag key."),
     Value: z.string().max(256).describe("Tag value."),
   })
+  .strict()
   .describe("A key-value tag applied to a resource.");
 
 const resourceTagListSchema = z.array(resourceTagSchema).max(200).describe("Resource tags.");
@@ -223,6 +273,7 @@ const anomalyMonitorSchema = z
     MonitorSpecification: expressionSchema.optional(),
     DimensionalValueCount: z.number().int().min(0).optional(),
   })
+  .strict()
   .describe("Cost anomaly detection monitor to create.");
 
 const subscriberSchema = z
@@ -231,18 +282,20 @@ const subscriberSchema = z
     Type: z.enum(["EMAIL", "SNS"]).optional().describe("Notification channel type."),
     Status: z.enum(["CONFIRMED", "DECLINED"]).optional().describe("Confirmation status."),
   })
+  .strict()
   .describe("A subscriber notified about anomalies.");
 
 const anomalySubscriptionSchema = z
   .object({
-    MonitorArnList: z.array(arnSchema).describe("Monitors whose anomalies trigger notifications."),
-    Subscribers: z.array(subscriberSchema).describe("Who is notified."),
+    MonitorArnList: z.array(arnSchema).max(100).describe("Monitors whose anomalies trigger notifications."),
+    Subscribers: z.array(subscriberSchema).max(100).describe("Who is notified."),
     Frequency: z.enum(["DAILY", "IMMEDIATE", "WEEKLY"]).describe("Notification frequency."),
     SubscriptionName: genericStringSchema.describe("Name of the subscription."),
     SubscriptionArn: genericStringSchema.optional(),
     Threshold: z.number().min(0).optional().describe("Absolute impact threshold in dollars."),
     ThresholdExpression: expressionSchema.optional(),
   })
+  .strict()
   .describe("Cost anomaly subscription to create.");
 
 const costCategoryRuleSchema = z
@@ -254,10 +307,12 @@ const costCategoryRuleSchema = z
         DimensionName: z.enum(["LINKED_ACCOUNT_NAME", "TAG"]).optional(),
         DimensionKey: genericStringSchema.optional(),
       })
+      .strict()
       .optional()
       .describe("Dimension whose value is inherited."),
     Type: z.enum(["REGULAR", "INHERITED_VALUE"]).optional().describe("Rule type."),
   })
+  .strict()
   .describe("A cost category rule.");
 
 const costCategoryRulesSchema = z
@@ -278,27 +333,30 @@ const costCategorySplitChargeRuleSchema = z
             Type: z.enum(["ALLOCATION_PERCENTAGES"]).describe("Parameter type."),
             Values: z.array(genericStringSchema).min(1).max(500).describe("Parameter values."),
           })
+          .strict()
           .describe("Parameter of a split charge rule.")
       )
       .min(1)
       .max(10)
       .optional(),
   })
+  .strict()
   .describe("Rule that splits one cost category value across targets.");
 
 const costCategoryRuleVersionSchema = z
   .enum(["CostCategoryExpression.v1"])
   .describe("Rule schema version in this Cost Category.");
 
-const monitorArnListSchema = z.array(arnSchema).describe("Cost anomaly monitor ARNs.");
+const monitorArnListSchema = z.array(arnSchema).max(100).describe("Cost anomaly monitor ARNs");
 
-const emptyInputSchema = z.object({}).describe("This operation takes no input parameters.");
+const emptyInputSchema = z.object({}).strict().describe("This operation takes no input parameters.");
 
 const costAllocationTagStatusEntrySchema = z
   .object({
     TagKey: z.string().max(1024).describe("Tag key."),
     Status: z.enum(["Active", "Inactive"]).describe("Desired status of the tag."),
   })
+  .strict()
   .describe("Status update for one cost allocation tag.");
 
 /** Context handed to every MCP tool handler. */
@@ -406,6 +464,7 @@ function defineTool(
     path: targetPath(name),
     inputSchema,
     handler: (input: unknown, client?: CostExplorerClient): Promise<unknown> => {
+      assertBoundedPayload(input);
       const parsed = inputSchema.parse(input) as JsonObject;
       return INVOKERS[name](client ?? getSharedClient(), parsed);
     },
@@ -482,6 +541,7 @@ export const MCP_TOOLS: McpTool[] = [
           StartDate: yearMonthDaySchema.describe("First date to include."),
           EndDate: yearMonthDaySchema.optional().describe("Last date to include."),
         })
+        .strict()
         .describe("Date range for anomaly retrieval."),
       MonitorArn: genericStringSchema.optional().describe("Restrict to one monitor ARN."),
       Feedback: z.enum(["YES", "NO", "PLANNED_ACTIVITY"]).optional().describe("Filter by feedback."),
@@ -500,6 +560,7 @@ export const MCP_TOOLS: McpTool[] = [
           StartValue: z.number().describe("Lower bound dollar value."),
           EndValue: z.number().optional().describe("Upper bound dollar value."),
         })
+        .strict()
         .optional()
         .describe("Filter by total impact."),
       NextPageToken: nextPageTokenSchema.optional(),
@@ -519,7 +580,7 @@ export const MCP_TOOLS: McpTool[] = [
     "GetAnomalySubscriptions",
     "Retrieves the cost anomaly subscription objects for your account.",
     z.object({
-      SubscriptionArnList: z.array(arnSchema).optional().describe("Subscription ARNs to fetch."),
+      SubscriptionArnList: z.array(arnSchema).max(100).optional().describe("Subscription ARNs to fetch."),
       MonitorArn: genericStringSchema.optional().describe("Restrict to one monitor ARN."),
       NextPageToken: nextPageTokenSchema.optional(),
       MaxResults: pageSizeSchema.optional(),
@@ -643,9 +704,11 @@ export const MCP_TOOLS: McpTool[] = [
                 .optional()
                 .describe("Standard or convertible reservations."),
             })
+            .strict()
             .optional()
             .describe("Amazon EC2 hardware specifications."),
         })
+        .strict()
         .optional()
         .describe("Hardware specifications for the service."),
       PageSize: z.number().int().min(0).optional(),
@@ -680,6 +743,7 @@ export const MCP_TOOLS: McpTool[] = [
             .boolean()
             .describe("Whether to consider Savings Plans or RI benefits in the savings estimate."),
         })
+        .strict()
         .optional(),
       PageSize: z.number().int().min(0).optional(),
       NextPageToken: nextPageTokenSchema.optional(),
@@ -755,6 +819,7 @@ export const MCP_TOOLS: McpTool[] = [
       Filter: expressionSchema.optional(),
       DataType: z
         .array(z.enum(["ATTRIBUTES", "UTILIZATION", "AMORTIZED_COMMITMENT", "SAVINGS"]))
+        .max(10)
         .optional()
         .describe("Data types to include."),
       NextToken: nextPageTokenSchema.optional(),
@@ -825,7 +890,11 @@ export const MCP_TOOLS: McpTool[] = [
         .enum(["SUCCEEDED", "PROCESSING", "FAILED"])
         .optional()
         .describe("Filter by generation status."),
-      RecommendationIds: z.array(z.string().length(36)).optional().describe("Recommendation IDs."),
+      RecommendationIds: z
+        .array(z.string().length(36))
+        .max(100)
+        .optional()
+        .describe("Recommendation IDs."),
       PageSize: z.number().int().min(0).optional(),
       NextPageToken: nextPageTokenSchema.optional(),
     })
@@ -861,7 +930,7 @@ export const MCP_TOOLS: McpTool[] = [
     "Removes one or more tags from a resource by tag key.",
     z.object({
       ResourceArn: arnSchema.describe("ARN of the resource."),
-      ResourceTagKeys: z.array(z.string()).min(1).max(200).describe("Tag keys to remove."),
+      ResourceTagKeys: z.array(z.string().max(1024)).min(1).max(200).describe("Tag keys to remove."),
     })
   ),
   defineTool(
@@ -883,7 +952,7 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("Notification frequency."),
       MonitorArnList: monitorArnListSchema.optional(),
-      Subscribers: z.array(subscriberSchema).optional(),
+      Subscribers: z.array(subscriberSchema).max(100).optional(),
       SubscriptionName: genericStringSchema.optional(),
       ThresholdExpression: expressionSchema.optional(),
     })

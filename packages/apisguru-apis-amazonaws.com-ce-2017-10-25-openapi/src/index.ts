@@ -10,7 +10,26 @@ export {
 } from "./client";
 
 export { appendQuery } from "./query";
-export { resolveSameOrigin } from "./url";
+export { assertSafePath, resolveSameOrigin } from "./url";
+export {
+  UnsafeInputError,
+  hasControlChars,
+  isBlockedKey,
+  redactSecrets,
+  sanitizeHeaders,
+  singleFlight,
+  stripUnsafeKeys,
+} from "./security";
+
+export type { SingleFlight } from "./security";
+
+export {
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_NODES,
+  MAX_STRING_LENGTH,
+  assertBoundedPayload,
+  isForbiddenKey,
+} from "./bounds";
 
 export type {
   AccountScope,
