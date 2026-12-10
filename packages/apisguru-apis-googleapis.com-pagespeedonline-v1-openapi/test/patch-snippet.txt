@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": 400,
+    "message": "Bad Request",
+    "errors": [{ "domain": "global", "reason": "required", "message": "Required parameter: url" }]
+  }
+}
