@@ -4,6 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertSafePath,
+  encodePathParam,
+  redactToken,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizeQuery,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -193,13 +202,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://dublin.api.threatjammer.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -226,7 +228,7 @@ function fillPath(path: string, params: Record<string, string | number> | undefi
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key} (${match})`);
     }
-    return encodeURIComponent(String(value));
+    return encodePathParam(key, value);
   });
 }
 
@@ -252,6 +254,13 @@ export class OrchidClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+    if (options.apiKey !== undefined) {
+      sanitizeHeaderValue(options.apiKey);
+    }
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      sanitizeHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -262,14 +271,17 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const url = new URL(`${this.baseUrl}${path.startsWith("/") ? path : `/${path}`}`);
+    assertSafePath(path);
+    const url = new URL(`${this.baseUrl}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    const safeQuery = query ?? {};
+    sanitizeQuery(safeQuery);
+    for (const [key, value] of Object.entries(safeQuery)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -288,7 +300,7 @@ export class OrchidClient {
     if (spec.form !== undefined) {
       payload = spec.form;
     } else if (spec.body !== undefined) {
-      payload = JSON.stringify(spec.body);
+      payload = JSON.stringify(sanitizeJson(spec.body));
       headers.set("Content-Type", "application/json");
     }
 
@@ -300,7 +312,7 @@ export class OrchidClient {
       try {
         const attemptHeaders = new Headers(headers);
         for (const [key, value] of Object.entries({ ...this.headers, ...spec.headers })) {
-          attemptHeaders.set(key, sanitizeHeaderValue(value));
+          attemptHeaders.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         attemptHeaders.set("Accept", "application/json");
         if (this.apiKey !== undefined) {
@@ -318,12 +330,19 @@ export class OrchidClient {
           return parsed as T;
         }
         if (!RETRYABLE_STATUS.has(response.status) || attempt >= this.maxRetries) {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+          throw new ApiError(
+            redactToken(`HTTP ${response.status} for ${method} ${path}`, this.apiKey),
+            response.status,
+            parsed
+          );
         }
         await sleep(this.retryDelay(response, attempt));
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError) {
           throw error;
+        }
+        if (attempt >= this.maxRetries) {
+          throw new Error(redactToken(error instanceof Error ? error.message : String(error), this.apiKey));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {

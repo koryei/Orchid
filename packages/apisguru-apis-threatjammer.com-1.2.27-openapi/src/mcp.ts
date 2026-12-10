@@ -6,6 +6,7 @@ import {
   type RequestOptions,
   type RequestSpec,
 } from "./client";
+import { assertSafeKey, inspectJsonPayload, redactToken } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,6 +43,11 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-threatjammer.com-1.2.27-openapi";
 const SERVER_VERSION = "1.2.27";
 
+/** Longest accepted free-form string parameter. */
+const MAX_TEXT = 2_048;
+/** Longest accepted array parameter. */
+const MAX_ARRAY = 500;
+
 type ParamLocation = "path" | "query" | "body" | "form";
 
 interface ParamDef {
@@ -59,11 +65,29 @@ interface ToolDefinition {
   readonly params: readonly ParamDef[];
 }
 
-const text = (label: string): z.ZodString => z.string().min(1).describe(label);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+const text = (label: string): z.ZodTypeAny =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_TEXT)
+    .refine((value: string): boolean => !CONTROL_CHARS.test(value), "Control characters are not allowed")
+    .describe(label);
 const uuid = (label: string): z.ZodString => z.string().uuid().describe(label);
 const num = (label: string): z.ZodNumber => z.number().int().describe(label);
 const flag = (label: string): z.ZodBoolean => z.boolean().describe(label);
-const json = (label: string): z.ZodTypeAny => z.record(z.unknown()).describe(label);
+
+const json = (label: string): z.ZodTypeAny =>
+  z
+    .record(z.unknown())
+    .superRefine((value: Record<string, unknown>, ctx: z.RefinementCtx): void => {
+      const problem = inspectJsonPayload(value);
+      if (problem !== null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+      }
+    })
+    .describe(label);
 
 const RESOURCE_TYPE = z
   .enum(["cidr", "country", "continent", "as", "datacenter", "useragent"])
@@ -82,13 +106,13 @@ const DENYLIST_ID: ParamDef = { key: "denylist_id", location: "path", schema: uu
 const LIST_UPDATE_BODY: readonly ParamDef[] = [
   { key: "name", location: "body", schema: text("Human readable name of the list").optional() },
   { key: "description", location: "body", schema: text("Long description of the list").optional() },
-  { key: "tags", location: "body", schema: z.array(z.string()).describe("Tags of the list").optional() },
+  { key: "tags", location: "body", schema: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).describe("Tags of the list").optional() },
   { key: "ttl", location: "body", schema: num("Time to live in seconds").optional() },
 ];
 
 const LIST_CONTENT_BODY: readonly ParamDef[] = [
-  { key: "append", location: "body", schema: z.array(z.string()).describe("Items to add").optional() },
-  { key: "remove", location: "body", schema: z.array(z.string()).describe("Items to remove").optional() },
+  { key: "append", location: "body", schema: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).describe("Items to add").optional() },
+  { key: "remove", location: "body", schema: z.array(z.string().max(MAX_TEXT)).max(MAX_ARRAY).describe("Items to remove").optional() },
 ];
 
 const LIST_ORIGIN_BODY: readonly ParamDef[] = [
@@ -193,7 +217,7 @@ const TOOL_DEFS: readonly ToolDefinition[] = [
   ]),
 
   def("assess_ip_set", "POST", "/v1/assess/ip", "assess_ip_set_v1_assess_ip_post", "Risk assessment of a list of IP addresses.", [
-    { key: "addresses", location: "body", schema: z.array(z.string().min(1)).min(1).max(500).describe("IP addresses to assess") },
+    { key: "addresses", location: "body", schema: z.array(z.string().max(MAX_TEXT)).min(1).max(MAX_ARRAY).describe("IP addresses to assess") },
   ]),
   def("assess_ip_set_csv", "POST", "/v1/assess/ip/csv", "assess_ip_set_csv_v1_assess_ip_csv_post", "Risk assessment of IP addresses uploaded as CSV.", [
     { key: "csv_file", location: "form", schema: z.instanceof(Blob).describe("CSV file with IP addresses") },
@@ -275,7 +299,7 @@ const TOOL_DEFS: readonly ToolDefinition[] = [
   ]),
 
   def("geolocate_ip_set", "POST", "/v1/geo", "geolocate_ip_set_v1_geo_post", "Geolocation of a list of IP addresses.", [
-    { key: "addresses", location: "body", schema: z.array(z.string().min(1)).min(1).max(500).describe("IP addresses to geolocate") },
+    { key: "addresses", location: "body", schema: z.array(z.string().max(MAX_TEXT)).min(1).max(MAX_ARRAY).describe("IP addresses to geolocate") },
   ]),
   def("geolocate_ip_set_csv", "POST", "/v1/geo/csv", "assess_ip_set_csv_v1_geo_csv_post", "Geolocation of IP addresses uploaded as CSV.", [
     { key: "csv_file", location: "form", schema: z.instanceof(Blob).describe("CSV file with IP addresses") },
@@ -343,7 +367,7 @@ const TOOL_DEFS: readonly ToolDefinition[] = [
   def("query_token_activity", "GET", "/v1/token/activity", "query_token_activity_v1_token_activity_get", "List the activity events of the current token.", [...PAGE_PARAMS]),
 
   def("parse_user_agents", "POST", "/v1/ua", "parse_user_agents_v1_ua_post", "Parse a list of User Agent strings.", [
-    { key: "user_agents", location: "body", schema: z.array(z.string()).min(1).max(100).describe("User Agent strings") },
+    { key: "user_agents", location: "body", schema: z.array(z.string().max(MAX_TEXT)).min(1).max(100).describe("User Agent strings") },
   ]),
   def("parse_user_agents_csv", "POST", "/v1/ua/csv", "parse_user_agents_csv_v1_ua_csv_post", "Parse User Agent strings uploaded as CSV.", [
     { key: "csv_file", location: "form", schema: z.instanceof(Blob).describe("CSV file with User Agent strings") },
@@ -376,8 +400,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactToken(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -385,6 +410,7 @@ function errorResult(error: unknown): McpToolResult {
 function inputSchemaOf(params: readonly ParamDef[]): z.ZodObject<z.ZodRawShape> {
   const shape: z.ZodRawShape = {};
   for (const param of params) {
+    assertSafeKey(param.key);
     shape[param.key] = param.schema;
   }
   return z.object(shape).strict();
@@ -407,6 +433,7 @@ function buildSpec(
     if (value === undefined) {
       continue;
     }
+    assertSafeKey(param.key);
     if (param.location === "path") {
       if (typeof value === "string" || typeof value === "number") {
         pathParams[param.key] = value;
