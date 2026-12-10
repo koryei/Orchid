@@ -1,0 +1,40 @@
+export { ENDPOINT_TABLE, type EndpointSpec, type HttpMethod } from "./endpoints";
+
+export {
+  RawBody,
+  SDK_ENDPOINTS,
+  SpotifyApiError,
+  SpotifyClient,
+  createClient,
+  type ClientOptions,
+  type DeviceQuery,
+  type FetchLike,
+  type FieldsQuery,
+  type FollowType,
+  type IdsQuery,
+  type Json,
+  type JsonObject,
+  type MarketPageQuery,
+  type MarketQuery,
+  type PageQuery,
+  type PathValue,
+  type PlaylistItemsQuery,
+  type QueryParams,
+  type QueryValue,
+  type RecommendationsQuery,
+  type RepeatState,
+  type RequestOptions,
+  type SearchQuery,
+  type TopItemType,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";

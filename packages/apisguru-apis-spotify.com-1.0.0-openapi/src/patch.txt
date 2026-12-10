@@ -1,0 +1,23 @@
+Package notes for apisguru-apis-spotify.com-1.0.0-openapi
+=========================================================
+
+Source specification
+  specs/valid/apisguru-apis-spotify.com-1.0.0-openapi.json
+  Spotify Web API (OpenAPI 3.0.3), server https://api.spotify.com/v1
+
+Layout
+  src/endpoints.ts  ENDPOINT_TABLE: every (METHOD, path, operationId) pair, 88 operations.
+  src/client.ts     Zero-dependency SDK (fetch / URL / Headers / AbortController) + SDK_ENDPOINTS.
+  src/mcp.ts        Semantic MCP server: one tool per operation, strict Zod inputSchema, handler.
+  src/index.ts      Re-exports.
+  test/sdk.test.ts  Mock HTTP tests for the SDK methods and the MCP tool handlers.
+
+Request behaviour
+  - Bearer token from ClientOptions.token, either a string or a sync/async provider
+    that is re-resolved on every attempt (so refreshed tokens are picked up).
+  - Retries on 429 / 502 / 503 / 504 and network errors, honouring Retry-After
+    (capped at 2s) with exponential backoff otherwise.
+  - Timeouts via AbortController, caller signals forwarded to the in-flight request.
+  - Path parameters are percent-encoded and rejected when they contain
+    traversal sequences ("..", "/", "\\", "%2e", "%2f", "%5c").
+  - CRLF sequences in header values are rejected before the request is sent.
