@@ -1,8 +1,6 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure Time Series Insights management
- * API (`apisguru-apis-azure.com-timeseriesinsights-2018-08-15-preview-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * API. Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,116 +9,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.TimeSeriesInsights/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.TimeSeriesInsights/environments",
-    operationId: "Environments_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments",
-    operationId: "Environments_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
-    operationId: "Environments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
-    operationId: "Environments_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
-    operationId: "Environments_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
-    operationId: "Environments_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies",
-    operationId: "AccessPolicies_ListByEnvironment",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
-    operationId: "AccessPolicies_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
-    operationId: "AccessPolicies_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
-    operationId: "AccessPolicies_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
-    operationId: "AccessPolicies_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources",
-    operationId: "EventSources_ListByEnvironment",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
-    operationId: "EventSources_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
-    operationId: "EventSources_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
-    operationId: "EventSources_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
-    operationId: "EventSources_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets",
-    operationId: "ReferenceDataSets_ListByEnvironment",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
-    operationId: "ReferenceDataSets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
-    operationId: "ReferenceDataSets_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
-    operationId: "ReferenceDataSets_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
-    operationId: "ReferenceDataSets_CreateOrUpdate",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -577,38 +465,49 @@ export interface ReferenceDataSetParams extends EnvironmentParams {
   readonly referenceDataSetName: string;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 /** Default API root taken from the OpenAPI `servers` entry. */
 export const DEFAULT_BASE_URL = "https://management.azure.com";
 
 /** Default `api-version` query parameter value. */
 export const DEFAULT_API_VERSION = "2018-08-15-preview";
 
-const PROVIDER_PATH = "/providers/Microsoft.TimeSeriesInsights";
-const SUBSCRIPTION_ENVIRONMENTS_PATH =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.TimeSeriesInsights/environments";
-const ENVIRONMENTS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments";
-const ENVIRONMENT_PATH = `${ENVIRONMENTS_PATH}/{environmentName}`;
-const ACCESS_POLICIES_PATH = `${ENVIRONMENT_PATH}/accessPolicies`;
-const ACCESS_POLICY_PATH = `${ACCESS_POLICIES_PATH}/{accessPolicyName}`;
-const EVENT_SOURCES_PATH = `${ENVIRONMENT_PATH}/eventSources`;
-const EVENT_SOURCE_PATH = `${EVENT_SOURCES_PATH}/{eventSourceName}`;
-const REFERENCE_DATA_SETS_PATH = `${ENVIRONMENT_PATH}/referenceDataSets`;
-const REFERENCE_DATA_SET_PATH = `${REFERENCE_DATA_SETS_PATH}/{referenceDataSetName}`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const TS = "/providers/Microsoft.TimeSeriesInsights";
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = "/resourceGroups/{resourceGroupName}";
+const ENVS = `${SUB}${RG}${TS}/environments`;
+const ENV = `${ENVS}/{environmentName}`;
+const APS = `${ENV}/accessPolicies`;
+const AP = `${APS}/{accessPolicyName}`;
+const ESS = `${ENV}/eventSources`;
+const ES = `${ESS}/{eventSourceName}`;
+const RDSS = `${ENV}/referenceDataSets`;
+const RDS = `${RDSS}/{referenceDataSetName}`;
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  { method: "GET", path: `${TS}/operations`, operationId: "Operations_List" },
+  { method: "GET", path: `${SUB}${TS}/environments`, operationId: "Environments_ListBySubscription" },
+  { method: "GET", path: ENVS, operationId: "Environments_ListByResourceGroup" },
+  { method: "DELETE", path: ENV, operationId: "Environments_Delete" },
+  { method: "GET", path: ENV, operationId: "Environments_Get" },
+  { method: "PATCH", path: ENV, operationId: "Environments_Update" },
+  { method: "PUT", path: ENV, operationId: "Environments_CreateOrUpdate" },
+  { method: "GET", path: APS, operationId: "AccessPolicies_ListByEnvironment" },
+  { method: "DELETE", path: AP, operationId: "AccessPolicies_Delete" },
+  { method: "GET", path: AP, operationId: "AccessPolicies_Get" },
+  { method: "PATCH", path: AP, operationId: "AccessPolicies_Update" },
+  { method: "PUT", path: AP, operationId: "AccessPolicies_CreateOrUpdate" },
+  { method: "GET", path: ESS, operationId: "EventSources_ListByEnvironment" },
+  { method: "DELETE", path: ES, operationId: "EventSources_Delete" },
+  { method: "GET", path: ES, operationId: "EventSources_Get" },
+  { method: "PATCH", path: ES, operationId: "EventSources_Update" },
+  { method: "PUT", path: ES, operationId: "EventSources_CreateOrUpdate" },
+  { method: "GET", path: RDSS, operationId: "ReferenceDataSets_ListByEnvironment" },
+  { method: "DELETE", path: RDS, operationId: "ReferenceDataSets_Delete" },
+  { method: "GET", path: RDS, operationId: "ReferenceDataSets_Get" },
+  { method: "PATCH", path: RDS, operationId: "ReferenceDataSets_Update" },
+  { method: "PUT", path: RDS, operationId: "ReferenceDataSets_CreateOrUpdate" },
+];
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -618,8 +517,8 @@ function sanitizeHeaderValue(value: string): string {
 }
 
 function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+  const raw = `${value}`;
+  if (/\.\.|[/\\]/.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -642,6 +541,19 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
       throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
+  }
+}
+
+/** Error thrown for non-2xx responses or malformed payloads. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -682,7 +594,7 @@ export class OrchidClient {
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
+    if (!/^https?:$/.test(base.protocol)) {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
@@ -692,356 +604,176 @@ export class OrchidClient {
       }
       return sanitizePathParam(value);
     });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const prefix = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
+    const url = new URL(`${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, `${value}`);
       }
     }
     return url;
   }
 
   /** `GET /providers/Microsoft.TimeSeriesInsights/operations` — list provider operations. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      `${PROVIDER_PATH}/operations`,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listOperations(o: RequestOptions = {}): Promise<OperationListResult> {
+    return this.request("GET", `${TS}/operations`, {}, undefined, o);
   }
 
   /** `GET .../subscriptions/{subscriptionId}/.../environments` — list environments in a subscription. */
-  async listEnvironmentsBySubscription(options: RequestOptions = {}): Promise<EnvironmentListResponse> {
-    return this.request<EnvironmentListResponse>(
-      "GET",
-      SUBSCRIPTION_ENVIRONMENTS_PATH,
-      {},
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listEnvironmentsBySubscription(o: RequestOptions = {}): Promise<EnvironmentListResponse> {
+    return this.request("GET", `${SUB}${TS}/environments`, {}, undefined, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../environments` — list environments in a resource group. */
-  async listEnvironmentsByResourceGroup(
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<EnvironmentListResponse> {
-    return this.request<EnvironmentListResponse>(
-      "GET",
-      ENVIRONMENTS_PATH,
-      { resourceGroupName },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listEnvironmentsByResourceGroup(rg: string, o: RequestOptions = {}): Promise<EnvironmentListResponse> {
+    return this.request("GET", ENVS, { resourceGroupName: rg }, undefined, o);
   }
 
   /** `GET .../environments/{environmentName}` — get one environment. */
-  async getEnvironment(
-    params: EnvironmentParams,
-    expand?: string,
-    options: RequestOptions = {}
-  ): Promise<EnvironmentResource> {
-    return this.request<EnvironmentResource>(
-      "GET",
-      ENVIRONMENT_PATH,
-      { ...params },
-      { $expand: expand, "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getEnvironment(p: EnvironmentParams, expand?: string, o: RequestOptions = {}): Promise<EnvironmentResource> {
+    return this.request("GET", ENV, { ...p }, undefined, o, { $expand: expand });
   }
 
   /** `PUT .../environments/{environmentName}` — create or update an environment (long running). */
-  async createOrUpdateEnvironment(
-    params: EnvironmentParams,
+  createOrUpdateEnvironment(
+    p: EnvironmentParams,
     body: StandardEnvironmentCreateOrUpdateParameters | LongTermEnvironmentCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<EnvironmentResource> {
-    return this.request<EnvironmentResource>(
-      "PUT",
-      ENVIRONMENT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PUT", ENV, { ...p }, body, o);
   }
 
   /** `PATCH .../environments/{environmentName}` — update an environment (long running). */
-  async updateEnvironment(
-    params: EnvironmentParams,
+  updateEnvironment(
+    p: EnvironmentParams,
     body: StandardEnvironmentUpdateParameters | LongTermEnvironmentUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<EnvironmentResource> {
-    return this.request<EnvironmentResource>(
-      "PATCH",
-      ENVIRONMENT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", ENV, { ...p }, body, o);
   }
 
   /** `DELETE .../environments/{environmentName}` — delete an environment. */
-  async deleteEnvironment(params: EnvironmentParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      ENVIRONMENT_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async deleteEnvironment(p: EnvironmentParams, o: RequestOptions = {}): Promise<void> {
+    await this.request("DELETE", ENV, { ...p }, undefined, o);
   }
 
   /** `GET .../environments/{environmentName}/accessPolicies` — list access policies. */
-  async listAccessPolicies(
-    params: EnvironmentParams,
-    options: RequestOptions = {}
-  ): Promise<AccessPolicyListResponse> {
-    return this.request<AccessPolicyListResponse>(
-      "GET",
-      ACCESS_POLICIES_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listAccessPolicies(p: EnvironmentParams, o: RequestOptions = {}): Promise<AccessPolicyListResponse> {
+    return this.request("GET", APS, { ...p }, undefined, o);
   }
 
   /** `GET .../accessPolicies/{accessPolicyName}` — get one access policy. */
-  async getAccessPolicy(params: AccessPolicyParams, options: RequestOptions = {}): Promise<AccessPolicyResource> {
-    return this.request<AccessPolicyResource>(
-      "GET",
-      ACCESS_POLICY_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getAccessPolicy(p: AccessPolicyParams, o: RequestOptions = {}): Promise<AccessPolicyResource> {
+    return this.request("GET", AP, { ...p }, undefined, o);
   }
 
   /** `PUT .../accessPolicies/{accessPolicyName}` — create or update an access policy. */
-  async createOrUpdateAccessPolicy(
-    params: AccessPolicyParams,
+  createOrUpdateAccessPolicy(
+    p: AccessPolicyParams,
     body: AccessPolicyCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<AccessPolicyResource> {
-    return this.request<AccessPolicyResource>(
-      "PUT",
-      ACCESS_POLICY_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PUT", AP, { ...p }, body, o);
   }
 
   /** `PATCH .../accessPolicies/{accessPolicyName}` — update an access policy. */
-  async updateAccessPolicy(
-    params: AccessPolicyParams,
+  updateAccessPolicy(
+    p: AccessPolicyParams,
     body: AccessPolicyUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<AccessPolicyResource> {
-    return this.request<AccessPolicyResource>(
-      "PATCH",
-      ACCESS_POLICY_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", AP, { ...p }, body, o);
   }
 
   /** `DELETE .../accessPolicies/{accessPolicyName}` — delete an access policy. */
-  async deleteAccessPolicy(params: AccessPolicyParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      ACCESS_POLICY_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async deleteAccessPolicy(p: AccessPolicyParams, o: RequestOptions = {}): Promise<void> {
+    await this.request("DELETE", AP, { ...p }, undefined, o);
   }
 
   /** `GET .../environments/{environmentName}/eventSources` — list event sources. */
-  async listEventSources(params: EnvironmentParams, options: RequestOptions = {}): Promise<EventSourceListResponse> {
-    return this.request<EventSourceListResponse>(
-      "GET",
-      EVENT_SOURCES_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listEventSources(p: EnvironmentParams, o: RequestOptions = {}): Promise<EventSourceListResponse> {
+    return this.request("GET", ESS, { ...p }, undefined, o);
   }
 
   /** `GET .../eventSources/{eventSourceName}` — get one event source. */
-  async getEventSource(params: EventSourceParams, options: RequestOptions = {}): Promise<EventSourceResource> {
-    return this.request<EventSourceResource>(
-      "GET",
-      EVENT_SOURCE_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getEventSource(p: EventSourceParams, o: RequestOptions = {}): Promise<EventSourceResource> {
+    return this.request("GET", ES, { ...p }, undefined, o);
   }
 
   /** `PUT .../eventSources/{eventSourceName}` — create or update an event source. */
-  async createOrUpdateEventSource(
-    params: EventSourceParams,
+  createOrUpdateEventSource(
+    p: EventSourceParams,
     body: EventHubEventSourceCreateOrUpdateParameters | IoTHubEventSourceCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<EventSourceResource> {
-    return this.request<EventSourceResource>(
-      "PUT",
-      EVENT_SOURCE_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PUT", ES, { ...p }, body, o);
   }
 
   /** `PATCH .../eventSources/{eventSourceName}` — update an event source. */
-  async updateEventSource(
-    params: EventSourceParams,
+  updateEventSource(
+    p: EventSourceParams,
     body: EventHubEventSourceUpdateParameters | IoTHubEventSourceUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<EventSourceResource> {
-    return this.request<EventSourceResource>(
-      "PATCH",
-      EVENT_SOURCE_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", ES, { ...p }, body, o);
   }
 
   /** `DELETE .../eventSources/{eventSourceName}` — delete an event source. */
-  async deleteEventSource(params: EventSourceParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      EVENT_SOURCE_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  async deleteEventSource(p: EventSourceParams, o: RequestOptions = {}): Promise<void> {
+    await this.request("DELETE", ES, { ...p }, undefined, o);
   }
 
   /** `GET .../environments/{environmentName}/referenceDataSets` — list reference data sets. */
-  async listReferenceDataSets(
-    params: EnvironmentParams,
-    options: RequestOptions = {}
-  ): Promise<ReferenceDataSetListResponse> {
-    return this.request<ReferenceDataSetListResponse>(
-      "GET",
-      REFERENCE_DATA_SETS_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  listReferenceDataSets(p: EnvironmentParams, o: RequestOptions = {}): Promise<ReferenceDataSetListResponse> {
+    return this.request("GET", RDSS, { ...p }, undefined, o);
   }
 
   /** `GET .../referenceDataSets/{referenceDataSetName}` — get one reference data set. */
-  async getReferenceDataSet(
-    params: ReferenceDataSetParams,
-    options: RequestOptions = {}
-  ): Promise<ReferenceDataSetResource> {
-    return this.request<ReferenceDataSetResource>(
-      "GET",
-      REFERENCE_DATA_SET_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+  getReferenceDataSet(p: ReferenceDataSetParams, o: RequestOptions = {}): Promise<ReferenceDataSetResource> {
+    return this.request("GET", RDS, { ...p }, undefined, o);
   }
 
   /** `PUT .../referenceDataSets/{referenceDataSetName}` — create or update a reference data set. */
-  async createOrUpdateReferenceDataSet(
-    params: ReferenceDataSetParams,
+  createOrUpdateReferenceDataSet(
+    p: ReferenceDataSetParams,
     body: ReferenceDataSetCreateOrUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReferenceDataSetResource> {
-    return this.request<ReferenceDataSetResource>(
-      "PUT",
-      REFERENCE_DATA_SET_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PUT", RDS, { ...p }, body, o);
   }
 
   /** `PATCH .../referenceDataSets/{referenceDataSetName}` — update a reference data set. */
-  async updateReferenceDataSet(
-    params: ReferenceDataSetParams,
+  updateReferenceDataSet(
+    p: ReferenceDataSetParams,
     body: ReferenceDataSetUpdateParameters,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReferenceDataSetResource> {
-    return this.request<ReferenceDataSetResource>(
-      "PATCH",
-      REFERENCE_DATA_SET_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
+    return this.request("PATCH", RDS, { ...p }, body, o);
   }
 
   /** `DELETE .../referenceDataSets/{referenceDataSetName}` — delete a reference data set. */
-  async deleteReferenceDataSet(params: ReferenceDataSetParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>(
-      "DELETE",
-      REFERENCE_DATA_SET_PATH,
-      { ...params },
-      { "api-version": options.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+  async deleteReferenceDataSet(p: ReferenceDataSetParams, o: RequestOptions = {}): Promise<void> {
+    await this.request("DELETE", RDS, { ...p }, undefined, o);
   }
 
   private async request<T>(
     method: string,
-    pathTemplate: string,
+    path: string,
     pathParams: Record<string, PathValue>,
-    query: Record<string, QueryValue>,
     body: unknown,
-    options: RequestOptions
+    o: RequestOptions,
+    query: Record<string, QueryValue> = {}
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, query);
+    const url = this.buildUrl(path, pathParams, { ...query, "api-version": o.apiVersion ?? this.apiVersion });
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1051,51 +783,36 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
-
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
+        const parsed = parseBody(await response.text(), response.ok, response.status);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+        const retryable = [429, 502, 503, 504].includes(response.status);
+        if (!retryable && !(response.status >= 500)) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        if (attempt >= this.maxRetries) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        }
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await sleep(
+          retryAfter > 0 ? Math.min(retryAfter * 1_000, 2_000) : this.baseDelayMs * (attempt + 1)
+        );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
