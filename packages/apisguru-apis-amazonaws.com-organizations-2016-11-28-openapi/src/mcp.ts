@@ -5,58 +5,56 @@
  * schema and an executable handler wired to the zero-dependency SDK client.
  */
 import { z } from "zod";
-import {
-  OrganizationsClient,
-  type AcceptHandshakeRequest,
-  type AttachPolicyRequest,
-  type CancelHandshakeRequest,
-  type CloseAccountRequest,
-  type CreateAccountRequest,
-  type CreateGovCloudAccountRequest,
-  type CreateOrganizationRequest,
-  type CreateOrganizationalUnitRequest,
-  type CreatePolicyRequest,
-  type DeclineHandshakeRequest,
-  type DeleteOrganizationalUnitRequest,
-  type DeletePolicyRequest,
-  type DeregisterDelegatedAdministratorRequest,
-  type DescribeAccountRequest,
-  type DescribeCreateAccountStatusRequest,
-  type DescribeEffectivePolicyRequest,
-  type DescribeHandshakeRequest,
-  type DescribeOrganizationalUnitRequest,
-  type DescribePolicyRequest,
-  type DetachPolicyRequest,
-  type DisableAWSServiceAccessRequest,
-  type DisablePolicyTypeRequest,
-  type EnableAWSServiceAccessRequest,
-  type EnablePolicyTypeRequest,
-  type InviteAccountToOrganizationRequest,
-  type JsonObject,
-  type ListAccountsForParentRequest,
-  type ListChildrenRequest,
-  type ListCreateAccountStatusRequest,
-  type ListDelegatedAdministratorsRequest,
-  type ListDelegatedServicesForAccountRequest,
-  type ListHandshakesForAccountRequest,
-  type ListHandshakesForOrganizationRequest,
-  type ListOrganizationalUnitsForParentRequest,
-  type ListParentsRequest,
-  type ListPoliciesForTargetRequest,
-  type ListPoliciesRequest,
-  type ListTagsForResourceRequest,
-  type ListTargetsForPolicyRequest,
-  type MoveAccountRequest,
-  type PageRequest,
-  type PolicyType,
-  type PutResourcePolicyRequest,
-  type RegisterDelegatedAdministratorRequest,
-  type RemoveAccountFromOrganizationRequest,
-  type TagResourceRequest,
-  type UntagResourceRequest,
-  type UpdateOrganizationalUnitRequest,
-  type UpdatePolicyRequest,
-} from "./client";
+import { OrganizationsClient } from "./client";
+import type { JsonObject, PageRequest, PolicyType } from "./client";
+import type {
+  AcceptHandshakeRequest,
+  AttachPolicyRequest,
+  CancelHandshakeRequest,
+  CloseAccountRequest,
+  CreateAccountRequest,
+  CreateGovCloudAccountRequest,
+  CreateOrganizationRequest,
+  CreateOrganizationalUnitRequest,
+  CreatePolicyRequest,
+  DeclineHandshakeRequest,
+  DeleteOrganizationalUnitRequest,
+  DeletePolicyRequest,
+  DeregisterDelegatedAdministratorRequest,
+  DescribeAccountRequest,
+  DescribeCreateAccountStatusRequest,
+  DescribeEffectivePolicyRequest,
+  DescribeHandshakeRequest,
+  DescribeOrganizationalUnitRequest,
+  DescribePolicyRequest,
+  DetachPolicyRequest,
+  DisableAWSServiceAccessRequest,
+  DisablePolicyTypeRequest,
+  EnableAWSServiceAccessRequest,
+  EnablePolicyTypeRequest,
+  InviteAccountToOrganizationRequest,
+  ListAccountsForParentRequest,
+  ListChildrenRequest,
+  ListCreateAccountStatusRequest,
+  ListDelegatedAdministratorsRequest,
+  ListDelegatedServicesForAccountRequest,
+  ListHandshakesForAccountRequest,
+  ListHandshakesForOrganizationRequest,
+  ListOrganizationalUnitsForParentRequest,
+  ListParentsRequest,
+  ListPoliciesForTargetRequest,
+  ListPoliciesRequest,
+  ListTagsForResourceRequest,
+  ListTargetsForPolicyRequest,
+  MoveAccountRequest,
+  PutResourcePolicyRequest,
+  RegisterDelegatedAdministratorRequest,
+  RemoveAccountFromOrganizationRequest,
+  TagResourceRequest,
+  UntagResourceRequest,
+  UpdateOrganizationalUnitRequest,
+  UpdatePolicyRequest,
+} from "./types";
 
 const TARGET = "AWSOrganizationsV20161128";
 
@@ -166,15 +164,15 @@ export interface McpTool {
   readonly description: string;
   readonly method: string;
   readonly path: string;
-  readonly inputSchema: z.ZodTypeAny;
+  readonly inputSchema: z.ZodType<unknown>;
   readonly handler: (input: unknown, client?: OrganizationsClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
+interface ToolSpec<S extends z.ZodType<unknown>> {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: OrganizationsClient, ctx: McpToolContext) => Promise<unknown>;
+  readonly handler: (input: z.infer<S>, client: OrganizationsClient) => Promise<unknown>;
 }
 
 let sharedClient: OrganizationsClient | null = null;
@@ -187,7 +185,7 @@ export function getSharedClient(): OrganizationsClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(op: string, spec: ToolSpec<S>): McpTool {
+function defineTool<S extends z.ZodType<unknown>>(op: string, spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
     description: spec.description,
@@ -196,8 +194,7 @@ function defineTool<S extends z.ZodTypeAny>(op: string, spec: ToolSpec<S>): McpT
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: OrganizationsClient): Promise<unknown> => {
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      const active = client ?? getSharedClient();
-      return spec.handler(parsed, active, { client: active });
+      return spec.handler(parsed, client ?? getSharedClient());
     },
   };
 }
@@ -649,7 +646,7 @@ export async function callTool(
 }
 
 /** Lists the tools in MCP `tools/list` shape. */
-export function listTools(): Array<{ name: string; description: string; inputSchema: z.ZodTypeAny }> {
+export function listTools(): Array<{ name: string; description: string; inputSchema: z.ZodType<unknown> }> {
   return MCP_TOOLS.map((tool) => ({
     name: tool.name,
     description: tool.description,
