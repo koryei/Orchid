@@ -1,0 +1,18 @@
+{
+  "name": "@orchid/apisguru-apis-ably.io-platform-1.1.0-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "dependencies": {
+    "@factory/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "zod": "^3.24.2"
+  }
+}
