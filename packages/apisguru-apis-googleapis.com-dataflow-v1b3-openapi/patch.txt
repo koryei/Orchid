@@ -1,0 +1,55 @@
+Endpoint parity notes for @orchid/apisguru-apis-googleapis.com-dataflow-v1b3-openapi
+==============================================================================
+
+All 41 operations of specs/valid/apisguru-apis-googleapis.com-dataflow-v1b3-openapi.json
+are implemented in src/client.ts (SDK_ENDPOINTS) and src/mcp.ts (MCP_TOOLS).
+
+projects (12)
+  POST /v1b3/projects/{projectId}/WorkerMessages
+  GET  /v1b3/projects/{projectId}/jobs
+  POST /v1b3/projects/{projectId}/jobs
+  GET  /v1b3/projects/{projectId}/jobs/{jobId}
+  PUT  /v1b3/projects/{projectId}/jobs/{jobId}
+  POST /v1b3/projects/{projectId}/jobs/{jobId}/debug/getConfig
+  POST /v1b3/projects/{projectId}/jobs/{jobId}/debug/sendCapture
+  GET  /v1b3/projects/{projectId}/jobs/{jobId}/messages
+  GET  /v1b3/projects/{projectId}/jobs/{jobId}/metrics
+  POST /v1b3/projects/{projectId}/jobs/{jobId}/workItems:lease
+  POST /v1b3/projects/{projectId}/jobs/{jobId}/workItems:reportStatus
+  POST /v1b3/projects/{projectId}/jobs/{jobId}:snapshot
+  GET  /v1b3/projects/{projectId}/jobs:aggregated
+  DELETE /v1b3/projects/{projectId}/snapshots
+  GET  /v1b3/projects/{projectId}/snapshots
+  GET  /v1b3/projects/{projectId}/snapshots/{snapshotId}
+  POST /v1b3/projects/{projectId}/templates
+  GET  /v1b3/projects/{projectId}/templates:get
+  POST /v1b3/projects/{projectId}/templates:launch
+
+locations (22)
+  POST   /v1b3/projects/{projectId}/locations/{location}/WorkerMessages
+  POST   /v1b3/projects/{projectId}/locations/{location}/flexTemplates:launch
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}
+  PUT    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/getConfig
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/debug/sendCapture
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/executionDetails
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/messages
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/metrics
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/snapshots
+  GET    /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/stages/{stageId}/executionDetails
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:lease
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}/workItems:reportStatus
+  POST   /v1b3/projects/{projectId}/locations/{location}/jobs/{jobId}:snapshot
+  GET    /v1b3/projects/{projectId}/locations/{location}/snapshots
+  DELETE /v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}
+  GET    /v1b3/projects/{projectId}/locations/{location}/snapshots/{snapshotId}
+  POST   /v1b3/projects/{projectId}/locations/{location}/templates
+  GET    /v1b3/projects/{projectId}/locations/{location}/templates:get
+  POST   /v1b3/projects/{projectId}/locations/{location}/templates:launch
+
+Shared query parameters from the OpenAPI components are supported through the
+`buildUrl` query map and the per-method parameter objects; OAuth 2.0 bearer
+credentials are supplied via ClientOptions.accessToken and the API key via
+ClientOptions.apiKey (sent as the `key` query parameter).
