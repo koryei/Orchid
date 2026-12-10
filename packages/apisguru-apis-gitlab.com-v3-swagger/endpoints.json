@@ -1,0 +1,1792 @@
+[
+ {
+  "method": "GET",
+  "path": "/v3/application/settings",
+  "operationId": "getV3ApplicationSettings"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/application/settings",
+  "operationId": "putV3ApplicationSettings"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/ci/lint",
+  "operationId": "postV3CiLint"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/deploy_keys",
+  "operationId": "getV3DeployKeys"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/dockerfiles",
+  "operationId": "getV3Dockerfiles"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/dockerfiles/{name}",
+  "operationId": "getV3DockerfilesName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/gitignores",
+  "operationId": "getV3Gitignores"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/gitignores/{name}",
+  "operationId": "getV3GitignoresName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/gitlab_ci_ymls",
+  "operationId": "getV3GitlabCiYmls"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/gitlab_ci_ymls/{name}",
+  "operationId": "getV3GitlabCiYmlsName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups",
+  "operationId": "getV3Groups"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/groups",
+  "operationId": "postV3Groups"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/owned",
+  "operationId": "getV3GroupsOwned"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}",
+  "operationId": "getV3GroupsId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/groups/{id}",
+  "operationId": "putV3GroupsId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/groups/{id}",
+  "operationId": "deleteV3GroupsId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/access_requests",
+  "operationId": "getV3GroupsIdAccessRequests"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/groups/{id}/access_requests",
+  "operationId": "postV3GroupsIdAccessRequests"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/groups/{id}/access_requests/{user_id}",
+  "operationId": "deleteV3GroupsIdAccessRequestsUserId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/groups/{id}/access_requests/{user_id}/approve",
+  "operationId": "putV3GroupsIdAccessRequestsUserIdApprove"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/issues",
+  "operationId": "getV3GroupsIdIssues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/members",
+  "operationId": "getV3GroupsIdMembers"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/groups/{id}/members",
+  "operationId": "postV3GroupsIdMembers"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/members/{user_id}",
+  "operationId": "getV3GroupsIdMembersUserId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/groups/{id}/members/{user_id}",
+  "operationId": "putV3GroupsIdMembersUserId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/groups/{id}/members/{user_id}",
+  "operationId": "deleteV3GroupsIdMembersUserId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/notification_settings",
+  "operationId": "getV3GroupsIdNotificationSettings"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/groups/{id}/notification_settings",
+  "operationId": "putV3GroupsIdNotificationSettings"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/groups/{id}/projects",
+  "operationId": "getV3GroupsIdProjects"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/groups/{id}/projects/{project_id}",
+  "operationId": "postV3GroupsIdProjectsProjectId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/hooks",
+  "operationId": "getV3Hooks"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/hooks",
+  "operationId": "postV3Hooks"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/hooks/{id}",
+  "operationId": "getV3HooksId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/hooks/{id}",
+  "operationId": "deleteV3HooksId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/internal/allowed",
+  "operationId": "postV3InternalAllowed"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/internal/broadcast_message",
+  "operationId": "getV3InternalBroadcastMessage"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/internal/check",
+  "operationId": "getV3InternalCheck"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/internal/discover",
+  "operationId": "getV3InternalDiscover"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/internal/lfs_authenticate",
+  "operationId": "postV3InternalLfsAuthenticate"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/internal/merge_request_urls",
+  "operationId": "getV3InternalMergeRequestUrls"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/internal/two_factor_recovery_codes",
+  "operationId": "postV3InternalTwoFactorRecoveryCodes"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/issues",
+  "operationId": "getV3Issues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/keys/{id}",
+  "operationId": "getV3KeysId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/licenses",
+  "operationId": "getV3Licenses"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/licenses/{name}",
+  "operationId": "getV3LicensesName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/namespaces",
+  "operationId": "getV3Namespaces"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/notification_settings",
+  "operationId": "getV3NotificationSettings"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/notification_settings",
+  "operationId": "putV3NotificationSettings"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects",
+  "operationId": "getV3Projects"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects",
+  "operationId": "postV3Projects"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/all",
+  "operationId": "getV3ProjectsAll"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/fork/{id}",
+  "operationId": "postV3ProjectsForkId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/owned",
+  "operationId": "getV3ProjectsOwned"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/search/{query}",
+  "operationId": "getV3ProjectsSearchQuery"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/starred",
+  "operationId": "getV3ProjectsStarred"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/user/{user_id}",
+  "operationId": "postV3ProjectsUserUserId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/visible",
+  "operationId": "getV3ProjectsVisible"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}",
+  "operationId": "getV3ProjectsId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}",
+  "operationId": "putV3ProjectsId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}",
+  "operationId": "deleteV3ProjectsId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/(ref/{ref}/)trigger/builds",
+  "operationId": "postV3ProjectsId(refRef)triggerBuilds"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/access_requests",
+  "operationId": "getV3ProjectsIdAccessRequests"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/access_requests",
+  "operationId": "postV3ProjectsIdAccessRequests"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/access_requests/{user_id}",
+  "operationId": "deleteV3ProjectsIdAccessRequestsUserId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/access_requests/{user_id}/approve",
+  "operationId": "putV3ProjectsIdAccessRequestsUserIdApprove"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/archive",
+  "operationId": "postV3ProjectsIdArchive"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/boards",
+  "operationId": "getV3ProjectsIdBoards"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/boards/{board_id}/lists",
+  "operationId": "getV3ProjectsIdBoardsBoardIdLists"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/boards/{board_id}/lists",
+  "operationId": "postV3ProjectsIdBoardsBoardIdLists"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/boards/{board_id}/lists/{list_id}",
+  "operationId": "getV3ProjectsIdBoardsBoardIdListsListId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/boards/{board_id}/lists/{list_id}",
+  "operationId": "putV3ProjectsIdBoardsBoardIdListsListId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/boards/{board_id}/lists/{list_id}",
+  "operationId": "deleteV3ProjectsIdBoardsBoardIdListsListId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/builds",
+  "operationId": "getV3ProjectsIdBuilds"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/builds/artifacts/{ref_name}/download",
+  "operationId": "getV3ProjectsIdBuildsArtifactsRefNameDownload"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/builds/{build_id}",
+  "operationId": "getV3ProjectsIdBuildsBuildId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/builds/{build_id}/artifacts",
+  "operationId": "getV3ProjectsIdBuildsBuildIdArtifacts"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/builds/{build_id}/artifacts/keep",
+  "operationId": "postV3ProjectsIdBuildsBuildIdArtifactsKeep"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/builds/{build_id}/cancel",
+  "operationId": "postV3ProjectsIdBuildsBuildIdCancel"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/builds/{build_id}/erase",
+  "operationId": "postV3ProjectsIdBuildsBuildIdErase"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/builds/{build_id}/play",
+  "operationId": "postV3ProjectsIdBuildsBuildIdPlay"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/builds/{build_id}/retry",
+  "operationId": "postV3ProjectsIdBuildsBuildIdRetry"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/builds/{build_id}/trace",
+  "operationId": "getV3ProjectsIdBuildsBuildIdTrace"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/deploy_keys",
+  "operationId": "getV3ProjectsIdDeployKeys"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/deploy_keys",
+  "operationId": "postV3ProjectsIdDeployKeys"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/deploy_keys/{key_id}",
+  "operationId": "getV3ProjectsIdDeployKeysKeyId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/deploy_keys/{key_id}",
+  "operationId": "deleteV3ProjectsIdDeployKeysKeyId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/deploy_keys/{key_id}/disable",
+  "operationId": "deleteV3ProjectsIdDeployKeysKeyIdDisable"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/deploy_keys/{key_id}/enable",
+  "operationId": "postV3ProjectsIdDeployKeysKeyIdEnable"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/deployments",
+  "operationId": "getV3ProjectsIdDeployments"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/deployments/{deployment_id}",
+  "operationId": "getV3ProjectsIdDeploymentsDeploymentId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/environments",
+  "operationId": "getV3ProjectsIdEnvironments"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/environments",
+  "operationId": "postV3ProjectsIdEnvironments"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/environments/{environment_id}",
+  "operationId": "putV3ProjectsIdEnvironmentsEnvironmentId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/environments/{environment_id}",
+  "operationId": "deleteV3ProjectsIdEnvironmentsEnvironmentId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/events",
+  "operationId": "getV3ProjectsIdEvents"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/fork",
+  "operationId": "deleteV3ProjectsIdFork"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/fork/{forked_from_id}",
+  "operationId": "postV3ProjectsIdForkForkedFromId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/hooks",
+  "operationId": "getV3ProjectsIdHooks"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/hooks",
+  "operationId": "postV3ProjectsIdHooks"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/hooks/{hook_id}",
+  "operationId": "getV3ProjectsIdHooksHookId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/hooks/{hook_id}",
+  "operationId": "putV3ProjectsIdHooksHookId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/hooks/{hook_id}",
+  "operationId": "deleteV3ProjectsIdHooksHookId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues",
+  "operationId": "getV3ProjectsIdIssues"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues",
+  "operationId": "postV3ProjectsIdIssues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}",
+  "operationId": "getV3ProjectsIdIssuesIssueId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/issues/{issue_id}",
+  "operationId": "putV3ProjectsIdIssuesIssueId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/issues/{issue_id}",
+  "operationId": "deleteV3ProjectsIdIssuesIssueId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/add_spent_time",
+  "operationId": "postV3ProjectsIdIssuesIssueIdAddSpentTime"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}/award_emoji",
+  "operationId": "getV3ProjectsIdIssuesIssueIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/award_emoji",
+  "operationId": "postV3ProjectsIdIssuesIssueIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdIssuesIssueIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/issues/{issue_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdIssuesIssueIdAwardEmojiAwardId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/move",
+  "operationId": "postV3ProjectsIdIssuesIssueIdMove"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}/notes/{note_id}/award_emoji",
+  "operationId": "getV3ProjectsIdIssuesIssueIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/notes/{note_id}/award_emoji",
+  "operationId": "postV3ProjectsIdIssuesIssueIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdIssuesIssueIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/issues/{issue_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdIssuesIssueIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/reset_spent_time",
+  "operationId": "postV3ProjectsIdIssuesIssueIdResetSpentTime"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/reset_time_estimate",
+  "operationId": "postV3ProjectsIdIssuesIssueIdResetTimeEstimate"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/time_estimate",
+  "operationId": "postV3ProjectsIdIssuesIssueIdTimeEstimate"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{issue_id}/time_stats",
+  "operationId": "getV3ProjectsIdIssuesIssueIdTimeStats"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{issue_id}/todo",
+  "operationId": "postV3ProjectsIdIssuesIssueIdTodo"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{noteable_id}/notes",
+  "operationId": "getV3ProjectsIdIssuesNoteableIdNotes"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{noteable_id}/notes",
+  "operationId": "postV3ProjectsIdIssuesNoteableIdNotes"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/issues/{noteable_id}/notes/{note_id}",
+  "operationId": "getV3ProjectsIdIssuesNoteableIdNotesNoteId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/issues/{noteable_id}/notes/{note_id}",
+  "operationId": "putV3ProjectsIdIssuesNoteableIdNotesNoteId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/issues/{noteable_id}/notes/{note_id}",
+  "operationId": "deleteV3ProjectsIdIssuesNoteableIdNotesNoteId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/issues/{subscribable_id}/subscription",
+  "operationId": "postV3ProjectsIdIssuesSubscribableIdSubscription"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/issues/{subscribable_id}/subscription",
+  "operationId": "deleteV3ProjectsIdIssuesSubscribableIdSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/keys",
+  "operationId": "getV3ProjectsIdKeys"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/keys",
+  "operationId": "postV3ProjectsIdKeys"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/keys/{key_id}",
+  "operationId": "getV3ProjectsIdKeysKeyId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/keys/{key_id}",
+  "operationId": "deleteV3ProjectsIdKeysKeyId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/keys/{key_id}/disable",
+  "operationId": "deleteV3ProjectsIdKeysKeyIdDisable"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/keys/{key_id}/enable",
+  "operationId": "postV3ProjectsIdKeysKeyIdEnable"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/labels",
+  "operationId": "getV3ProjectsIdLabels"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/labels",
+  "operationId": "postV3ProjectsIdLabels"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/labels",
+  "operationId": "putV3ProjectsIdLabels"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/labels",
+  "operationId": "deleteV3ProjectsIdLabels"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/labels/{subscribable_id}/subscription",
+  "operationId": "postV3ProjectsIdLabelsSubscribableIdSubscription"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/labels/{subscribable_id}/subscription",
+  "operationId": "deleteV3ProjectsIdLabelsSubscribableIdSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/members",
+  "operationId": "getV3ProjectsIdMembers"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/members",
+  "operationId": "postV3ProjectsIdMembers"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/members/{user_id}",
+  "operationId": "getV3ProjectsIdMembersUserId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/members/{user_id}",
+  "operationId": "putV3ProjectsIdMembersUserId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/members/{user_id}",
+  "operationId": "deleteV3ProjectsIdMembersUserId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}",
+  "operationId": "getV3ProjectsIdMergeRequestMergeRequestId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}",
+  "operationId": "putV3ProjectsIdMergeRequestMergeRequestId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/cancel_merge_when_build_succeeds",
+  "operationId": "postV3ProjectsIdMergeRequestMergeRequestIdCancelMergeWhenBuildSucceeds"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/changes",
+  "operationId": "getV3ProjectsIdMergeRequestMergeRequestIdChanges"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/closes_issues",
+  "operationId": "getV3ProjectsIdMergeRequestMergeRequestIdClosesIssues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/comments",
+  "operationId": "getV3ProjectsIdMergeRequestMergeRequestIdComments"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/comments",
+  "operationId": "postV3ProjectsIdMergeRequestMergeRequestIdComments"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/commits",
+  "operationId": "getV3ProjectsIdMergeRequestMergeRequestIdCommits"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/merge_request/{merge_request_id}/merge",
+  "operationId": "putV3ProjectsIdMergeRequestMergeRequestIdMerge"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_request/{subscribable_id}/subscription",
+  "operationId": "postV3ProjectsIdMergeRequestSubscribableIdSubscription"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_request/{subscribable_id}/subscription",
+  "operationId": "deleteV3ProjectsIdMergeRequestSubscribableIdSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests",
+  "operationId": "getV3ProjectsIdMergeRequests"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests",
+  "operationId": "postV3ProjectsIdMergeRequests"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}",
+  "operationId": "putV3ProjectsIdMergeRequestsMergeRequestId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}",
+  "operationId": "deleteV3ProjectsIdMergeRequestsMergeRequestId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/add_spent_time",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdAddSpentTime"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/award_emoji",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/award_emoji",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdMergeRequestsMergeRequestIdAwardEmojiAwardId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/cancel_merge_when_build_succeeds",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdCancelMergeWhenBuildSucceeds"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/changes",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdChanges"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/closes_issues",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdClosesIssues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/comments",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdComments"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/comments",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdComments"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/commits",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdCommits"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/merge",
+  "operationId": "putV3ProjectsIdMergeRequestsMergeRequestIdMerge"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/notes/{note_id}/award_emoji",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/notes/{note_id}/award_emoji",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdMergeRequestsMergeRequestIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/reset_spent_time",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdResetSpentTime"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/reset_time_estimate",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdResetTimeEstimate"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/time_estimate",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdTimeEstimate"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/time_stats",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdTimeStats"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/todo",
+  "operationId": "postV3ProjectsIdMergeRequestsMergeRequestIdTodo"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/versions",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdVersions"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{merge_request_id}/versions/{version_id}",
+  "operationId": "getV3ProjectsIdMergeRequestsMergeRequestIdVersionsVersionId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{noteable_id}/notes",
+  "operationId": "getV3ProjectsIdMergeRequestsNoteableIdNotes"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{noteable_id}/notes",
+  "operationId": "postV3ProjectsIdMergeRequestsNoteableIdNotes"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/merge_requests/{noteable_id}/notes/{note_id}",
+  "operationId": "getV3ProjectsIdMergeRequestsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/merge_requests/{noteable_id}/notes/{note_id}",
+  "operationId": "putV3ProjectsIdMergeRequestsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_requests/{noteable_id}/notes/{note_id}",
+  "operationId": "deleteV3ProjectsIdMergeRequestsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/merge_requests/{subscribable_id}/subscription",
+  "operationId": "postV3ProjectsIdMergeRequestsSubscribableIdSubscription"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/merge_requests/{subscribable_id}/subscription",
+  "operationId": "deleteV3ProjectsIdMergeRequestsSubscribableIdSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/milestones",
+  "operationId": "getV3ProjectsIdMilestones"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/milestones",
+  "operationId": "postV3ProjectsIdMilestones"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/milestones/{milestone_id}",
+  "operationId": "getV3ProjectsIdMilestonesMilestoneId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/milestones/{milestone_id}",
+  "operationId": "putV3ProjectsIdMilestonesMilestoneId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/milestones/{milestone_id}/issues",
+  "operationId": "getV3ProjectsIdMilestonesMilestoneIdIssues"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/notification_settings",
+  "operationId": "getV3ProjectsIdNotificationSettings"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/notification_settings",
+  "operationId": "putV3ProjectsIdNotificationSettings"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/pipeline",
+  "operationId": "postV3ProjectsIdPipeline"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/pipelines",
+  "operationId": "getV3ProjectsIdPipelines"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/pipelines/{pipeline_id}",
+  "operationId": "getV3ProjectsIdPipelinesPipelineId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/pipelines/{pipeline_id}/cancel",
+  "operationId": "postV3ProjectsIdPipelinesPipelineIdCancel"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/pipelines/{pipeline_id}/retry",
+  "operationId": "postV3ProjectsIdPipelinesPipelineIdRetry"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/archive",
+  "operationId": "getV3ProjectsIdRepositoryArchive"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/blobs/{sha}",
+  "operationId": "getV3ProjectsIdRepositoryBlobsSha"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/branches",
+  "operationId": "getV3ProjectsIdRepositoryBranches"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/branches",
+  "operationId": "postV3ProjectsIdRepositoryBranches"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/branches/{branch}",
+  "operationId": "getV3ProjectsIdRepositoryBranchesBranch"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/repository/branches/{branch}",
+  "operationId": "deleteV3ProjectsIdRepositoryBranchesBranch"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/repository/branches/{branch}/protect",
+  "operationId": "putV3ProjectsIdRepositoryBranchesBranchProtect"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/repository/branches/{branch}/unprotect",
+  "operationId": "putV3ProjectsIdRepositoryBranchesBranchUnprotect"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits",
+  "operationId": "getV3ProjectsIdRepositoryCommits"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/commits",
+  "operationId": "postV3ProjectsIdRepositoryCommits"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}",
+  "operationId": "getV3ProjectsIdRepositoryCommitsSha"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/blob",
+  "operationId": "getV3ProjectsIdRepositoryCommitsShaBlob"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/builds",
+  "operationId": "getV3ProjectsIdRepositoryCommitsShaBuilds"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/cherry_pick",
+  "operationId": "postV3ProjectsIdRepositoryCommitsShaCherryPick"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/comments",
+  "operationId": "getV3ProjectsIdRepositoryCommitsShaComments"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/comments",
+  "operationId": "postV3ProjectsIdRepositoryCommitsShaComments"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/diff",
+  "operationId": "getV3ProjectsIdRepositoryCommitsShaDiff"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/commits/{sha}/statuses",
+  "operationId": "getV3ProjectsIdRepositoryCommitsShaStatuses"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/compare",
+  "operationId": "getV3ProjectsIdRepositoryCompare"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/contributors",
+  "operationId": "getV3ProjectsIdRepositoryContributors"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/files",
+  "operationId": "getV3ProjectsIdRepositoryFiles"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/files",
+  "operationId": "postV3ProjectsIdRepositoryFiles"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/repository/files",
+  "operationId": "putV3ProjectsIdRepositoryFiles"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/repository/files",
+  "operationId": "deleteV3ProjectsIdRepositoryFiles"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/repository/merged_branches",
+  "operationId": "deleteV3ProjectsIdRepositoryMergedBranches"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/raw_blobs/{sha}",
+  "operationId": "getV3ProjectsIdRepositoryRawBlobsSha"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/tags",
+  "operationId": "getV3ProjectsIdRepositoryTags"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/tags",
+  "operationId": "postV3ProjectsIdRepositoryTags"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/tags/{tag_name}",
+  "operationId": "getV3ProjectsIdRepositoryTagsTagName"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/repository/tags/{tag_name}",
+  "operationId": "deleteV3ProjectsIdRepositoryTagsTagName"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/repository/tags/{tag_name}/release",
+  "operationId": "postV3ProjectsIdRepositoryTagsTagNameRelease"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/repository/tags/{tag_name}/release",
+  "operationId": "putV3ProjectsIdRepositoryTagsTagNameRelease"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/repository/tree",
+  "operationId": "getV3ProjectsIdRepositoryTree"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/runners",
+  "operationId": "getV3ProjectsIdRunners"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/runners",
+  "operationId": "postV3ProjectsIdRunners"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/runners/{runner_id}",
+  "operationId": "deleteV3ProjectsIdRunnersRunnerId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/asana",
+  "operationId": "putV3ProjectsIdServicesAsana"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/assembla",
+  "operationId": "putV3ProjectsIdServicesAssembla"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/bamboo",
+  "operationId": "putV3ProjectsIdServicesBamboo"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/bugzilla",
+  "operationId": "putV3ProjectsIdServicesBugzilla"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/buildkite",
+  "operationId": "putV3ProjectsIdServicesBuildkite"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/builds-email",
+  "operationId": "putV3ProjectsIdServicesBuildsEmail"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/campfire",
+  "operationId": "putV3ProjectsIdServicesCampfire"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/custom-issue-tracker",
+  "operationId": "putV3ProjectsIdServicesCustomIssueTracker"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/drone-ci",
+  "operationId": "putV3ProjectsIdServicesDroneCi"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/emails-on-push",
+  "operationId": "putV3ProjectsIdServicesEmailsOnPush"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/external-wiki",
+  "operationId": "putV3ProjectsIdServicesExternalWiki"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/flowdock",
+  "operationId": "putV3ProjectsIdServicesFlowdock"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/gemnasium",
+  "operationId": "putV3ProjectsIdServicesGemnasium"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/hipchat",
+  "operationId": "putV3ProjectsIdServicesHipchat"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/irker",
+  "operationId": "putV3ProjectsIdServicesIrker"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/jira",
+  "operationId": "putV3ProjectsIdServicesJira"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/kubernetes",
+  "operationId": "putV3ProjectsIdServicesKubernetes"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/mattermost",
+  "operationId": "putV3ProjectsIdServicesMattermost"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/mattermost-slash-commands",
+  "operationId": "putV3ProjectsIdServicesMattermostSlashCommands"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/services/mattermost_slash_commands/trigger",
+  "operationId": "postV3ProjectsIdServicesMattermostSlashCommandsTrigger"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/pipelines-email",
+  "operationId": "putV3ProjectsIdServicesPipelinesEmail"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/pivotaltracker",
+  "operationId": "putV3ProjectsIdServicesPivotaltracker"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/pushover",
+  "operationId": "putV3ProjectsIdServicesPushover"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/redmine",
+  "operationId": "putV3ProjectsIdServicesRedmine"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/slack",
+  "operationId": "putV3ProjectsIdServicesSlack"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/slack-slash-commands",
+  "operationId": "putV3ProjectsIdServicesSlackSlashCommands"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/services/slack_slash_commands/trigger",
+  "operationId": "postV3ProjectsIdServicesSlackSlashCommandsTrigger"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/services/teamcity",
+  "operationId": "putV3ProjectsIdServicesTeamcity"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/services/{service_slug}",
+  "operationId": "getV3ProjectsIdServicesServiceSlug"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/services/{service_slug}",
+  "operationId": "deleteV3ProjectsIdServicesServiceSlug"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/share",
+  "operationId": "postV3ProjectsIdShare"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/share/{group_id}",
+  "operationId": "deleteV3ProjectsIdShareGroupId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets",
+  "operationId": "getV3ProjectsIdSnippets"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/snippets",
+  "operationId": "postV3ProjectsIdSnippets"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{noteable_id}/notes",
+  "operationId": "getV3ProjectsIdSnippetsNoteableIdNotes"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/snippets/{noteable_id}/notes",
+  "operationId": "postV3ProjectsIdSnippetsNoteableIdNotes"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{noteable_id}/notes/{note_id}",
+  "operationId": "getV3ProjectsIdSnippetsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/snippets/{noteable_id}/notes/{note_id}",
+  "operationId": "putV3ProjectsIdSnippetsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/snippets/{noteable_id}/notes/{note_id}",
+  "operationId": "deleteV3ProjectsIdSnippetsNoteableIdNotesNoteId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}",
+  "operationId": "getV3ProjectsIdSnippetsSnippetId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}",
+  "operationId": "putV3ProjectsIdSnippetsSnippetId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}",
+  "operationId": "deleteV3ProjectsIdSnippetsSnippetId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/award_emoji",
+  "operationId": "getV3ProjectsIdSnippetsSnippetIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/award_emoji",
+  "operationId": "postV3ProjectsIdSnippetsSnippetIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdSnippetsSnippetIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdSnippetsSnippetIdAwardEmojiAwardId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/notes/{note_id}/award_emoji",
+  "operationId": "getV3ProjectsIdSnippetsSnippetIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/notes/{note_id}/award_emoji",
+  "operationId": "postV3ProjectsIdSnippetsSnippetIdNotesNoteIdAwardEmoji"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "getV3ProjectsIdSnippetsSnippetIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/notes/{note_id}/award_emoji/{award_id}",
+  "operationId": "deleteV3ProjectsIdSnippetsSnippetIdNotesNoteIdAwardEmojiAwardId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/snippets/{snippet_id}/raw",
+  "operationId": "getV3ProjectsIdSnippetsSnippetIdRaw"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/star",
+  "operationId": "postV3ProjectsIdStar"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/star",
+  "operationId": "deleteV3ProjectsIdStar"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/statuses/{sha}",
+  "operationId": "postV3ProjectsIdStatusesSha"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/triggers",
+  "operationId": "getV3ProjectsIdTriggers"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/triggers",
+  "operationId": "postV3ProjectsIdTriggers"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/triggers/{token}",
+  "operationId": "getV3ProjectsIdTriggersToken"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/triggers/{token}",
+  "operationId": "deleteV3ProjectsIdTriggersToken"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/unarchive",
+  "operationId": "postV3ProjectsIdUnarchive"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/uploads",
+  "operationId": "postV3ProjectsIdUploads"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/users",
+  "operationId": "getV3ProjectsIdUsers"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/variables",
+  "operationId": "getV3ProjectsIdVariables"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/projects/{id}/variables",
+  "operationId": "postV3ProjectsIdVariables"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/projects/{id}/variables/{key}",
+  "operationId": "getV3ProjectsIdVariablesKey"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/projects/{id}/variables/{key}",
+  "operationId": "putV3ProjectsIdVariablesKey"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/projects/{id}/variables/{key}",
+  "operationId": "deleteV3ProjectsIdVariablesKey"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/runners",
+  "operationId": "getV3Runners"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/runners/all",
+  "operationId": "getV3RunnersAll"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/runners/{id}",
+  "operationId": "getV3RunnersId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/runners/{id}",
+  "operationId": "putV3RunnersId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/runners/{id}",
+  "operationId": "deleteV3RunnersId"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/session",
+  "operationId": "postV3Session"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/sidekiq/compound_metrics",
+  "operationId": "getV3SidekiqCompoundMetrics"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/sidekiq/job_stats",
+  "operationId": "getV3SidekiqJobStats"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/sidekiq/process_metrics",
+  "operationId": "getV3SidekiqProcessMetrics"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/sidekiq/queue_metrics",
+  "operationId": "getV3SidekiqQueueMetrics"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/snippets",
+  "operationId": "getV3Snippets"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/snippets",
+  "operationId": "postV3Snippets"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/snippets/public",
+  "operationId": "getV3SnippetsPublic"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/snippets/{id}",
+  "operationId": "getV3SnippetsId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/snippets/{id}",
+  "operationId": "putV3SnippetsId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/snippets/{id}",
+  "operationId": "deleteV3SnippetsId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/snippets/{id}/raw",
+  "operationId": "getV3SnippetsIdRaw"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/dockerfiles",
+  "operationId": "getV3TemplatesDockerfiles"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/dockerfiles/{name}",
+  "operationId": "getV3TemplatesDockerfilesName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/gitignores",
+  "operationId": "getV3TemplatesGitignores"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/gitignores/{name}",
+  "operationId": "getV3TemplatesGitignoresName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/gitlab_ci_ymls",
+  "operationId": "getV3TemplatesGitlabCiYmls"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/gitlab_ci_ymls/{name}",
+  "operationId": "getV3TemplatesGitlabCiYmlsName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/licenses",
+  "operationId": "getV3TemplatesLicenses"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/templates/licenses/{name}",
+  "operationId": "getV3TemplatesLicensesName"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/todos",
+  "operationId": "getV3Todos"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/todos",
+  "operationId": "deleteV3Todos"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/todos/{id}",
+  "operationId": "deleteV3TodosId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/user",
+  "operationId": "getV3User"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/user/emails",
+  "operationId": "getV3UserEmails"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/user/emails",
+  "operationId": "postV3UserEmails"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/user/emails/{email_id}",
+  "operationId": "getV3UserEmailsEmailId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/user/emails/{email_id}",
+  "operationId": "deleteV3UserEmailsEmailId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/user/keys",
+  "operationId": "getV3UserKeys"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/user/keys",
+  "operationId": "postV3UserKeys"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/user/keys/{key_id}",
+  "operationId": "getV3UserKeysKeyId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/user/keys/{key_id}",
+  "operationId": "deleteV3UserKeysKeyId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/users",
+  "operationId": "getV3Users"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/users",
+  "operationId": "postV3Users"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/users/{id}",
+  "operationId": "getV3UsersId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/users/{id}",
+  "operationId": "putV3UsersId"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/users/{id}",
+  "operationId": "deleteV3UsersId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/users/{id}/block",
+  "operationId": "putV3UsersIdBlock"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/users/{id}/emails",
+  "operationId": "getV3UsersIdEmails"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/users/{id}/emails",
+  "operationId": "postV3UsersIdEmails"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/users/{id}/emails/{email_id}",
+  "operationId": "deleteV3UsersIdEmailsEmailId"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/users/{id}/events",
+  "operationId": "getV3UsersIdEvents"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/users/{id}/keys",
+  "operationId": "getV3UsersIdKeys"
+ },
+ {
+  "method": "POST",
+  "path": "/v3/users/{id}/keys",
+  "operationId": "postV3UsersIdKeys"
+ },
+ {
+  "method": "DELETE",
+  "path": "/v3/users/{id}/keys/{key_id}",
+  "operationId": "deleteV3UsersIdKeysKeyId"
+ },
+ {
+  "method": "PUT",
+  "path": "/v3/users/{id}/unblock",
+  "operationId": "putV3UsersIdUnblock"
+ },
+ {
+  "method": "GET",
+  "path": "/v3/version",
+  "operationId": "getV3Version"
+ }
+]
