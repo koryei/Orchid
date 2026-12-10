@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://orchid.dev/schemas/adyen-checkout-mcp-body.json",
+  "title": "Adyen Checkout MCP tool body input",
+  "description": "JSON object body accepted by every MCP tool that forwards a payload to the Adyen Checkout API. Arrays, primitives and null are rejected by the strict Zod schema before any HTTP request is made.",
+  "type": "object",
+  "additionalProperties": true,
+  "examples": [
+    {
+      "amount": { "currency": "EUR", "value": 1000 },
+      "merchantAccount": "YOUR_MERCHANT_ACCOUNT",
+      "paymentMethod": { "type": "scheme", "number": "4111111111111111" },
+      "reference": "YOUR_ORDER_NUMBER",
+      "returnUrl": "https://your-company.com/checkout"
+    }
+  ]
+}
