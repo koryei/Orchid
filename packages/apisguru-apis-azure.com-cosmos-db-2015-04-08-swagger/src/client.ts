@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-cosmos-db-2015-04-08-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every OpenAPI operation is reachable through {@link CosmosDbClient.invoke}
+ * using the manifest in `SDK_ENDPOINTS`.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -37,6 +39,7 @@ const TABLE_ONE = `${TABLE}/{tableName}`;
 const DB_RID = `${ACCOUNT}/databases/{databaseRid}`;
 const COLL_RID = `${DB_RID}/collections/{collectionRid}`;
 const REGION = `${ACCOUNT}/region/{region}`;
+const THROUGHPUT = "/settings/throughput";
 
 /** 100% of the operations defined in the Cosmos DB OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -52,14 +55,14 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: CASS_KSP_ONE, operationId: "DatabaseAccounts_DeleteCassandraKeyspace" },
   { method: "GET", path: CASS_KSP_ONE, operationId: "DatabaseAccounts_GetCassandraKeyspace" },
   { method: "PUT", path: CASS_KSP_ONE, operationId: "DatabaseAccounts_CreateUpdateCassandraKeyspace" },
-  { method: "GET", path: `${CASS_KSP_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetCassandraKeyspaceThroughput" },
-  { method: "PUT", path: `${CASS_KSP_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateCassandraKeyspaceThroughput" },
+  { method: "GET", path: `${CASS_KSP_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetCassandraKeyspaceThroughput" },
+  { method: "PUT", path: `${CASS_KSP_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateCassandraKeyspaceThroughput" },
   { method: "GET", path: CASS_TBL, operationId: "DatabaseAccounts_ListCassandraTables" },
   { method: "DELETE", path: CASS_TBL_ONE, operationId: "DatabaseAccounts_DeleteCassandraTable" },
   { method: "GET", path: CASS_TBL_ONE, operationId: "DatabaseAccounts_GetCassandraTable" },
   { method: "PUT", path: CASS_TBL_ONE, operationId: "DatabaseAccounts_CreateUpdateCassandraTable" },
-  { method: "GET", path: `${CASS_TBL_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetCassandraTableThroughput" },
-  { method: "PUT", path: `${CASS_TBL_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateCassandraTableThroughput" },
+  { method: "GET", path: `${CASS_TBL_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetCassandraTableThroughput" },
+  { method: "PUT", path: `${CASS_TBL_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateCassandraTableThroughput" },
   { method: "GET", path: GREMLIN_DB, operationId: "DatabaseAccounts_ListGremlinDatabases" },
   { method: "DELETE", path: GREMLIN_DB_ONE, operationId: "DatabaseAccounts_DeleteGremlinDatabase" },
   { method: "GET", path: GREMLIN_DB_ONE, operationId: "DatabaseAccounts_GetGremlinDatabase" },
@@ -68,10 +71,10 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: GREMLIN_GRAPH_ONE, operationId: "DatabaseAccounts_DeleteGremlinGraph" },
   { method: "GET", path: GREMLIN_GRAPH_ONE, operationId: "DatabaseAccounts_GetGremlinGraph" },
   { method: "PUT", path: GREMLIN_GRAPH_ONE, operationId: "DatabaseAccounts_CreateUpdateGremlinGraph" },
-  { method: "GET", path: `${GREMLIN_GRAPH_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetGremlinGraphThroughput" },
-  { method: "PUT", path: `${GREMLIN_GRAPH_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateGremlinGraphThroughput" },
-  { method: "GET", path: `${GREMLIN_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetGremlinDatabaseThroughput" },
-  { method: "PUT", path: `${GREMLIN_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateGremlinDatabaseThroughput" },
+  { method: "GET", path: `${GREMLIN_GRAPH_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetGremlinGraphThroughput" },
+  { method: "PUT", path: `${GREMLIN_GRAPH_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateGremlinGraphThroughput" },
+  { method: "GET", path: `${GREMLIN_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetGremlinDatabaseThroughput" },
+  { method: "PUT", path: `${GREMLIN_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateGremlinDatabaseThroughput" },
   { method: "GET", path: MONGO_DB, operationId: "DatabaseAccounts_ListMongoDBDatabases" },
   { method: "DELETE", path: MONGO_DB_ONE, operationId: "DatabaseAccounts_DeleteMongoDBDatabase" },
   { method: "GET", path: MONGO_DB_ONE, operationId: "DatabaseAccounts_GetMongoDBDatabase" },
@@ -80,10 +83,10 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: MONGO_COLL_ONE, operationId: "DatabaseAccounts_DeleteMongoDBCollection" },
   { method: "GET", path: MONGO_COLL_ONE, operationId: "DatabaseAccounts_GetMongoDBCollection" },
   { method: "PUT", path: MONGO_COLL_ONE, operationId: "DatabaseAccounts_CreateUpdateMongoDBCollection" },
-  { method: "GET", path: `${MONGO_COLL_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetMongoDBCollectionThroughput" },
-  { method: "PUT", path: `${MONGO_COLL_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateMongoDBCollectionThroughput" },
-  { method: "GET", path: `${MONGO_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetMongoDBDatabaseThroughput" },
-  { method: "PUT", path: `${MONGO_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateMongoDBDatabaseThroughput" },
+  { method: "GET", path: `${MONGO_COLL_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetMongoDBCollectionThroughput" },
+  { method: "PUT", path: `${MONGO_COLL_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateMongoDBCollectionThroughput" },
+  { method: "GET", path: `${MONGO_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetMongoDBDatabaseThroughput" },
+  { method: "PUT", path: `${MONGO_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateMongoDBDatabaseThroughput" },
   { method: "GET", path: SQL_DB, operationId: "DatabaseAccounts_ListSqlDatabases" },
   { method: "DELETE", path: SQL_DB_ONE, operationId: "DatabaseAccounts_DeleteSqlDatabase" },
   { method: "GET", path: SQL_DB_ONE, operationId: "DatabaseAccounts_GetSqlDatabase" },
@@ -92,16 +95,16 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: SQL_CONT_ONE, operationId: "DatabaseAccounts_DeleteSqlContainer" },
   { method: "GET", path: SQL_CONT_ONE, operationId: "DatabaseAccounts_GetSqlContainer" },
   { method: "PUT", path: SQL_CONT_ONE, operationId: "DatabaseAccounts_CreateUpdateSqlContainer" },
-  { method: "GET", path: `${SQL_CONT_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetSqlContainerThroughput" },
-  { method: "PUT", path: `${SQL_CONT_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateSqlContainerThroughput" },
-  { method: "GET", path: `${SQL_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetSqlDatabaseThroughput" },
-  { method: "PUT", path: `${SQL_DB_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateSqlDatabaseThroughput" },
+  { method: "GET", path: `${SQL_CONT_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetSqlContainerThroughput" },
+  { method: "PUT", path: `${SQL_CONT_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateSqlContainerThroughput" },
+  { method: "GET", path: `${SQL_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetSqlDatabaseThroughput" },
+  { method: "PUT", path: `${SQL_DB_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateSqlDatabaseThroughput" },
   { method: "GET", path: TABLE, operationId: "DatabaseAccounts_ListTables" },
   { method: "DELETE", path: TABLE_ONE, operationId: "DatabaseAccounts_DeleteTable" },
   { method: "GET", path: TABLE_ONE, operationId: "DatabaseAccounts_GetTable" },
   { method: "PUT", path: TABLE_ONE, operationId: "DatabaseAccounts_CreateUpdateTable" },
-  { method: "GET", path: `${TABLE_ONE}/settings/throughput`, operationId: "DatabaseAccounts_GetTableThroughput" },
-  { method: "PUT", path: `${TABLE_ONE}/settings/throughput`, operationId: "DatabaseAccounts_UpdateTableThroughput" },
+  { method: "GET", path: `${TABLE_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_GetTableThroughput" },
+  { method: "PUT", path: `${TABLE_ONE}${THROUGHPUT}`, operationId: "DatabaseAccounts_UpdateTableThroughput" },
   { method: "GET", path: `${COLL_RID}/metricDefinitions`, operationId: "Collection_ListMetricDefinitions" },
   { method: "GET", path: `${COLL_RID}/metrics`, operationId: "Collection_ListMetrics" },
   { method: "GET", path: `${COLL_RID}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`, operationId: "PartitionKeyRangeId_ListMetrics" },
@@ -444,6 +447,9 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Path parameters of an operation. */
+type PathParams = Readonly<Record<string, string | undefined>>;
+
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
@@ -468,7 +474,7 @@ function encodeSegment(key: string, value: string): string {
   return encoded;
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
+function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
@@ -498,7 +504,7 @@ function parseBody(text: string, ok: boolean): unknown {
  *
  * @example
  * const client = new CosmosDbClient({ token: process.env.AZURE_TOKEN });
- * const accounts = await client.listDatabaseAccounts("subid");
+ * const accounts = await client.invoke("DatabaseAccounts_List", { subscriptionId });
  */
 export class CosmosDbClient {
   readonly baseUrl: string;
@@ -546,7 +552,7 @@ export class CosmosDbClient {
    */
   async invoke(
     operationId: string,
-    pathParams: Readonly<Record<string, string>> = {},
+    pathParams: PathParams = {},
     body?: unknown,
     options: RequestOptions = {}
   ): Promise<unknown> {
@@ -558,55 +564,19 @@ export class CosmosDbClient {
     return this.sendRaw(endpoint.method, path, { body, signal: options.signal });
   }
 
-  /** `HEAD /providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}`. */
-  async checkNameExists(accountName: string, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("HEAD", fillPath(`${DOCDB}/databaseAccountNames/{accountName}`, { accountName }), {
-      signal: options.signal,
-    });
-  }
-
   /** `GET /providers/Microsoft.DocumentDB/operations`. */
   async listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.send<OperationListResult>("GET", `${DOCDB}/operations`, { signal: options.signal });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DocumentDB/databaseAccounts`. */
-  async listDatabaseAccounts(subscriptionId: string, options: RequestOptions = {}): Promise<ListResult<DatabaseAccount>> {
-    return this.send<ListResult<DatabaseAccount>>("GET", fillPath(`${SUB}${DOCDB}/databaseAccounts`, { subscriptionId }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DocumentDB/databaseAccounts`. */
-  async listDatabaseAccountsByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<ListResult<DatabaseAccount>> {
-    return this.send<ListResult<DatabaseAccount>>(
-      "GET",
-      fillPath(`${SUB}${RG}${DOCDB}/databaseAccounts`, { subscriptionId, resourceGroupName }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `DELETE /.../databaseAccounts/{accountName}`. */
-  async deleteDatabaseAccount(scope: AccountScope, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(ACCOUNT, { ...scope }), { signal: options.signal });
+    return this.call<OperationListResult>("Operations_List", {}, undefined, options);
   }
 
   /** `GET /.../databaseAccounts/{accountName}`. */
   async getDatabaseAccount(scope: AccountScope, options: RequestOptions = {}): Promise<DatabaseAccount> {
-    return this.send<DatabaseAccount>("GET", fillPath(ACCOUNT, { ...scope }), { signal: options.signal });
+    return this.call<DatabaseAccount>("DatabaseAccounts_Get", { ...scope }, undefined, options);
   }
 
-  /** `PATCH /.../databaseAccounts/{accountName}`. */
-  async patchDatabaseAccount(
-    scope: AccountScope,
-    body: DatabaseAccountPatchParameters,
-    options: RequestOptions = {}
-  ): Promise<DatabaseAccount> {
-    return this.send<DatabaseAccount>("PATCH", fillPath(ACCOUNT, { ...scope }), { body, signal: options.signal });
+  /** `DELETE /.../databaseAccounts/{accountName}`. */
+  async deleteDatabaseAccount(scope: AccountScope, options: RequestOptions = {}): Promise<void> {
+    await this.call("DatabaseAccounts_Delete", { ...scope }, undefined, options);
   }
 
   /** `PUT /.../databaseAccounts/{accountName}`. */
@@ -615,17 +585,7 @@ export class CosmosDbClient {
     body: DatabaseAccountCreateUpdateParameters,
     options: RequestOptions = {}
   ): Promise<DatabaseAccount> {
-    return this.send<DatabaseAccount>("PUT", fillPath(ACCOUNT, { ...scope }), { body, signal: options.signal });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/metricDefinitions`. */
-  async listDatabaseAccountMetricDefinitions(
-    scope: AccountScope,
-    options: RequestOptions = {}
-  ): Promise<MetricDefinitionsListResult> {
-    return this.send<MetricDefinitionsListResult>("GET", fillPath(`${ACCOUNT}/metricDefinitions`, { ...scope }), {
-      signal: options.signal,
-    });
+    return this.call<DatabaseAccount>("DatabaseAccounts_CreateOrUpdate", { ...scope }, body, options);
   }
 
   /** `GET /.../databaseAccounts/{accountName}/metrics`. */
@@ -640,49 +600,9 @@ export class CosmosDbClient {
     });
   }
 
-  /** `GET /.../databaseAccounts/{accountName}/usages`. */
-  async listDatabaseAccountUsages(
-    scope: AccountScope,
-    params: { filter?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<UsagesResult> {
-    return this.send<UsagesResult>("GET", fillPath(`${ACCOUNT}/usages`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
   /** `POST /.../databaseAccounts/{accountName}/listKeys`. */
   async listKeys(scope: AccountScope, options: RequestOptions = {}): Promise<DatabaseAccountListKeysResult> {
-    return this.send<DatabaseAccountListKeysResult>("POST", fillPath(`${ACCOUNT}/listKeys`, { ...scope }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/readonlykeys`. */
-  async getReadOnlyKeys(scope: AccountScope, options: RequestOptions = {}): Promise<DatabaseAccountListReadOnlyKeysResult> {
-    return this.send<DatabaseAccountListReadOnlyKeysResult>("GET", fillPath(`${ACCOUNT}/readonlykeys`, { ...scope }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /.../databaseAccounts/{accountName}/readonlykeys`. */
-  async listReadOnlyKeys(scope: AccountScope, options: RequestOptions = {}): Promise<DatabaseAccountListReadOnlyKeysResult> {
-    return this.send<DatabaseAccountListReadOnlyKeysResult>("POST", fillPath(`${ACCOUNT}/readonlykeys`, { ...scope }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /.../databaseAccounts/{accountName}/listConnectionStrings`. */
-  async listConnectionStrings(
-    scope: AccountScope,
-    options: RequestOptions = {}
-  ): Promise<DatabaseAccountListConnectionStringsResult> {
-    return this.send<DatabaseAccountListConnectionStringsResult>(
-      "POST",
-      fillPath(`${ACCOUNT}/listConnectionStrings`, { ...scope }),
-      { signal: options.signal }
-    );
+    return this.call<DatabaseAccountListKeysResult>("DatabaseAccounts_ListKeys", { ...scope }, undefined, options);
   }
 
   /** `POST /.../databaseAccounts/{accountName}/regenerateKey`. */
@@ -691,268 +611,16 @@ export class CosmosDbClient {
     body: DatabaseAccountRegenerateKeyParameters,
     options: RequestOptions = {}
   ): Promise<void> {
-    await this.sendRaw("POST", fillPath(`${ACCOUNT}/regenerateKey`, { ...scope }), { body, signal: options.signal });
+    await this.call("DatabaseAccounts_RegenerateKey", { ...scope }, body, options);
   }
 
-  /** `POST /.../databaseAccounts/{accountName}/failoverPriorityChange`. */
-  async failoverPriorityChange(
-    scope: AccountScope,
-    body: FailoverPolicies,
+  private async call<T>(
+    operationId: string,
+    params: PathParams = {},
+    body?: unknown,
     options: RequestOptions = {}
-  ): Promise<void> {
-    await this.sendRaw("POST", fillPath(`${ACCOUNT}/failoverPriorityChange`, { ...scope }), {
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /.../databaseAccounts/{accountName}/offlineRegion`. */
-  async offlineRegion(scope: AccountScope, body: RegionForOnlineOffline, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("POST", fillPath(`${ACCOUNT}/offlineRegion`, { ...scope }), { body, signal: options.signal });
-  }
-
-  /** `POST /.../databaseAccounts/{accountName}/onlineRegion`. */
-  async onlineRegion(scope: AccountScope, body: RegionForOnlineOffline, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("POST", fillPath(`${ACCOUNT}/onlineRegion`, { ...scope }), { body, signal: options.signal });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/percentile/metrics`. */
-  async listPercentileMetrics(
-    scope: AccountScope,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PercentileMetricListResult> {
-    return this.send<PercentileMetricListResult>("GET", fillPath(`${ACCOUNT}/percentile/metrics`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/region/{region}/metrics`. */
-  async listDatabaseAccountRegionMetrics(
-    scope: AccountScope,
-    region: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<MetricListResult> {
-    return this.send<MetricListResult>("GET", fillPath(`${REGION}/metrics`, { ...scope, region }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/region/{region}/databases/{databaseRid}/collections/{collectionRid}/metrics`. */
-  async listCollectionRegionMetrics(
-    scope: AccountScopeWith,
-    region: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<MetricListResult> {
-    const path = `${REGION}/databases/{databaseRid}/collections/{collectionRid}/metrics`;
-    return this.send<MetricListResult>("GET", fillPath(path, { ...scope, region }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`. */
-  async listPartitionKeyRangeIdRegionMetrics(
-    scope: AccountScopeWith,
-    region: string,
-    partitionKeyRangeId: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PartitionMetricListResult> {
-    const path = `${REGION}/databases/{databaseRid}/collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`;
-    return this.send<PartitionMetricListResult>("GET", fillPath(path, { ...scope, region, partitionKeyRangeId }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../region/{region}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`. */
-  async listCollectionPartitionRegionMetrics(
-    scope: AccountScopeWith,
-    region: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PartitionMetricListResult> {
-    const path = `${REGION}/databases/{databaseRid}/collections/{collectionRid}/partitions/metrics`;
-    return this.send<PartitionMetricListResult>("GET", fillPath(path, { ...scope, region }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`. */
-  async listPercentileSourceTargetMetrics(
-    scope: AccountScope,
-    sourceRegion: string,
-    targetRegion: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PercentileMetricListResult> {
-    const path = `${ACCOUNT}/sourceRegion/{sourceRegion}/targetRegion/{targetRegion}/percentile/metrics`;
-    return this.send<PercentileMetricListResult>(
-      "GET",
-      fillPath(path, { ...scope, sourceRegion, targetRegion }),
-      { query: { "$filter": params.filter }, signal: options.signal }
-    );
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/targetRegion/{targetRegion}/percentile/metrics`. */
-  async listPercentileTargetMetrics(
-    scope: AccountScope,
-    targetRegion: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PercentileMetricListResult> {
-    const path = `${ACCOUNT}/targetRegion/{targetRegion}/percentile/metrics`;
-    return this.send<PercentileMetricListResult>("GET", fillPath(path, { ...scope, targetRegion }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/databases/{databaseRid}/metricDefinitions`. */
-  async listDatabaseMetricDefinitions(
-    scope: AccountScopeWith,
-    options: RequestOptions = {}
-  ): Promise<MetricDefinitionsListResult> {
-    return this.send<MetricDefinitionsListResult>("GET", fillPath(`${DB_RID}/metricDefinitions`, { ...scope }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/databases/{databaseRid}/metrics`. */
-  async listDatabaseMetrics(
-    scope: AccountScopeWith,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<MetricListResult> {
-    return this.send<MetricListResult>("GET", fillPath(`${DB_RID}/metrics`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databaseAccounts/{accountName}/databases/{databaseRid}/usages`. */
-  async listDatabaseUsages(
-    scope: AccountScopeWith,
-    params: { filter?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<UsagesResult> {
-    return this.send<UsagesResult>("GET", fillPath(`${DB_RID}/usages`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databases/{databaseRid}/collections/{collectionRid}/metricDefinitions`. */
-  async listCollectionMetricDefinitions(
-    scope: AccountScopeWith,
-    options: RequestOptions = {}
-  ): Promise<MetricDefinitionsListResult> {
-    return this.send<MetricDefinitionsListResult>("GET", fillPath(`${COLL_RID}/metricDefinitions`, { ...scope }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../databases/{databaseRid}/collections/{collectionRid}/metrics`. */
-  async listCollectionMetrics(
-    scope: AccountScopeWith,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<MetricListResult> {
-    return this.send<MetricListResult>("GET", fillPath(`${COLL_RID}/metrics`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../collections/{collectionRid}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`. */
-  async listPartitionKeyRangeIdMetrics(
-    scope: AccountScopeWith,
-    partitionKeyRangeId: string,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PartitionMetricListResult> {
-    const path = `${COLL_RID}/partitionKeyRangeId/{partitionKeyRangeId}/metrics`;
-    return this.send<PartitionMetricListResult>("GET", fillPath(path, { ...scope, partitionKeyRangeId }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../collections/{collectionRid}/partitions/metrics`. */
-  async listCollectionPartitionMetrics(
-    scope: AccountScopeWith,
-    params: { filter: string },
-    options: RequestOptions = {}
-  ): Promise<PartitionMetricListResult> {
-    return this.send<PartitionMetricListResult>("GET", fillPath(`${COLL_RID}/partitions/metrics`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../collections/{collectionRid}/partitions/usages`. */
-  async listCollectionPartitionUsages(
-    scope: AccountScopeWith,
-    params: { filter?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<PartitionUsagesResult> {
-    return this.send<PartitionUsagesResult>("GET", fillPath(`${COLL_RID}/partitions/usages`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /.../collections/{collectionRid}/usages`. */
-  async listCollectionUsages(
-    scope: AccountScopeWith,
-    params: { filter?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<UsagesResult> {
-    return this.send<UsagesResult>("GET", fillPath(`${COLL_RID}/usages`, { ...scope }), {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
-  }
-
-  /** Generic list for any collection endpoint, e.g. Cassandra tables or SQL containers. */
-  async list<T>(pathTemplate: string, pathParams: Readonly<Record<string, string>>, options: RequestOptions = {}): Promise<ListResult<T>> {
-    return this.send<ListResult<T>>("GET", fillPath(pathTemplate, pathParams), { signal: options.signal });
-  }
-
-  /** Generic read of one resource. */
-  async get<T>(pathTemplate: string, pathParams: Readonly<Record<string, string>>, options: RequestOptions = {}): Promise<T> {
-    return this.send<T>("GET", fillPath(pathTemplate, pathParams), { signal: options.signal });
-  }
-
-  /** Generic create/update of one resource. */
-  async put<T>(pathTemplate: string, pathParams: Readonly<Record<string, string>>, body: unknown, options: RequestOptions = {}): Promise<T> {
-    return this.send<T>("PUT", fillPath(pathTemplate, pathParams), { body, signal: options.signal });
-  }
-
-  /** Generic delete of one resource. */
-  async del(pathTemplate: string, pathParams: Readonly<Record<string, string>>, options: RequestOptions = {}): Promise<void> {
-    await this.sendRaw("DELETE", fillPath(pathTemplate, pathParams), { signal: options.signal });
-  }
-
-  /** Generic throughput read for a `.../settings/throughput` path. */
-  async getThroughput(pathTemplate: string, pathParams: Readonly<Record<string, string>>, options: RequestOptions = {}): Promise<Throughput> {
-    return this.send<Throughput>("GET", fillPath(pathTemplate, pathParams), { signal: options.signal });
-  }
-
-  /** Generic throughput update for a `.../settings/throughput` path. */
-  async updateThroughput(
-    pathTemplate: string,
-    pathParams: Readonly<Record<string, string>>,
-    body: ThroughputUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Throughput> {
-    return this.send<Throughput>("PUT", fillPath(pathTemplate, pathParams), { body, signal: options.signal });
+  ): Promise<T> {
+    return (await this.invoke(operationId, params, body, options)) as T;
   }
 
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
