@@ -3,12 +3,17 @@
  *
  * Every OpenAPI operation is exposed as an MCP tool with a strict Zod input
  * schema and an executable handler wired to the {@link BatchClient} SDK.
+ *
+ * Schemas are bounded on purpose: string lengths, JSON depth and node counts
+ * are capped so hostile payloads cannot exhaust the process, and prototype
+ * pollution keys are rejected before a handler ever runs.
  */
 import { z } from "zod";
 import {
   ApiError,
   BatchClient,
   SDK_ENDPOINTS,
+  redact,
   type BatchOptions,
   type CallSpec,
   type ClientOptions,
@@ -51,26 +56,86 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-batch-batchservice-2019-06-01.9.0-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_TEXT_LENGTH = 8_192;
+const MAX_PATH_PARAM_LENGTH = 1_024;
+const MAX_BODY_DEPTH = 8;
+const MAX_BODY_NODES = 2_048;
+const MAX_BODY_STRING = 65_536;
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+function hasNoCrlf(value: string): boolean {
+  return !/[\r\n\u0000]/.test(value);
+}
+
+const headerText = (description: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_TEXT_LENGTH)
+    .refine(hasNoCrlf, { message: "Header values must not contain CRLF or NUL characters" })
+    .describe(description);
+
+const queryText = (description: string): z.ZodType<string> =>
+  z
+    .string()
+    .max(MAX_TEXT_LENGTH)
+    .refine(hasNoCrlf, { message: "Query values must not contain CRLF or NUL characters" })
+    .describe(description);
+
+/** True when a JSON-like value is shallow, small and free of prototype keys. */
+export function isBoundedJson(value: unknown): boolean {
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): boolean => {
+    if (depth > MAX_BODY_DEPTH) {
+      return false;
+    }
+    nodes += 1;
+    if (nodes > MAX_BODY_NODES) {
+      return false;
+    }
+    if (typeof node === "string") {
+      return node.length <= MAX_BODY_STRING;
+    }
+    if (node === null || typeof node !== "object") {
+      return true;
+    }
+    if (Array.isArray(node)) {
+      return node.every((item) => walk(item, depth + 1));
+    }
+    const proto = Object.getPrototypeOf(node);
+    if (proto !== Object.prototype && proto !== null) {
+      return false;
+    }
+    return Object.entries(node).every(([key, item]) => !FORBIDDEN_KEYS.has(key) && walk(item, depth + 1));
+  };
+  return walk(value, 0);
+}
 
 const sharedShape = {
-  apiVersion: z.string().min(1).optional().describe("Client API version override"),
-  timeout: z.number().int().positive().optional().describe("Server-side timeout in seconds"),
-  clientRequestId: z.string().min(1).optional().describe("Caller-generated request identity (GUID)"),
+  apiVersion: z.string().min(1).max(64).optional().describe("Client API version override"),
+  timeout: z.number().int().positive().max(3_600).optional().describe("Server-side timeout in seconds"),
+  clientRequestId: z.string().min(1).max(256).optional().describe("Caller-generated request identity (GUID)"),
   returnClientRequestId: z.boolean().optional().describe("Echo client-request-id in the response"),
-  ocpDate: z.string().min(1).optional().describe("RFC 1123 date-time of the request"),
-  ifMatch: z.string().min(1).optional().describe("ETag If-Match precondition"),
-  ifNoneMatch: z.string().min(1).optional().describe("ETag If-None-Match precondition"),
-  ifModifiedSince: z.string().min(1).optional().describe("If-Modified-Since precondition"),
-  ifUnmodifiedSince: z.string().min(1).optional().describe("If-Unmodified-Since precondition"),
-  filter: z.string().optional().describe("OData $filter clause"),
-  select: z.string().optional().describe("OData $select clause"),
-  expand: z.string().optional().describe("OData $expand clause"),
+  ocpDate: headerText("RFC 1123 date-time of the request").optional(),
+  ifMatch: headerText("ETag If-Match precondition").optional(),
+  ifNoneMatch: headerText("ETag If-None-Match precondition").optional(),
+  ifModifiedSince: headerText("If-Modified-Since precondition").optional(),
+  ifUnmodifiedSince: headerText("If-Unmodified-Since precondition").optional(),
+  filter: queryText("OData $filter clause").optional(),
+  select: queryText("OData $select clause").optional(),
+  expand: queryText("OData $expand clause").optional(),
   maxResults: z.number().int().min(1).max(1000).optional().describe("Maximum number of items to return"),
   recursive: z.boolean().optional().describe("Recurse into directories"),
-  ocpRange: z.string().min(1).optional().describe("Byte range, e.g. bytes=0-1023"),
-  startTime: z.string().min(1).optional().describe("Earliest aggregation time for usage metrics"),
-  endTime: z.string().min(1).optional().describe("Latest aggregation time for usage metrics"),
-  body: z.unknown().optional().describe("JSON request body"),
+  ocpRange: headerText("Byte range, e.g. bytes=0-1023").optional(),
+  startTime: queryText("Earliest aggregation time for usage metrics").optional(),
+  endTime: queryText("Latest aggregation time for usage metrics").optional(),
+  body: z
+    .unknown()
+    .optional()
+    .refine((value) => value === undefined || isBoundedJson(value), {
+      message: "Body must be bounded JSON without prototype pollution keys",
+    })
+    .describe("JSON request body"),
 };
 
 /** Extract the `{param}` names of an OpenAPI path template. */
@@ -87,11 +152,23 @@ export function toolName(operationId: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+function pathParamSchema(name: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), { message: `Path parameter ${name} contains control characters` })
+    .refine((value) => name !== "filePath" || !value.split(/[\\/]/).some((segment) => segment === "." || segment === ".."), {
+      message: "Path traversal is not allowed in filePath",
+    })
+    .describe(`Path parameter ${name}`);
+}
+
 /** Build the strict Zod schema for an operation. */
 export function schemaFor(template: string, allowsBody: boolean): z.ZodObject<z.ZodRawShape> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(template)) {
-    shape[name] = z.string().min(1).describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema(name);
   }
   const shared: Record<string, z.ZodTypeAny> = { ...sharedShape };
   if (!allowsBody) {
@@ -101,7 +178,11 @@ export function schemaFor(template: string, allowsBody: boolean): z.ZodObject<z.
 }
 
 function toRecord(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {};
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
     return {};
   }
   return value as Record<string, unknown>;
@@ -125,7 +206,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -222,7 +304,7 @@ export function createMcpServer(client: BatchClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
