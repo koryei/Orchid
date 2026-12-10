@@ -1,0 +1,10 @@
+{
+  "endpoints": [
+    { "method": "POST", "path": "/createNotificationConfiguration", "operationId": "post-createNotificationConfiguration" },
+    { "method": "POST", "path": "/deleteNotificationConfigurations", "operationId": "post-deleteNotificationConfigurations" },
+    { "method": "POST", "path": "/getNotificationConfiguration", "operationId": "post-getNotificationConfiguration" },
+    { "method": "POST", "path": "/getNotificationConfigurationList", "operationId": "post-getNotificationConfigurationList" },
+    { "method": "POST", "path": "/testNotificationConfiguration", "operationId": "post-testNotificationConfiguration" },
+    { "method": "POST", "path": "/updateNotificationConfiguration", "operationId": "post-updateNotificationConfiguration" }
+  ]
+}
