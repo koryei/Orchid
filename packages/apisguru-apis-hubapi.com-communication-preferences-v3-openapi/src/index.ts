@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type EndpointSpec,
+  type FetchLike,
+  type HubSpotError,
+  type HubSpotErrorDetail,
+  type LegalBasis,
+  type PublicSubscriptionStatus,
+  type PublicSubscriptionStatusesResponse,
+  type PublicUpdateSubscriptionStatusRequest,
+  type QueryValue,
+  type RequestOptions,
+  type SourceOfStatus,
+  type SubscriptionDefinition,
+  type SubscriptionDefinitionsResponse,
+  type SubscriptionStatusValue,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
