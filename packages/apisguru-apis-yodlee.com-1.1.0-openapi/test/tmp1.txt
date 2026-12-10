@@ -1,0 +1,7 @@
+  test("get_all_accounts handler reaches the SDK client", async () => {
+    const { fetch, calls } = mockTransport(() => jsonResponse(200, { account: [{ id: 1 }] }));
+    const client = makeClient(fetch);
+    const result = await callMcpTool("get_all_accounts", { container: "bank", status: "ACTIVE" }, client);
+    expect(result).toEqual({ account: [{ id: 1 }] });
+    expect(calls[0]?.url).toBe("https://api.yodlee.com/ysl/accounts?container=bank&status=ACTIVE");
+  });
