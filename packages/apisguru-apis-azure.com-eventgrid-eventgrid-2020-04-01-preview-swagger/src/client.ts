@@ -1250,13 +1250,19 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(pathTemplate, pathParams, query);
+    const callerSignal = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (callerSignal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${pathTemplate}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+      let delayMs = 0;
+      let hasDelay = false;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1283,26 +1289,38 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+          delayMs = this.retryDelay(response, attempt);
+          hasDelay = true;
+          lastError = new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        } else {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (callerSignal?.aborted) {
+          throw new Error(`Request aborted: ${method} ${pathTemplate}`);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+          delayMs = this.baseDelayMs * (attempt + 1);
+          hasDelay = true;
+        } else {
+          throw error;
         }
-        throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
+      }
+      if (hasDelay) {
+        await sleep(delayMs);
       }
     }
 
+    if (lastError instanceof ApiError) {
+      throw lastError;
+    }
     if (lastError instanceof Error) {
       throw lastError;
     }

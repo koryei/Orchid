@@ -1,3 +1,5 @@
+export { TokenProvider } from "./auth";
+export type { TokenFetcher } from "./auth";
 export {
   ApiError,
   DEFAULT_API_VERSION,
