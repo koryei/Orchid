@@ -3,6 +3,8 @@
  * (`apisguru-apis-getgo.com-gotowebinar-1.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is declared once in the compact `ROUTES` table, which drives
+ * both the exported `SDK_ENDPOINTS` manifest and the generated client methods.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -11,152 +13,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/accounts/{accountKey}/webinars", operationId: "getAllAccountWebinars" },
-  { method: "GET", path: "/organizers/{organizerKey}/historicalWebinars", operationId: "getHistoricalWebinars" },
-  { method: "GET", path: "/organizers/{organizerKey}/sessions", operationId: "getOrganizerSessions" },
-  { method: "GET", path: "/organizers/{organizerKey}/upcomingWebinars", operationId: "getUpcomingWebinars" },
-  { method: "GET", path: "/organizers/{organizerKey}/webinars", operationId: "getAllWebinars" },
-  { method: "POST", path: "/organizers/{organizerKey}/webinars", operationId: "createWebinar" },
-  { method: "DELETE", path: "/organizers/{organizerKey}/webinars/{webinarKey}", operationId: "cancelWebinar" },
-  { method: "GET", path: "/organizers/{organizerKey}/webinars/{webinarKey}", operationId: "getWebinar" },
-  { method: "PUT", path: "/organizers/{organizerKey}/webinars/{webinarKey}", operationId: "updateWebinar" },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/attendees",
-    operationId: "getAttendeesForAllWebinarSessions",
-  },
-  { method: "GET", path: "/organizers/{organizerKey}/webinars/{webinarKey}/audio", operationId: "getAudioInformation" },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/audio",
-    operationId: "updateAudioInformation",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers",
-    operationId: "getCoorganizers",
-  },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers",
-    operationId: "createCoorganizers",
-  },
-  {
-    method: "DELETE",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers/{coorganizerKey}",
-    operationId: "deleteCoorganizer",
-  },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers/{coorganizerKey}/resendInvitation",
-    operationId: "resendCoorganizerInvitation",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/meetingtimes",
-    operationId: "getWebinarMeetingTimes",
-  },
-  { method: "GET", path: "/organizers/{organizerKey}/webinars/{webinarKey}/panelists", operationId: "getPanelists" },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/panelists",
-    operationId: "createPanelists",
-  },
-  {
-    method: "DELETE",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/panelists/{panelistKey}",
-    operationId: "deleteWebinarPanelist",
-  },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/panelists/{panelistKey}/resendInvitation",
-    operationId: "resendPanelistInvitation",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/performance",
-    operationId: "getPerformanceForAllWebinarSessions",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/registrants",
-    operationId: "getAllRegistrantsForWebinar",
-  },
-  {
-    method: "POST",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/registrants",
-    operationId: "createRegistrant",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/fields",
-    operationId: "getRegistrationFields",
-  },
-  {
-    method: "DELETE",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/{registrantKey}",
-    operationId: "deleteRegistrant",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/{registrantKey}",
-    operationId: "getRegistrant",
-  },
-  { method: "GET", path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions", operationId: "getAllSessions" },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}",
-    operationId: "getWebinarSession",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees",
-    operationId: "getAttendees",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}",
-    operationId: "getAttendee",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/polls",
-    operationId: "getAttendeePollAnswers",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/questions",
-    operationId: "getAttendeeQuestions",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/surveys",
-    operationId: "getAttendeeSurveyAnswers",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/performance",
-    operationId: "getPerformance",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/polls",
-    operationId: "getPolls",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/questions",
-    operationId: "getQuestions",
-  },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/surveys",
-    operationId: "getSurveys",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -191,19 +47,6 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
 }
 
 /** Path parameters identifying one account. */
@@ -614,8 +457,157 @@ export interface WebinarReqUpdate {
   readonly times?: readonly DateTimeRange[];
 }
 
+/** Shared path prefixes keeping the route table compact. */
+const ORGANIZER = "/organizers/{organizerKey}";
+const WEBINAR = `${ORGANIZER}/webinars/{webinarKey}`;
+const SESSION = `${WEBINAR}/sessions/{sessionKey}`;
+const ATTENDEE = `${SESSION}/attendees/{registrantKey}`;
+
+type Route = readonly [method: string, path: string, operationId: string];
+
+/** Single source of truth: `[method, path, operationId]` for every OpenAPI operation. */
+const ROUTES: readonly Route[] = [
+  ["GET", "/accounts/{accountKey}/webinars", "getAllAccountWebinars"],
+  ["GET", `${ORGANIZER}/historicalWebinars`, "getHistoricalWebinars"],
+  ["GET", `${ORGANIZER}/sessions`, "getOrganizerSessions"],
+  ["GET", `${ORGANIZER}/upcomingWebinars`, "getUpcomingWebinars"],
+  ["GET", `${ORGANIZER}/webinars`, "getAllWebinars"],
+  ["POST", `${ORGANIZER}/webinars`, "createWebinar"],
+  ["DELETE", WEBINAR, "cancelWebinar"],
+  ["GET", WEBINAR, "getWebinar"],
+  ["PUT", WEBINAR, "updateWebinar"],
+  ["GET", `${WEBINAR}/attendees`, "getAttendeesForAllWebinarSessions"],
+  ["GET", `${WEBINAR}/audio`, "getAudioInformation"],
+  ["POST", `${WEBINAR}/audio`, "updateAudioInformation"],
+  ["GET", `${WEBINAR}/coorganizers`, "getCoorganizers"],
+  ["POST", `${WEBINAR}/coorganizers`, "createCoorganizers"],
+  ["DELETE", `${WEBINAR}/coorganizers/{coorganizerKey}`, "deleteCoorganizer"],
+  ["POST", `${WEBINAR}/coorganizers/{coorganizerKey}/resendInvitation`, "resendCoorganizerInvitation"],
+  ["GET", `${WEBINAR}/meetingtimes`, "getWebinarMeetingTimes"],
+  ["GET", `${WEBINAR}/panelists`, "getPanelists"],
+  ["POST", `${WEBINAR}/panelists`, "createPanelists"],
+  ["DELETE", `${WEBINAR}/panelists/{panelistKey}`, "deleteWebinarPanelist"],
+  ["POST", `${WEBINAR}/panelists/{panelistKey}/resendInvitation`, "resendPanelistInvitation"],
+  ["GET", `${WEBINAR}/performance`, "getPerformanceForAllWebinarSessions"],
+  ["GET", `${WEBINAR}/registrants`, "getAllRegistrantsForWebinar"],
+  ["POST", `${WEBINAR}/registrants`, "createRegistrant"],
+  ["GET", `${WEBINAR}/registrants/fields`, "getRegistrationFields"],
+  ["DELETE", `${WEBINAR}/registrants/{registrantKey}`, "deleteRegistrant"],
+  ["GET", `${WEBINAR}/registrants/{registrantKey}`, "getRegistrant"],
+  ["GET", `${WEBINAR}/sessions`, "getAllSessions"],
+  ["GET", SESSION, "getWebinarSession"],
+  ["GET", `${SESSION}/attendees`, "getAttendees"],
+  ["GET", `${SESSION}/attendees/{registrantKey}`, "getAttendee"],
+  ["GET", `${ATTENDEE}/polls`, "getAttendeePollAnswers"],
+  ["GET", `${ATTENDEE}/questions`, "getAttendeeQuestions"],
+  ["GET", `${ATTENDEE}/surveys`, "getAttendeeSurveyAnswers"],
+  ["GET", `${SESSION}/performance`, "getPerformance"],
+  ["GET", `${SESSION}/polls`, "getPolls"],
+  ["GET", `${SESSION}/questions`, "getQuestions"],
+  ["GET", `${SESSION}/surveys`, "getSurveys"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Typed surface generated for every route of {@link SDK_ENDPOINTS}. */
+export interface OrchidApi {
+  getAllAccountWebinars(
+    params: AccountPath & DateRangeQuery & { readonly page?: number; readonly size?: number },
+    options?: RequestOptions
+  ): Promise<AccountWebinarsResponse>;
+  getHistoricalWebinars(params: OrganizerPath & DateRangeQuery, options?: RequestOptions): Promise<HistoricalWebinar[]>;
+  getOrganizerSessions(params: OrganizerPath & DateRangeQuery, options?: RequestOptions): Promise<Session[]>;
+  getUpcomingWebinars(params: OrganizerPath, options?: RequestOptions): Promise<UpcomingWebinar[]>;
+  getAllWebinars(params: OrganizerPath, options?: RequestOptions): Promise<Webinar[]>;
+  createWebinar(
+    params: OrganizerPath & { readonly body: WebinarReqCreate },
+    options?: RequestOptions
+  ): Promise<CreatedWebinar>;
+  cancelWebinar(
+    params: WebinarPath & { readonly sendCancellationEmails?: boolean },
+    options?: RequestOptions
+  ): Promise<void>;
+  getWebinar(params: WebinarPath, options?: RequestOptions): Promise<WebinarByKey>;
+  updateWebinar(
+    params: WebinarPath & { readonly notifyParticipants?: boolean; readonly body: WebinarReqUpdate },
+    options?: RequestOptions
+  ): Promise<void>;
+  getAttendeesForAllWebinarSessions(params: WebinarPath, options?: RequestOptions): Promise<Attendee[]>;
+  getAudioInformation(params: WebinarPath, options?: RequestOptions): Promise<Audio>;
+  updateAudioInformation(
+    params: WebinarPath & { readonly notifyParticipants?: boolean; readonly body: AudioUpdate },
+    options?: RequestOptions
+  ): Promise<void>;
+  getCoorganizers(params: WebinarPath, options?: RequestOptions): Promise<Coorganizer[]>;
+  createCoorganizers(
+    params: WebinarPath & { readonly body: readonly CoorganizerReqCreate[] },
+    options?: RequestOptions
+  ): Promise<Coorganizer[]>;
+  deleteCoorganizer(params: CoorganizerPath & { readonly external?: boolean }, options?: RequestOptions): Promise<void>;
+  resendCoorganizerInvitation(
+    params: CoorganizerPath & { readonly external?: boolean },
+    options?: RequestOptions
+  ): Promise<void>;
+  getWebinarMeetingTimes(params: WebinarPath, options?: RequestOptions): Promise<DateTimeRange[]>;
+  getPanelists(params: WebinarPath, options?: RequestOptions): Promise<Panelist[]>;
+  createPanelists(
+    params: WebinarPath & { readonly body: readonly PanelistReqCreate[] },
+    options?: RequestOptions
+  ): Promise<CreatedPanelist[]>;
+  deleteWebinarPanelist(params: PanelistPath, options?: RequestOptions): Promise<void>;
+  resendPanelistInvitation(params: PanelistPath, options?: RequestOptions): Promise<void>;
+  getPerformanceForAllWebinarSessions(
+    params: WebinarPath,
+    options?: RequestOptions
+  ): Promise<Record<string, SessionPerformance>>;
+  getAllRegistrantsForWebinar(params: WebinarPath, options?: RequestOptions): Promise<Registrant[]>;
+  createRegistrant(
+    params: WebinarPath & {
+      readonly body: RegistrantFields;
+      readonly accept?: string;
+      readonly resendConfirmation?: boolean;
+    },
+    options?: RequestOptions
+  ): Promise<RegistrantCreated>;
+  getRegistrationFields(params: WebinarPath, options?: RequestOptions): Promise<RegistrationFields>;
+  deleteRegistrant(params: RegistrantPath, options?: RequestOptions): Promise<void>;
+  getRegistrant(params: RegistrantPath, options?: RequestOptions): Promise<RegistrantDetailed>;
+  getAllSessions(params: WebinarPath, options?: RequestOptions): Promise<Session[]>;
+  getWebinarSession(params: SessionPath, options?: RequestOptions): Promise<Attendee[]>;
+  getAttendees(params: SessionPath, options?: RequestOptions): Promise<Attendee[]>;
+  getAttendee(params: AttendeePath, options?: RequestOptions): Promise<Registrant>;
+  getAttendeePollAnswers(params: AttendeePath, options?: RequestOptions): Promise<PollAnswer[]>;
+  getAttendeeQuestions(params: AttendeePath, options?: RequestOptions): Promise<AttendeeQuestion[]>;
+  getAttendeeSurveyAnswers(params: AttendeePath, options?: RequestOptions): Promise<PollAnswer[]>;
+  getPerformance(params: SessionPath, options?: RequestOptions): Promise<SessionPerformance>;
+  getPolls(params: SessionPath, options?: RequestOptions): Promise<Poll[]>;
+  getQuestions(params: SessionPath, options?: RequestOptions): Promise<AttendeeQuestion[]>;
+  getSurveys(params: SessionPath, options?: RequestOptions): Promise<Poll[]>;
+}
+
+/** Error thrown for non-2xx responses or malformed payloads. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
 const DEFAULT_BASE_URL = "https://api.getgo.com/G2W/rest";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
+
+type Params = Record<string, unknown>;
+type Caller = (params: Params, options?: RequestOptions) => Promise<unknown>;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -644,10 +636,9 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function fillPath(template: string, params: object): string {
-  const values = new Map<string, unknown>(Object.entries(params));
-  return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
-    const value = values.get(name);
+function fillPath(template: string, params: Params): string {
+  return template.replace(/\{(\w+)\}/g, (_match: string, name: string) => {
+    const value = params[name];
     if (value === undefined || value === null || value === "") {
       throw new Error(`Missing path parameter: ${name}`);
     }
@@ -655,8 +646,20 @@ function fillPath(template: string, params: object): string {
   });
 }
 
+function buildQuery(params: Params): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (key === "body" || key === "accept" || key === "signal" || key === "headers") continue;
+    query[key] = value as QueryValue;
+  }
+  return query;
+}
+
 /**
  * Typed client for the GoToWebinar API.
+ *
+ * Every method of {@link OrchidApi} is generated from the `ROUTES` table, so the
+ * typed surface and the SDK manifest can never drift apart.
  *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.GOTOWEBINAR_TOKEN });
@@ -670,6 +673,19 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+
+  static {
+    const api = OrchidClient.prototype as unknown as Record<string, Caller>;
+    for (const [method, path, operationId] of ROUTES) {
+      api[operationId] = function request(
+        this: OrchidClient,
+        params: Params,
+        options: RequestOptions = {}
+      ): Promise<unknown> {
+        return this.send(method, path, params, options);
+      };
+    }
+  }
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -688,11 +704,12 @@ export class OrchidClient {
     if (relative.startsWith("//") || /^\/[a-z][a-z0-9+.-]*:/i.test(relative)) {
       throw new Error("Invalid path: absolute URL rejected (SSRF blocked)");
     }
+    const origin = new URL(base);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -703,502 +720,15 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /accounts/{accountKey}/webinars` — webinars of an account within a date range. */
-  async getAllAccountWebinars(
-    params: AccountPath & DateRangeQuery & { readonly page?: number; readonly size?: number },
-    options: RequestOptions = {}
-  ): Promise<AccountWebinarsResponse> {
-    return this.send<AccountWebinarsResponse>(
-      "GET",
-      "/accounts/{accountKey}/webinars",
-      params,
-      { fromTime: params.fromTime, toTime: params.toTime, page: params.page, size: params.size },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/historicalWebinars` — completed webinars of an organizer. */
-  async getHistoricalWebinars(
-    params: OrganizerPath & DateRangeQuery,
-    options: RequestOptions = {}
-  ): Promise<HistoricalWebinar[]> {
-    return this.send<HistoricalWebinar[]>(
-      "GET",
-      "/organizers/{organizerKey}/historicalWebinars",
-      params,
-      { fromTime: params.fromTime, toTime: params.toTime },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/sessions` — completed sessions of all webinars of an organizer. */
-  async getOrganizerSessions(params: OrganizerPath & DateRangeQuery, options: RequestOptions = {}): Promise<Session[]> {
-    return this.send<Session[]>(
-      "GET",
-      "/organizers/{organizerKey}/sessions",
-      params,
-      { fromTime: params.fromTime, toTime: params.toTime },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/upcomingWebinars` — webinars scheduled for the future. */
-  async getUpcomingWebinars(params: OrganizerPath, options: RequestOptions = {}): Promise<UpcomingWebinar[]> {
-    return this.send<UpcomingWebinar[]>(
-      "GET",
-      "/organizers/{organizerKey}/upcomingWebinars",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/webinars` — every webinar of an organizer. */
-  async getAllWebinars(params: OrganizerPath, options: RequestOptions = {}): Promise<Webinar[]> {
-    return this.send<Webinar[]>("GET", "/organizers/{organizerKey}/webinars", params, {}, undefined, options);
-  }
-
-  /** `POST /organizers/{organizerKey}/webinars` — create a single session, series or sequence webinar. */
-  async createWebinar(
-    params: OrganizerPath & { readonly body: WebinarReqCreate },
-    options: RequestOptions = {}
-  ): Promise<CreatedWebinar> {
-    return this.send<CreatedWebinar>("POST", "/organizers/{organizerKey}/webinars", params, {}, params.body, options);
-  }
-
-  /** `DELETE /organizers/{organizerKey}/webinars/{webinarKey}` — cancel a webinar. */
-  async cancelWebinar(
-    params: WebinarPath & { readonly sendCancellationEmails?: boolean },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      "/organizers/{organizerKey}/webinars/{webinarKey}",
-      params,
-      { sendCancellationEmails: params.sendCancellationEmails },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/webinars/{webinarKey}` — details of one webinar. */
-  async getWebinar(params: WebinarPath, options: RequestOptions = {}): Promise<WebinarByKey> {
-    return this.send<WebinarByKey>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT /organizers/{organizerKey}/webinars/{webinarKey}` — update a webinar. */
-  async updateWebinar(
-    params: WebinarPath & { readonly notifyParticipants?: boolean; readonly body: WebinarReqUpdate },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "PUT",
-      "/organizers/{organizerKey}/webinars/{webinarKey}",
-      params,
-      { notifyParticipants: params.notifyParticipants },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/attendees` — attendees of all sessions of a webinar. */
-  async getAttendeesForAllWebinarSessions(params: WebinarPath, options: RequestOptions = {}): Promise<Attendee[]> {
-    return this.send<Attendee[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/attendees",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/audio` — audio/conferencing information. */
-  async getAudioInformation(params: WebinarPath, options: RequestOptions = {}): Promise<Audio> {
-    return this.send<Audio>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/audio",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../webinars/{webinarKey}/audio` — update audio/conferencing settings. */
-  async updateAudioInformation(
-    params: WebinarPath & { readonly notifyParticipants?: boolean; readonly body: AudioUpdate },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/audio",
-      params,
-      { notifyParticipants: params.notifyParticipants },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/coorganizers` — co-organizers of a webinar. */
-  async getCoorganizers(params: WebinarPath, options: RequestOptions = {}): Promise<Coorganizer[]> {
-    return this.send<Coorganizer[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../webinars/{webinarKey}/coorganizers` — create co-organizers. */
-  async createCoorganizers(
-    params: WebinarPath & { readonly body: readonly CoorganizerReqCreate[] },
-    options: RequestOptions = {}
-  ): Promise<Coorganizer[]> {
-    return this.send<Coorganizer[]>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers",
-      params,
-      {},
-      params.body,
-      options
-    );
-  }
-
-  /** `DELETE .../coorganizers/{coorganizerKey}` — delete one co-organizer. */
-  async deleteCoorganizer(
-    params: CoorganizerPath & { readonly external?: boolean },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers/{coorganizerKey}",
-      params,
-      { external: params.external },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../coorganizers/{coorganizerKey}/resendInvitation` — resend the invitation email. */
-  async resendCoorganizerInvitation(
-    params: CoorganizerPath & { readonly external?: boolean },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/coorganizers/{coorganizerKey}/resendInvitation",
-      params,
-      { external: params.external },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/meetingtimes` — meeting times of a webinar. */
-  async getWebinarMeetingTimes(params: WebinarPath, options: RequestOptions = {}): Promise<DateTimeRange[]> {
-    return this.send<DateTimeRange[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/meetingtimes",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/panelists` — panelists of a webinar. */
-  async getPanelists(params: WebinarPath, options: RequestOptions = {}): Promise<Panelist[]> {
-    return this.send<Panelist[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/panelists",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../webinars/{webinarKey}/panelists` — create panelists. */
-  async createPanelists(
-    params: WebinarPath & { readonly body: readonly PanelistReqCreate[] },
-    options: RequestOptions = {}
-  ): Promise<CreatedPanelist[]> {
-    return this.send<CreatedPanelist[]>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/panelists",
-      params,
-      {},
-      params.body,
-      options
-    );
-  }
-
-  /** `DELETE .../panelists/{panelistKey}` — remove a webinar panelist. */
-  async deleteWebinarPanelist(params: PanelistPath, options: RequestOptions = {}): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/panelists/{panelistKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../panelists/{panelistKey}/resendInvitation` — resend the panelist invitation. */
-  async resendPanelistInvitation(params: PanelistPath, options: RequestOptions = {}): Promise<void> {
-    return this.send<void>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/panelists/{panelistKey}/resendInvitation",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/performance` — performance of all sessions of a webinar. */
-  async getPerformanceForAllWebinarSessions(
-    params: WebinarPath,
-    options: RequestOptions = {}
-  ): Promise<Record<string, SessionPerformance>> {
-    return this.send<Record<string, SessionPerformance>>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/performance",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/registrants` — all registrants of a webinar. */
-  async getAllRegistrantsForWebinar(params: WebinarPath, options: RequestOptions = {}): Promise<Registrant[]> {
-    return this.send<Registrant[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/registrants",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../webinars/{webinarKey}/registrants` — register an attendee for a webinar. */
-  async createRegistrant(
-    params: WebinarPath & {
-      readonly body: RegistrantFields;
-      readonly accept?: string;
-      readonly resendConfirmation?: boolean;
-    },
-    options: RequestOptions = {}
-  ): Promise<RegistrantCreated> {
-    const headers: Record<string, string> = { ...options.headers };
-    if (params.accept !== undefined) {
-      headers["Accept"] = params.accept;
+  private async send<T>(method: string, pathTemplate: string, params: Params, options: RequestOptions): Promise<T> {
+    const path = fillPath(pathTemplate, params);
+    const query = buildQuery(params);
+    for (const match of pathTemplate.matchAll(/\{(\w+)\}/g)) {
+      const name = match[1];
+      if (name !== undefined) delete query[name];
     }
-    return this.send<RegistrantCreated>(
-      "POST",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/registrants",
-      params,
-      { resendConfirmation: params.resendConfirmation },
-      params.body,
-      { ...options, headers }
-    );
-  }
-
-  /** `GET .../registrants/fields` — required, optional and custom registration fields. */
-  async getRegistrationFields(params: WebinarPath, options: RequestOptions = {}): Promise<RegistrationFields> {
-    return this.send<RegistrationFields>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/fields",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../registrants/{registrantKey}` — remove a registrant. */
-  async deleteRegistrant(params: RegistrantPath, options: RequestOptions = {}): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/{registrantKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../registrants/{registrantKey}` — registration details of one registrant. */
-  async getRegistrant(params: RegistrantPath, options: RequestOptions = {}): Promise<RegistrantDetailed> {
-    return this.send<RegistrantDetailed>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/registrants/{registrantKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../webinars/{webinarKey}/sessions` — details of all past sessions of a webinar. */
-  async getAllSessions(params: WebinarPath, options: RequestOptions = {}): Promise<Session[]> {
-    return this.send<Session[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}` — attendance details of one ended session. */
-  async getWebinarSession(params: SessionPath, options: RequestOptions = {}): Promise<Attendee[]> {
-    return this.send<Attendee[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}/attendees` — attendees of one session. */
-  async getAttendees(params: SessionPath, options: RequestOptions = {}): Promise<Attendee[]> {
-    return this.send<Attendee[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../attendees/{registrantKey}` — details of one attendee. */
-  async getAttendee(params: AttendeePath, options: RequestOptions = {}): Promise<Registrant> {
-    return this.send<Registrant>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../attendees/{registrantKey}/polls` — poll answers of one attendee. */
-  async getAttendeePollAnswers(params: AttendeePath, options: RequestOptions = {}): Promise<PollAnswer[]> {
-    return this.send<PollAnswer[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/polls",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../attendees/{registrantKey}/questions` — questions asked by one attendee. */
-  async getAttendeeQuestions(params: AttendeePath, options: RequestOptions = {}): Promise<AttendeeQuestion[]> {
-    return this.send<AttendeeQuestion[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/questions",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../attendees/{registrantKey}/surveys` — survey answers of one attendee. */
-  async getAttendeeSurveyAnswers(params: AttendeePath, options: RequestOptions = {}): Promise<PollAnswer[]> {
-    return this.send<PollAnswer[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/attendees/{registrantKey}/surveys",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}/performance` — performance details of one session. */
-  async getPerformance(params: SessionPath, options: RequestOptions = {}): Promise<SessionPerformance> {
-    return this.send<SessionPerformance>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/performance",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}/polls` — collated poll results of one session. */
-  async getPolls(params: SessionPath, options: RequestOptions = {}): Promise<Poll[]> {
-    return this.send<Poll[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/polls",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}/questions` — questions and answers of one session. */
-  async getQuestions(params: SessionPath, options: RequestOptions = {}): Promise<AttendeeQuestion[]> {
-    return this.send<AttendeeQuestion[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/questions",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sessions/{sessionKey}/surveys` — surveys of one session. */
-  async getSurveys(params: SessionPath, options: RequestOptions = {}): Promise<Poll[]> {
-    return this.send<Poll[]>(
-      "GET",
-      "/organizers/{organizerKey}/webinars/{webinarKey}/sessions/{sessionKey}/surveys",
-      params,
-      {},
-      undefined,
-      options
-    );
-  }
-
-  private async send<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: object,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const path = fillPath(pathTemplate, pathParams);
     const url = this.buildUrl(path, query);
+    const body = params.body;
     const hasBody = body !== undefined;
     let lastError: unknown = null;
 
@@ -1209,14 +739,18 @@ export class OrchidClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const setAll = (source: Readonly<Record<string, string>>): void => {
+          for (const [key, value] of Object.entries(source)) {
+            headers.set(key, sanitizeHeaderValue(value));
+          }
+        };
+        setAll(this.headers);
+        setAll(options.headers ?? {});
         if (!headers.has("Accept")) {
           headers.set("Accept", "application/json");
+        }
+        if (typeof params.accept === "string") {
+          headers.set("Accept", sanitizeHeaderValue(params.accept));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", sanitizeHeaderValue(this.accessToken));
@@ -1231,13 +765,12 @@ export class OrchidClient {
           body: hasBody ? JSON.stringify(body) : undefined,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1272,6 +805,9 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** The generated method surface merged into {@link OrchidClient}. */
+export interface OrchidClient extends OrchidApi {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {

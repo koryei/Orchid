@@ -27,6 +27,7 @@ export {
   type EndpointSpec,
   type FetchLike,
   type HistoricalWebinar,
+  type OrchidApi,
   type OrganizerPath,
   type PageInfo,
   type Panelist,
