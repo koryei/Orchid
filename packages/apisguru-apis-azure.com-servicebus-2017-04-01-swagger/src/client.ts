@@ -12,331 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.ServiceBus/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/CheckNameAvailability",
-    operationId: "Namespaces_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/namespaces",
-    operationId: "Namespaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/premiumMessagingRegions",
-    operationId: "PremiumMessagingRegions_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/sku/{sku}/regions",
-    operationId: "Regions_ListBySku",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces",
-    operationId: "Namespaces_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}",
-    operationId: "Namespaces_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}",
-    operationId: "Namespaces_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}",
-    operationId: "Namespaces_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}",
-    operationId: "Namespaces_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules",
-    operationId: "Namespaces_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}",
-    operationId: "Namespaces_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/listKeys",
-    operationId: "Namespaces_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "Namespaces_RegenerateKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs",
-    operationId: "DisasterRecoveryConfigs_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/CheckNameAvailability",
-    operationId: "DisasterRecoveryConfigs_CheckNameAvailability",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}",
-    operationId: "DisasterRecoveryConfigs_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}",
-    operationId: "DisasterRecoveryConfigs_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}",
-    operationId: "DisasterRecoveryConfigs_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}/AuthorizationRules",
-    operationId: "DisasterRecoveryConfigs_ListAuthorizationRules",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}",
-    operationId: "DisasterRecoveryConfigs_GetAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}/listKeys",
-    operationId: "DisasterRecoveryConfigs_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}/breakPairing",
-    operationId: "DisasterRecoveryConfigs_BreakPairing",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}/failover",
-    operationId: "DisasterRecoveryConfigs_FailOver",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/eventhubs",
-    operationId: "EventHubs_ListByNamespace",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrate",
-    operationId: "Namespaces_Migrate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations",
-    operationId: "MigrationConfigs_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations/{configName}",
-    operationId: "MigrationConfigs_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations/{configName}",
-    operationId: "MigrationConfigs_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations/{configName}",
-    operationId: "MigrationConfigs_CreateAndStartMigration",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations/{configName}/revert",
-    operationId: "MigrationConfigs_Revert",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/migrationConfigurations/{configName}/upgrade",
-    operationId: "MigrationConfigs_CompleteMigration",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/networkRuleSets",
-    operationId: "Namespaces_ListNetworkRuleSets",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/networkRuleSets/default",
-    operationId: "Namespaces_GetNetworkRuleSet",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/networkRuleSets/default",
-    operationId: "Namespaces_CreateOrUpdateNetworkRuleSet",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues",
-    operationId: "Queues_ListByNamespace",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}",
-    operationId: "Queues_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}",
-    operationId: "Queues_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}",
-    operationId: "Queues_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules",
-    operationId: "Queues_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Queues_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Queues_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Queues_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName}/ListKeys",
-    operationId: "Queues_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/queues/{queueName}/authorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "Queues_RegenerateKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics",
-    operationId: "Topics_ListByNamespace",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}",
-    operationId: "Topics_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}",
-    operationId: "Topics_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}",
-    operationId: "Topics_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules",
-    operationId: "Topics_ListAuthorizationRules",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Topics_DeleteAuthorizationRule",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Topics_GetAuthorizationRule",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName}",
-    operationId: "Topics_CreateOrUpdateAuthorizationRule",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName}/ListKeys",
-    operationId: "Topics_ListKeys",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/authorizationRules/{authorizationRuleName}/regenerateKeys",
-    operationId: "Topics_RegenerateKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions",
-    operationId: "Subscriptions_ListByTopic",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}",
-    operationId: "Subscriptions_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}",
-    operationId: "Subscriptions_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}",
-    operationId: "Subscriptions_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}/rules",
-    operationId: "Rules_ListBySubscriptions",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}/rules/{ruleName}",
-    operationId: "Rules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}/rules/{ruleName}",
-    operationId: "Rules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces/{namespaceName}/topics/{topicName}/subscriptions/{subscriptionName}/rules/{ruleName}",
-    operationId: "Rules_CreateOrUpdate",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -531,22 +206,119 @@ export class ApiError extends Error {
   }
 }
 
+/** Shared path prefixes keeping the route table compact. */
+const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces";
+const SB = `${RG}/{namespaceName}`;
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus";
+const AR = "/AuthorizationRules/{authorizationRuleName}";
+const ar = "/authorizationRules/{authorizationRuleName}";
+const DR = "/disasterRecoveryConfigs/{alias}";
+const MC = `${SB}/migrationConfigurations/{configName}`;
+const NR = `${SB}/networkRuleSets`;
+const Q = `${SB}/queues/{queueName}`;
+const T = `${SB}/topics/{topicName}`;
+const S = `${T}/subscriptions/{subscriptionName}`;
+
+/** `[method, path, operationId]` for every OpenAPI operation. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/providers/Microsoft.ServiceBus/operations", "Operations_List"],
+  ["POST", `${SUB}/CheckNameAvailability`, "Namespaces_CheckNameAvailability"],
+  ["GET", `${SUB}/namespaces`, "Namespaces_List"],
+  ["GET", `${SUB}/premiumMessagingRegions`, "PremiumMessagingRegions_List"],
+  ["GET", `${SUB}/sku/{sku}/regions`, "Regions_ListBySku"],
+  ["GET", RG, "Namespaces_ListByResourceGroup"],
+  ["DELETE", SB, "Namespaces_Delete"],
+  ["GET", SB, "Namespaces_Get"],
+  ["PATCH", SB, "Namespaces_Update"],
+  ["PUT", SB, "Namespaces_CreateOrUpdate"],
+  ["GET", `${SB}/AuthorizationRules`, "Namespaces_ListAuthorizationRules"],
+  ["DELETE", `${SB}${AR}`, "Namespaces_DeleteAuthorizationRule"],
+  ["GET", `${SB}${AR}`, "Namespaces_GetAuthorizationRule"],
+  ["PUT", `${SB}${AR}`, "Namespaces_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${SB}${AR}/listKeys`, "Namespaces_ListKeys"],
+  ["POST", `${SB}${AR}/regenerateKeys`, "Namespaces_RegenerateKeys"],
+  ["GET", `${SB}/disasterRecoveryConfigs`, "DisasterRecoveryConfigs_List"],
+  ["POST", `${SB}/disasterRecoveryConfigs/CheckNameAvailability`, "DisasterRecoveryConfigs_CheckNameAvailability"],
+  ["DELETE", `${SB}${DR}`, "DisasterRecoveryConfigs_Delete"],
+  ["GET", `${SB}${DR}`, "DisasterRecoveryConfigs_Get"],
+  ["PUT", `${SB}${DR}`, "DisasterRecoveryConfigs_CreateOrUpdate"],
+  ["GET", `${SB}${DR}/AuthorizationRules`, "DisasterRecoveryConfigs_ListAuthorizationRules"],
+  ["GET", `${SB}${DR}${AR}`, "DisasterRecoveryConfigs_GetAuthorizationRule"],
+  ["POST", `${SB}${DR}${AR}/listKeys`, "DisasterRecoveryConfigs_ListKeys"],
+  ["POST", `${SB}${DR}/breakPairing`, "DisasterRecoveryConfigs_BreakPairing"],
+  ["POST", `${SB}${DR}/failover`, "DisasterRecoveryConfigs_FailOver"],
+  ["GET", `${SB}/eventhubs`, "EventHubs_ListByNamespace"],
+  ["POST", `${SB}/migrate`, "Namespaces_Migrate"],
+  ["GET", `${SB}/migrationConfigurations`, "MigrationConfigs_List"],
+  ["DELETE", MC, "MigrationConfigs_Delete"],
+  ["GET", MC, "MigrationConfigs_Get"],
+  ["PUT", MC, "MigrationConfigs_CreateAndStartMigration"],
+  ["POST", `${MC}/revert`, "MigrationConfigs_Revert"],
+  ["POST", `${MC}/upgrade`, "MigrationConfigs_CompleteMigration"],
+  ["GET", NR, "Namespaces_ListNetworkRuleSets"],
+  ["GET", `${NR}/default`, "Namespaces_GetNetworkRuleSet"],
+  ["PUT", `${NR}/default`, "Namespaces_CreateOrUpdateNetworkRuleSet"],
+  ["GET", `${SB}/queues`, "Queues_ListByNamespace"],
+  ["DELETE", Q, "Queues_Delete"],
+  ["GET", Q, "Queues_Get"],
+  ["PUT", Q, "Queues_CreateOrUpdate"],
+  ["GET", `${Q}/authorizationRules`, "Queues_ListAuthorizationRules"],
+  ["DELETE", `${Q}${ar}`, "Queues_DeleteAuthorizationRule"],
+  ["GET", `${Q}${ar}`, "Queues_GetAuthorizationRule"],
+  ["PUT", `${Q}${ar}`, "Queues_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${Q}${ar}/ListKeys`, "Queues_ListKeys"],
+  ["POST", `${Q}${ar}/regenerateKeys`, "Queues_RegenerateKeys"],
+  ["GET", `${SB}/topics`, "Topics_ListByNamespace"],
+  ["DELETE", T, "Topics_Delete"],
+  ["GET", T, "Topics_Get"],
+  ["PUT", T, "Topics_CreateOrUpdate"],
+  ["GET", `${T}/authorizationRules`, "Topics_ListAuthorizationRules"],
+  ["DELETE", `${T}${ar}`, "Topics_DeleteAuthorizationRule"],
+  ["GET", `${T}${ar}`, "Topics_GetAuthorizationRule"],
+  ["PUT", `${T}${ar}`, "Topics_CreateOrUpdateAuthorizationRule"],
+  ["POST", `${T}${ar}/ListKeys`, "Topics_ListKeys"],
+  ["POST", `${T}${ar}/regenerateKeys`, "Topics_RegenerateKeys"],
+  ["GET", `${T}/subscriptions`, "Subscriptions_ListByTopic"],
+  ["DELETE", S, "Subscriptions_Delete"],
+  ["GET", S, "Subscriptions_Get"],
+  ["PUT", S, "Subscriptions_CreateOrUpdate"],
+  ["GET", `${S}/rules`, "Rules_ListBySubscriptions"],
+  ["DELETE", `${S}/rules/{ruleName}`, "Rules_Delete"],
+  ["GET", `${S}/rules/{ruleName}`, "Rules_Get"],
+  ["PUT", `${S}/rules/{ruleName}`, "Rules_CreateOrUpdate"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const ROUTE_INDEX = new Map(ROUTES.map((route, index) => [route[2], index]));
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-04-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const TEMPLATE = /\{(\w+)\}/g;
 
-function sanitizeHeaderValue(value: string): string {
+function sanitize(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+/** Substitute and percent-encode every `{placeholder}` of a route path. */
+function fill(path: string, params: object): string {
+  const bag = params as Record<string, unknown>;
+  return path.replace(TEMPLATE, (_match: string, name: string) => {
+    const value = bag[name];
+    if (value === undefined || value === null || `${value}`.length === 0) {
+      throw new Error(`Missing required path parameter: ${name}`);
+    }
+    return encodeURIComponent(`${value}`);
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -616,920 +388,24 @@ export class OrchidClient {
     return url;
   }
 
-  private static rg(params: ResourceGroupParams): string {
-    return `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ServiceBus/namespaces";
-  }
-
-  private static ns(params: NamespaceParams): string {
-    return `${OrchidClient.rg(params)}/${encodeSegment(params.namespaceName, "namespaceName")}`;
-  }
-
-  private static paging(params: PagingParams): Record<string, QueryValue> {
-    return { "$skip": params.skip, "$top": params.top, "api-version": params.apiVersion ?? undefined };
-  }
-
-  private version(apiVersion?: string): Record<string, QueryValue> {
-    return { "api-version": apiVersion ?? this.apiVersion };
-  }
-
-  /** `GET /providers/Microsoft.ServiceBus/operations` — list available ServiceBus RP operations. */
-  async operationsList(
-    params: ApiVersionParams = {},
+  /** Dispatch one operation id through the compact route table. */
+  private async call<T>(
+    operationId: string,
+    params: object,
+    body?: unknown,
     options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request("GET", "/providers/Microsoft.ServiceBus/operations", this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/CheckNameAvailability` */
-  async namespacesCheckNameAvailability(
-    params: CheckNameAvailabilityParams,
-    options: RequestOptions = {}
-  ): Promise<NameAvailabilityResult> {
-    return this.request(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.ServiceBus/CheckNameAvailability",
-      this.version(params.apiVersion),
-      { name: params.name },
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/namespaces` */
-  async namespacesList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<SBNamespace>> {
-    return this.request(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.ServiceBus/namespaces",
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/premiumMessagingRegions` */
-  async premiumMessagingRegionsList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.ServiceBus/premiumMessagingRegions",
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ServiceBus/sku/{sku}/regions` */
-  async regionsListBySku(
-    params: RegionsListBySkuParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        `/providers/Microsoft.ServiceBus/sku/${encodeSegment(params.sku, "sku")}/regions`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces` */
-  async namespacesListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<SBNamespace>> {
-    return this.request("GET", OrchidClient.rg(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}` */
-  async namespacesDelete(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request("DELETE", OrchidClient.ns(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `GET .../namespaces/{namespaceName}` */
-  async namespacesGet(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<SBNamespace> {
-    return this.request("GET", OrchidClient.ns(params), this.version(params.apiVersion), undefined, options);
-  }
-
-  /** `PATCH .../namespaces/{namespaceName}` */
-  async namespacesUpdate(
-    params: NamespaceParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<SBNamespace> {
-    return this.request("PATCH", OrchidClient.ns(params), this.version(params.apiVersion), body, options);
-  }
-
-  /** `PUT .../namespaces/{namespaceName}` */
-  async namespacesCreateOrUpdate(
-    params: NamespaceParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<SBNamespace> {
-    return this.request("PUT", OrchidClient.ns(params), this.version(params.apiVersion), body, options);
-  }
-
-  /** `GET .../namespaces/{namespaceName}/AuthorizationRules` */
-  async namespacesListAuthorizationRules(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/AuthorizationRules`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesDeleteAuthorizationRule(
-    params: NamespaceAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesGetAuthorizationRule(
-    params: NamespaceAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}` */
-  async namespacesCreateOrUpdateAuthorizationRule(
-    params: NamespaceAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/listKeys` */
-  async namespacesListKeys(
-    params: NamespaceAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/listKeys`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/AuthorizationRules/{authorizationRuleName}/regenerateKeys` */
-  async namespacesRegenerateKeys(
-    params: NamespaceAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/regenerateKeys`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/disasterRecoveryConfigs` */
-  async disasterRecoveryConfigsList(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/disasterRecoveryConfigs/CheckNameAvailability` */
-  async disasterRecoveryConfigsCheckNameAvailability(
-    params: NamespaceParams & { name: string },
-    options: RequestOptions = {}
-  ): Promise<NameAvailabilityResult> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/CheckNameAvailability`,
-      this.version(params.apiVersion),
-      { name: params.name },
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}` */
-  async disasterRecoveryConfigsDelete(
-    params: AliasParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}` */
-  async disasterRecoveryConfigsGet(
-    params: AliasParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/disasterRecoveryConfigs/{alias}` */
-  async disasterRecoveryConfigsCreateOrUpdate(
-    params: AliasParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules` */
-  async disasterRecoveryConfigsListAuthorizationRules(
-    params: AliasParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}/AuthorizationRules`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}` */
-  async disasterRecoveryConfigsGetAuthorizationRule(
-    params: AliasAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}` +
-        `/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}/listKeys` */
-  async disasterRecoveryConfigsListKeys(
-    params: AliasAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}` +
-        `/AuthorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/listKeys`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../disasterRecoveryConfigs/{alias}/breakPairing` */
-  async disasterRecoveryConfigsBreakPairing(
-    params: AliasParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}/breakPairing`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../disasterRecoveryConfigs/{alias}/failover` */
-  async disasterRecoveryConfigsFailOver(
-    params: AliasParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/disasterRecoveryConfigs/${encodeSegment(params.alias, "alias")}/failover`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/eventhubs` */
-  async eventHubsListByNamespace(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/eventhubs`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../namespaces/{namespaceName}/migrate` */
-  async namespacesMigrate(
-    params: NamespaceParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/migrate`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/migrationConfigurations` */
-  async migrationConfigsList(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<MigrationConfigProperties>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/migrationConfigurations`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../migrationConfigurations/{configName}` */
-  async migrationConfigsDelete(
-    params: MigrationConfigParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/migrationConfigurations/${encodeSegment(params.configName, "configName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../migrationConfigurations/{configName}` */
-  async migrationConfigsGet(
-    params: MigrationConfigParams,
-    options: RequestOptions = {}
-  ): Promise<MigrationConfigProperties> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/migrationConfigurations/${encodeSegment(params.configName, "configName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../migrationConfigurations/{configName}` */
-  async migrationConfigsCreateAndStartMigration(
-    params: MigrationConfigParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<MigrationConfigProperties> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/migrationConfigurations/${encodeSegment(params.configName, "configName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `POST .../migrationConfigurations/{configName}/revert` */
-  async migrationConfigsRevert(
-    params: MigrationConfigParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/migrationConfigurations/${encodeSegment(params.configName, "configName")}/revert`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../migrationConfigurations/{configName}/upgrade` */
-  async migrationConfigsCompleteMigration(
-    params: MigrationConfigParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/migrationConfigurations/${encodeSegment(params.configName, "configName")}/upgrade`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/networkRuleSets` */
-  async namespacesListNetworkRuleSets(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/networkRuleSets`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/networkRuleSets/default` */
-  async namespacesGetNetworkRuleSet(
-    params: NamespaceParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/networkRuleSets/default`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/networkRuleSets/default` */
-  async namespacesCreateOrUpdateNetworkRuleSet(
-    params: NamespaceParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/networkRuleSets/default`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/queues` */
-  async queuesListByNamespace(
-    params: NamespaceListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/queues`,
-      { ...this.version(params.apiVersion), ...OrchidClient.paging(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}/queues/{queueName}` */
-  async queuesDelete(params: QueueParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/queues/{queueName}` */
-  async queuesGet(params: QueueParams, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/queues/{queueName}` */
-  async queuesCreateOrUpdate(
-    params: QueueParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../queues/{queueName}/authorizationRules` */
-  async queuesListAuthorizationRules(
-    params: QueueParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}/authorizationRules`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
-  async queuesDeleteAuthorizationRule(
-    params: QueueAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
-  async queuesGetAuthorizationRule(
-    params: QueueAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
-  async queuesCreateOrUpdateAuthorizationRule(
-    params: QueueAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/ListKeys` */
-  async queuesListKeys(
-    params: QueueAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/ListKeys`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/regenerateKeys` */
-  async queuesRegenerateKeys(
-    params: QueueAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/queues/${encodeSegment(params.queueName, "queueName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/regenerateKeys`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/topics` */
-  async topicsListByNamespace(
-    params: NamespaceListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics`,
-      { ...this.version(params.apiVersion), ...OrchidClient.paging(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../namespaces/{namespaceName}/topics/{topicName}` */
-  async topicsDelete(params: TopicParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../namespaces/{namespaceName}/topics/{topicName}` */
-  async topicsGet(params: TopicParams, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../namespaces/{namespaceName}/topics/{topicName}` */
-  async topicsCreateOrUpdate(
-    params: TopicParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../topics/{topicName}/authorizationRules` */
-  async topicsListAuthorizationRules(
-    params: TopicParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}/authorizationRules`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
-  async topicsDeleteAuthorizationRule(
-    params: TopicAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
-  async topicsGetAuthorizationRule(
-    params: TopicAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
-  async topicsCreateOrUpdateAuthorizationRule(
-    params: TopicAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/ListKeys` */
-  async topicsListKeys(
-    params: TopicAuthorizationRuleParams,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/ListKeys`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/regenerateKeys` */
-  async topicsRegenerateKeys(
-    params: TopicAuthorizationRuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<AccessKeys> {
-    return this.request(
-      "POST",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/authorizationRules/${encodeSegment(params.authorizationRuleName, "authorizationRuleName")}/regenerateKeys`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../topics/{topicName}/subscriptions` */
-  async subscriptionsListByTopic(
-    params: TopicListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}/subscriptions`,
-      { ...this.version(params.apiVersion), ...OrchidClient.paging(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../topics/{topicName}/subscriptions/{subscriptionName}` */
-  async subscriptionsDelete(
-    params: EntitySubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../topics/{topicName}/subscriptions/{subscriptionName}` */
-  async subscriptionsGet(
-    params: EntitySubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../topics/{topicName}/subscriptions/{subscriptionName}` */
-  async subscriptionsCreateOrUpdate(
-    params: EntitySubscriptionParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionName}/rules` */
-  async rulesListBySubscriptions(
-    params: EntitySubscriptionListParams,
-    options: RequestOptions = {}
-  ): Promise<ListResult<JsonObject>> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}/rules`,
-      { ...this.version(params.apiVersion), ...OrchidClient.paging(params) },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../subscriptions/{subscriptionName}/rules/{ruleName}` */
-  async rulesDelete(params: RuleParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.request(
-      "DELETE",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}` +
-        `/rules/${encodeSegment(params.ruleName, "ruleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionName}/rules/{ruleName}` */
-  async rulesGet(params: RuleParams, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}` +
-        `/rules/${encodeSegment(params.ruleName, "ruleName")}`,
-      this.version(params.apiVersion),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../subscriptions/{subscriptionName}/rules/{ruleName}` */
-  async rulesCreateOrUpdate(
-    params: RuleParams,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      `${OrchidClient.ns(params)}/topics/${encodeSegment(params.topicName, "topicName")}` +
-        `/subscriptions/${encodeSegment(params.subscriptionName, "subscriptionName")}` +
-        `/rules/${encodeSegment(params.ruleName, "ruleName")}`,
-      this.version(params.apiVersion),
-      body,
-      options
-    );
+  ): Promise<T> {
+    const index = ROUTE_INDEX.get(operationId);
+    const route = index === undefined ? undefined : ROUTES[index];
+    if (!route) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const paging = params as PagingParams;
+    return this.request<T>(route[0], fill(route[1], params), {
+      "api-version": paging.apiVersion ?? this.apiVersion,
+      "$skip": paging.skip,
+      "$top": paging.top,
+    }, body, options);
   }
 
   private async request<T>(
@@ -1540,21 +416,19 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitize(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1563,14 +437,13 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(this.delay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1578,30 +451,371 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+  }
+
+  /** `GET /providers/Microsoft.ServiceBus/operations` */
+  operationsList(p: ApiVersionParams = {}, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Operations_List", p, undefined, o);
+  }
+
+  /** `POST .../CheckNameAvailability` */
+  namespacesCheckNameAvailability(p: CheckNameAvailabilityParams, o?: RequestOptions): Promise<NameAvailabilityResult> {
+    return this.call("Namespaces_CheckNameAvailability", p, { name: p.name }, o);
+  }
+
+  /** `GET .../namespaces` */
+  namespacesList(p: SubscriptionParams, o?: RequestOptions): Promise<ListResult<SBNamespace>> {
+    return this.call("Namespaces_List", p, undefined, o);
+  }
+
+  /** `GET .../premiumMessagingRegions` */
+  premiumMessagingRegionsList(p: SubscriptionParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("PremiumMessagingRegions_List", p, undefined, o);
+  }
+
+  /** `GET .../sku/{sku}/regions` */
+  regionsListBySku(p: RegionsListBySkuParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Regions_ListBySku", p, undefined, o);
+  }
+
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ServiceBus/namespaces` */
+  namespacesListByResourceGroup(p: ResourceGroupParams, o?: RequestOptions): Promise<ListResult<SBNamespace>> {
+    return this.call("Namespaces_ListByResourceGroup", p, undefined, o);
+  }
+
+  /** `DELETE .../namespaces/{namespaceName}` */
+  namespacesDelete(p: NamespaceParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Namespaces_Delete", p, undefined, o);
+  }
+
+  /** `GET .../namespaces/{namespaceName}` */
+  namespacesGet(p: NamespaceParams, o?: RequestOptions): Promise<SBNamespace> {
+    return this.call("Namespaces_Get", p, undefined, o);
+  }
+
+  /** `PATCH .../namespaces/{namespaceName}` */
+  namespacesUpdate(p: NamespaceParams, body: JsonObject, o?: RequestOptions): Promise<SBNamespace> {
+    return this.call("Namespaces_Update", p, body, o);
+  }
+
+  /** `PUT .../namespaces/{namespaceName}` */
+  namespacesCreateOrUpdate(p: NamespaceParams, body: JsonObject, o?: RequestOptions): Promise<SBNamespace> {
+    return this.call("Namespaces_CreateOrUpdate", p, body, o);
+  }
+
+  /** `GET .../namespaces/{namespaceName}/AuthorizationRules` */
+  namespacesListAuthorizationRules(p: NamespaceParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Namespaces_ListAuthorizationRules", p, undefined, o);
+  }
+
+  /** `DELETE .../AuthorizationRules/{authorizationRuleName}` */
+  namespacesDeleteAuthorizationRule(p: NamespaceAuthorizationRuleParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Namespaces_DeleteAuthorizationRule", p, undefined, o);
+  }
+
+  /** `GET .../AuthorizationRules/{authorizationRuleName}` */
+  namespacesGetAuthorizationRule(p: NamespaceAuthorizationRuleParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Namespaces_GetAuthorizationRule", p, undefined, o);
+  }
+
+  /** `PUT .../AuthorizationRules/{authorizationRuleName}` */
+  namespacesCreateOrUpdateAuthorizationRule(
+    p: NamespaceAuthorizationRuleParams,
+    body: JsonObject,
+    o?: RequestOptions
+  ): Promise<JsonObject> {
+    return this.call("Namespaces_CreateOrUpdateAuthorizationRule", p, body, o);
+  }
+
+  /** `POST .../AuthorizationRules/{authorizationRuleName}/listKeys` */
+  namespacesListKeys(p: NamespaceAuthorizationRuleParams, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Namespaces_ListKeys", p, undefined, o);
+  }
+
+  /** `POST .../AuthorizationRules/{authorizationRuleName}/regenerateKeys` */
+  namespacesRegenerateKeys(p: NamespaceAuthorizationRuleParams, body: JsonObject, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Namespaces_RegenerateKeys", p, body, o);
+  }
+
+  /** `GET .../disasterRecoveryConfigs` */
+  disasterRecoveryConfigsList(p: NamespaceParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("DisasterRecoveryConfigs_List", p, undefined, o);
+  }
+
+  /** `POST .../disasterRecoveryConfigs/CheckNameAvailability` */
+  disasterRecoveryConfigsCheckNameAvailability(
+    p: NamespaceParams & { name: string },
+    o?: RequestOptions
+  ): Promise<NameAvailabilityResult> {
+    return this.call("DisasterRecoveryConfigs_CheckNameAvailability", p, { name: p.name }, o);
+  }
+
+  /** `DELETE .../disasterRecoveryConfigs/{alias}` */
+  disasterRecoveryConfigsDelete(p: AliasParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("DisasterRecoveryConfigs_Delete", p, undefined, o);
+  }
+
+  /** `GET .../disasterRecoveryConfigs/{alias}` */
+  disasterRecoveryConfigsGet(p: AliasParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("DisasterRecoveryConfigs_Get", p, undefined, o);
+  }
+
+  /** `PUT .../disasterRecoveryConfigs/{alias}` */
+  disasterRecoveryConfigsCreateOrUpdate(p: AliasParams, body: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("DisasterRecoveryConfigs_CreateOrUpdate", p, body, o);
+  }
+
+  /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules` */
+  disasterRecoveryConfigsListAuthorizationRules(p: AliasParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("DisasterRecoveryConfigs_ListAuthorizationRules", p, undefined, o);
+  }
+
+  /** `GET .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}` */
+  disasterRecoveryConfigsGetAuthorizationRule(
+    p: AliasAuthorizationRuleParams,
+    o?: RequestOptions
+  ): Promise<JsonObject> {
+    return this.call("DisasterRecoveryConfigs_GetAuthorizationRule", p, undefined, o);
+  }
+
+  /** `POST .../disasterRecoveryConfigs/{alias}/AuthorizationRules/{authorizationRuleName}/listKeys` */
+  disasterRecoveryConfigsListKeys(p: AliasAuthorizationRuleParams, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("DisasterRecoveryConfigs_ListKeys", p, undefined, o);
+  }
+
+  /** `POST .../disasterRecoveryConfigs/{alias}/breakPairing` */
+  disasterRecoveryConfigsBreakPairing(p: AliasParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("DisasterRecoveryConfigs_BreakPairing", p, undefined, o);
+  }
+
+  /** `POST .../disasterRecoveryConfigs/{alias}/failover` */
+  disasterRecoveryConfigsFailOver(p: AliasParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("DisasterRecoveryConfigs_FailOver", p, undefined, o);
+  }
+
+  /** `GET .../namespaces/{namespaceName}/eventhubs` */
+  eventHubsListByNamespace(p: NamespaceParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("EventHubs_ListByNamespace", p, undefined, o);
+  }
+
+  /** `POST .../namespaces/{namespaceName}/migrate` */
+  namespacesMigrate(p: NamespaceParams, body: JsonObject, o?: RequestOptions): Promise<undefined> {
+    return this.call("Namespaces_Migrate", p, body, o);
+  }
+
+  /** `GET .../migrationConfigurations` */
+  migrationConfigsList(p: NamespaceParams, o?: RequestOptions): Promise<ListResult<MigrationConfigProperties>> {
+    return this.call("MigrationConfigs_List", p, undefined, o);
+  }
+
+  /** `DELETE .../migrationConfigurations/{configName}` */
+  migrationConfigsDelete(p: MigrationConfigParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("MigrationConfigs_Delete", p, undefined, o);
+  }
+
+  /** `GET .../migrationConfigurations/{configName}` */
+  migrationConfigsGet(p: MigrationConfigParams, o?: RequestOptions): Promise<MigrationConfigProperties> {
+    return this.call("MigrationConfigs_Get", p, undefined, o);
+  }
+
+  /** `PUT .../migrationConfigurations/{configName}` */
+  migrationConfigsCreateAndStartMigration(
+    p: MigrationConfigParams,
+    body: JsonObject,
+    o?: RequestOptions
+  ): Promise<MigrationConfigProperties> {
+    return this.call("MigrationConfigs_CreateAndStartMigration", p, body, o);
+  }
+
+  /** `POST .../migrationConfigurations/{configName}/revert` */
+  migrationConfigsRevert(p: MigrationConfigParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("MigrationConfigs_Revert", p, undefined, o);
+  }
+
+  /** `POST .../migrationConfigurations/{configName}/upgrade` */
+  migrationConfigsCompleteMigration(p: MigrationConfigParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("MigrationConfigs_CompleteMigration", p, undefined, o);
+  }
+
+  /** `GET .../networkRuleSets` */
+  namespacesListNetworkRuleSets(p: NamespaceParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Namespaces_ListNetworkRuleSets", p, undefined, o);
+  }
+
+  /** `GET .../networkRuleSets/default` */
+  namespacesGetNetworkRuleSet(p: NamespaceParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Namespaces_GetNetworkRuleSet", p, undefined, o);
+  }
+
+  /** `PUT .../networkRuleSets/default` */
+  namespacesCreateOrUpdateNetworkRuleSet(p: NamespaceParams, body: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Namespaces_CreateOrUpdateNetworkRuleSet", p, body, o);
+  }
+
+  /** `GET .../namespaces/{namespaceName}/queues` */
+  queuesListByNamespace(p: NamespaceListParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Queues_ListByNamespace", p, undefined, o);
+  }
+
+  /** `DELETE .../queues/{queueName}` */
+  queuesDelete(p: QueueParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Queues_Delete", p, undefined, o);
+  }
+
+  /** `GET .../queues/{queueName}` */
+  queuesGet(p: QueueParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Queues_Get", p, undefined, o);
+  }
+
+  /** `PUT .../queues/{queueName}` */
+  queuesCreateOrUpdate(p: QueueParams, body: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Queues_CreateOrUpdate", p, body, o);
+  }
+
+  /** `GET .../queues/{queueName}/authorizationRules` */
+  queuesListAuthorizationRules(p: QueueParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Queues_ListAuthorizationRules", p, undefined, o);
+  }
+
+  /** `DELETE .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
+  queuesDeleteAuthorizationRule(p: QueueAuthorizationRuleParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Queues_DeleteAuthorizationRule", p, undefined, o);
+  }
+
+  /** `GET .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
+  queuesGetAuthorizationRule(p: QueueAuthorizationRuleParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Queues_GetAuthorizationRule", p, undefined, o);
+  }
+
+  /** `PUT .../queues/{queueName}/authorizationRules/{authorizationRuleName}` */
+  queuesCreateOrUpdateAuthorizationRule(
+    p: QueueAuthorizationRuleParams,
+    body: JsonObject,
+    o?: RequestOptions
+  ): Promise<JsonObject> {
+    return this.call("Queues_CreateOrUpdateAuthorizationRule", p, body, o);
+  }
+
+  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/ListKeys` */
+  queuesListKeys(p: QueueAuthorizationRuleParams, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Queues_ListKeys", p, undefined, o);
+  }
+
+  /** `POST .../queues/{queueName}/authorizationRules/{authorizationRuleName}/regenerateKeys` */
+  queuesRegenerateKeys(p: QueueAuthorizationRuleParams, body: JsonObject, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Queues_RegenerateKeys", p, body, o);
+  }
+
+  /** `GET .../namespaces/{namespaceName}/topics` */
+  topicsListByNamespace(p: NamespaceListParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Topics_ListByNamespace", p, undefined, o);
+  }
+
+  /** `DELETE .../topics/{topicName}` */
+  topicsDelete(p: TopicParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Topics_Delete", p, undefined, o);
+  }
+
+  /** `GET .../topics/{topicName}` */
+  topicsGet(p: TopicParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Topics_Get", p, undefined, o);
+  }
+
+  /** `PUT .../topics/{topicName}` */
+  topicsCreateOrUpdate(p: TopicParams, body: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Topics_CreateOrUpdate", p, body, o);
+  }
+
+  /** `GET .../topics/{topicName}/authorizationRules` */
+  topicsListAuthorizationRules(p: TopicParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Topics_ListAuthorizationRules", p, undefined, o);
+  }
+
+  /** `DELETE .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
+  topicsDeleteAuthorizationRule(p: TopicAuthorizationRuleParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Topics_DeleteAuthorizationRule", p, undefined, o);
+  }
+
+  /** `GET .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
+  topicsGetAuthorizationRule(p: TopicAuthorizationRuleParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Topics_GetAuthorizationRule", p, undefined, o);
+  }
+
+  /** `PUT .../topics/{topicName}/authorizationRules/{authorizationRuleName}` */
+  topicsCreateOrUpdateAuthorizationRule(
+    p: TopicAuthorizationRuleParams,
+    body: JsonObject,
+    o?: RequestOptions
+  ): Promise<JsonObject> {
+    return this.call("Topics_CreateOrUpdateAuthorizationRule", p, body, o);
+  }
+
+  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/ListKeys` */
+  topicsListKeys(p: TopicAuthorizationRuleParams, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Topics_ListKeys", p, undefined, o);
+  }
+
+  /** `POST .../topics/{topicName}/authorizationRules/{authorizationRuleName}/regenerateKeys` */
+  topicsRegenerateKeys(p: TopicAuthorizationRuleParams, body: JsonObject, o?: RequestOptions): Promise<AccessKeys> {
+    return this.call("Topics_RegenerateKeys", p, body, o);
+  }
+
+  /** `GET .../topics/{topicName}/subscriptions` */
+  subscriptionsListByTopic(p: TopicListParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Subscriptions_ListByTopic", p, undefined, o);
+  }
+
+  /** `DELETE .../topics/{topicName}/subscriptions/{subscriptionName}` */
+  subscriptionsDelete(p: EntitySubscriptionParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Subscriptions_Delete", p, undefined, o);
+  }
+
+  /** `GET .../topics/{topicName}/subscriptions/{subscriptionName}` */
+  subscriptionsGet(p: EntitySubscriptionParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Subscriptions_Get", p, undefined, o);
+  }
+
+  /** `PUT .../topics/{topicName}/subscriptions/{subscriptionName}` */
+  subscriptionsCreateOrUpdate(
+    p: EntitySubscriptionParams,
+    body: JsonObject,
+    o?: RequestOptions
+  ): Promise<JsonObject> {
+    return this.call("Subscriptions_CreateOrUpdate", p, body, o);
+  }
+
+  /** `GET .../subscriptions/{subscriptionName}/rules` */
+  rulesListBySubscriptions(p: EntitySubscriptionListParams, o?: RequestOptions): Promise<ListResult<JsonObject>> {
+    return this.call("Rules_ListBySubscriptions", p, undefined, o);
+  }
+
+  /** `DELETE .../subscriptions/{subscriptionName}/rules/{ruleName}` */
+  rulesDelete(p: RuleParams, o?: RequestOptions): Promise<undefined> {
+    return this.call("Rules_Delete", p, undefined, o);
+  }
+
+  /** `GET .../subscriptions/{subscriptionName}/rules/{ruleName}` */
+  rulesGet(p: RuleParams, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Rules_Get", p, undefined, o);
+  }
+
+  /** `PUT .../subscriptions/{subscriptionName}/rules/{ruleName}` */
+  rulesCreateOrUpdate(p: RuleParams, body: JsonObject, o?: RequestOptions): Promise<JsonObject> {
+    return this.call("Rules_CreateOrUpdate", p, body, o);
   }
 }
 
