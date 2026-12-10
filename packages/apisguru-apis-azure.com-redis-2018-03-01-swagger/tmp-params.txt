@@ -1,0 +1,17 @@
+Path parameter shapes used by the Azure Redis SDK (see src/client.ts).
+
+CacheParams
+  resourceGroupName: string
+  name: string
+
+FirewallRuleParams
+  resourceGroupName: string
+  cacheName: string
+  ruleName: string
+
+LinkedServerParams
+  resourceGroupName: string
+  name: string
+  linkedServerName: string
+
+Every request also accepts RequestOptions { signal?: AbortSignal; apiVersion?: string }.
