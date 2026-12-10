@@ -12,276 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.ApiCenter/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/deletedServices",
-    operationId: "DeletedServices_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/services",
-    operationId: "Services_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices",
-    operationId: "DeletedServices_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices/{deletedServiceName}",
-    operationId: "DeletedServices_Get",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices/{deletedServiceName}",
-    operationId: "DeletedServices_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services",
-    operationId: "Services_ListByResourceGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-    operationId: "Services_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-    operationId: "Services_CreateOrUpdate",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-    operationId: "Services_Update",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-    operationId: "Services_Delete",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/exportMetadataSchema",
-    operationId: "Services_ExportMetadataSchema",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas",
-    operationId: "MetadataSchemas_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-    operationId: "MetadataSchemas_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-    operationId: "MetadataSchemas_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-    operationId: "MetadataSchemas_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-    operationId: "MetadataSchemas_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces",
-    operationId: "Workspaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-    operationId: "Workspaces_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-    operationId: "Workspaces_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-    operationId: "Workspaces_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-    operationId: "Workspaces_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources",
-    operationId: "ApiSources_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-    operationId: "ApiSources_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-    operationId: "ApiSources_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-    operationId: "ApiSources_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-    operationId: "ApiSources_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis",
-    operationId: "Apis_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-    operationId: "Apis_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-    operationId: "Apis_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-    operationId: "Apis_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-    operationId: "Apis_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments",
-    operationId: "Deployments_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-    operationId: "Deployments_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-    operationId: "Deployments_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-    operationId: "Deployments_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-    operationId: "Deployments_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions",
-    operationId: "ApiVersions_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-    operationId: "ApiVersions_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-    operationId: "ApiVersions_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-    operationId: "ApiVersions_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-    operationId: "ApiVersions_Head",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions",
-    operationId: "ApiDefinitions_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-    operationId: "ApiDefinitions_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-    operationId: "ApiDefinitions_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-    operationId: "ApiDefinitions_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-    operationId: "ApiDefinitions_Head",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}/exportSpecification",
-    operationId: "ApiDefinitions_ExportSpecification",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}/importSpecification",
-    operationId: "ApiDefinitions_ImportSpecification",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments",
-    operationId: "Environments_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-    operationId: "Environments_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-    operationId: "Environments_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-    operationId: "Environments_Delete",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-    operationId: "Environments_Head",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -355,6 +85,146 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+const PROVIDER = "/providers/Microsoft.ApiCenter";
+const SUBSCRIPTION = "/subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter";
+const GROUP = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter";
+const SERVICES = `${GROUP}/services`;
+const SERVICE = `${SERVICES}/{serviceName}`;
+const WORKSPACE = `${SERVICE}/workspaces/{workspaceName}`;
+const API = `${WORKSPACE}/apis/{apiName}`;
+const VERSION = `${API}/versions/{versionName}`;
+const DEFINITION = `${VERSION}/definitions/{definitionName}`;
+const METADATA_SCHEMA = `${SERVICE}/metadataSchemas/{metadataSchemaName}`;
+
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", `${PROVIDER}/operations`, "Operations_List"],
+  ["GET", `${SUBSCRIPTION}/deletedServices`, "DeletedServices_ListBySubscription"],
+  ["GET", `${SUBSCRIPTION}/services`, "Services_ListBySubscription"],
+  ["GET", `${GROUP}/deletedServices`, "DeletedServices_List"],
+  ["GET", `${GROUP}/deletedServices/{deletedServiceName}`, "DeletedServices_Get"],
+  ["DELETE", `${GROUP}/deletedServices/{deletedServiceName}`, "DeletedServices_Delete"],
+  ["GET", SERVICES, "Services_ListByResourceGroup"],
+  ["GET", SERVICE, "Services_Get"],
+  ["PUT", SERVICE, "Services_CreateOrUpdate"],
+  ["PATCH", SERVICE, "Services_Update"],
+  ["DELETE", SERVICE, "Services_Delete"],
+  ["POST", `${SERVICE}/exportMetadataSchema`, "Services_ExportMetadataSchema"],
+  ["GET", `${SERVICE}/metadataSchemas`, "MetadataSchemas_List"],
+  ["GET", METADATA_SCHEMA, "MetadataSchemas_Get"],
+  ["PUT", METADATA_SCHEMA, "MetadataSchemas_CreateOrUpdate"],
+  ["DELETE", METADATA_SCHEMA, "MetadataSchemas_Delete"],
+  ["HEAD", METADATA_SCHEMA, "MetadataSchemas_Head"],
+  ["GET", `${SERVICE}/workspaces`, "Workspaces_List"],
+  ["GET", WORKSPACE, "Workspaces_Get"],
+  ["PUT", WORKSPACE, "Workspaces_CreateOrUpdate"],
+  ["DELETE", WORKSPACE, "Workspaces_Delete"],
+  ["HEAD", WORKSPACE, "Workspaces_Head"],
+  ["GET", `${WORKSPACE}/apiSources`, "ApiSources_List"],
+  ["GET", `${WORKSPACE}/apiSources/{apiSourceName}`, "ApiSources_Get"],
+  ["PUT", `${WORKSPACE}/apiSources/{apiSourceName}`, "ApiSources_CreateOrUpdate"],
+  ["DELETE", `${WORKSPACE}/apiSources/{apiSourceName}`, "ApiSources_Delete"],
+  ["HEAD", `${WORKSPACE}/apiSources/{apiSourceName}`, "ApiSources_Head"],
+  ["GET", `${WORKSPACE}/apis`, "Apis_List"],
+  ["GET", API, "Apis_Get"],
+  ["PUT", API, "Apis_CreateOrUpdate"],
+  ["DELETE", API, "Apis_Delete"],
+  ["HEAD", API, "Apis_Head"],
+  ["GET", `${API}/deployments`, "Deployments_List"],
+  ["GET", `${API}/deployments/{deploymentName}`, "Deployments_Get"],
+  ["PUT", `${API}/deployments/{deploymentName}`, "Deployments_CreateOrUpdate"],
+  ["DELETE", `${API}/deployments/{deploymentName}`, "Deployments_Delete"],
+  ["HEAD", `${API}/deployments/{deploymentName}`, "Deployments_Head"],
+  ["GET", `${API}/versions`, "ApiVersions_List"],
+  ["GET", VERSION, "ApiVersions_Get"],
+  ["PUT", VERSION, "ApiVersions_CreateOrUpdate"],
+  ["DELETE", VERSION, "ApiVersions_Delete"],
+  ["HEAD", VERSION, "ApiVersions_Head"],
+  ["GET", `${VERSION}/definitions`, "ApiDefinitions_List"],
+  ["GET", DEFINITION, "ApiDefinitions_Get"],
+  ["PUT", DEFINITION, "ApiDefinitions_CreateOrUpdate"],
+  ["DELETE", DEFINITION, "ApiDefinitions_Delete"],
+  ["HEAD", DEFINITION, "ApiDefinitions_Head"],
+  ["POST", `${DEFINITION}/exportSpecification`, "ApiDefinitions_ExportSpecification"],
+  ["POST", `${DEFINITION}/importSpecification`, "ApiDefinitions_ImportSpecification"],
+  ["GET", `${WORKSPACE}/environments`, "Environments_List"],
+  ["GET", `${WORKSPACE}/environments/{environmentName}`, "Environments_Get"],
+  ["PUT", `${WORKSPACE}/environments/{environmentName}`, "Environments_CreateOrUpdate"],
+  ["DELETE", `${WORKSPACE}/environments/{environmentName}`, "Environments_Delete"],
+  ["HEAD", `${WORKSPACE}/environments/{environmentName}`, "Environments_Head"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+type ResourceCall = (scope: ResourceScope, options?: RequestOptions) => Promise<JsonObject>;
+type ResourceDelete = (scope: ResourceScope, options?: RequestOptions) => Promise<JsonObject | undefined>;
+type ResourceMutation = (scope: ResourceScope, body: JsonObject, options?: RequestOptions) => Promise<JsonObject>;
+type ListCall = (scope: ResourceScope, params?: ListParams, options?: RequestOptions) => Promise<ListResult>;
+
+/** Typed operation surface generated from the route table. */
+export interface OrchidClient {
+  operationsList(params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  deletedServicesListBySubscription(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  servicesListBySubscription(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  deletedServicesList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  deletedServicesGet: ResourceCall;
+  deletedServicesDelete: ResourceDelete;
+  servicesListByResourceGroup(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  servicesGet: ResourceCall;
+  servicesCreateOrUpdate: ResourceMutation;
+  servicesUpdate: ResourceMutation;
+  servicesDelete: ResourceDelete;
+  servicesExportMetadataSchema: ResourceMutation;
+  metadataSchemasList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  metadataSchemasGet: ResourceCall;
+  metadataSchemasCreateOrUpdate: ResourceMutation;
+  metadataSchemasDelete: ResourceDelete;
+  metadataSchemasHead: ResourceCall;
+  workspacesList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  workspacesGet: ResourceCall;
+  workspacesCreateOrUpdate: ResourceMutation;
+  workspacesDelete: ResourceDelete;
+  workspacesHead: ResourceCall;
+  apiSourcesList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  apiSourcesGet: ResourceCall;
+  apiSourcesCreateOrUpdate: ResourceMutation;
+  apiSourcesDelete: ResourceDelete;
+  apiSourcesHead: ResourceCall;
+  apisList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  apisGet: ResourceCall;
+  apisCreateOrUpdate: ResourceMutation;
+  apisDelete: ResourceDelete;
+  apisHead: ResourceCall;
+  deploymentsList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  deploymentsGet: ResourceCall;
+  deploymentsCreateOrUpdate: ResourceMutation;
+  deploymentsDelete: ResourceDelete;
+  deploymentsHead: ResourceCall;
+  apiVersionsList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  apiVersionsGet: ResourceCall;
+  apiVersionsCreateOrUpdate: ResourceMutation;
+  apiVersionsDelete: ResourceDelete;
+  apiVersionsHead: ResourceCall;
+  apiDefinitionsList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  apiDefinitionsGet: ResourceCall;
+  apiDefinitionsCreateOrUpdate: ResourceMutation;
+  apiDefinitionsDelete: ResourceDelete;
+  apiDefinitionsHead: ResourceCall;
+  apiDefinitionsExportSpecification: ResourceCall;
+  apiDefinitionsImportSpecification: ResourceMutation;
+  environmentsList(scope: ResourceScope, params?: ListParams, options?: RequestOptions): Promise<ListResult>;
+  environmentsGet: ResourceCall;
+  environmentsCreateOrUpdate: ResourceMutation;
+  environmentsDelete: ResourceDelete;
+  environmentsHead: ResourceCall;
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
@@ -455,1047 +325,16 @@ export class OrchidClient {
     return fillPath(template, scope);
   }
 
-  /** `GET /providers/Microsoft.ApiCenter/operations` */
-  operationsList(params: ListParams = {}, options: RequestOptions = {}): Promise<ListResult> {
-    return this.request("GET", "/providers/Microsoft.ApiCenter/operations", this.versionQuery(params), undefined, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/deletedServices` */
-  deletedServicesListBySubscription(
-    scope: Pick<ResourceScope, "subscriptionId">,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/deletedServices", scope),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/services` */
-  servicesListBySubscription(
-    scope: Pick<ResourceScope, "subscriptionId">,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.ApiCenter/services", scope),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices` */
-  deletedServicesList(
-    scope: Pick<ResourceScope, "subscriptionId" | "resourceGroupName">,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../deletedServices/{deletedServiceName}` */
-  deletedServicesGet(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "deletedServiceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices/{deletedServiceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../deletedServices/{deletedServiceName}` */
-  deletedServicesDelete(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "deletedServiceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/deletedServices/{deletedServiceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../services` (resource group scoped) */
-  servicesListByResourceGroup(
-    scope: Pick<ResourceScope, "subscriptionId" | "resourceGroupName">,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath("/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services", scope),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../services/{serviceName}` */
-  servicesGet(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../services/{serviceName}` */
-  servicesCreateOrUpdate(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../services/{serviceName}` */
-  servicesUpdate(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PATCH",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../services/{serviceName}` */
-  servicesDelete(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../services/{serviceName}/exportMetadataSchema` */
-  servicesExportMetadataSchema(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/exportMetadataSchema",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../services/{serviceName}/metadataSchemas` */
-  metadataSchemasList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../metadataSchemas/{metadataSchemaName}` */
-  metadataSchemasGet(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "metadataSchemaName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../metadataSchemas/{metadataSchemaName}` */
-  metadataSchemasCreateOrUpdate(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "metadataSchemaName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../metadataSchemas/{metadataSchemaName}` */
-  metadataSchemasDelete(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "metadataSchemaName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../metadataSchemas/{metadataSchemaName}` */
-  metadataSchemasHead(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "metadataSchemaName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/metadataSchemas/{metadataSchemaName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../services/{serviceName}/workspaces` */
-  workspacesList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../workspaces/{workspaceName}` */
-  workspacesGet(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../workspaces/{workspaceName}` */
-  workspacesCreateOrUpdate(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../workspaces/{workspaceName}` */
-  workspacesDelete(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../workspaces/{workspaceName}` */
-  workspacesHead(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../workspaces/{workspaceName}/apiSources` */
-  apiSourcesList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../apiSources/{apiSourceName}` */
-  apiSourcesGet(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiSourceName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../apiSources/{apiSourceName}` */
-  apiSourcesCreateOrUpdate(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiSourceName">
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../apiSources/{apiSourceName}` */
-  apiSourcesDelete(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiSourceName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../apiSources/{apiSourceName}` */
-  apiSourcesHead(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiSourceName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apiSources/{apiSourceName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../workspaces/{workspaceName}/apis` */
-  apisList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../apis/{apiName}` */
-  apisGet(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../apis/{apiName}` */
-  apisCreateOrUpdate(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../apis/{apiName}` */
-  apisDelete(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../apis/{apiName}` */
-  apisHead(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../apis/{apiName}/deployments` */
-  deploymentsList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../deployments/{deploymentName}` */
-  deploymentsGet(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "deploymentName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../deployments/{deploymentName}` */
-  deploymentsCreateOrUpdate(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "deploymentName"
-      >
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../deployments/{deploymentName}` */
-  deploymentsDelete(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "deploymentName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../deployments/{deploymentName}` */
-  deploymentsHead(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "deploymentName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/deployments/{deploymentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../apis/{apiName}/versions` */
-  apiVersionsList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../versions/{versionName}` */
-  apiVersionsGet(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "versionName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../versions/{versionName}` */
-  apiVersionsCreateOrUpdate(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "versionName">
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../versions/{versionName}` */
-  apiVersionsDelete(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "versionName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../versions/{versionName}` */
-  apiVersionsHead(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "versionName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../versions/{versionName}/definitions` */
-  apiDefinitionsList(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "apiName" | "versionName">
-    >,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../definitions/{definitionName}` */
-  apiDefinitionsGet(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../definitions/{definitionName}` */
-  apiDefinitionsCreateOrUpdate(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../definitions/{definitionName}` */
-  apiDefinitionsDelete(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../definitions/{definitionName}` */
-  apiDefinitionsHead(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../definitions/{definitionName}/exportSpecification` */
-  apiDefinitionsExportSpecification(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}/exportSpecification",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../definitions/{definitionName}/importSpecification` */
-  apiDefinitionsImportSpecification(
-    scope: Required<
-      Pick<
-        ResourceScope,
-        | "subscriptionId"
-        | "resourceGroupName"
-        | "serviceName"
-        | "workspaceName"
-        | "apiName"
-        | "versionName"
-        | "definitionName"
-      >
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "POST",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/apis/{apiName}/versions/{versionName}/definitions/{definitionName}/importSpecification",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `GET .../workspaces/{workspaceName}/environments` */
-  environmentsList(
-    scope: Required<Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName">>,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListResult> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments",
-        scope
-      ),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../environments/{environmentName}` */
-  environmentsGet(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "environmentName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../environments/{environmentName}` */
-  environmentsCreateOrUpdate(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "environmentName">
-    >,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-        scope
-      ),
-      this.versionQuery(),
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../environments/{environmentName}` */
-  environmentsDelete(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "environmentName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "DELETE",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  /** `HEAD .../environments/{environmentName}` */
-  environmentsHead(
-    scope: Required<
-      Pick<ResourceScope, "subscriptionId" | "resourceGroupName" | "serviceName" | "workspaceName" | "environmentName">
-    >,
-    options: RequestOptions = {}
-  ): Promise<JsonObject | undefined> {
-    return this.request(
-      "HEAD",
-      fillPath(
-        "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ApiCenter/services/{serviceName}/workspaces/{workspaceName}/environments/{environmentName}",
-        scope
-      ),
-      this.versionQuery(),
-      undefined,
-      options
-    );
-  }
-
-  private versionQuery(params: ListParams = {}): Record<string, QueryValue> {
+  /** Query parameters shared by every operation (api-version plus optional OData filter). */
+  versionQuery(params: ListParams = {}): Record<string, QueryValue> {
     return {
       "api-version": params.apiVersion ?? this.apiVersion,
       $filter: params.filter,
     };
   }
 
-  private async request<T>(
+  /** Execute one HTTP operation with retries, timeouts and abort forwarding. */
+  async request<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
@@ -1571,6 +410,46 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+function methodName(operationId: string): string {
+  const [head = "", tail = ""] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + tail;
+}
+
+function hasPathParams(path: string): boolean {
+  return path.includes("{");
+}
+
+function isCollection(path: string): boolean {
+  return !path.slice(path.lastIndexOf("/") + 1).startsWith("{");
+}
+
+function defineRoute([method, path, operationId]: Route): void {
+  const collection = method === "GET" && isCollection(path);
+  const sendsBody = method === "PUT" || method === "PATCH" || method === "POST";
+  Object.defineProperty(OrchidClient.prototype, methodName(operationId), {
+    configurable: true,
+    writable: true,
+    value(this: OrchidClient, a?: unknown, b?: unknown, c?: unknown): Promise<unknown> {
+      const scoped = hasPathParams(path);
+      const scope = (scoped ? a : undefined) as ResourceScope | undefined;
+      const rest = scoped ? [b, c] : [a, b];
+      const target = fillPath(path, scope ?? {});
+      const options = (rest[1] as RequestOptions | undefined) ?? {};
+      if (collection) {
+        return this.request(method, target, this.versionQuery((rest[0] as ListParams | undefined) ?? {}), undefined, options);
+      }
+      if (sendsBody) {
+        return this.request(method, target, this.versionQuery(), rest[0] as JsonObject | undefined, options);
+      }
+      return this.request(method, target, this.versionQuery(), undefined, (rest[0] as RequestOptions | undefined) ?? {});
+    },
+  });
+}
+
+for (const route of ROUTES) {
+  defineRoute(route);
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
