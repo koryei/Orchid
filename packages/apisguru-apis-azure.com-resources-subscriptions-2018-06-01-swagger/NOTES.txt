@@ -1,0 +1,4 @@
+package.json, tsconfig.json
+src/client.ts, src/mcp.ts, src/index.ts
+test/fixtures.ts, test/sdk.test.ts
+verify_milestone: ok, 5 endpoints, 100% parity, 19 tests, 1635B gzipped
