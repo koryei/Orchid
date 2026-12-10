@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, FlickrClient, type ClientOptions } from "./client";
+import { assertBoundedInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,8 +45,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const text = status > 0 ? `${status}: ${message}` : message;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: redactSecrets(text) }],
     isError: true,
   };
 }
@@ -57,6 +59,7 @@ async function execute<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -68,33 +71,43 @@ async function execute<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-const apiKeyField = z.string().min(1).optional().describe("Flickr API key, defaults to the client key");
-const userIdPattern = z.string().regex(/^([0-9]+@N[0-9]+)|([0-9a-zA-Z-_]+)$/);
+const MAX_FIELD_LENGTH = 4096;
+const apiKeyField = z
+  .string()
+  .min(1)
+  .max(MAX_FIELD_LENGTH)
+  .optional()
+  .describe("Flickr API key, defaults to the client key");
+const userIdPattern = z
+  .string()
+  .max(MAX_FIELD_LENGTH)
+  .regex(/^([0-9]+@N[0-9]+)|([0-9a-zA-Z-_]+)$/);
 const groupIdField = userIdPattern.optional().describe("Group NSID or path alias");
-const numericId = z.string().regex(/^[0-9]+$/);
+const numericId = z.string().max(64).regex(/^[0-9]+$/);
+const shortText = z.string().max(MAX_FIELD_LENGTH);
 
 const accessTokenSchema = z
   .object({
-    oauth_consumer_key: z.string().min(1),
-    oauth_nonce: z.string().min(1),
-    oauth_timestamp: z.string().regex(/^[0-9]+$/),
-    oauth_signature_method: z.string().min(1),
-    oauth_version: z.string().min(1),
-    oauth_signature: z.string().min(1),
-    oauth_verifier: z.string().min(1),
-    oauth_token: z.string().min(1),
+    oauth_consumer_key: shortText.min(1),
+    oauth_nonce: shortText.min(1),
+    oauth_timestamp: z.string().max(64).regex(/^[0-9]+$/),
+    oauth_signature_method: shortText.min(1),
+    oauth_version: shortText.min(1),
+    oauth_signature: shortText.min(1),
+    oauth_verifier: shortText.min(1),
+    oauth_token: shortText.min(1),
   })
   .strict();
 
 const requestTokenSchema = z
   .object({
-    oauth_consumer_key: z.string().min(1),
-    oauth_nonce: z.string().min(1),
-    oauth_timestamp: z.string().regex(/^[0-9]+$/),
-    oauth_signature_method: z.string().min(1),
-    oauth_version: z.string().min(1),
-    oauth_signature: z.string().min(1),
-    oauth_callback: z.string().regex(/^http.*$/),
+    oauth_consumer_key: shortText.min(1),
+    oauth_nonce: shortText.min(1),
+    oauth_timestamp: z.string().max(64).regex(/^[0-9]+$/),
+    oauth_signature_method: shortText.min(1),
+    oauth_version: shortText.min(1),
+    oauth_signature: shortText.min(1),
+    oauth_callback: z.string().max(MAX_FIELD_LENGTH).regex(/^https?:\/\/[^\s]+$/),
   })
   .strict();
 
@@ -105,7 +118,7 @@ const favoritesContextSchema = z
 const favoritesListSchema = z
   .object({
     api_key: apiKeyField,
-    user_id: z.string().min(1),
+    user_id: shortText.min(1),
     min_fave_date: z.number().optional(),
     max_fave_date: z.number().optional(),
     page: z.number().int().positive().optional(),
@@ -114,7 +127,7 @@ const favoritesListSchema = z
   .strict();
 
 const galleryPhotosSchema = z
-  .object({ api_key: apiKeyField, gallery_id: z.string().min(1) })
+  .object({ api_key: apiKeyField, gallery_id: shortText.min(1) })
   .strict();
 
 const groupTopicRepliesSchema = z
@@ -138,8 +151,8 @@ const groupInfoSchema = z
   .object({
     api_key: apiKeyField,
     group_id: groupIdField,
-    group_path_alias: z.string().optional(),
-    lang: z.string().optional(),
+    group_path_alias: shortText.optional(),
+    lang: shortText.optional(),
   })
   .strict();
 
@@ -154,7 +167,7 @@ const personInfoSchema = z.object({ api_key: apiKeyField, user_id: userIdPattern
 const personPhotosSchema = z
   .object({
     api_key: apiKeyField,
-    user_id: z.string().min(1),
+    user_id: shortText.min(1),
     safe_search: z.number().optional(),
     min_upload_date: z.number().optional(),
     max_upload_date: z.number().optional(),
@@ -168,13 +181,13 @@ const personPhotosSchema = z
   .strict();
 
 const photolistContextSchema = z
-  .object({ api_key: apiKeyField, photo_id: numericId, photolist_id: z.string().min(1) })
+  .object({ api_key: apiKeyField, photo_id: numericId, photolist_id: shortText.min(1) })
   .strict();
 
 const photostreamContextSchema = z.object({ api_key: apiKeyField, photo_id: numericId }).strict();
 
 const photoExifSchema = z
-  .object({ api_key: apiKeyField, photo_id: numericId, secret: z.string().optional() })
+  .object({ api_key: apiKeyField, photo_id: numericId, secret: shortText.optional() })
   .strict();
 
 const photoInfoSchema = z.object({ api_key: apiKeyField, photo_id: numericId }).strict();
@@ -186,33 +199,33 @@ const photoLicensesSchema = z.object({ api_key: apiKeyField }).strict();
 const photoSearchSchema = z
   .object({
     api_key: apiKeyField,
-    text: z.string().optional().describe("Free text search over titles, descriptions and tags"),
-    tags: z.string().optional().describe("Comma-delimited tag filter"),
-    user_id: z.string().optional(),
-    min_upload_date: z.string().optional(),
-    max_upload_date: z.string().optional(),
-    min_taken_date: z.string().optional(),
-    max_taken_date: z.string().optional(),
-    license: z.string().optional(),
-    sort: z.string().optional(),
+    text: shortText.optional().describe("Free text search over titles, descriptions and tags"),
+    tags: shortText.optional().describe("Comma-delimited tag filter"),
+    user_id: shortText.optional(),
+    min_upload_date: shortText.optional(),
+    max_upload_date: shortText.optional(),
+    min_taken_date: shortText.optional(),
+    max_taken_date: shortText.optional(),
+    license: shortText.optional(),
+    sort: shortText.optional(),
     privacy_filter: z.number().optional(),
-    bbox: z.string().optional(),
-    accuracy: z.string().optional(),
+    bbox: shortText.optional(),
+    accuracy: shortText.optional(),
     safe_search: z.number().optional(),
     content_type: z.number().optional(),
-    machine_tags: z.string().optional(),
-    machine_tag_mode: z.string().optional(),
-    group_id: z.string().optional(),
-    contacts: z.string().optional(),
-    woe_id: z.string().optional(),
-    place_id: z.string().optional(),
-    media: z.string().optional(),
-    has_geo: z.string().optional(),
-    geo_context: z.string().optional(),
-    lat: z.string().optional(),
-    lon: z.string().optional(),
+    machine_tags: shortText.optional(),
+    machine_tag_mode: shortText.optional(),
+    group_id: shortText.optional(),
+    contacts: shortText.optional(),
+    woe_id: shortText.optional(),
+    place_id: shortText.optional(),
+    media: shortText.optional(),
+    has_geo: shortText.optional(),
+    geo_context: shortText.optional(),
+    lat: shortText.optional(),
+    lon: shortText.optional(),
     radius: z.number().optional(),
-    radius_units: z.string().optional(),
+    radius_units: shortText.optional(),
     is_commons: z.boolean().optional(),
     in_gallery: z.boolean().optional(),
     is_getty: z.boolean().optional(),
@@ -228,7 +241,7 @@ const albumContextSchema = z
 const albumListSchema = z
   .object({
     api_key: apiKeyField,
-    user_id: z.string().min(1),
+    user_id: shortText.min(1),
     page: z.number().int().positive().optional(),
     per_page: z.number().int().positive().optional(),
   })
@@ -236,16 +249,16 @@ const albumListSchema = z
 
 const albumPhotosSchema = z.object({ api_key: apiKeyField, photoset_id: numericId }).strict();
 
-const echoSchema = z.object({ api_key: apiKeyField, echo: z.string().optional() }).strict();
+const echoSchema = z.object({ api_key: apiKeyField, echo: shortText.optional() }).strict();
 
 const uploadSchema = z
   .object({
     api_key: apiKeyField,
     photo: z.instanceof(Blob).describe("Binary photo payload"),
-    file_name: z.string().min(1).optional(),
-    title: z.string().optional(),
-    description: z.string().optional(),
-    tags: z.string().optional(),
+    file_name: shortText.min(1).optional(),
+    title: shortText.optional(),
+    description: shortText.optional(),
+    tags: shortText.optional(),
     is_public: z.enum(["0", "1"]).optional(),
     is_friend: z.enum(["0", "1"]).optional(),
     is_family: z.enum(["0", "1"]).optional(),

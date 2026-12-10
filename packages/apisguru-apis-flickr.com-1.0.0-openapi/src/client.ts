@@ -6,6 +6,15 @@
  * `AbortController` and `FormData` (upload only).
  */
 
+import {
+  assertSafeRequestPath,
+  parseJsonSafely,
+  redactSecrets,
+  safeQueryEntries,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -605,13 +614,7 @@ export type UploadPhotoParams = {
 
 const DEFAULT_BASE_URL = "https://api.flickr.com/services";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -624,7 +627,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return parseJsonSafely(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -666,26 +669,43 @@ export class FlickrClient {
   /**
    * Build a same-origin URL for a known endpoint path. The path may embed its
    * own query string (Flickr styles REST calls as `/rest?method=...`).
+   *
+   * Hardened against SSRF (origin pinning, protocol allow-list, credential and
+   * fragment rejection), path traversal (encoded or plain, via URL
+   * normalisation inside the pinned origin) and prototype pollution (only own
+   * enumerable query keys are copied).
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (!ALLOWED_PROTOCOLS.has(baseUrl.protocol)) {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials in base URL are rejected");
+    }
+    assertSafeRequestPath(path);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const marker = relative.indexOf("?");
     const rawPath = marker < 0 ? relative : relative.slice(0, marker);
     const rawQuery = marker < 0 ? "" : relative.slice(marker + 1);
     const url = new URL(`${base}${rawPath}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials in request URL are rejected");
+    }
+    url.hash = "";
     if (rawQuery.length > 0) {
       for (const [key, value] of new URLSearchParams(rawQuery)) {
         url.searchParams.append(key, value);
       }
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of safeQueryEntries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -1075,7 +1095,7 @@ export class FlickrClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (body !== undefined && !isFormData(body)) {
@@ -1097,7 +1117,7 @@ export class FlickrClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1117,7 +1137,7 @@ export class FlickrClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redactSecrets(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {

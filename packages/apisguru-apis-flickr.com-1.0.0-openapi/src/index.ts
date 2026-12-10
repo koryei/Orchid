@@ -77,3 +77,19 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  CredentialStore,
+  DEFAULT_INPUT_LIMITS,
+  assertBoundedInput,
+  assertSafeRequestPath,
+  isDangerousKey,
+  parseJsonSafely,
+  redactSecrets,
+  safeQueryEntries,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  type InputLimits,
+  type OAuthCredentials,
+  type Scalar,
+} from "./security";
