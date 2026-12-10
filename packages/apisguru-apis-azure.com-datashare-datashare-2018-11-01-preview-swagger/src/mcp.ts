@@ -3,6 +3,7 @@ import {
   API_PATHS as P,
   ApiError,
   OrchidClient,
+  redactSecrets,
   type Account,
   type AccountList,
   type AccountUpdateParameters,
@@ -36,6 +37,7 @@ import {
   type Trigger,
   type TriggerList,
 } from "./client";
+import { boundedSchema } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -106,9 +108,6 @@ const resourceIdentity = z
   .object({ type: z.enum(["SystemAssigned"]).optional() })
   .strict()
   .describe("Managed identity of the account");
-
-const propertiesOf = <S extends z.ZodTypeAny>(shape: S) =>
-  z.object({ properties: shape.optional() }).passthrough();
 
 const resourceFields = {
   id: z.string().optional().describe("The resource id of the azure resource"),
@@ -324,15 +323,13 @@ const shareSynchronizationBody = z
 // --- Result helpers --------------------------------------------------------
 
 function textResult(data: unknown): McpToolResult {
-  let text: string;
   if (data === undefined) {
-    text = "null";
-  } else if (typeof data === "string") {
-    text = data;
-  } else {
-    text = JSON.stringify(data);
+    return { content: [{ type: "text", text: "null" }] };
   }
-  return { content: [{ type: "text", text }] };
+  if (typeof data === "string") {
+    return { content: [{ type: "text", text: data }] };
+  }
+  return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -340,7 +337,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -926,6 +924,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   ];
 }
 
+/**
+ * Wrap every tool schema with the bounded-input guard so oversized, deeply
+ * nested or prototype-polluting MCP payloads are rejected before parsing.
+ */
+export function createGuardedMcpTools(client: OrchidClient): readonly McpTool[] {
+  return createMcpTools(client).map((tool) => ({ ...tool, inputSchema: boundedSchema(tool.inputSchema) }));
+}
+
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
@@ -949,10 +955,39 @@ export function createMcpServer(client: OrchidClient): McpServer {
   };
 }
 
+/** Build a hardened MCP server that rejects hostile payloads before parsing. */
+export function createGuardedMcpServer(client: OrchidClient): McpServer {
+  const tools = createGuardedMcpTools(client);
+  return {
+    name: SERVER_NAME,
+    version: SERVER_VERSION,
+    tools,
+    listTools: () =>
+      tools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+      })),
+    callTool: async (name, input) => {
+      const tool = tools.find((entry) => entry.name === name);
+      if (!tool) {
+        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      }
+      return tool.handler(input);
+    },
+  };
+}
+
 /** Tool catalogue of the default server instance (100% of OpenAPI operations). */
 export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
+/** Hardened tool catalogue rejecting oversized or polluted input. */
+export const GUARDED_MCP_TOOLS: readonly McpTool[] = createGuardedMcpTools(new OrchidClient());
+
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
+
+/** Hardened semantic MCP server instance. */
+export const GUARDED_MCP_SERVER: McpServer = createGuardedMcpServer(new OrchidClient());
 
 export type { ClientOptions };

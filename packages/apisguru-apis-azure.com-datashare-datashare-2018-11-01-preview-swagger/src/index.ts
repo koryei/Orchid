@@ -3,8 +3,11 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  assertSafeKey,
   createClient,
   encodeSegment,
+  redactSecrets,
+  safeJsonBody,
   sanitizeHeaderValue,
   type Account,
   type AccountList,
@@ -72,8 +75,19 @@ export {
 } from "./client";
 
 export {
+  INPUT_LIMITS,
+  assertBoundedInput,
+  boundedSchema,
+  findInputViolation,
+} from "./guard";
+
+export {
+  GUARDED_MCP_SERVER,
+  GUARDED_MCP_TOOLS,
   MCP_SERVER,
   MCP_TOOLS,
+  createGuardedMcpServer,
+  createGuardedMcpTools,
   createMcpServer,
   createMcpTools,
   type McpServer,
