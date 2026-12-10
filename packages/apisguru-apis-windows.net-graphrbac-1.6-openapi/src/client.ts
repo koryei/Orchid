@@ -20,176 +20,86 @@ export const API_VERSION = "1.6";
 /** Default API root taken from the OpenAPI `servers` entry. */
 export const DEFAULT_BASE_URL = "https://graph.windows.net";
 
-/** Every operation defined in the OpenAPI document (paths + methods). */
-export const SDK_ENDPOINTS = [
-  { method: "GET", path: "/{tenantID}/applications", operationId: "Applications_List" },
-  { method: "POST", path: "/{tenantID}/applications", operationId: "Applications_Create" },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/applications/{applicationObjectId}",
-    operationId: "Applications_Delete",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/applications/{applicationObjectId}",
-    operationId: "Applications_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/{tenantID}/applications/{applicationObjectId}",
-    operationId: "Applications_Patch",
-  },
-  {
-    method: "POST",
-    path: "/{tenantID}/applications/{applicationObjectId}/$links/owners",
-    operationId: "Applications_AddOwner",
-  },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/applications/{applicationObjectId}/$links/owners/{ownerObjectId}",
-    operationId: "Applications_RemoveOwner",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/applications/{applicationObjectId}/keyCredentials",
-    operationId: "Applications_ListKeyCredentials",
-  },
-  {
-    method: "PATCH",
-    path: "/{tenantID}/applications/{applicationObjectId}/keyCredentials",
-    operationId: "Applications_UpdateKeyCredentials",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/applications/{applicationObjectId}/owners",
-    operationId: "Applications_ListOwners",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/applications/{applicationObjectId}/passwordCredentials",
-    operationId: "Applications_ListPasswordCredentials",
-  },
-  {
-    method: "PATCH",
-    path: "/{tenantID}/applications/{applicationObjectId}/passwordCredentials",
-    operationId: "Applications_UpdatePasswordCredentials",
-  },
-  { method: "GET", path: "/{tenantID}/deletedApplications", operationId: "DeletedApplications_List" },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/deletedApplications/{applicationObjectId}",
-    operationId: "DeletedApplications_HardDelete",
-  },
-  {
-    method: "POST",
-    path: "/{tenantID}/deletedApplications/{objectId}/restore",
-    operationId: "DeletedApplications_Restore",
-  },
-  { method: "GET", path: "/{tenantID}/domains", operationId: "Domains_List" },
-  { method: "GET", path: "/{tenantID}/domains/{domainName}", operationId: "Domains_Get" },
-  { method: "POST", path: "/{tenantID}/getObjectsByObjectIds", operationId: "Objects_GetObjectsByObjectIds" },
-  { method: "GET", path: "/{tenantID}/groups", operationId: "Groups_List" },
-  { method: "POST", path: "/{tenantID}/groups", operationId: "Groups_Create" },
-  {
-    method: "POST",
-    path: "/{tenantID}/groups/{groupObjectId}/$links/members",
-    operationId: "Groups_AddMember",
-  },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/groups/{groupObjectId}/$links/members/{memberObjectId}",
-    operationId: "Groups_RemoveMember",
-  },
-  { method: "DELETE", path: "/{tenantID}/groups/{objectId}", operationId: "Groups_Delete" },
-  { method: "GET", path: "/{tenantID}/groups/{objectId}", operationId: "Groups_Get" },
-  { method: "POST", path: "/{tenantID}/groups/{objectId}/$links/owners", operationId: "Groups_AddOwner" },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/groups/{objectId}/$links/owners/{ownerObjectId}",
-    operationId: "Groups_RemoveOwner",
-  },
-  {
-    method: "POST",
-    path: "/{tenantID}/groups/{objectId}/getMemberGroups",
-    operationId: "Groups_GetMemberGroups",
-  },
-  { method: "GET", path: "/{tenantID}/groups/{objectId}/members", operationId: "Groups_GetGroupMembers" },
-  { method: "GET", path: "/{tenantID}/groups/{objectId}/owners", operationId: "Groups_ListOwners" },
-  { method: "POST", path: "/{tenantID}/isMemberOf", operationId: "Groups_IsMemberOf" },
-  { method: "GET", path: "/{tenantID}/me", operationId: "SignedInUser_Get" },
-  { method: "GET", path: "/{tenantID}/me/ownedObjects", operationId: "SignedInUser_ListOwnedObjects" },
-  { method: "GET", path: "/{tenantID}/oauth2PermissionGrants", operationId: "OAuth2PermissionGrant_List" },
-  { method: "POST", path: "/{tenantID}/oauth2PermissionGrants", operationId: "OAuth2PermissionGrant_Create" },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/oauth2PermissionGrants/{objectId}",
-    operationId: "OAuth2PermissionGrant_Delete",
-  },
-  { method: "GET", path: "/{tenantID}/servicePrincipals", operationId: "ServicePrincipals_List" },
-  { method: "POST", path: "/{tenantID}/servicePrincipals", operationId: "ServicePrincipals_Create" },
-  { method: "DELETE", path: "/{tenantID}/servicePrincipals/{objectId}", operationId: "ServicePrincipals_Delete" },
-  { method: "GET", path: "/{tenantID}/servicePrincipals/{objectId}", operationId: "ServicePrincipals_Get" },
-  { method: "PATCH", path: "/{tenantID}/servicePrincipals/{objectId}", operationId: "ServicePrincipals_Update" },
-  {
-    method: "POST",
-    path: "/{tenantID}/servicePrincipals/{objectId}/$links/owners",
-    operationId: "ServicePrincipals_AddOwner",
-  },
-  {
-    method: "DELETE",
-    path: "/{tenantID}/servicePrincipals/{objectId}/$links/owners/{ownerObjectId}",
-    operationId: "ServicePrincipals_RemoveOwner",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipals/{objectId}/appRoleAssignedTo",
-    operationId: "ServicePrincipals_ListAppRoleAssignedTo",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipals/{objectId}/appRoleAssignments",
-    operationId: "ServicePrincipals_ListAppRoleAssignments",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipals/{objectId}/keyCredentials",
-    operationId: "ServicePrincipals_ListKeyCredentials",
-  },
-  {
-    method: "PATCH",
-    path: "/{tenantID}/servicePrincipals/{objectId}/keyCredentials",
-    operationId: "ServicePrincipals_UpdateKeyCredentials",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipals/{objectId}/owners",
-    operationId: "ServicePrincipals_ListOwners",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipals/{objectId}/passwordCredentials",
-    operationId: "ServicePrincipals_ListPasswordCredentials",
-  },
-  {
-    method: "PATCH",
-    path: "/{tenantID}/servicePrincipals/{objectId}/passwordCredentials",
-    operationId: "ServicePrincipals_UpdatePasswordCredentials",
-  },
-  {
-    method: "GET",
-    path: "/{tenantID}/servicePrincipalsByAppId/{applicationID}/objectId",
-    operationId: "Applications_GetServicePrincipalsIdByAppId",
-  },
-  { method: "GET", path: "/{tenantID}/users", operationId: "Users_List" },
-  { method: "POST", path: "/{tenantID}/users", operationId: "Users_Create" },
-  { method: "POST", path: "/{tenantID}/users/{objectId}/getMemberGroups", operationId: "Users_GetMemberGroups" },
-  { method: "DELETE", path: "/{tenantID}/users/{upnOrObjectId}", operationId: "Users_Delete" },
-  { method: "GET", path: "/{tenantID}/users/{upnOrObjectId}", operationId: "Users_Get" },
-  { method: "PATCH", path: "/{tenantID}/users/{upnOrObjectId}", operationId: "Users_Update" },
-] as const satisfies readonly EndpointSpec[];
+const APPS = "/{tenantID}/applications";
+const APP = `${APPS}/{applicationObjectId}`;
+const DELETED = "/{tenantID}/deletedApplications";
+const GROUPS = "/{tenantID}/groups";
+const GROUP = `${GROUPS}/{objectId}`;
+const SPS = "/{tenantID}/servicePrincipals";
+const SP = `${SPS}/{objectId}`;
+const USERS = "/{tenantID}/users";
+const USER = `${USERS}/{upnOrObjectId}`;
+
+/**
+ * Single source of truth: `[operationId, method, path, clientMethod, flags]`.
+ *
+ * `flags` is a bit set: `1` query parameters, `2` JSON body, `4` empty response.
+ */
+const ROUTES = [
+  ["Applications_List", "GET", APPS, "listApplications", 1],
+  ["Applications_Create", "POST", APPS, "createApplication", 2],
+  ["Applications_Delete", "DELETE", APP, "deleteApplication", 4],
+  ["Applications_Get", "GET", APP, "getApplication", 0],
+  ["Applications_Patch", "PATCH", APP, "patchApplication", 6],
+  ["Applications_AddOwner", "POST", `${APP}/$links/owners`, "addApplicationOwner", 6],
+  ["Applications_RemoveOwner", "DELETE", `${APP}/$links/owners/{ownerObjectId}`, "removeApplicationOwner", 4],
+  ["Applications_ListKeyCredentials", "GET", `${APP}/keyCredentials`, "listApplicationKeyCredentials", 0],
+  ["Applications_UpdateKeyCredentials", "PATCH", `${APP}/keyCredentials`, "updateApplicationKeyCredentials", 6],
+  ["Applications_ListOwners", "GET", `${APP}/owners`, "listApplicationOwners", 0],
+  ["Applications_ListPasswordCredentials", "GET", `${APP}/passwordCredentials`, "listApplicationPasswordCredentials", 0],
+  ["Applications_UpdatePasswordCredentials", "PATCH", `${APP}/passwordCredentials`, "updateApplicationPasswordCredentials", 6],
+  ["DeletedApplications_List", "GET", DELETED, "listDeletedApplications", 1],
+  ["DeletedApplications_HardDelete", "DELETE", `${DELETED}/{applicationObjectId}`, "hardDeleteApplication", 4],
+  ["DeletedApplications_Restore", "POST", `${DELETED}/{objectId}/restore`, "restoreDeletedApplication", 0],
+  ["Domains_List", "GET", "/{tenantID}/domains", "listDomains", 1],
+  ["Domains_Get", "GET", "/{tenantID}/domains/{domainName}", "getDomain", 0],
+  ["Objects_GetObjectsByObjectIds", "POST", "/{tenantID}/getObjectsByObjectIds", "getObjectsByObjectIds", 2],
+  ["Groups_List", "GET", GROUPS, "listGroups", 1],
+  ["Groups_Create", "POST", GROUPS, "createGroup", 2],
+  ["Groups_AddMember", "POST", `${GROUPS}/{groupObjectId}/$links/members`, "addGroupMember", 6],
+  ["Groups_RemoveMember", "DELETE", `${GROUPS}/{groupObjectId}/$links/members/{memberObjectId}`, "removeGroupMember", 4],
+  ["Groups_Delete", "DELETE", GROUP, "deleteGroup", 4],
+  ["Groups_Get", "GET", GROUP, "getGroup", 0],
+  ["Groups_AddOwner", "POST", `${GROUP}/$links/owners`, "addGroupOwner", 6],
+  ["Groups_RemoveOwner", "DELETE", `${GROUP}/$links/owners/{ownerObjectId}`, "removeGroupOwner", 4],
+  ["Groups_GetMemberGroups", "POST", `${GROUP}/getMemberGroups`, "getGroupMemberGroups", 2],
+  ["Groups_GetGroupMembers", "GET", `${GROUP}/members`, "getGroupMembers", 0],
+  ["Groups_ListOwners", "GET", `${GROUP}/owners`, "listGroupOwners", 0],
+  ["Groups_IsMemberOf", "POST", "/{tenantID}/isMemberOf", "isMemberOf", 2],
+  ["SignedInUser_Get", "GET", "/{tenantID}/me", "getSignedInUser", 0],
+  ["SignedInUser_ListOwnedObjects", "GET", "/{tenantID}/me/ownedObjects", "listSignedInUserOwnedObjects", 0],
+  ["OAuth2PermissionGrant_List", "GET", "/{tenantID}/oauth2PermissionGrants", "listOAuth2PermissionGrants", 1],
+  ["OAuth2PermissionGrant_Create", "POST", "/{tenantID}/oauth2PermissionGrants", "createOAuth2PermissionGrant", 2],
+  ["OAuth2PermissionGrant_Delete", "DELETE", "/{tenantID}/oauth2PermissionGrants/{objectId}", "deleteOAuth2PermissionGrant", 4],
+  ["ServicePrincipals_List", "GET", SPS, "listServicePrincipals", 1],
+  ["ServicePrincipals_Create", "POST", SPS, "createServicePrincipal", 2],
+  ["ServicePrincipals_Delete", "DELETE", SP, "deleteServicePrincipal", 4],
+  ["ServicePrincipals_Get", "GET", SP, "getServicePrincipal", 0],
+  ["ServicePrincipals_Update", "PATCH", SP, "updateServicePrincipal", 6],
+  ["ServicePrincipals_AddOwner", "POST", `${SP}/$links/owners`, "addServicePrincipalOwner", 6],
+  ["ServicePrincipals_RemoveOwner", "DELETE", `${SP}/$links/owners/{ownerObjectId}`, "removeServicePrincipalOwner", 4],
+  ["ServicePrincipals_ListAppRoleAssignedTo", "GET", `${SP}/appRoleAssignedTo`, "listServicePrincipalAppRoleAssignedTo", 0],
+  ["ServicePrincipals_ListAppRoleAssignments", "GET", `${SP}/appRoleAssignments`, "listServicePrincipalAppRoleAssignments", 0],
+  ["ServicePrincipals_ListKeyCredentials", "GET", `${SP}/keyCredentials`, "listServicePrincipalKeyCredentials", 0],
+  ["ServicePrincipals_UpdateKeyCredentials", "PATCH", `${SP}/keyCredentials`, "updateServicePrincipalKeyCredentials", 6],
+  ["ServicePrincipals_ListOwners", "GET", `${SP}/owners`, "listServicePrincipalOwners", 0],
+  ["ServicePrincipals_ListPasswordCredentials", "GET", `${SP}/passwordCredentials`, "listServicePrincipalPasswordCredentials", 0],
+  ["ServicePrincipals_UpdatePasswordCredentials", "PATCH", `${SP}/passwordCredentials`, "updateServicePrincipalPasswordCredentials", 6],
+  ["Applications_GetServicePrincipalsIdByAppId", "GET", "/{tenantID}/servicePrincipalsByAppId/{applicationID}/objectId", "getServicePrincipalIdByAppId", 0],
+  ["Users_List", "GET", USERS, "listUsers", 1],
+  ["Users_Create", "POST", USERS, "createUser", 2],
+  ["Users_GetMemberGroups", "POST", `${USERS}/{objectId}/getMemberGroups`, "getUserMemberGroups", 2],
+  ["Users_Delete", "DELETE", USER, "deleteUser", 4],
+  ["Users_Get", "GET", USER, "getUser", 0],
+  ["Users_Update", "PATCH", USER, "updateUser", 6],
+] as const;
 
 /** Union of every operation identifier implemented by the SDK. */
-export type OperationId = (typeof SDK_ENDPOINTS)[number]["operationId"];
+export type OperationId = (typeof ROUTES)[number][0];
+
+/** Every operation defined in the OpenAPI document (paths + methods). */
+export const SDK_ENDPOINTS: readonly (EndpointSpec & { readonly operationId: OperationId })[] =
+  ROUTES.map(([operationId, method, path]) => ({ method, path, operationId }));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -574,7 +484,21 @@ export class ApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const UNSAFE_PARAM = /[/\\\0]|\.\.|%2e|%2f|%5c/i;
+const PLACEHOLDER = /\{([^}]+)\}/g;
+
+/** Path placeholders of one operation, excluding the tenant identifier. */
+function pathParamNames(path: string): string[] {
+  const names: string[] = [];
+  for (const match of path.matchAll(PLACEHOLDER)) {
+    const name = match[1] ?? "";
+    if (name.length > 0 && name !== "tenantID") {
+      names.push(name);
+    }
+  }
+  return names;
+}
 
 /** Reject CR/LF sequences so header values cannot be injected. */
 function sanitizeHeaderValue(value: string): string {
@@ -587,17 +511,7 @@ function sanitizeHeaderValue(value: string): string {
 /** Encode one path parameter, rejecting traversal and separator payloads. */
 function encodePathParam(value: string | number): string {
   const raw = String(value);
-  const lower = raw.toLowerCase();
-  if (
-    raw.length === 0 ||
-    raw.includes("..") ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    raw.includes("\0") ||
-    lower.includes("%2e") ||
-    lower.includes("%2f") ||
-    lower.includes("%5c")
-  ) {
+  if (raw.length === 0 || UNSAFE_PARAM.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -630,6 +544,254 @@ interface CallArgs {
   signal?: AbortSignal;
   headers?: Readonly<Record<string, string>>;
   expectEmpty?: boolean;
+}
+
+/** Runtime signature of a generated client method. */
+type Wrapper = (this: GraphClient, ...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Build one typed client method from its route descriptor.
+ *
+ * Argument order is `pathParams..., query | body, options` and mirrors the
+ * hand-written wrappers of the generated SDK surface.
+ */
+function method(operationId: OperationId, path: string, flags: number): Wrapper {
+  const names = pathParamNames(path);
+  const required = names.length + (flags & 1 ? 1 : 0) + (flags & 2 ? 1 : 0);
+  return function (this: GraphClient, ...args: unknown[]): Promise<unknown> {
+    const dispatch: DispatchOptions = args.length > required ? { ...(args.pop() as RequestOptions) } : {};
+    if (names.length > 0) {
+      const pathParams: Record<string, string> = {};
+      names.forEach((name, index) => {
+        pathParams[name] = String(args[index]);
+      });
+      dispatch.pathParams = pathParams;
+    }
+    let next = names.length;
+    if (flags & 1) {
+      dispatch.query = args[next++] as Query;
+    }
+    if (flags & 2) {
+      dispatch.body = args[next];
+    }
+    if (flags & 4) {
+      dispatch.expectEmpty = true;
+    }
+    return this.request(operationId, dispatch);
+  };
+}
+
+/** Typed client surface of the Azure AD Graph RBAC API. */
+export interface GraphClient {
+  /** `GET /{tenantID}/applications` */
+  listApplications(params?: ApplicationsListParams, options?: RequestOptions): Promise<ApplicationListResult>;
+  /** `POST /{tenantID}/applications` */
+  createApplication(body: ApplicationCreateParameters, options?: RequestOptions): Promise<Application>;
+  /** `DELETE /{tenantID}/applications/{applicationObjectId}` */
+  deleteApplication(applicationObjectId: string, options?: RequestOptions): Promise<void>;
+  /** `GET /{tenantID}/applications/{applicationObjectId}` */
+  getApplication(applicationObjectId: string, options?: RequestOptions): Promise<Application>;
+  /** `PATCH /{tenantID}/applications/{applicationObjectId}` */
+  patchApplication(
+    applicationObjectId: string,
+    body: ApplicationUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `POST /{tenantID}/applications/{applicationObjectId}/$links/owners` */
+  addApplicationOwner(
+    applicationObjectId: string,
+    body: AddOwnerParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `DELETE /{tenantID}/applications/{applicationObjectId}/$links/owners/{ownerObjectId}` */
+  removeApplicationOwner(
+    applicationObjectId: string,
+    ownerObjectId: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/applications/{applicationObjectId}/keyCredentials` */
+  listApplicationKeyCredentials(
+    applicationObjectId: string,
+    options?: RequestOptions
+  ): Promise<KeyCredentialListResult>;
+  /** `PATCH /{tenantID}/applications/{applicationObjectId}/keyCredentials` */
+  updateApplicationKeyCredentials(
+    applicationObjectId: string,
+    body: KeyCredentialsUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/applications/{applicationObjectId}/owners` */
+  listApplicationOwners(
+    applicationObjectId: string,
+    options?: RequestOptions
+  ): Promise<DirectoryObjectListResult>;
+  /** `GET /{tenantID}/applications/{applicationObjectId}/passwordCredentials` */
+  listApplicationPasswordCredentials(
+    applicationObjectId: string,
+    options?: RequestOptions
+  ): Promise<PasswordCredentialListResult>;
+  /** `PATCH /{tenantID}/applications/{applicationObjectId}/passwordCredentials` */
+  updateApplicationPasswordCredentials(
+    applicationObjectId: string,
+    body: PasswordCredentialsUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/deletedApplications` */
+  listDeletedApplications(
+    params?: DeletedApplicationsListParams,
+    options?: RequestOptions
+  ): Promise<ApplicationListResult>;
+  /** `DELETE /{tenantID}/deletedApplications/{applicationObjectId}` */
+  hardDeleteApplication(applicationObjectId: string, options?: RequestOptions): Promise<void>;
+  /** `POST /{tenantID}/deletedApplications/{objectId}/restore` */
+  restoreDeletedApplication(objectId: string, options?: RequestOptions): Promise<Application>;
+  /** `GET /{tenantID}/domains` */
+  listDomains(params?: DomainsListParams, options?: RequestOptions): Promise<DomainListResult>;
+  /** `GET /{tenantID}/domains/{domainName}` */
+  getDomain(domainName: string, options?: RequestOptions): Promise<Domain>;
+  /** `POST /{tenantID}/getObjectsByObjectIds` */
+  getObjectsByObjectIds(
+    body: GetObjectsParameters,
+    options?: RequestOptions
+  ): Promise<DirectoryObjectListResult>;
+  /** `GET /{tenantID}/groups` */
+  listGroups(params?: GroupsListParams, options?: RequestOptions): Promise<GroupListResult>;
+  /** `POST /{tenantID}/groups` */
+  createGroup(body: GroupCreateParameters, options?: RequestOptions): Promise<ADGroup>;
+  /** `POST /{tenantID}/groups/{groupObjectId}/$links/members` */
+  addGroupMember(
+    groupObjectId: string,
+    body: GroupAddMemberParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `DELETE /{tenantID}/groups/{groupObjectId}/$links/members/{memberObjectId}` */
+  removeGroupMember(groupObjectId: string, memberObjectId: string, options?: RequestOptions): Promise<void>;
+  /** `DELETE /{tenantID}/groups/{objectId}` */
+  deleteGroup(objectId: string, options?: RequestOptions): Promise<void>;
+  /** `GET /{tenantID}/groups/{objectId}` */
+  getGroup(objectId: string, options?: RequestOptions): Promise<ADGroup>;
+  /** `POST /{tenantID}/groups/{objectId}/$links/owners` */
+  addGroupOwner(objectId: string, body: AddOwnerParameters, options?: RequestOptions): Promise<void>;
+  /** `DELETE /{tenantID}/groups/{objectId}/$links/owners/{ownerObjectId}` */
+  removeGroupOwner(objectId: string, ownerObjectId: string, options?: RequestOptions): Promise<void>;
+  /** `POST /{tenantID}/groups/{objectId}/getMemberGroups` */
+  getGroupMemberGroups(
+    objectId: string,
+    body: GroupGetMemberGroupsParameters,
+    options?: RequestOptions
+  ): Promise<MemberGroupsResult>;
+  /** `GET /{tenantID}/groups/{objectId}/members` */
+  getGroupMembers(objectId: string, options?: RequestOptions): Promise<DirectoryObjectListResult>;
+  /** `GET /{tenantID}/groups/{objectId}/owners` */
+  listGroupOwners(objectId: string, options?: RequestOptions): Promise<DirectoryObjectListResult>;
+  /** `POST /{tenantID}/isMemberOf` */
+  isMemberOf(
+    body: CheckGroupMembershipParameters,
+    options?: RequestOptions
+  ): Promise<CheckGroupMembershipResult>;
+  /** `GET /{tenantID}/me` */
+  getSignedInUser(options?: RequestOptions): Promise<User>;
+  /** `GET /{tenantID}/me/ownedObjects` */
+  listSignedInUserOwnedObjects(options?: RequestOptions): Promise<DirectoryObjectListResult>;
+  /** `GET /{tenantID}/oauth2PermissionGrants` */
+  listOAuth2PermissionGrants(
+    params?: OAuth2PermissionGrantListParams,
+    options?: RequestOptions
+  ): Promise<OAuth2PermissionGrantListResult>;
+  /** `POST /{tenantID}/oauth2PermissionGrants` */
+  createOAuth2PermissionGrant(
+    body: OAuth2PermissionGrant,
+    options?: RequestOptions
+  ): Promise<OAuth2PermissionGrant>;
+  /** `DELETE /{tenantID}/oauth2PermissionGrants/{objectId}` */
+  deleteOAuth2PermissionGrant(objectId: string, options?: RequestOptions): Promise<void>;
+  /** `GET /{tenantID}/servicePrincipals` */
+  listServicePrincipals(
+    params?: ServicePrincipalsListParams,
+    options?: RequestOptions
+  ): Promise<ServicePrincipalListResult>;
+  /** `POST /{tenantID}/servicePrincipals` */
+  createServicePrincipal(
+    body: ServicePrincipalCreateParameters,
+    options?: RequestOptions
+  ): Promise<ServicePrincipal>;
+  /** `DELETE /{tenantID}/servicePrincipals/{objectId}` */
+  deleteServicePrincipal(objectId: string, options?: RequestOptions): Promise<void>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}` */
+  getServicePrincipal(objectId: string, options?: RequestOptions): Promise<ServicePrincipal>;
+  /** `PATCH /{tenantID}/servicePrincipals/{objectId}` */
+  updateServicePrincipal(
+    objectId: string,
+    body: ServicePrincipalUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `POST /{tenantID}/servicePrincipals/{objectId}/$links/owners` */
+  addServicePrincipalOwner(
+    objectId: string,
+    body: AddOwnerParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `DELETE /{tenantID}/servicePrincipals/{objectId}/$links/owners/{ownerObjectId}` */
+  removeServicePrincipalOwner(
+    objectId: string,
+    ownerObjectId: string,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}/appRoleAssignedTo` */
+  listServicePrincipalAppRoleAssignedTo(
+    objectId: string,
+    options?: RequestOptions
+  ): Promise<AppRoleAssignmentListResult>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}/appRoleAssignments` */
+  listServicePrincipalAppRoleAssignments(
+    objectId: string,
+    options?: RequestOptions
+  ): Promise<AppRoleAssignmentListResult>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}/keyCredentials` */
+  listServicePrincipalKeyCredentials(
+    objectId: string,
+    options?: RequestOptions
+  ): Promise<KeyCredentialListResult>;
+  /** `PATCH /{tenantID}/servicePrincipals/{objectId}/keyCredentials` */
+  updateServicePrincipalKeyCredentials(
+    objectId: string,
+    body: KeyCredentialsUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}/owners` */
+  listServicePrincipalOwners(objectId: string, options?: RequestOptions): Promise<DirectoryObjectListResult>;
+  /** `GET /{tenantID}/servicePrincipals/{objectId}/passwordCredentials` */
+  listServicePrincipalPasswordCredentials(
+    objectId: string,
+    options?: RequestOptions
+  ): Promise<PasswordCredentialListResult>;
+  /** `PATCH /{tenantID}/servicePrincipals/{objectId}/passwordCredentials` */
+  updateServicePrincipalPasswordCredentials(
+    objectId: string,
+    body: PasswordCredentialsUpdateParameters,
+    options?: RequestOptions
+  ): Promise<void>;
+  /** `GET /{tenantID}/servicePrincipalsByAppId/{applicationID}/objectId` */
+  getServicePrincipalIdByAppId(
+    applicationID: string,
+    options?: RequestOptions
+  ): Promise<ServicePrincipalObjectResult>;
+  /** `GET /{tenantID}/users` */
+  listUsers(params?: UsersListParams, options?: RequestOptions): Promise<UserListResult>;
+  /** `POST /{tenantID}/users` */
+  createUser(body: UserCreateParameters, options?: RequestOptions): Promise<User>;
+  /** `POST /{tenantID}/users/{objectId}/getMemberGroups` */
+  getUserMemberGroups(
+    objectId: string,
+    body: UserGetMemberGroupsParameters,
+    options?: RequestOptions
+  ): Promise<MemberGroupsResult>;
+  /** `DELETE /{tenantID}/users/{upnOrObjectId}` */
+  deleteUser(upnOrObjectId: string, options?: RequestOptions): Promise<void>;
+  /** `GET /{tenantID}/users/{upnOrObjectId}` */
+  getUser(upnOrObjectId: string, options?: RequestOptions): Promise<User>;
+  /** `PATCH /{tenantID}/users/{upnOrObjectId}` */
+  updateUser(upnOrObjectId: string, body: UserUpdateParameters, options?: RequestOptions): Promise<void>;
 }
 
 /**
@@ -677,15 +839,14 @@ export class GraphClient {
     if (params.tenantID === undefined && this.tenantId !== undefined) {
       params.tenantID = this.tenantId;
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = pathTemplate.replace(PLACEHOLDER, (_match, key: string) => {
       const value = params[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return encodePathParam(value);
     });
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${relative}`);
+    const url = new URL(`${base.origin}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -699,522 +860,12 @@ export class GraphClient {
   }
 
   /** Low-level typed dispatch for any operation in {@link SDK_ENDPOINTS}. */
-  async request<TOut = JsonObject>(
-    operationId: OperationId,
-    options: DispatchOptions = {}
-  ): Promise<TOut> {
-    const endpoint: EndpointSpec | undefined = SDK_ENDPOINTS.find(
-      (entry) => entry.operationId === operationId
-    );
+  async request<TOut = JsonObject>(operationId: OperationId, options: DispatchOptions = {}): Promise<TOut> {
+    const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
     if (!endpoint) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    const args: CallArgs = {
-      method: endpoint.method,
-      path: endpoint.path,
-      pathParams: options.pathParams,
-      query: options.query,
-      body: options.body,
-      signal: options.signal,
-      headers: options.headers,
-      expectEmpty: options.expectEmpty,
-    };
-    return (await this.call(args)) as TOut;
-  }
-
-  /** `GET /{tenantID}/applications` */
-  listApplications(params: ApplicationsListParams = {}, options: RequestOptions = {}): Promise<ApplicationListResult> {
-    return this.request("Applications_List", { ...options, query: params });
-  }
-
-  /** `POST /{tenantID}/applications` */
-  createApplication(body: ApplicationCreateParameters, options: RequestOptions = {}): Promise<Application> {
-    return this.request("Applications_Create", { ...options, body });
-  }
-
-  /** `DELETE /{tenantID}/applications/{applicationObjectId}` */
-  deleteApplication(applicationObjectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("Applications_Delete", {
-      ...options,
-      pathParams: { applicationObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/applications/{applicationObjectId}` */
-  getApplication(applicationObjectId: string, options: RequestOptions = {}): Promise<Application> {
-    return this.request("Applications_Get", { ...options, pathParams: { applicationObjectId } });
-  }
-
-  /** `PATCH /{tenantID}/applications/{applicationObjectId}` */
-  patchApplication(
-    applicationObjectId: string,
-    body: ApplicationUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Applications_Patch", {
-      ...options,
-      pathParams: { applicationObjectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `POST /{tenantID}/applications/{applicationObjectId}/$links/owners` */
-  addApplicationOwner(
-    applicationObjectId: string,
-    body: AddOwnerParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Applications_AddOwner", {
-      ...options,
-      pathParams: { applicationObjectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `DELETE /{tenantID}/applications/{applicationObjectId}/$links/owners/{ownerObjectId}` */
-  removeApplicationOwner(
-    applicationObjectId: string,
-    ownerObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Applications_RemoveOwner", {
-      ...options,
-      pathParams: { applicationObjectId, ownerObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/applications/{applicationObjectId}/keyCredentials` */
-  listApplicationKeyCredentials(
-    applicationObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<KeyCredentialListResult> {
-    return this.request("Applications_ListKeyCredentials", { ...options, pathParams: { applicationObjectId } });
-  }
-
-  /** `PATCH /{tenantID}/applications/{applicationObjectId}/keyCredentials` */
-  updateApplicationKeyCredentials(
-    applicationObjectId: string,
-    body: KeyCredentialsUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Applications_UpdateKeyCredentials", {
-      ...options,
-      pathParams: { applicationObjectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/applications/{applicationObjectId}/owners` */
-  listApplicationOwners(
-    applicationObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<DirectoryObjectListResult> {
-    return this.request("Applications_ListOwners", { ...options, pathParams: { applicationObjectId } });
-  }
-
-  /** `GET /{tenantID}/applications/{applicationObjectId}/passwordCredentials` */
-  listApplicationPasswordCredentials(
-    applicationObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<PasswordCredentialListResult> {
-    return this.request("Applications_ListPasswordCredentials", {
-      ...options,
-      pathParams: { applicationObjectId },
-    });
-  }
-
-  /** `PATCH /{tenantID}/applications/{applicationObjectId}/passwordCredentials` */
-  updateApplicationPasswordCredentials(
-    applicationObjectId: string,
-    body: PasswordCredentialsUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Applications_UpdatePasswordCredentials", {
-      ...options,
-      pathParams: { applicationObjectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/deletedApplications` */
-  listDeletedApplications(
-    params: DeletedApplicationsListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ApplicationListResult> {
-    return this.request("DeletedApplications_List", { ...options, query: params });
-  }
-
-  /** `DELETE /{tenantID}/deletedApplications/{applicationObjectId}` */
-  hardDeleteApplication(applicationObjectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DeletedApplications_HardDelete", {
-      ...options,
-      pathParams: { applicationObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `POST /{tenantID}/deletedApplications/{objectId}/restore` */
-  restoreDeletedApplication(objectId: string, options: RequestOptions = {}): Promise<Application> {
-    return this.request("DeletedApplications_Restore", { ...options, pathParams: { objectId } });
-  }
-
-  /** `GET /{tenantID}/domains` */
-  listDomains(params: DomainsListParams = {}, options: RequestOptions = {}): Promise<DomainListResult> {
-    return this.request("Domains_List", { ...options, query: params });
-  }
-
-  /** `GET /{tenantID}/domains/{domainName}` */
-  getDomain(domainName: string, options: RequestOptions = {}): Promise<Domain> {
-    return this.request("Domains_Get", { ...options, pathParams: { domainName } });
-  }
-
-  /** `POST /{tenantID}/getObjectsByObjectIds` */
-  getObjectsByObjectIds(
-    body: GetObjectsParameters,
-    options: RequestOptions = {}
-  ): Promise<DirectoryObjectListResult> {
-    return this.request("Objects_GetObjectsByObjectIds", { ...options, body });
-  }
-
-  /** `GET /{tenantID}/groups` */
-  listGroups(params: GroupsListParams = {}, options: RequestOptions = {}): Promise<GroupListResult> {
-    return this.request("Groups_List", { ...options, query: params });
-  }
-
-  /** `POST /{tenantID}/groups` */
-  createGroup(body: GroupCreateParameters, options: RequestOptions = {}): Promise<ADGroup> {
-    return this.request("Groups_Create", { ...options, body });
-  }
-
-  /** `POST /{tenantID}/groups/{groupObjectId}/$links/members` */
-  addGroupMember(
-    groupObjectId: string,
-    body: GroupAddMemberParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Groups_AddMember", {
-      ...options,
-      pathParams: { groupObjectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `DELETE /{tenantID}/groups/{groupObjectId}/$links/members/{memberObjectId}` */
-  removeGroupMember(
-    groupObjectId: string,
-    memberObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Groups_RemoveMember", {
-      ...options,
-      pathParams: { groupObjectId, memberObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `DELETE /{tenantID}/groups/{objectId}` */
-  deleteGroup(objectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("Groups_Delete", {
-      ...options,
-      pathParams: { objectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/groups/{objectId}` */
-  getGroup(objectId: string, options: RequestOptions = {}): Promise<ADGroup> {
-    return this.request("Groups_Get", { ...options, pathParams: { objectId } });
-  }
-
-  /** `POST /{tenantID}/groups/{objectId}/$links/owners` */
-  addGroupOwner(objectId: string, body: AddOwnerParameters, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("Groups_AddOwner", {
-      ...options,
-      pathParams: { objectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `DELETE /{tenantID}/groups/{objectId}/$links/owners/{ownerObjectId}` */
-  removeGroupOwner(objectId: string, ownerObjectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("Groups_RemoveOwner", {
-      ...options,
-      pathParams: { objectId, ownerObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `POST /{tenantID}/groups/{objectId}/getMemberGroups` */
-  getGroupMemberGroups(
-    objectId: string,
-    body: GroupGetMemberGroupsParameters,
-    options: RequestOptions = {}
-  ): Promise<MemberGroupsResult> {
-    return this.request("Groups_GetMemberGroups", { ...options, pathParams: { objectId }, body });
-  }
-
-  /** `GET /{tenantID}/groups/{objectId}/members` */
-  getGroupMembers(objectId: string, options: RequestOptions = {}): Promise<DirectoryObjectListResult> {
-    return this.request("Groups_GetGroupMembers", { ...options, pathParams: { objectId } });
-  }
-
-  /** `GET /{tenantID}/groups/{objectId}/owners` */
-  listGroupOwners(objectId: string, options: RequestOptions = {}): Promise<DirectoryObjectListResult> {
-    return this.request("Groups_ListOwners", { ...options, pathParams: { objectId } });
-  }
-
-  /** `POST /{tenantID}/isMemberOf` */
-  isMemberOf(
-    body: CheckGroupMembershipParameters,
-    options: RequestOptions = {}
-  ): Promise<CheckGroupMembershipResult> {
-    return this.request("Groups_IsMemberOf", { ...options, body });
-  }
-
-  /** `GET /{tenantID}/me` */
-  getSignedInUser(options: RequestOptions = {}): Promise<User> {
-    return this.request("SignedInUser_Get", options);
-  }
-
-  /** `GET /{tenantID}/me/ownedObjects` */
-  listSignedInUserOwnedObjects(options: RequestOptions = {}): Promise<DirectoryObjectListResult> {
-    return this.request("SignedInUser_ListOwnedObjects", options);
-  }
-
-  /** `GET /{tenantID}/oauth2PermissionGrants` */
-  listOAuth2PermissionGrants(
-    params: OAuth2PermissionGrantListParams = {},
-    options: RequestOptions = {}
-  ): Promise<OAuth2PermissionGrantListResult> {
-    return this.request("OAuth2PermissionGrant_List", { ...options, query: params });
-  }
-
-  /** `POST /{tenantID}/oauth2PermissionGrants` */
-  createOAuth2PermissionGrant(
-    body: OAuth2PermissionGrant,
-    options: RequestOptions = {}
-  ): Promise<OAuth2PermissionGrant> {
-    return this.request("OAuth2PermissionGrant_Create", { ...options, body });
-  }
-
-  /** `DELETE /{tenantID}/oauth2PermissionGrants/{objectId}` */
-  deleteOAuth2PermissionGrant(objectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("OAuth2PermissionGrant_Delete", {
-      ...options,
-      pathParams: { objectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals` */
-  listServicePrincipals(
-    params: ServicePrincipalsListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ServicePrincipalListResult> {
-    return this.request("ServicePrincipals_List", { ...options, query: params });
-  }
-
-  /** `POST /{tenantID}/servicePrincipals` */
-  createServicePrincipal(
-    body: ServicePrincipalCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<ServicePrincipal> {
-    return this.request("ServicePrincipals_Create", { ...options, body });
-  }
-
-  /** `DELETE /{tenantID}/servicePrincipals/{objectId}` */
-  deleteServicePrincipal(objectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("ServicePrincipals_Delete", {
-      ...options,
-      pathParams: { objectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}` */
-  getServicePrincipal(objectId: string, options: RequestOptions = {}): Promise<ServicePrincipal> {
-    return this.request("ServicePrincipals_Get", { ...options, pathParams: { objectId } });
-  }
-
-  /** `PATCH /{tenantID}/servicePrincipals/{objectId}` */
-  updateServicePrincipal(
-    objectId: string,
-    body: ServicePrincipalUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("ServicePrincipals_Update", {
-      ...options,
-      pathParams: { objectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `POST /{tenantID}/servicePrincipals/{objectId}/$links/owners` */
-  addServicePrincipalOwner(
-    objectId: string,
-    body: AddOwnerParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("ServicePrincipals_AddOwner", {
-      ...options,
-      pathParams: { objectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `DELETE /{tenantID}/servicePrincipals/{objectId}/$links/owners/{ownerObjectId}` */
-  removeServicePrincipalOwner(
-    objectId: string,
-    ownerObjectId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("ServicePrincipals_RemoveOwner", {
-      ...options,
-      pathParams: { objectId, ownerObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}/appRoleAssignedTo` */
-  listServicePrincipalAppRoleAssignedTo(
-    objectId: string,
-    options: RequestOptions = {}
-  ): Promise<AppRoleAssignmentListResult> {
-    return this.request("ServicePrincipals_ListAppRoleAssignedTo", {
-      ...options,
-      pathParams: { objectId },
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}/appRoleAssignments` */
-  listServicePrincipalAppRoleAssignments(
-    objectId: string,
-    options: RequestOptions = {}
-  ): Promise<AppRoleAssignmentListResult> {
-    return this.request("ServicePrincipals_ListAppRoleAssignments", {
-      ...options,
-      pathParams: { objectId },
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}/keyCredentials` */
-  listServicePrincipalKeyCredentials(
-    objectId: string,
-    options: RequestOptions = {}
-  ): Promise<KeyCredentialListResult> {
-    return this.request("ServicePrincipals_ListKeyCredentials", { ...options, pathParams: { objectId } });
-  }
-
-  /** `PATCH /{tenantID}/servicePrincipals/{objectId}/keyCredentials` */
-  updateServicePrincipalKeyCredentials(
-    objectId: string,
-    body: KeyCredentialsUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("ServicePrincipals_UpdateKeyCredentials", {
-      ...options,
-      pathParams: { objectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}/owners` */
-  listServicePrincipalOwners(objectId: string, options: RequestOptions = {}): Promise<DirectoryObjectListResult> {
-    return this.request("ServicePrincipals_ListOwners", { ...options, pathParams: { objectId } });
-  }
-
-  /** `GET /{tenantID}/servicePrincipals/{objectId}/passwordCredentials` */
-  listServicePrincipalPasswordCredentials(
-    objectId: string,
-    options: RequestOptions = {}
-  ): Promise<PasswordCredentialListResult> {
-    return this.request("ServicePrincipals_ListPasswordCredentials", {
-      ...options,
-      pathParams: { objectId },
-    });
-  }
-
-  /** `PATCH /{tenantID}/servicePrincipals/{objectId}/passwordCredentials` */
-  updateServicePrincipalPasswordCredentials(
-    objectId: string,
-    body: PasswordCredentialsUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("ServicePrincipals_UpdatePasswordCredentials", {
-      ...options,
-      pathParams: { objectId },
-      body,
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/servicePrincipalsByAppId/{applicationID}/objectId` */
-  getServicePrincipalIdByAppId(
-    applicationID: string,
-    options: RequestOptions = {}
-  ): Promise<ServicePrincipalObjectResult> {
-    return this.request("Applications_GetServicePrincipalsIdByAppId", {
-      ...options,
-      pathParams: { applicationID },
-    });
-  }
-
-  /** `GET /{tenantID}/users` */
-  listUsers(params: UsersListParams = {}, options: RequestOptions = {}): Promise<UserListResult> {
-    return this.request("Users_List", { ...options, query: params });
-  }
-
-  /** `POST /{tenantID}/users` */
-  createUser(body: UserCreateParameters, options: RequestOptions = {}): Promise<User> {
-    return this.request("Users_Create", { ...options, body });
-  }
-
-  /** `POST /{tenantID}/users/{objectId}/getMemberGroups` */
-  getUserMemberGroups(
-    objectId: string,
-    body: UserGetMemberGroupsParameters,
-    options: RequestOptions = {}
-  ): Promise<MemberGroupsResult> {
-    return this.request("Users_GetMemberGroups", { ...options, pathParams: { objectId }, body });
-  }
-
-  /** `DELETE /{tenantID}/users/{upnOrObjectId}` */
-  deleteUser(upnOrObjectId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("Users_Delete", {
-      ...options,
-      pathParams: { upnOrObjectId },
-      expectEmpty: true,
-    });
-  }
-
-  /** `GET /{tenantID}/users/{upnOrObjectId}` */
-  getUser(upnOrObjectId: string, options: RequestOptions = {}): Promise<User> {
-    return this.request("Users_Get", { ...options, pathParams: { upnOrObjectId } });
-  }
-
-  /** `PATCH /{tenantID}/users/{upnOrObjectId}` */
-  updateUser(
-    upnOrObjectId: string,
-    body: UserUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("Users_Update", {
-      ...options,
-      pathParams: { upnOrObjectId },
-      body,
-      expectEmpty: true,
-    });
+    return (await this.call({ ...options, method: endpoint.method, path: endpoint.path })) as TOut;
   }
 
   private async call(args: CallArgs): Promise<unknown> {
@@ -1247,24 +898,16 @@ export class GraphClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
 
         if (response.ok) {
-          if (args.expectEmpty || parsed === undefined) {
-            return undefined;
-          }
-          return parsed;
+          return args.expectEmpty || parsed === undefined ? undefined : parsed;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          `HTTP ${response.status} for ${args.method} ${args.path}`,
-          response.status,
-          parsed
-        );
+        throw new ApiError(`HTTP ${response.status} for ${args.method} ${args.path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1294,6 +937,11 @@ export class GraphClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+const prototype = GraphClient.prototype as unknown as Record<string, Wrapper>;
+for (const [operationId, , path, name, flags] of ROUTES) {
+  prototype[name] = method(operationId, path, flags);
 }
 
 /** Convenience factory mirroring `new GraphClient(options)`. */
