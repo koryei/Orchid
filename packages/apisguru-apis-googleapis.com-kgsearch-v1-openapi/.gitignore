@@ -1,0 +1,3 @@
+# local scratch artifacts (generators, drafts) are never committed
+.draft-*
+*.tmp
