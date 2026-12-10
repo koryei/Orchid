@@ -1,0 +1,2 @@
+node scripts/verify_milestone.mjs --pkg apisguru-apis-vtex.local-catalog-api-1.0-openapi --milestone sdk-mcp --spec specs/valid/apisguru-apis-vtex.local-catalog-api-1.0-openapi.json
+# => {"ok":true,"endpoints":162,"parityPct":100,"testCount":30,"gzipBytes":5278}
