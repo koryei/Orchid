@@ -566,20 +566,95 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-09-07";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_DECODE_PASSES = 3;
+const MAX_PAYLOAD_DEPTH = 32;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "constructor"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
+/** Reject CRLF and control characters so headers cannot be split or injected. */
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
 }
 
+/** Reject header names that are not RFC 7230 tokens. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Decode percent-encoding repeatedly so double/triple encoded traversal is caught. */
+function decodeRepeatedly(raw: string): string {
+  let current = raw;
+  for (let pass = 0; pass < MAX_DECODE_PASSES; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Reject traversal, separators, encoded separators and control characters in path values. */
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  const decoded = decodeRepeatedly(raw);
+  for (const candidate of [raw, decoded]) {
+    if (candidate.includes("..") || candidate.includes("/") || candidate.includes("\\")) {
+      throw new Error("Unsafe path parameter");
+    }
+  }
+  if (CONTROL_CHARS.test(decoded) || /%2f|%5c|%2e|%00/i.test(decoded)) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
+}
+
+/** Reject prototype-polluting keys and hostile nesting before a payload is serialized. */
+function assertSafePayload(value: unknown, depth = 0): void {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1);
+    }
+    return;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("Unsupported payload object type");
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error("Prototype pollution key rejected");
+    }
+    assertSafePayload((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+/** Remove a secret from any string that may end up in an error message or log. */
+function redactSecret(text: string, secret: string | undefined): string {
+  if (!secret || secret.length === 0) {
+    return text;
+  }
+  return text.split(secret).join("[REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -619,6 +694,7 @@ export class KustoClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private inflightToken: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -642,6 +718,12 @@ export class KustoClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Base URL must not contain credentials");
+    }
+    if (/[\\\s]/.test(this.baseUrl) || CONTROL_CHARS.test(this.baseUrl)) {
+      throw new Error("Unsafe base URL");
+    }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value =
         key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
@@ -652,11 +734,20 @@ export class KustoClient {
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
+    if (/[?#\\]/.test(relative)) {
+      throw new Error("Unsafe path template");
+    }
     const url = new URL(`${base.origin}${basePath}${relative}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (!url.pathname.startsWith(basePath)) {
+      throw new Error("URL path escaped base path (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -1131,11 +1222,27 @@ export class KustoClient {
     await this.request<unknown>("POST", `${CLUSTER_PATH}/stop`, { resourceGroupName, clusterName }, undefined, options);
   }
 
+  /** Resolve the bearer token at most once per concurrent refresh wave (no thundering herd). */
   private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
+    if (typeof this.accessToken !== "function") {
+      return this.accessToken;
     }
-    return this.accessToken;
+    if (this.inflightToken === null) {
+      const pending = Promise.resolve()
+        .then(() => (this.accessToken as () => string | Promise<string>)())
+        .then(
+          (token) => {
+            this.inflightToken = null;
+            return token;
+          },
+          (error: unknown) => {
+            this.inflightToken = null;
+            throw error;
+          }
+        );
+      this.inflightToken = pending;
+    }
+    return this.inflightToken;
   }
 
   private async request<T>(
@@ -1148,6 +1255,9 @@ export class KustoClient {
     const url = this.buildUrl(pathTemplate, pathParams, {
       "api-version": options.apiVersion ?? this.apiVersion,
     });
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
 
@@ -1156,16 +1266,17 @@ export class KustoClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let token: string | undefined;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        token = await this.resolveToken();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -1181,7 +1292,11 @@ export class KustoClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          redactSecret(`HTTP ${response.status} for ${method} ${pathTemplate}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1191,7 +1306,8 @@ export class KustoClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecret(`${message} (${method} ${pathTemplate})`, token));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

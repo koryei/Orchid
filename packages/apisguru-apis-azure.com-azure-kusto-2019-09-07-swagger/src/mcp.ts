@@ -54,6 +54,80 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-azure-kusto-2019-09-07-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum nesting depth accepted for any MCP tool input (DoS guard). */
+const MAX_INPUT_DEPTH = 16;
+/** Maximum number of entries accepted in a free-form record (DoS guard). */
+const MAX_RECORD_KEYS = 64;
+/** Maximum number of items accepted in any array input (DoS guard). */
+const MAX_ARRAY_ITEMS = 256;
+/** Maximum length of any free-form identifier or resource id string. */
+const MAX_STRING_LENGTH = 2048;
+/** Keys that would allow prototype pollution if they reached an object merge. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "prototype", "constructor"]);
+
+/** Reject hostile nesting, oversized containers and prototype-polluting keys before Zod runs. */
+function assertSafeInput(value: unknown, depth = 0): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_ITEMS) {
+      throw new Error("Input array too large");
+    }
+    for (const item of value) {
+      assertSafeInput(item, depth + 1);
+    }
+    return;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new Error("Unsupported input object type");
+  }
+  const keys = Object.keys(value);
+  if (keys.length > MAX_RECORD_KEYS) {
+    throw new Error("Input object has too many keys");
+  }
+  for (const key of keys) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error("Prototype pollution key rejected");
+    }
+    assertSafeInput((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+/** A record with bounded key count and prototype-pollution rejection. */
+function boundedRecord<Schema extends z.ZodTypeAny>(value: Schema): z.ZodType<Record<string, z.infer<Schema>>> {
+  return z
+    .record(z.string().min(1).max(256), value)
+    .superRefine((record, ctx) => {
+      const keys = Object.keys(record);
+      if (keys.length > MAX_RECORD_KEYS) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Record must have at most ${MAX_RECORD_KEYS} entries`,
+        });
+      }
+      for (const key of keys) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Prototype pollution key rejected" });
+        }
+      }
+    });
+}
+
+/** An array with a hard item cap. */
+function boundedArray<Schema extends z.ZodTypeAny>(value: Schema): z.ZodArray<Schema> {
+  return z.array(value).max(MAX_ARRAY_ITEMS);
+}
+
+/** A bounded free-form string. */
+function boundedString(): z.ZodString {
+  return z.string().min(1).max(MAX_STRING_LENGTH);
+}
+
 const SUBSCRIPTION_BASE = "/subscriptions/{subscriptionId}";
 const CLUSTER_COLLECTION = `${SUBSCRIPTION_BASE}/resourceGroups/{resourceGroupName}/providers/Microsoft.Kusto/clusters`;
 const CLUSTER_BASE = `${CLUSTER_COLLECTION}/{clusterName}`;
@@ -71,6 +145,8 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2019-09-07)");
 
@@ -112,7 +188,7 @@ const locationSchema = z
 
 const skuSchema = z
   .object({
-    name: z.string().min(1).describe("SKU name, for example Standard_L8s"),
+    name: boundedString().describe("SKU name, for example Standard_L8s"),
     tier: z.enum(["Basic", "Standard"]).describe("SKU tier"),
     capacity: z.number().int().positive().optional().describe("The number of instances of the cluster"),
   })
@@ -120,9 +196,9 @@ const skuSchema = z
 
 const keyVaultPropertiesSchema = z
   .object({
-    keyName: z.string().min(1).describe("The name of the key vault key"),
-    keyVersion: z.string().min(1).describe("The version of the key vault key"),
-    keyVaultUri: z.string().min(1).describe("The Uri of the key vault"),
+    keyName: boundedString().describe("The name of the key vault key"),
+    keyVersion: boundedString().describe("The version of the key vault key"),
+    keyVaultUri: boundedString().describe("The Uri of the key vault"),
   })
   .strict();
 
@@ -136,22 +212,23 @@ const optimizedAutoscaleSchema = z
   .strict();
 
 const trustedExternalTenantSchema = z
-  .object({ value: z.string().min(1).optional().describe("GUID representing an external tenant") })
+  .object({ value: boundedString().optional().describe("GUID representing an external tenant") })
   .strict();
 
 const virtualNetworkConfigurationSchema = z
   .object({
-    subnetId: z.string().min(1).describe("The subnet resource id"),
-    enginePublicIpId: z.string().min(1).describe("Engine service's public IP address resource id"),
-    dataManagementPublicIpId: z.string().min(1).describe("Data management's service public IP address resource id"),
+    subnetId: boundedString().describe("The subnet resource id"),
+    enginePublicIpId: boundedString().describe("Engine service's public IP address resource id"),
+    dataManagementPublicIpId: boundedString().describe("Data management's service public IP address resource id"),
   })
   .strict();
 
 const identitySchema = z
   .object({
     type: z.enum(["None", "SystemAssigned"]).describe("The identity type"),
-    userAssignedIdentities: z
-      .record(z.object({ clientId: z.string().optional(), principalId: z.string().optional() }).strict())
+    userAssignedIdentities: boundedRecord(
+      z.object({ clientId: boundedString().optional(), principalId: boundedString().optional() }).strict()
+    )
       .optional()
       .describe("User assigned identities keyed by ARM resource id"),
   })
@@ -163,27 +240,27 @@ const clusterPropertiesSchema = z
     enableStreamingIngest: z.boolean().optional().describe("Whether streaming ingest is enabled"),
     keyVaultProperties: keyVaultPropertiesSchema.optional(),
     optimizedAutoscale: optimizedAutoscaleSchema.optional(),
-    trustedExternalTenants: z.array(trustedExternalTenantSchema).optional(),
+    trustedExternalTenants: boundedArray(trustedExternalTenantSchema).optional(),
     virtualNetworkConfiguration: virtualNetworkConfigurationSchema.optional(),
   })
   .strict();
 
 const clusterResourceSchema = z
   .object({
-    location: z.string().min(1).describe("The geo-location where the resource lives"),
+    location: boundedString().describe("The geo-location where the resource lives"),
     sku: skuSchema,
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    tags: boundedRecord(z.string().max(256)).optional().describe("Resource tags"),
     identity: identitySchema.optional(),
     properties: clusterPropertiesSchema.optional(),
-    zones: z.array(z.string()).optional().describe("The availability zones of the cluster"),
+    zones: boundedArray(z.string().max(64)).optional().describe("The availability zones of the cluster"),
   })
   .strict();
 
 const clusterUpdateSchema = z
   .object({
-    location: z.string().min(1).optional().describe("Resource location"),
+    location: boundedString().optional().describe("Resource location"),
     sku: skuSchema.optional(),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    tags: boundedRecord(z.string().max(256)).optional().describe("Resource tags"),
     identity: identitySchema.optional(),
     properties: clusterPropertiesSchema.optional(),
   })
@@ -191,14 +268,14 @@ const clusterUpdateSchema = z
 
 const databasePropertiesSchema = z
   .object({
-    softDeletePeriod: z.string().min(1).optional().describe("The time the data should be kept, ISO 8601 duration"),
-    hotCachePeriod: z.string().min(1).optional().describe("The time the data should be kept in cache"),
+    softDeletePeriod: boundedString().optional().describe("The time the data should be kept, ISO 8601 duration"),
+    hotCachePeriod: boundedString().optional().describe("The time the data should be kept in cache"),
   })
   .strict();
 
 const databaseResourceSchema = z
   .object({
-    location: z.string().min(1).optional().describe("Resource location"),
+    location: boundedString().optional().describe("Resource location"),
     kind: z.enum(["ReadWrite", "ReadOnlyFollowing"]).describe("Kind of the database"),
     properties: databasePropertiesSchema.optional(),
   })
@@ -206,60 +283,62 @@ const databaseResourceSchema = z
 
 const databasePrincipalSchema = z
   .object({
-    name: z.string().min(1).describe("Database principal name"),
+    name: boundedString().describe("Database principal name"),
     role: z
       .enum(["Admin", "Ingestor", "Monitor", "User", "UnrestrictedViewers", "Viewer"])
       .describe("Database principal role"),
     type: z.enum(["App", "Group", "User"]).describe("Database principal type"),
-    appId: z.string().optional().describe("Application id - relevant only for application principal type"),
-    email: z.string().optional().describe("Database principal email if exists"),
-    fqn: z.string().optional().describe("Database principal fully qualified name"),
+    appId: boundedString().optional().describe("Application id - relevant only for application principal type"),
+    email: boundedString().optional().describe("Database principal email if exists"),
+    fqn: boundedString().optional().describe("Database principal fully qualified name"),
   })
   .strict();
 
 const databasePrincipalListRequestSchema = z
-  .object({ value: z.array(databasePrincipalSchema).optional().describe("The list of Kusto database principals") })
+  .object({
+    value: boundedArray(databasePrincipalSchema).optional().describe("The list of Kusto database principals"),
+  })
   .strict();
 
 const dataConnectionPropertiesSchema = z
   .object({
-    consumerGroup: z.string().min(1).optional().describe("The event hub consumer group"),
+    consumerGroup: boundedString().optional().describe("The event hub consumer group"),
     dataFormat: z
       .enum(["MULTIJSON", "JSON", "CSV", "TSV", "SCSV", "SOHSV", "PSV", "TXT", "RAW", "SINGLEJSON", "AVRO", "TSVE"])
       .optional()
       .describe("The data format of the message"),
-    eventHubResourceId: z.string().min(1).optional().describe("The resource ID of the event hub"),
-    mappingRuleName: z.string().min(1).optional().describe("The mapping rule used to ingest the data"),
-    tableName: z.string().min(1).optional().describe("The table where the data should be ingested"),
-    eventSystemProperties: z.array(z.string()).optional().describe("System properties of the event hub"),
-    storageAccountResourceId: z.string().min(1).optional().describe("The resource ID of the storage account"),
-    iotHubResourceId: z.string().min(1).optional().describe("The resource ID of the Iot hub"),
-    sharedAccessPolicyName: z.string().min(1).optional().describe("The name of the shared access policy"),
+    eventHubResourceId: boundedString().optional().describe("The resource ID of the event hub"),
+    mappingRuleName: boundedString().optional().describe("The mapping rule used to ingest the data"),
+    tableName: boundedString().optional().describe("The table where the data should be ingested"),
+    eventSystemProperties: boundedArray(z.string().max(256)).optional().describe("System properties of the event hub"),
+    storageAccountResourceId: boundedString().optional().describe("The resource ID of the storage account"),
+    iotHubResourceId: boundedString().optional().describe("The resource ID of the Iot hub"),
+    sharedAccessPolicyName: boundedString().optional().describe("The name of the shared access policy"),
   })
   .strict();
 
 const dataConnectionResourceSchema = z
   .object({
     kind: z.enum(["EventHub", "EventGrid", "IotHub"]).describe("Kind of the endpoint for the data connection"),
-    location: z.string().min(1).optional().describe("Resource location"),
+    location: boundedString().optional().describe("Resource location"),
     properties: dataConnectionPropertiesSchema.optional(),
   })
   .strict();
 
 const dataConnectionValidationSchema = z
   .object({
-    dataConnectionName: z.string().min(1).optional().describe("The name of the data connection"),
+    dataConnectionName: boundedString().optional().describe("The name of the data connection"),
     properties: dataConnectionResourceSchema.optional(),
   })
   .strict();
 
 const attachedDatabaseConfigurationSchema = z
   .object({
-    location: z.string().min(1).optional().describe("Resource location"),
+    location: boundedString().optional().describe("Resource location"),
     properties: z
       .object({
-        clusterResourceId: z.string().min(1).describe("The resource id of the cluster where the databases reside"),
-        databaseName: z.string().min(1).describe("The name of the database to attach, * follows all databases"),
+        clusterResourceId: boundedString().describe("The resource id of the cluster where the databases reside"),
+        databaseName: boundedString().describe("The name of the database to attach, * follows all databases"),
         defaultPrincipalsModificationKind: z
           .enum(["Union", "Replace", "None"])
           .describe("The default principals modification kind"),
@@ -271,7 +350,7 @@ const attachedDatabaseConfigurationSchema = z
 
 const checkNameRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Resource name"),
+    name: boundedString().describe("Resource name"),
     type: z
       .enum(["Microsoft.Kusto/clusters/databases", "Microsoft.Kusto/clusters/attachedDatabaseConfigurations"])
       .describe("The type of resource"),
@@ -280,22 +359,22 @@ const checkNameRequestSchema = z
 
 const clusterCheckNameRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Cluster name"),
+    name: boundedString().describe("Cluster name"),
     type: z.literal("Microsoft.Kusto/clusters").describe("The type of resource"),
   })
   .strict();
 
 const dataConnectionCheckNameRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Data connection name"),
+    name: boundedString().describe("Data connection name"),
     type: z.literal("Microsoft.Kusto/clusters/databases/dataConnections").describe("The type of resource"),
   })
   .strict();
 
 const followerDatabaseDefinitionSchema = z
   .object({
-    clusterResourceId: z.string().min(1).describe("Resource id of the cluster that follows the database"),
-    attachedDatabaseConfigurationName: z.string().min(1).describe("Resource name of the attached configuration"),
+    clusterResourceId: boundedString().describe("Resource id of the cluster that follows the database"),
+    attachedDatabaseConfigurationName: boundedString().describe("Resource name of the attached configuration"),
   })
   .strict();
 
@@ -372,6 +451,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
