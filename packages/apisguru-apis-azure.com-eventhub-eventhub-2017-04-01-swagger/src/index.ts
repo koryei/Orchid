@@ -2,6 +2,7 @@ export {
   ApiError,
   EventHubClient,
   SDK_ENDPOINTS,
+  TimeoutError,
   createClient,
   type AccessKeys,
   type AccessRight,
