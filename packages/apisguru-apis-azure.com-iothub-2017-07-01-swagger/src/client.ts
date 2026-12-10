@@ -3,6 +3,11 @@
  * (`apisguru-apis-azure.com-iothub-2017-07-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted input (path parameters, headers, request bodies, response
+ * payloads and access tokens) passes through an explicit hardening layer:
+ * SSRF/origin pinning, path-traversal rejection, prototype-pollution stripping,
+ * CRLF/header-injection rejection, payload-size and nesting limits, secret
+ * redaction in errors and single-flight token refresh.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -147,6 +152,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** A bearer token, or an async provider invoked at most once per refresh. */
+export type TokenProvider = string | (() => string | Promise<string>);
 
 /** A generic JSON object returned by the Azure ARM API. */
 export interface JsonObject {
@@ -396,8 +404,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Default `api-version` query parameter (defaults to `2017-07-01`). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
-  accessToken?: string;
+  /** Bearer token, or a provider invoked at most once per concurrent refresh. */
+  accessToken?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -406,6 +414,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body size in bytes (default 8388608). */
+  maxResponseBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -477,15 +487,71 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-07-01";
+const DEFAULT_MAX_RESPONSE_BYTES = 8_388_608;
+const MAX_JSON_DEPTH = 64;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 const HUB_PATH = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}";
 const CERT_PATH = `${HUB_PATH}/certificates/{certificateName}`;
 const CONSUMER_GROUP_PATH = `${HUB_PATH}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}`;
 
+/** Reject CRLF, NUL and other control characters used for header injection. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
+/** Reject header names that could smuggle a second header. */
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Validate one OpenAPI path parameter and percent-encode it.
+ * Blocks `..`, encoded dots/slashes, raw separators and control characters.
+ */
+function encodePathSegment(name: string, value: string): string {
+  if (value.length === 0) {
+    throw new Error(`Missing required path parameter: ${name}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${name}`);
+  }
+  const lowered = value.toLowerCase();
+  if (/[/\\]/.test(value) || lowered.includes("..") || lowered.includes("%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+    throw new Error(`Path traversal blocked in path parameter: ${name}`);
+  }
+  return encodeURIComponent(value);
+}
+
+/**
+ * Recursively rebuild JSON values while dropping `__proto__`, `constructor`
+ * and `prototype` keys, so hostile payloads can never reach a prototype.
+ * Also enforces a maximum nesting depth against stack-exhaustion payloads.
+ */
+function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("JSON nesting depth exceeded");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (POLLUTION_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = sanitizeJson(entry, depth + 1);
+    }
+    return out;
   }
   return value;
 }
@@ -501,7 +567,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return sanitizeJson(JSON.parse(text));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -520,12 +586,15 @@ function parseBody(text: string, ok: boolean): unknown {
 export class IotHubClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly accessToken: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
   private readonly fetchFn: FetchLike;
+  private tokenValue: string | undefined;
+  private tokenPending: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -535,18 +604,26 @@ export class IotHubClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) || path.startsWith("//") || path.includes("\\")) {
+      throw new Error("Absolute URL is not allowed in request path (SSRF blocked)");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials are not allowed in the base URL");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin || url.hostname !== baseUrl.hostname) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -561,10 +638,10 @@ export class IotHubClient {
   expandPath(template: string, params: Readonly<Record<string, string>>): string {
     return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
       const value = params[key];
-      if (value === undefined || value.length === 0) {
+      if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return encodePathSegment(key, value);
     });
   }
 
@@ -916,6 +993,50 @@ export class IotHubClient {
     return params.ifMatch === undefined ? {} : { "If-Match": params.ifMatch };
   }
 
+  /**
+   * Resolve the bearer token. Async providers are single-flight: concurrent
+   * requests share one refresh instead of racing for a new token.
+   */
+  private async resolveToken(): Promise<string | undefined> {
+    const source = this.accessToken;
+    if (source === undefined) {
+      return undefined;
+    }
+    if (typeof source === "string") {
+      return source;
+    }
+    if (this.tokenValue !== undefined) {
+      return this.tokenValue;
+    }
+    if (this.tokenPending === null) {
+      this.tokenPending = Promise.resolve()
+        .then(() => source())
+        .then((token) => {
+          this.tokenValue = token;
+          return token;
+        })
+        .finally(() => {
+          this.tokenPending = null;
+        });
+    }
+    return this.tokenPending;
+  }
+
+  /** Drop the cached token so the next request refreshes it once. */
+  private invalidateToken(): void {
+    this.tokenValue = undefined;
+    this.tokenPending = null;
+  }
+
+  /** Remove any known bearer token from an error message. */
+  private redact(message: string): string {
+    const secret = this.tokenValue;
+    if (secret === undefined || secret.length < 4) {
+      return message;
+    }
+    return message.split(secret).join("[REDACTED]");
+  }
+
   private async call<T>(
     method: string,
     template: string,
@@ -927,7 +1048,9 @@ export class IotHubClient {
   ): Promise<T> {
     const path = this.expandPath(template, pathParams);
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     let lastError: unknown = null;
+    let authRetried = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -937,33 +1060,42 @@ export class IotHubClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        const token = await this.resolveToken();
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (text.length > this.maxResponseBytes) {
+          throw new ApiError(this.redact("Response exceeded the maximum allowed size"), response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && typeof this.accessToken === "function" && !authRetried && attempt < this.maxRetries) {
+          authRetried = true;
+          this.invalidateToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

@@ -49,6 +49,7 @@ export {
   type SharedAccessSignatureAuthorizationRule,
   type SharedAccessSignatureAuthorizationRuleListResult,
   type SubscriptionParams,
+  type TokenProvider,
 } from "./client";
 
 export {

@@ -71,26 +71,80 @@ const CERT_PATH = `${HUB_PATH}/certificates/{certificateName}`;
 const CONSUMER_GROUPS_PATH = `${HUB_PATH}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups`;
 const CONSUMER_GROUP_PATH = `${CONSUMER_GROUPS_PATH}/{name}`;
 
+/** Maximum accepted identifier length (defence against oversized payloads). */
+const MAX_IDENTIFIER = 256;
+/** Maximum accepted api-version length. */
+const MAX_API_VERSION = 32;
+/** Maximum accepted certificate or blob payload length. */
+const MAX_PAYLOAD = 1_048_576;
+/** Maximum accepted blob container URI length. */
+const MAX_URI = 2_048;
+/** Linear-time identifier alphabet: no separators, dots runs or regex backtracking. */
+const IDENTIFIER = /^[A-Za-z0-9_-]+$/;
+/** Azure resource names additionally allow dots. */
+const RESOURCE_NAME = /^[A-Za-z0-9._-]+$/;
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(MAX_API_VERSION)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)
   .optional()
   .describe("api-version query parameter; defaults to 2017-07-01");
-const subscriptionIdSchema = z.string().min(1).describe("The subscription identifier.");
-const resourceGroupNameSchema = z.string().min(1).describe("The resource group containing the IoT hub.");
-const resourceNameSchema = z.string().min(1).describe("The name of the IoT hub.");
+const subscriptionIdSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(RESOURCE_NAME)
+  .describe("The subscription identifier.");
+const resourceGroupNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(RESOURCE_NAME)
+  .describe("The resource group containing the IoT hub.");
+const resourceNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(RESOURCE_NAME)
+  .describe("The name of the IoT hub.");
 const certificateNameSchema = z
   .string()
+  .max(64)
   .regex(/^[A-Za-z0-9-._]{1,64}$/)
   .describe("The name of the certificate.");
 const eventHubEndpointNameSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(RESOURCE_NAME)
   .describe("The Event Hub-compatible endpoint name (events or operationsMonitoringEvents).");
-const consumerGroupNameSchema = z.string().min(1).describe("The consumer group name.");
-const keyNameSchema = z.string().min(1).describe("The shared access policy name.");
-const jobIdSchema = z.string().min(1).describe("The job identifier.");
-const ifMatchSchema = z.string().min(1).optional().describe("ETag sent as the If-Match header.");
+const consumerGroupNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(RESOURCE_NAME)
+  .describe("The consumer group name.");
+const keyNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(IDENTIFIER)
+  .describe("The shared access policy name.");
+const jobIdSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(RESOURCE_NAME)
+  .describe("The job identifier.");
+const ifMatchSchema = z
+  .string()
+  .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(/^[A-Za-z0-9=._"-]+$/)
+  .optional()
+  .describe("ETag sent as the If-Match header.");
 
 const hubScope = {
   subscriptionId: subscriptionIdSchema,
@@ -110,45 +164,45 @@ const consumerGroupSchema = z.object(consumerGroupScope).strict();
 const skuSchema = z
   .object({
     name: z.enum(["F1", "S1", "S2", "S3"]).describe("The SKU name."),
-    capacity: z.number().int().min(0).describe("The number of provisioned units."),
-    tier: z.string().optional(),
+    capacity: z.number().int().min(0).max(1_000).describe("The number of provisioned units."),
+    tier: z.string().max(64).optional(),
   })
   .strict();
 
 const hubDescriptionBodySchema = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(MAX_IDENTIFIER),
     sku: skuSchema,
-    tags: z.record(z.string()).optional(),
-    etag: z.string().optional(),
-    resourcegroup: z.string().optional(),
-    subscriptionid: z.string().optional(),
+    tags: z.record(z.string().max(MAX_IDENTIFIER)).optional(),
+    etag: z.string().max(MAX_IDENTIFIER).optional(),
+    resourcegroup: z.string().max(MAX_IDENTIFIER).optional(),
+    subscriptionid: z.string().max(MAX_IDENTIFIER).optional(),
     properties: z.record(z.unknown()).optional(),
   })
   .strict()
   .describe("IoT hub metadata and security metadata.");
 
 const certificateBodySchema = z
-  .object({ certificate: z.string().optional() })
+  .object({ certificate: z.string().max(MAX_PAYLOAD).optional() })
   .strict()
   .describe("The JSON-serialized X509 certificate.");
 
 const verificationBodySchema = z
-  .object({ certificate: z.string().optional() })
+  .object({ certificate: z.string().max(MAX_PAYLOAD).optional() })
   .strict()
   .describe("The JSON-serialized leaf certificate.");
 
 const exportDevicesBodySchema = z
   .object({
-    ExportBlobContainerUri: z.string().min(1),
+    ExportBlobContainerUri: z.string().min(1).max(MAX_URI),
     ExcludeKeys: z.boolean(),
   })
   .strict();
 
 const importDevicesBodySchema = z
   .object({
-    InputBlobContainerUri: z.string().min(1),
-    OutputBlobContainerUri: z.string().min(1),
+    InputBlobContainerUri: z.string().min(1).max(MAX_URI),
+    OutputBlobContainerUri: z.string().min(1).max(MAX_URI),
   })
   .strict();
 
@@ -235,7 +289,7 @@ export function createMcpTools(client: IotHubClient): readonly McpTool[] {
         .object({
           subscriptionId: subscriptionIdSchema,
           apiVersion: apiVersionSchema,
-          body: z.object({ Name: z.string().min(1).describe("The name of the IoT hub to check.") }).strict(),
+          body: z.object({ Name: z.string().min(1).max(MAX_IDENTIFIER).regex(RESOURCE_NAME) }).strict(),
         })
         .strict(),
       handler: (input) =>
@@ -244,7 +298,7 @@ export function createMcpTools(client: IotHubClient): readonly McpTool[] {
             .object({
               subscriptionId: subscriptionIdSchema,
               apiVersion: apiVersionSchema,
-              body: z.object({ Name: z.string().min(1) }).strict(),
+              body: z.object({ Name: z.string().min(1).max(MAX_IDENTIFIER).regex(RESOURCE_NAME) }).strict(),
             })
             .strict(),
           input,
