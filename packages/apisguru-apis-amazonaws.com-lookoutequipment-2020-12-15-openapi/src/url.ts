@@ -4,29 +4,32 @@
  * Every request URL is derived from a configured base origin so a malicious
  * path can never redirect a request to a foreign host (SSRF guard).
  */
+import { assertSafeBaseUrl, assertSafePath } from "./security";
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or traversal paths that would escape the base origin.
  *
- * @throws Error when the resolved URL is not on the base origin.
+ * @throws TypeError when the path is unsafe or resolves off the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const base = assertSafeBaseUrl(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new TypeError("Refusing to send a request to a foreign origin");
   }
+  assertSafePath(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new TypeError("Refusing to send a request to a foreign origin");
   }
   return url.toString();
 }
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined`
- * and empty values are dropped.
+ * and empty values are dropped. Values are percent-encoded by
+ * `URLSearchParams`, so CRLF and separator injection cannot reach the wire.
  */
 export function appendQuery(
   path: string,

@@ -3,8 +3,11 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Inputs pass through a hostile-input guard (prototype-pollution keys, nesting
+ * depth, node count, serialized size) before Zod ever sees them.
  */
 import { z } from "zod";
+import { assertSafeInput } from "./security";
 import {
   LookoutEquipmentClient,
   type CreateDatasetRequest,
@@ -122,6 +125,8 @@ const ingestionInputConfigurationSchema = z
   })
   .describe("Input configuration of a data ingestion job.");
 
+const timeZoneOffsetPattern = /^[+-][0-9]{2}:[0-9]{2}$/;
+
 const inferenceInputConfigurationSchema = z
   .object({
     S3InputConfiguration: z
@@ -133,13 +138,15 @@ const inferenceInputConfigurationSchema = z
       .describe("S3 location of the inference input."),
     InputTimeZoneOffset: z
       .string()
-      .regex(/^(\+|\-)[0-9]{2}\:[0-9]{2}$/)
+      .max(6)
+      .regex(timeZoneOffsetPattern)
       .describe("Offset between the customer time zone and UTC, e.g. -05:00.")
       .optional(),
     InferenceInputNameConfiguration: z
       .object({
         TimestampFormat: z
           .string()
+          .max(64)
           .describe("Timestamp format of the input file names.")
           .optional(),
         ComponentTimestampDelimiter: z
@@ -271,6 +278,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: LookoutEquipmentClient): Promise<unknown> => {
+      assertSafeInput(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });

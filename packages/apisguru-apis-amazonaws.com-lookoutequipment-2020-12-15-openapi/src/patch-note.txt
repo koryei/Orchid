@@ -1,0 +1,17 @@
+Security hardening notes for this package
+
+- Origin lock: resolveSameOrigin only ever composes the configured base origin,
+  rejecting protocol-relative (//host), backslash-smuggled and absolute paths.
+- Path traversal: dot-segments (../, /..), encoded dots (%2e) and encoded
+  slashes (%2f, %5c) are rejected before a URL is built.
+- Prototype pollution: payloads and MCP inputs are walked iteratively and any
+  __proto__ / constructor / prototype key is rejected.
+- Payload DoS: nesting depth, node count and serialized size are capped so a
+  deeply nested or oversized input fails fast instead of exhausting the stack.
+- Header injection: header names must match the RFC 7230 token grammar and
+  values may not contain CR, LF or NUL.
+- Secret hygiene: error messages and logged bodies are redacted, and concurrent
+  credential refreshes are single-flighted to prevent token races.
+
+Implementation: src/security.ts (guards) and src/url.ts (origin lock).
+Regression tests: test/redteam.test.ts

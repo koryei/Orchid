@@ -7,6 +7,14 @@
  * `specs/valid/apisguru-apis-amazonaws.com-lookoutequipment-2020-12-15-openapi.json`.
  */
 import { appendQuery, resolveSameOrigin } from "./url";
+import {
+  SingleFlightToken,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePayload,
+  redactSecrets,
+  redactValue,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -35,6 +43,12 @@ export interface LookoutEquipmentClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /**
+   * Supplies a short-lived credential (for example an STS session token).
+   * Concurrent requests share a single in-flight refresh so a token can never
+   * be refreshed twice in parallel.
+   */
+  tokenProvider?: () => string | Promise<string>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -43,10 +57,10 @@ export class LookoutEquipmentApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "LookoutEquipmentApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactValue(body);
   }
 }
 
@@ -988,31 +1002,41 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the Amazon Lookout for Equipment API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (origin locking, header validation, timeouts, abort
+ * signals, retry with backoff) live in one place so each endpoint method stays
+ * a thin, typed wrapper.
  */
 export class LookoutEquipmentClient {
   private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
+  private readonly defaultHeaders: ReadonlyArray<readonly [string, string]>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly token: SingleFlightToken | null;
 
   constructor(config: LookoutEquipmentClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://lookoutequipment.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
-    this.defaultHeaders = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      ...config.headers,
-    };
+    const rawBase = (config.baseUrl ?? `https://lookoutequipment.${region}.amazonaws.com`).replace(
+      /\/+$/,
+      ""
+    );
+    this.baseUrl = assertSafeBaseUrl(rawBase).origin;
+    const headers: Array<readonly [string, string]> = [
+      ["Content-Type", "application/json"],
+      ["Accept", "application/json"],
+    ];
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      assertSafeHeader(name, value);
+      headers.push([name, value]);
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.token =
+      config.tokenProvider === undefined ? null : new SingleFlightToken(config.tokenProvider);
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -1026,9 +1050,14 @@ export class LookoutEquipmentClient {
     body: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    assertSafePayload(body);
     const url = this.buildUrl(path);
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
+    const extraHeaders = Object.entries(options?.headers ?? {});
+    for (const [name, value] of extraHeaders) {
+      assertSafeHeader(name, value);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1036,10 +1065,16 @@ export class LookoutEquipmentClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [name, value] of this.defaultHeaders) {
+          headers.set(name, value);
+        }
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
+        if (this.token !== null) {
+          headers.set("X-Amz-Security-Token", await this.token.get());
+        }
+        for (const [name, value] of extraHeaders) {
+          headers.set(name, value);
         }
         const response = await this.fetchImpl(url, {
           method: "POST",
@@ -1069,7 +1104,10 @@ export class LookoutEquipmentClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(`${operationId} request failed: ${error.message}`));
+        }
+        throw new Error(`${operationId} request failed`);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
