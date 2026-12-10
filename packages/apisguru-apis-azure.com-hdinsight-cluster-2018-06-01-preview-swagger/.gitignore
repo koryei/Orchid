@@ -1,0 +1,4 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.patch-snippet
