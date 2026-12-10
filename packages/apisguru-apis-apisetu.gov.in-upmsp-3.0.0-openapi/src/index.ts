@@ -1,0 +1,33 @@
+export {
+  ApiError,
+  DEFAULT_BASE_URL,
+  SDK_ENDPOINTS,
+  UpmspClient,
+  createClient,
+  type ApiErrorBody,
+  type AuthOptions,
+  type CertificateFormat,
+  type CertificateRequest,
+  type CertificateResponse,
+  type ClientOptions,
+  type ConsentArtifact,
+  type ConsentPermission,
+  type HscerCertificateParameters,
+  type HscerRequest,
+  type OperationId,
+  type RetryOptions,
+  type SdkEndpoint,
+  type SscerCertificateParameters,
+  type SscerRequest,
+} from "./client.js";
+
+export {
+  ConsentArtifactSchema,
+  MCP_TOOLS,
+  createTools,
+  findTool,
+  type CertificateInput,
+  type McpTool,
+  type UpmspConsentPermission,
+  type UpmspErrorBody,
+} from "./mcp.js";
