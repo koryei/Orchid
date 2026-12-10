@@ -1,0 +1,7 @@
+{
+  "provider": "Snyk",
+  "baseUrl": "https://api.snyk.io/v1",
+  "openapiFile": "specs/valid/apisguru-apis-snyk.io-1.0.0-openapi.json",
+  "endpointCount": 103,
+  "authorizationHeader": "token <API_KEY>"
+}
