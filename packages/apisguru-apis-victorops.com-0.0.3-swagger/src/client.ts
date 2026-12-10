@@ -3,6 +3,9 @@
  * (`apisguru-apis-victorops.com-0.0.3-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * The 72 OpenAPI operations are described by one compact route table; the
+ * typed method surface is declared as a TypeScript interface merged into
+ * {@link OrchidClient}, and the runtime methods are installed from the table.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,141 +15,93 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/api-public/v1/alerts/{uuid}", operationId: "getAlert" },
-  { method: "GET", path: "/api-public/v1/incidents", operationId: "getIncidents" },
-  { method: "POST", path: "/api-public/v1/incidents", operationId: "createIncident" },
-  { method: "PATCH", path: "/api-public/v1/incidents/ack", operationId: "ackIncidents" },
-  { method: "PATCH", path: "/api-public/v1/incidents/byUser/ack", operationId: "ackIncidentsByUser" },
-  { method: "PATCH", path: "/api-public/v1/incidents/byUser/resolve", operationId: "resolveIncidentsByUser" },
-  { method: "POST", path: "/api-public/v1/incidents/reroute", operationId: "rerouteIncidents" },
-  { method: "PATCH", path: "/api-public/v1/incidents/resolve", operationId: "resolveIncidents" },
-  { method: "GET", path: "/api-public/v1/maintenancemode", operationId: "getMaintenanceMode" },
-  { method: "POST", path: "/api-public/v1/maintenancemode/start", operationId: "startMaintenanceMode" },
-  { method: "PUT", path: "/api-public/v1/maintenancemode/{maintenancemodeid}/end", operationId: "endMaintenanceMode" },
-  { method: "GET", path: "/api-public/v1/oncall/current", operationId: "getOnCallUsers" },
-  { method: "GET", path: "/api-public/v1/org/routing-keys", operationId: "listRoutingKeys" },
-  { method: "GET", path: "/api-public/v1/overrides", operationId: "listOverrides" },
-  { method: "POST", path: "/api-public/v1/overrides", operationId: "createOverride" },
-  { method: "DELETE", path: "/api-public/v1/overrides/{publicId}", operationId: "deleteOverride" },
-  { method: "GET", path: "/api-public/v1/overrides/{publicId}", operationId: "getOverride" },
-  { method: "GET", path: "/api-public/v1/overrides/{publicId}/assignments", operationId: "listOverrideAssignments" },
-  {
-    method: "DELETE",
-    path: "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-    operationId: "deleteOverrideAssignment",
-  },
-  {
-    method: "GET",
-    path: "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-    operationId: "getOverrideAssignment",
-  },
-  {
-    method: "PUT",
-    path: "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-    operationId: "updateOverrideAssignment",
-  },
-  { method: "GET", path: "/api-public/v1/policies", operationId: "getEscalationPolicies" },
-  { method: "GET", path: "/api-public/v1/policies/types/contacts", operationId: "getContactTypes" },
-  { method: "GET", path: "/api-public/v1/policies/types/notifications", operationId: "getNotificationTypes" },
-  { method: "GET", path: "/api-public/v1/policies/types/timeouts", operationId: "getTimeoutTypes" },
-  { method: "PATCH", path: "/api-public/v1/policies/{policy}/oncall/user", operationId: "takeOnCallForPolicy" },
-  { method: "GET", path: "/api-public/v1/profile/{username}/policies", operationId: "getUserPagingPolicy" },
-  { method: "POST", path: "/api-public/v1/profile/{username}/policies", operationId: "createPagingPolicyStep" },
-  { method: "GET", path: "/api-public/v1/profile/{username}/policies/{step}", operationId: "getPagingPolicyStep" },
-  {
-    method: "POST",
-    path: "/api-public/v1/profile/{username}/policies/{step}",
-    operationId: "createPagingPolicyStepRule",
-  },
-  {
-    method: "PUT",
-    path: "/api-public/v1/profile/{username}/policies/{step}",
-    operationId: "updatePagingPolicyStep",
-  },
-  {
-    method: "DELETE",
-    path: "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-    operationId: "deletePagingPolicyStepRule",
-  },
-  {
-    method: "GET",
-    path: "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-    operationId: "getPagingPolicyStepRule",
-  },
-  {
-    method: "PUT",
-    path: "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-    operationId: "updatePagingPolicyStepRule",
-  },
-  { method: "GET", path: "/api-public/v1/team", operationId: "listTeams" },
-  { method: "POST", path: "/api-public/v1/team", operationId: "addTeam" },
-  { method: "DELETE", path: "/api-public/v1/team/{team}", operationId: "removeTeam" },
-  { method: "GET", path: "/api-public/v1/team/{team}", operationId: "getTeam" },
-  { method: "PUT", path: "/api-public/v1/team/{team}", operationId: "updateTeam" },
-  { method: "GET", path: "/api-public/v1/team/{team}/admins", operationId: "getTeamAdmins" },
-  { method: "GET", path: "/api-public/v1/team/{team}/members", operationId: "listTeamMembers" },
-  { method: "POST", path: "/api-public/v1/team/{team}/members", operationId: "addTeamMember" },
-  { method: "DELETE", path: "/api-public/v1/team/{team}/members/{user}", operationId: "removeTeamMember" },
-  { method: "GET", path: "/api-public/v1/team/{team}/oncall/schedule", operationId: "getTeamOnCallSchedule" },
-  { method: "PATCH", path: "/api-public/v1/team/{team}/oncall/user", operationId: "takeOnCallForTeam" },
-  { method: "GET", path: "/api-public/v1/team/{team}/policies", operationId: "getTeamPolicies" },
-  { method: "GET", path: "/api-public/v1/user", operationId: "listUsers" },
-  { method: "POST", path: "/api-public/v1/user", operationId: "addUser" },
-  { method: "DELETE", path: "/api-public/v1/user/{user}", operationId: "removeUser" },
-  { method: "GET", path: "/api-public/v1/user/{user}", operationId: "getUser" },
-  { method: "PUT", path: "/api-public/v1/user/{user}", operationId: "updateUser" },
-  { method: "GET", path: "/api-public/v1/user/{user}/contact-methods", operationId: "getContactMethods" },
-  { method: "GET", path: "/api-public/v1/user/{user}/contact-methods/devices", operationId: "getContactDevices" },
-  {
-    method: "DELETE",
-    path: "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-    operationId: "deleteContactDevice",
-  },
-  {
-    method: "GET",
-    path: "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-    operationId: "getContactDevice",
-  },
-  {
-    method: "PUT",
-    path: "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-    operationId: "updateContactDevice",
-  },
-  { method: "GET", path: "/api-public/v1/user/{user}/contact-methods/emails", operationId: "getContactEmails" },
-  { method: "POST", path: "/api-public/v1/user/{user}/contact-methods/emails", operationId: "createContactEmail" },
-  {
-    method: "DELETE",
-    path: "/api-public/v1/user/{user}/contact-methods/emails/{contactId}",
-    operationId: "deleteContactEmail",
-  },
-  {
-    method: "GET",
-    path: "/api-public/v1/user/{user}/contact-methods/emails/{contactId}",
-    operationId: "getContactEmail",
-  },
-  { method: "GET", path: "/api-public/v1/user/{user}/contact-methods/phones", operationId: "getContactPhones" },
-  { method: "POST", path: "/api-public/v1/user/{user}/contact-methods/phones", operationId: "createContactPhone" },
-  {
-    method: "DELETE",
-    path: "/api-public/v1/user/{user}/contact-methods/phones/{contactId}",
-    operationId: "deleteContactPhone",
-  },
-  {
-    method: "GET",
-    path: "/api-public/v1/user/{user}/contact-methods/phones/{contactId}",
-    operationId: "getContactPhone",
-  },
-  { method: "GET", path: "/api-public/v1/user/{user}/oncall/schedule", operationId: "getUserOnCallSchedule" },
-  { method: "GET", path: "/api-public/v1/user/{user}/policies", operationId: "getUserPolicies" },
-  { method: "GET", path: "/api-public/v1/user/{user}/teams", operationId: "getUserTeams" },
-  { method: "GET", path: "/api-public/v2/team/{team}/oncall/schedule", operationId: "getTeamOnCallScheduleV2" },
-  { method: "GET", path: "/api-public/v2/user/{user}/oncall/schedule", operationId: "getUserOnCallScheduleV2" },
-  { method: "GET", path: "/api-reporting/v1/incidents", operationId: "searchIncidents" },
-  { method: "GET", path: "/api-reporting/v1/team/{team}/oncall/log", operationId: "getTeamShiftChanges" },
-  { method: "GET", path: "/api-reporting/v2/incidents", operationId: "searchIncidentsV2" },
+/**
+ * `[method, path, operationId, flags]` where flags is a subset of:
+ * `b` (JSON request body), `q` (query string).
+ */
+type Route = readonly [method: string, path: string, operationId: string, flags: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", "/api-public/v1/alerts/{uuid}", "getAlert", ""],
+  ["GET", "/api-public/v1/incidents", "getIncidents", ""],
+  ["POST", "/api-public/v1/incidents", "createIncident", "b"],
+  ["PATCH", "/api-public/v1/incidents/ack", "ackIncidents", "b"],
+  ["PATCH", "/api-public/v1/incidents/byUser/ack", "ackIncidentsByUser", "b"],
+  ["PATCH", "/api-public/v1/incidents/byUser/resolve", "resolveIncidentsByUser", "b"],
+  ["POST", "/api-public/v1/incidents/reroute", "rerouteIncidents", "b"],
+  ["PATCH", "/api-public/v1/incidents/resolve", "resolveIncidents", "b"],
+  ["GET", "/api-public/v1/maintenancemode", "getMaintenanceMode", ""],
+  ["POST", "/api-public/v1/maintenancemode/start", "startMaintenanceMode", "b"],
+  ["PUT", "/api-public/v1/maintenancemode/{maintenancemodeid}/end", "endMaintenanceMode", ""],
+  ["GET", "/api-public/v1/oncall/current", "getOnCallUsers", ""],
+  ["GET", "/api-public/v1/org/routing-keys", "listRoutingKeys", ""],
+  ["GET", "/api-public/v1/overrides", "listOverrides", ""],
+  ["POST", "/api-public/v1/overrides", "createOverride", "b"],
+  ["DELETE", "/api-public/v1/overrides/{publicId}", "deleteOverride", ""],
+  ["GET", "/api-public/v1/overrides/{publicId}", "getOverride", ""],
+  ["GET", "/api-public/v1/overrides/{publicId}/assignments", "listOverrideAssignments", ""],
+  ["DELETE", "/api-public/v1/overrides/{publicId}/assignments/{policySlug}", "deleteOverrideAssignment", ""],
+  ["GET", "/api-public/v1/overrides/{publicId}/assignments/{policySlug}", "getOverrideAssignment", ""],
+  ["PUT", "/api-public/v1/overrides/{publicId}/assignments/{policySlug}", "updateOverrideAssignment", "b"],
+  ["GET", "/api-public/v1/policies", "getEscalationPolicies", ""],
+  ["GET", "/api-public/v1/policies/types/contacts", "getContactTypes", ""],
+  ["GET", "/api-public/v1/policies/types/notifications", "getNotificationTypes", ""],
+  ["GET", "/api-public/v1/policies/types/timeouts", "getTimeoutTypes", ""],
+  ["PATCH", "/api-public/v1/policies/{policy}/oncall/user", "takeOnCallForPolicy", "b"],
+  ["GET", "/api-public/v1/profile/{username}/policies", "getUserPagingPolicy", ""],
+  ["POST", "/api-public/v1/profile/{username}/policies", "createPagingPolicyStep", "b"],
+  ["GET", "/api-public/v1/profile/{username}/policies/{step}", "getPagingPolicyStep", ""],
+  ["POST", "/api-public/v1/profile/{username}/policies/{step}", "createPagingPolicyStepRule", "b"],
+  ["PUT", "/api-public/v1/profile/{username}/policies/{step}", "updatePagingPolicyStep", "b"],
+  ["DELETE", "/api-public/v1/profile/{username}/policies/{step}/{rule}", "deletePagingPolicyStepRule", ""],
+  ["GET", "/api-public/v1/profile/{username}/policies/{step}/{rule}", "getPagingPolicyStepRule", ""],
+  ["PUT", "/api-public/v1/profile/{username}/policies/{step}/{rule}", "updatePagingPolicyStepRule", "b"],
+  ["GET", "/api-public/v1/team", "listTeams", ""],
+  ["POST", "/api-public/v1/team", "addTeam", "b"],
+  ["DELETE", "/api-public/v1/team/{team}", "removeTeam", ""],
+  ["GET", "/api-public/v1/team/{team}", "getTeam", ""],
+  ["PUT", "/api-public/v1/team/{team}", "updateTeam", "b"],
+  ["GET", "/api-public/v1/team/{team}/admins", "getTeamAdmins", ""],
+  ["GET", "/api-public/v1/team/{team}/members", "listTeamMembers", ""],
+  ["POST", "/api-public/v1/team/{team}/members", "addTeamMember", "b"],
+  ["DELETE", "/api-public/v1/team/{team}/members/{user}", "removeTeamMember", "b"],
+  ["GET", "/api-public/v1/team/{team}/oncall/schedule", "getTeamOnCallSchedule", "q"],
+  ["PATCH", "/api-public/v1/team/{team}/oncall/user", "takeOnCallForTeam", "b"],
+  ["GET", "/api-public/v1/team/{team}/policies", "getTeamPolicies", ""],
+  ["GET", "/api-public/v1/user", "listUsers", ""],
+  ["POST", "/api-public/v1/user", "addUser", "b"],
+  ["DELETE", "/api-public/v1/user/{user}", "removeUser", "b"],
+  ["GET", "/api-public/v1/user/{user}", "getUser", ""],
+  ["PUT", "/api-public/v1/user/{user}", "updateUser", "b"],
+  ["GET", "/api-public/v1/user/{user}/contact-methods", "getContactMethods", ""],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/devices", "getContactDevices", ""],
+  ["DELETE", "/api-public/v1/user/{user}/contact-methods/devices/{contactId}", "deleteContactDevice", ""],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/devices/{contactId}", "getContactDevice", ""],
+  ["PUT", "/api-public/v1/user/{user}/contact-methods/devices/{contactId}", "updateContactDevice", "b"],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/emails", "getContactEmails", ""],
+  ["POST", "/api-public/v1/user/{user}/contact-methods/emails", "createContactEmail", "b"],
+  ["DELETE", "/api-public/v1/user/{user}/contact-methods/emails/{contactId}", "deleteContactEmail", ""],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/emails/{contactId}", "getContactEmail", ""],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/phones", "getContactPhones", ""],
+  ["POST", "/api-public/v1/user/{user}/contact-methods/phones", "createContactPhone", "b"],
+  ["DELETE", "/api-public/v1/user/{user}/contact-methods/phones/{contactId}", "deleteContactPhone", ""],
+  ["GET", "/api-public/v1/user/{user}/contact-methods/phones/{contactId}", "getContactPhone", ""],
+  ["GET", "/api-public/v1/user/{user}/oncall/schedule", "getUserOnCallSchedule", "q"],
+  ["GET", "/api-public/v1/user/{user}/policies", "getUserPolicies", ""],
+  ["GET", "/api-public/v1/user/{user}/teams", "getUserTeams", ""],
+  ["GET", "/api-public/v2/team/{team}/oncall/schedule", "getTeamOnCallScheduleV2", "q"],
+  ["GET", "/api-public/v2/user/{user}/oncall/schedule", "getUserOnCallScheduleV2", "q"],
+  ["GET", "/api-reporting/v1/incidents", "searchIncidents", "q"],
+  ["GET", "/api-reporting/v1/team/{team}/oncall/log", "getTeamShiftChanges", "q"],
+  ["GET", "/api-reporting/v2/incidents", "searchIncidentsV2", "q"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -205,6 +160,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.victorops.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const PLACEHOLDER = /\{([^}]+)\}/g;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -234,13 +190,17 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function fillPath(template: string, values: Readonly<Record<string, string | number>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
+  return template.replace(PLACEHOLDER, (_match: string, key: string): string => {
     const value = values[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
     return encodeURIComponent(String(value));
   });
+}
+
+function pathParamNames(template: string): string[] {
+  return Array.from(template.matchAll(PLACEHOLDER), (match) => match[1] ?? "");
 }
 
 /**
@@ -378,252 +338,107 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
+/**
+ * Typed method surface installed from {@link ROUTES} at module load.
+ *
+ * Argument order is always: path parameters (in path order), then the JSON
+ * body when the operation defines one, then the query object when the
+ * operation accepts one, then optional {@link RequestOptions}.
+ */
+export interface OrchidClient {
   /** `GET /api-public/v1/alerts/{uuid}` — retrieve alert details. */
-  getAlert(uuid: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/alerts/{uuid}", { path: { uuid } }, options);
-  }
-
+  getAlert(uuid: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/incidents` — current incident information. */
-  getIncidents(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/incidents", {}, options);
-  }
-
+  getIncidents(options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/incidents` — create a new incident. */
-  createIncident(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/incidents", { body }, options);
-  }
-
+  createIncident(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `PATCH /api-public/v1/incidents/ack` — acknowledge incidents. */
-  ackIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", "/api-public/v1/incidents/ack", { body }, options);
-  }
-
+  ackIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `PATCH /api-public/v1/incidents/byUser/ack` — acknowledge a user's incidents. */
-  ackIncidentsByUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", "/api-public/v1/incidents/byUser/ack", { body }, options);
-  }
-
+  ackIncidentsByUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `PATCH /api-public/v1/incidents/byUser/resolve` — resolve a user's incidents. */
-  resolveIncidentsByUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", "/api-public/v1/incidents/byUser/resolve", { body }, options);
-  }
-
+  resolveIncidentsByUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/incidents/reroute` — reroute incidents. */
-  rerouteIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/incidents/reroute", { body }, options);
-  }
-
+  rerouteIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `PATCH /api-public/v1/incidents/resolve` — resolve incidents. */
-  resolveIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PATCH", "/api-public/v1/incidents/resolve", { body }, options);
-  }
-
+  resolveIncidents(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/maintenancemode` — current maintenance mode state. */
-  getMaintenanceMode(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/maintenancemode", {}, options);
-  }
-
+  getMaintenanceMode(options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/maintenancemode/start` — start maintenance mode. */
-  startMaintenanceMode(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/maintenancemode/start", { body }, options);
-  }
-
+  startMaintenanceMode(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `PUT /api-public/v1/maintenancemode/{maintenancemodeid}/end` — end maintenance mode. */
-  endMaintenanceMode(maintenancemodeid: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/api-public/v1/maintenancemode/{maintenancemodeid}/end",
-      { path: { maintenancemodeid } },
-      options
-    );
-  }
-
+  endMaintenanceMode(maintenancemodeid: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/oncall/current` — on-call users and escalation policies. */
-  getOnCallUsers(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/oncall/current", {}, options);
-  }
-
+  getOnCallUsers(options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/org/routing-keys` — routing keys with teams. */
-  listRoutingKeys(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/org/routing-keys", {}, options);
-  }
-
+  listRoutingKeys(options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/overrides` — list scheduled overrides. */
-  listOverrides(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/overrides", {}, options);
-  }
-
+  listOverrides(options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/overrides` — create a scheduled override. */
-  createOverride(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/overrides", { body }, options);
-  }
-
+  createOverride(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/overrides/{publicId}` — delete a scheduled override. */
-  deleteOverride(publicId: string, options?: RequestOptions): Promise<unknown> {
-    return this.request<unknown>("DELETE", "/api-public/v1/overrides/{publicId}", { path: { publicId } }, options);
-  }
-
+  deleteOverride(publicId: string, options?: RequestOptions): Promise<unknown>;
   /** `GET /api-public/v1/overrides/{publicId}` — get a scheduled override. */
-  getOverride(publicId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/overrides/{publicId}", { path: { publicId } }, options);
-  }
-
+  getOverride(publicId: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/overrides/{publicId}/assignments` — override assignments. */
-  listOverrideAssignments(publicId: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/overrides/{publicId}/assignments",
-      { path: { publicId } },
-      options
-    );
-  }
-
+  listOverrideAssignments(publicId: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `DELETE /api-public/v1/overrides/{publicId}/assignments/{policySlug}`. */
-  deleteOverrideAssignment(publicId: string, policySlug: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-      { path: { publicId, policySlug } },
-      options
-    );
-  }
-
+  deleteOverrideAssignment(publicId: string, policySlug: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/overrides/{publicId}/assignments/{policySlug}`. */
-  getOverrideAssignment(publicId: string, policySlug: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-      { path: { publicId, policySlug } },
-      options
-    );
-  }
-
+  getOverrideAssignment(publicId: string, policySlug: string, options?: RequestOptions): Promise<JsonObject>;
   /** `PUT /api-public/v1/overrides/{publicId}/assignments/{policySlug}`. */
   updateOverrideAssignment(
     publicId: string,
     policySlug: string,
     body: JsonObject,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/api-public/v1/overrides/{publicId}/assignments/{policySlug}",
-      { path: { publicId, policySlug }, body },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-public/v1/policies` — escalation policy info. */
-  getEscalationPolicies(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/policies", {}, options);
-  }
-
+  getEscalationPolicies(options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/policies/types/contacts` — available contact types. */
-  getContactTypes(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/policies/types/contacts", {}, options);
-  }
-
+  getContactTypes(options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/policies/types/notifications` — available notification types. */
-  getNotificationTypes(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/policies/types/notifications", {}, options);
-  }
-
+  getNotificationTypes(options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/policies/types/timeouts` — available timeout values. */
-  getTimeoutTypes(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/policies/types/timeouts", {}, options);
-  }
-
+  getTimeoutTypes(options?: RequestOptions): Promise<JsonObject>;
   /** `PATCH /api-public/v1/policies/{policy}/oncall/user` — take on-call. */
-  takeOnCallForPolicy(policy: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PATCH",
-      "/api-public/v1/policies/{policy}/oncall/user",
-      { path: { policy }, body },
-      options
-    );
-  }
-
+  takeOnCallForPolicy(policy: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/profile/{username}/policies` — user paging policy. */
-  getUserPagingPolicy(username: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/profile/{username}/policies",
-      { path: { username } },
-      options
-    );
-  }
-
+  getUserPagingPolicy(username: string, options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/profile/{username}/policies` — create a paging policy step. */
-  createPagingPolicyStep(username: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/api-public/v1/profile/{username}/policies",
-      { path: { username }, body },
-      options
-    );
-  }
-
+  createPagingPolicyStep(username: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/profile/{username}/policies/{step}`. */
-  getPagingPolicyStep(username: string, step: number, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/profile/{username}/policies/{step}",
-      { path: { username, step } },
-      options
-    );
-  }
-
+  getPagingPolicyStep(username: string, step: number, options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/profile/{username}/policies/{step}` — create a rule. */
   createPagingPolicyStepRule(
     username: string,
     step: number,
     body: JsonObject,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/api-public/v1/profile/{username}/policies/{step}",
-      { path: { username, step }, body },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `PUT /api-public/v1/profile/{username}/policies/{step}` — update a step. */
-  updatePagingPolicyStep(username: string, step: number, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/api-public/v1/profile/{username}/policies/{step}",
-      { path: { username, step }, body },
-      options
-    );
-  }
-
+  updatePagingPolicyStep(
+    username: string,
+    step: number,
+    body: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
   /** `DELETE /api-public/v1/profile/{username}/policies/{step}/{rule}`. */
   deletePagingPolicyStepRule(
     username: string,
     step: number,
     rule: number,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-      { path: { username, step, rule } },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-public/v1/profile/{username}/policies/{step}/{rule}`. */
-  getPagingPolicyStepRule(username: string, step: number, rule: number, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-      { path: { username, step, rule } },
-      options
-    );
-  }
-
+  getPagingPolicyStepRule(
+    username: string,
+    step: number,
+    rule: number,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
   /** `PUT /api-public/v1/profile/{username}/policies/{step}/{rule}` — update a rule. */
   updatePagingPolicyStepRule(
     username: string,
@@ -631,334 +446,155 @@ export class OrchidClient {
     rule: number,
     body: JsonObject,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/api-public/v1/profile/{username}/policies/{step}/{rule}",
-      { path: { username, step, rule }, body },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-public/v1/team` — list teams. */
-  listTeams(options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/api-public/v1/team", {}, options);
-  }
-
+  listTeams(options?: RequestOptions): Promise<JsonObject[]>;
   /** `POST /api-public/v1/team` — add a team. */
-  addTeam(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/team", { body }, options);
-  }
-
+  addTeam(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/team/{team}` — remove a team. */
-  removeTeam(team: string, options?: RequestOptions): Promise<unknown> {
-    return this.request<unknown>("DELETE", "/api-public/v1/team/{team}", { path: { team } }, options);
-  }
-
+  removeTeam(team: string, options?: RequestOptions): Promise<unknown>;
   /** `GET /api-public/v1/team/{team}` — team details. */
-  getTeam(team: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/team/{team}", { path: { team } }, options);
-  }
-
+  getTeam(team: string, options?: RequestOptions): Promise<JsonObject>;
   /** `PUT /api-public/v1/team/{team}` — update a team. */
-  updateTeam(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", "/api-public/v1/team/{team}", { path: { team }, body }, options);
-  }
-
+  updateTeam(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/team/{team}/admins` — team admins. */
-  getTeamAdmins(team: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/team/{team}/admins", { path: { team } }, options);
-  }
-
+  getTeamAdmins(team: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/team/{team}/members` — team members. */
-  listTeamMembers(team: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/team/{team}/members", { path: { team } }, options);
-  }
-
+  listTeamMembers(team: string, options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/team/{team}/members` — add a team member. */
-  addTeamMember(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/api-public/v1/team/{team}/members",
-      { path: { team }, body },
-      options
-    );
-  }
-
+  addTeamMember(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/team/{team}/members/{user}` — remove a team member. */
-  removeTeamMember(team: string, user: string, body: JsonObject, options?: RequestOptions): Promise<unknown> {
-    return this.request<unknown>(
-      "DELETE",
-      "/api-public/v1/team/{team}/members/{user}",
-      { path: { team, user }, body },
-      options
-    );
-  }
-
+  removeTeamMember(
+    team: string,
+    user: string,
+    body: JsonObject,
+    options?: RequestOptions
+  ): Promise<unknown>;
   /** `GET /api-public/v1/team/{team}/oncall/schedule` (deprecated upstream). */
   getTeamOnCallSchedule(
     team: string,
     query?: Readonly<Record<string, QueryValue>>,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/team/{team}/oncall/schedule",
-      { path: { team }, query },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `PATCH /api-public/v1/team/{team}/oncall/user` (deprecated upstream). */
-  takeOnCallForTeam(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PATCH",
-      "/api-public/v1/team/{team}/oncall/user",
-      { path: { team }, body },
-      options
-    );
-  }
-
+  takeOnCallForTeam(team: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/team/{team}/policies` — escalation policies for a team. */
-  getTeamPolicies(team: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/team/{team}/policies", { path: { team } }, options);
-  }
-
+  getTeamPolicies(team: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user` — list users. */
-  listUsers(options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/user", {}, options);
-  }
-
+  listUsers(options?: RequestOptions): Promise<JsonObject>;
   /** `POST /api-public/v1/user` — add a user. */
-  addUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("POST", "/api-public/v1/user", { body }, options);
-  }
-
+  addUser(body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/user/{user}` — remove a user. */
-  removeUser(user: string, body: JsonObject, options?: RequestOptions): Promise<unknown> {
-    return this.request<unknown>("DELETE", "/api-public/v1/user/{user}", { path: { user }, body }, options);
-  }
-
+  removeUser(user: string, body: JsonObject, options?: RequestOptions): Promise<unknown>;
   /** `GET /api-public/v1/user/{user}` — user details. */
-  getUser(user: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/user/{user}", { path: { user } }, options);
-  }
-
+  getUser(user: string, options?: RequestOptions): Promise<JsonObject>;
   /** `PUT /api-public/v1/user/{user}` — update a user. */
-  updateUser(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", "/api-public/v1/user/{user}", { path: { user }, body }, options);
-  }
-
+  updateUser(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods`. */
-  getContactMethods(user: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods",
-      { path: { user } },
-      options
-    );
-  }
-
+  getContactMethods(user: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods/devices`. */
-  getContactDevices(user: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/devices",
-      { path: { user } },
-      options
-    );
-  }
-
+  getContactDevices(user: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `DELETE /api-public/v1/user/{user}/contact-methods/devices/{contactId}`. */
-  deleteContactDevice(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  deleteContactDevice(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods/devices/{contactId}`. */
-  getContactDevice(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  getContactDevice(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `PUT /api-public/v1/user/{user}/contact-methods/devices/{contactId}`. */
   updateContactDevice(
     user: string,
     contactId: string,
     body: JsonObject,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "PUT",
-      "/api-public/v1/user/{user}/contact-methods/devices/{contactId}",
-      { path: { user, contactId }, body },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods/emails`. */
-  getContactEmails(user: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/emails",
-      { path: { user } },
-      options
-    );
-  }
-
+  getContactEmails(user: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `POST /api-public/v1/user/{user}/contact-methods/emails`. */
-  createContactEmail(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/api-public/v1/user/{user}/contact-methods/emails",
-      { path: { user }, body },
-      options
-    );
-  }
-
+  createContactEmail(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/user/{user}/contact-methods/emails/{contactId}`. */
-  deleteContactEmail(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/api-public/v1/user/{user}/contact-methods/emails/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  deleteContactEmail(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods/emails/{contactId}`. */
-  getContactEmail(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/emails/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  getContactEmail(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `GET /api-public/v1/user/{user}/contact-methods/phones`. */
-  getContactPhones(user: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/phones",
-      { path: { user } },
-      options
-    );
-  }
-
+  getContactPhones(user: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `POST /api-public/v1/user/{user}/contact-methods/phones`. */
-  createContactPhone(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "POST",
-      "/api-public/v1/user/{user}/contact-methods/phones",
-      { path: { user }, body },
-      options
-    );
-  }
-
+  createContactPhone(user: string, body: JsonObject, options?: RequestOptions): Promise<JsonObject>;
   /** `DELETE /api-public/v1/user/{user}/contact-methods/phones/{contactId}`. */
-  deleteContactPhone(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "DELETE",
-      "/api-public/v1/user/{user}/contact-methods/phones/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  deleteContactPhone(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/contact-methods/phones/{contactId}`. */
-  getContactPhone(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/contact-methods/phones/{contactId}",
-      { path: { user, contactId } },
-      options
-    );
-  }
-
+  getContactPhone(user: string, contactId: string, options?: RequestOptions): Promise<JsonObject[]>;
   /** `GET /api-public/v1/user/{user}/oncall/schedule` (deprecated upstream). */
   getUserOnCallSchedule(
     user: string,
     query?: Readonly<Record<string, QueryValue>>,
     options?: RequestOptions
-  ): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>(
-      "GET",
-      "/api-public/v1/user/{user}/oncall/schedule",
-      { path: { user }, query },
-      options
-    );
-  }
-
+  ): Promise<JsonObject[]>;
   /** `GET /api-public/v1/user/{user}/policies` — paging policies for a user. */
-  getUserPolicies(user: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/user/{user}/policies", { path: { user } }, options);
-  }
-
+  getUserPolicies(user: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v1/user/{user}/teams` — team membership. */
-  getUserTeams(user: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-public/v1/user/{user}/teams", { path: { user } }, options);
-  }
-
+  getUserTeams(user: string, options?: RequestOptions): Promise<JsonObject>;
   /** `GET /api-public/v2/team/{team}/oncall/schedule`. */
   getTeamOnCallScheduleV2(
     team: string,
     query?: Readonly<Record<string, QueryValue>>,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v2/team/{team}/oncall/schedule",
-      { path: { team }, query },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-public/v2/user/{user}/oncall/schedule`. */
   getUserOnCallScheduleV2(
     user: string,
     query?: Readonly<Record<string, QueryValue>>,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-public/v2/user/{user}/oncall/schedule",
-      { path: { user }, query },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-reporting/v1/incidents` (deprecated upstream) — incident history. */
-  searchIncidents(query?: Readonly<Record<string, QueryValue>>, options?: RequestOptions): Promise<JsonObject[]> {
-    return this.request<JsonObject[]>("GET", "/api-reporting/v1/incidents", { query }, options);
-  }
-
+  searchIncidents(
+    query?: Readonly<Record<string, QueryValue>>,
+    options?: RequestOptions
+  ): Promise<JsonObject[]>;
   /** `GET /api-reporting/v1/team/{team}/oncall/log` — shift changes for a team. */
   getTeamShiftChanges(
     team: string,
     query?: Readonly<Record<string, QueryValue>>,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>(
-      "GET",
-      "/api-reporting/v1/team/{team}/oncall/log",
-      { path: { team }, query },
-      options
-    );
-  }
-
+  ): Promise<JsonObject>;
   /** `GET /api-reporting/v2/incidents` — incident history. */
-  searchIncidentsV2(query?: Readonly<Record<string, QueryValue>>, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("GET", "/api-reporting/v2/incidents", { query }, options);
+  searchIncidentsV2(
+    query?: Readonly<Record<string, QueryValue>>,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
+}
+
+type Dispatchable = (this: OrchidClient, ...args: unknown[]) => Promise<unknown>;
+
+function dispatch(client: OrchidClient, route: Route, args: readonly unknown[]): Promise<unknown> {
+  const [method, path, , flags] = route;
+  const values: Record<string, string | number> = {};
+  let index = 0;
+  for (const name of pathParamNames(path)) {
+    values[name] = args[index] as string;
+    index += 1;
   }
+  const params: {
+    path: Record<string, string | number>;
+    query?: Readonly<Record<string, QueryValue>>;
+    body?: unknown;
+  } = { path: values };
+  if (flags.includes("b")) {
+    params.body = args[index];
+    index += 1;
+  }
+  if (flags.includes("q")) {
+    params.query = args[index] as Readonly<Record<string, QueryValue>> | undefined;
+    index += 1;
+  }
+  const options = args[index] as RequestOptions | undefined;
+  return client.request<unknown>(method, path, params, options ?? {});
+}
+
+const prototype = OrchidClient.prototype as unknown as Record<string, Dispatchable>;
+
+for (const route of ROUTES) {
+  const operationId = route[2];
+  prototype[operationId] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+    return dispatch(this, route, args);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
