@@ -3,7 +3,17 @@
  * (`apisguru-apis-azure.com-cost-management-costmanagement-2018-08-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Retries, timeouts, abort propagation and single-flight OAuth refresh live in
+ * `./http`.
  */
+import {
+  ApiError,
+  HttpTransport,
+  type FetchLike,
+  type QueryValue,
+  type RequestOptions,
+  type TokenProvider,
+} from "./http";
 import type {
   Alert,
   AlertListResult,
@@ -278,17 +288,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   },
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
-
-/** Per-call options shared by every SDK method. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
 /** Paging / filtering parameters accepted by the list operations. */
 export interface ListParams {
   /** OData filter, e.g. `properties/category eq 'instanceId'`. */
@@ -358,6 +357,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as `Authorization: Bearer <token>`. */
   accessToken?: string;
+  /**
+   * OAuth token source. When supplied, a `401` response triggers exactly one
+   * single-flight refresh shared by all concurrent requests.
+   */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 30000). */
@@ -369,21 +373,6 @@ export interface ClientOptions {
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
 /** Percent-encode one path segment, preventing path traversal via ids. */
 function seg(value: string | number): string {
@@ -397,33 +386,6 @@ function seg(value: string | number): string {
     throw new Error(`Path parameter must not contain a slash: ${value}`);
   }
   return encodeURIComponent(value);
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 function buildQuery(params: Record<string, QueryValue>): Record<string, QueryValue> {
@@ -454,22 +416,20 @@ function dimensionsQuery(params: DimensionsParams): Record<string, QueryValue> {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly transport: HttpTransport;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.transport = new HttpTransport({
+      fetch: options.fetch,
+      timeoutMs: options.timeoutMs,
+      maxRetries: options.maxRetries,
+      baseDelayMs: options.baseDelayMs,
+      headers: options.headers,
+      accessToken: options.accessToken,
+      tokenProvider: options.tokenProvider,
+    });
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -493,6 +453,16 @@ export class OrchidClient {
     return url;
   }
 
+  private call<T>(
+    method: string,
+    path: string,
+    query: Record<string, QueryValue>,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.transport.request<T>(method, this.buildUrl(path, query), body, options);
+  }
+
   // ---------------------------------------------------------------- Alerts
 
   /** `GET` department alerts. */
@@ -502,7 +472,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single department alert. */
@@ -511,7 +481,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of a department alert. */
@@ -521,7 +491,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/departments/${seg(scope.departmentId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `GET` enrollment-account alerts. */
@@ -531,7 +501,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single enrollment-account alert. */
@@ -540,7 +510,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of an enrollment-account alert. */
@@ -550,7 +520,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}/enrollmentAccounts/${seg(scope.enrollmentAccountId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `GET` billing-account alerts. */
@@ -560,7 +530,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single billing-account alert. */
@@ -569,7 +539,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of a billing-account alert. */
@@ -579,7 +549,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `GET` management-group alerts. */
@@ -589,7 +559,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single management-group alert. */
@@ -598,7 +568,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of a management-group alert. */
@@ -608,7 +578,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${MANAGEMENT_GROUP}/${seg(scope.managementGroupId)}${C}/alerts/${seg(scope.alertId)}/UpdateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `GET` subscription alerts. */
@@ -618,7 +588,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single subscription alert. */
@@ -627,7 +597,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of a subscription alert. */
@@ -637,7 +607,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `GET` resource-group alerts. */
@@ -647,7 +617,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<AlertListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts`;
-    return this.request("GET", base, listQuery(params), undefined, options);
+    return this.call("GET", base, listQuery(params), undefined, options);
   }
 
   /** `GET` a single resource-group alert. */
@@ -656,7 +626,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts/${seg(scope.alertId)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` the status of a resource-group alert. */
@@ -666,7 +636,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Alert> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/alerts/${seg(scope.alertId)}/updateStatus`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   // ---------------------------------------------------------------- Query
@@ -678,7 +648,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<QueryResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/Query`;
-    return this.request("POST", base, {}, body, options);
+    return this.call("POST", base, {}, body, options);
   }
 
   /** `POST` the usage query of a subscription. */
@@ -688,7 +658,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<QueryResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/Query`;
-    return this.request("POST", base, {}, body, options);
+    return this.call("POST", base, {}, body, options);
   }
 
   /** `POST` the usage query of a resource group. */
@@ -698,7 +668,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<QueryResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/Query`;
-    return this.request("POST", base, {}, body, options);
+    return this.call("POST", base, {}, body, options);
   }
 
   // ------------------------------------------------------------ Dimensions
@@ -710,7 +680,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<DimensionsListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/dimensions`;
-    return this.request("GET", base, dimensionsQuery(params), undefined, options);
+    return this.call("GET", base, dimensionsQuery(params), undefined, options);
   }
 
   /** `GET` subscription dimensions. */
@@ -720,7 +690,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<DimensionsListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/dimensions`;
-    return this.request("GET", base, dimensionsQuery(params), undefined, options);
+    return this.call("GET", base, dimensionsQuery(params), undefined, options);
   }
 
   /** `GET` resource-group dimensions. */
@@ -730,7 +700,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<DimensionsListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/dimensions`;
-    return this.request("GET", base, dimensionsQuery(params), undefined, options);
+    return this.call("GET", base, dimensionsQuery(params), undefined, options);
   }
 
   // --------------------------------------------------------------- Reports
@@ -741,7 +711,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `DELETE` a report of a billing account. */
@@ -750,7 +720,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("DELETE", base, {}, undefined, options);
+    return this.call("DELETE", base, {}, undefined, options);
   }
 
   /** `GET` a report of a billing account. */
@@ -759,7 +729,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PUT` a report of a billing account. */
@@ -769,7 +739,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("PUT", base, {}, body, options);
+    return this.call("PUT", base, {}, body, options);
   }
 
   /** `POST` the execution of a billing-account report. */
@@ -778,7 +748,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.request("POST", base, {}, undefined, options);
+    return this.call("POST", base, {}, undefined, options);
   }
 
   /** `GET` the execution history of a billing-account report. */
@@ -787,7 +757,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportExecutionListResult> {
     const base = `${BILLING_ACCOUNT}/${seg(scope.billingAccountId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `GET` reports of a department. */
@@ -796,7 +766,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportListResult> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `DELETE` a report of a department. */
@@ -805,7 +775,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("DELETE", base, {}, undefined, options);
+    return this.call("DELETE", base, {}, undefined, options);
   }
 
   /** `GET` a report of a department. */
@@ -814,7 +784,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PUT` a report of a department. */
@@ -824,7 +794,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("PUT", base, {}, body, options);
+    return this.call("PUT", base, {}, body, options);
   }
 
   /** `POST` the execution of a department report. */
@@ -833,7 +803,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.request("POST", base, {}, undefined, options);
+    return this.call("POST", base, {}, undefined, options);
   }
 
   /** `GET` the execution history of a department report. */
@@ -842,25 +812,25 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportExecutionListResult> {
     const base = `${DEPARTMENT}/${seg(scope.departmentId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `GET` reports of a subscription. */
   reportsList(scope: SubscriptionScope, options: RequestOptions = {}): Promise<ReportListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `DELETE` a subscription report. */
   reportsDelete(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<void> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("DELETE", base, {}, undefined, options);
+    return this.call("DELETE", base, {}, undefined, options);
   }
 
   /** `GET` a subscription report. */
   reportsGet(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<Report> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PUT` a subscription report. */
@@ -870,13 +840,13 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("PUT", base, {}, body, options);
+    return this.call("PUT", base, {}, body, options);
   }
 
   /** `POST` the execution of a subscription report. */
   reportsExecute(scope: SubscriptionScope & ReportRef, options: RequestOptions = {}): Promise<void> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.request("POST", base, {}, undefined, options);
+    return this.call("POST", base, {}, undefined, options);
   }
 
   /** `GET` the execution history of a subscription report. */
@@ -885,7 +855,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportExecutionListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `GET` reports of a resource group. */
@@ -894,7 +864,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `DELETE` a resource-group report. */
@@ -903,7 +873,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("DELETE", base, {}, undefined, options);
+    return this.call("DELETE", base, {}, undefined, options);
   }
 
   /** `GET` a resource-group report. */
@@ -912,7 +882,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PUT` a resource-group report. */
@@ -922,7 +892,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<Report> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}`;
-    return this.request("PUT", base, {}, body, options);
+    return this.call("PUT", base, {}, body, options);
   }
 
   /** `POST` the execution of a resource-group report. */
@@ -931,7 +901,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<void> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}/run`;
-    return this.request("POST", base, {}, undefined, options);
+    return this.call("POST", base, {}, undefined, options);
   }
 
   /** `GET` the execution history of a resource-group report. */
@@ -940,7 +910,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ReportExecutionListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP}/${seg(scope.resourceGroupName)}${C}/reports/${seg(scope.reportName)}/runHistory`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   // ------------------------------------------------------------- Connectors
@@ -951,7 +921,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ConnectorDefinitionListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${C}/connectors`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `GET` connector definitions of a resource group. */
@@ -960,13 +930,13 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ConnectorDefinitionListResult> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `DELETE` a connector definition. */
   connectorDelete(scope: ResourceGroupScope & ConnectorRef, options: RequestOptions = {}): Promise<void> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.request("DELETE", base, {}, undefined, options);
+    return this.call("DELETE", base, {}, undefined, options);
   }
 
   /** `GET` a connector definition. */
@@ -975,7 +945,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ConnectorDefinition> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.request("GET", base, {}, undefined, options);
+    return this.call("GET", base, {}, undefined, options);
   }
 
   /** `PATCH` a connector definition. */
@@ -985,7 +955,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ConnectorDefinition> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.request("PATCH", base, {}, body, options);
+    return this.call("PATCH", base, {}, body, options);
   }
 
   /** `PUT` a connector definition. */
@@ -995,90 +965,14 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<ConnectorDefinition> {
     const base = `${SUBSCRIPTION}/${seg(scope.subscriptionId)}${RESOURCE_GROUP_LOWER}/${seg(scope.resourceGroupName)}${C}/connectors/${seg(scope.connectorName)}`;
-    return this.request("PUT", base, {}, body, options);
+    return this.call("PUT", base, {}, body, options);
   }
 
   // ------------------------------------------------------------- Operations
 
   /** `GET` the available Cost Management REST API operations. */
   operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request("GET", `${C}/operations`, {}, undefined, options);
-  }
-
-  private async request<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (this.accessToken) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return this.call("GET", `${C}/operations`, {}, undefined, options);
   }
 }
 
@@ -1086,3 +980,6 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+export { ApiError };
+export type { FetchLike, QueryValue, RequestOptions, TokenProvider };

@@ -21,7 +21,17 @@ export {
   type RequestOptions,
   type ResourceGroupScope,
   type SubscriptionScope,
+  type TokenProvider,
 } from "./client";
+
+export {
+  HttpTransport,
+  TimeoutError,
+  TokenCache,
+  parseRetryAfter,
+  type TokenProviderOptions,
+  type TransportOptions,
+} from "./http";
 
 export {
   MCP_SERVER,
