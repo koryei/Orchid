@@ -1,0 +1,12 @@
+Compute Engine API (alpha) endpoint inventory
+=============================================
+
+916 operations are implemented with 100% parity against
+specs/valid/apisguru-apis-googleapis.com-compute-alpha-openapi.json.
+
+Authoritative machine-readable sources:
+
+  src/endpoints.ts   compact trie + operation table behind SDK_ENDPOINTS
+  src/operations.ts  type-level operation id -> { method, path } map
+  src/mcp.ts         MCP_TOOLS, one semantic tool per SDK_ENDPOINTS entry
+  test/spec-parity.test.ts  asserts SDK/MCP parity against the spec file
