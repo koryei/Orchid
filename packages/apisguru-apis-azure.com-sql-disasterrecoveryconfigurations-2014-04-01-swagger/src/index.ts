@@ -1,0 +1,32 @@
+export {
+  ApiError,
+  DisasterRecoveryConfigurationsClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ArmResource,
+  type ClientOptions,
+  type ConfigurationRef,
+  type ConfigurationScope,
+  type DisasterRecoveryConfiguration,
+  type DisasterRecoveryConfigurationAutoFailover,
+  type DisasterRecoveryConfigurationFailoverPolicy,
+  type DisasterRecoveryConfigurationListResult,
+  type DisasterRecoveryConfigurationProperties,
+  type DisasterRecoveryConfigurationRole,
+  type DisasterRecoveryConfigurationStatus,
+  type EndpointSpec,
+  type FetchLike,
+  type QueryValue,
+  type RequestOptions,
+} from "./client";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
