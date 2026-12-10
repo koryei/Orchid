@@ -14,149 +14,79 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SERVERS = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMySQL/servers";
+const SUB = "/subscriptions/{subscriptionId}";
+const PV = "/providers/Microsoft.DBforMySQL";
+const SVC = `${SUB}/resourceGroups/{resourceGroupName}${PV}/servers`;
+const SV = `${SVC}/{serverName}`;
 
-/** 100% of the operations defined in the MySQL management OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.DBforMySQL/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/checkNameAvailability",
-    operationId: "CheckNameAvailability_Execute",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/performanceTiers",
-    operationId: "LocationBasedPerformanceTier_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}",
-    operationId: "LocationBasedRecommendedActionSessionsOperationStatus_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}",
-    operationId: "LocationBasedRecommendedActionSessionsResult_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers",
-    operationId: "Servers_List",
-  },
-  {
-    method: "GET",
-    path: `${SERVERS}`,
-    operationId: "Servers_ListByResourceGroup",
-  },
-  { method: "DELETE", path: `${SERVERS}/{serverName}`, operationId: "Servers_Delete" },
-  { method: "GET", path: `${SERVERS}/{serverName}`, operationId: "Servers_Get" },
-  { method: "PATCH", path: `${SERVERS}/{serverName}`, operationId: "Servers_Update" },
-  { method: "PUT", path: `${SERVERS}/{serverName}`, operationId: "Servers_Create" },
-  {
-    method: "DELETE",
-    path: `${SERVERS}/{serverName}/Administrators/activeDirectory`,
-    operationId: "ServerAdministrators_Delete",
-  },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/Administrators/activeDirectory`,
-    operationId: "ServerAdministrators_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVERS}/{serverName}/Administrators/activeDirectory`,
-    operationId: "ServerAdministrators_CreateOrUpdate",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/administrators`, operationId: "ServerAdministrators_ListByServer" },
-  { method: "GET", path: `${SERVERS}/{serverName}/advisors`, operationId: "Advisors_ListByServer" },
-  { method: "GET", path: `${SERVERS}/{serverName}/advisors/{advisorName}`, operationId: "Advisors_Get" },
-  {
-    method: "POST",
-    path: `${SERVERS}/{serverName}/advisors/{advisorName}/createRecommendedActionSession`,
-    operationId: "CreateRecommendedActionSession",
-  },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/advisors/{advisorName}/recommendedActions`,
-    operationId: "RecommendedActions_ListByServer",
-  },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`,
-    operationId: "RecommendedActions_Get",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/configurations`, operationId: "Configurations_ListByServer" },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/configurations/{configurationName}`,
-    operationId: "Configurations_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVERS}/{serverName}/configurations/{configurationName}`,
-    operationId: "Configurations_CreateOrUpdate",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/databases`, operationId: "Databases_ListByServer" },
-  { method: "DELETE", path: `${SERVERS}/{serverName}/databases/{databaseName}`, operationId: "Databases_Delete" },
-  { method: "GET", path: `${SERVERS}/{serverName}/databases/{databaseName}`, operationId: "Databases_Get" },
-  { method: "PUT", path: `${SERVERS}/{serverName}/databases/{databaseName}`, operationId: "Databases_CreateOrUpdate" },
-  { method: "GET", path: `${SERVERS}/{serverName}/firewallRules`, operationId: "FirewallRules_ListByServer" },
-  {
-    method: "DELETE",
-    path: `${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`,
-    operationId: "FirewallRules_Delete",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`, operationId: "FirewallRules_Get" },
-  {
-    method: "PUT",
-    path: `${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`,
-    operationId: "FirewallRules_CreateOrUpdate",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/logFiles`, operationId: "LogFiles_ListByServer" },
-  { method: "GET", path: `${SERVERS}/{serverName}/queryTexts`, operationId: "QueryTexts_ListByServer" },
-  { method: "GET", path: `${SERVERS}/{serverName}/queryTexts/{queryId}`, operationId: "QueryTexts_Get" },
-  { method: "GET", path: `${SERVERS}/{serverName}/replicas`, operationId: "Replicas_ListByServer" },
-  { method: "POST", path: `${SERVERS}/{serverName}/restart`, operationId: "Servers_Restart" },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`,
-    operationId: "ServerSecurityAlertPolicies_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVERS}/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`,
-    operationId: "ServerSecurityAlertPolicies_CreateOrUpdate",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/topQueryStatistics`, operationId: "TopQueryStatistics_ListByServer" },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/topQueryStatistics/{queryStatisticId}`,
-    operationId: "TopQueryStatistics_Get",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/virtualNetworkRules`, operationId: "VirtualNetworkRules_ListByServer" },
-  {
-    method: "DELETE",
-    path: `${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`,
-    operationId: "VirtualNetworkRules_Delete",
-  },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`,
-    operationId: "VirtualNetworkRules_Get",
-  },
-  {
-    method: "PUT",
-    path: `${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`,
-    operationId: "VirtualNetworkRules_CreateOrUpdate",
-  },
-  { method: "GET", path: `${SERVERS}/{serverName}/waitStatistics`, operationId: "WaitStatistics_ListByServer" },
-  {
-    method: "GET",
-    path: `${SERVERS}/{serverName}/waitStatistics/{waitStatisticsId}`,
-    operationId: "WaitStatistics_Get",
-  },
+/**
+ * Compact route table covering 100% of the operations defined in the MySQL
+ * management OpenAPI document. Each row is `[method, path, operationId]` and
+ * every SDK method addresses a row by index, so each path template and
+ * operation id is stored exactly once.
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", `${PV}/operations`, "Operations_List"],
+  ["POST", `${SUB}${PV}/checkNameAvailability`, "CheckNameAvailability_Execute"],
+  ["GET", `${SUB}${PV}/locations/{locationName}/performanceTiers`, "LocationBasedPerformanceTier_List"],
+  [
+    "GET",
+    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}`,
+    "LocationBasedRecommendedActionSessionsOperationStatus_Get",
+  ],
+  [
+    "GET",
+    `${SUB}${PV}/locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}`,
+    "LocationBasedRecommendedActionSessionsResult_List",
+  ],
+  ["GET", `${SUB}${PV}/servers`, "Servers_List"],
+  ["GET", SVC, "Servers_ListByResourceGroup"],
+  ["DELETE", SV, "Servers_Delete"],
+  ["GET", SV, "Servers_Get"],
+  ["PATCH", SV, "Servers_Update"],
+  ["PUT", SV, "Servers_Create"],
+  ["DELETE", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Delete"],
+  ["GET", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_Get"],
+  ["PUT", `${SV}/Administrators/activeDirectory`, "ServerAdministrators_CreateOrUpdate"],
+  ["GET", `${SV}/administrators`, "ServerAdministrators_ListByServer"],
+  ["GET", `${SV}/advisors`, "Advisors_ListByServer"],
+  ["GET", `${SV}/advisors/{advisorName}`, "Advisors_Get"],
+  ["POST", `${SV}/advisors/{advisorName}/createRecommendedActionSession`, "CreateRecommendedActionSession"],
+  ["GET", `${SV}/advisors/{advisorName}/recommendedActions`, "RecommendedActions_ListByServer"],
+  ["GET", `${SV}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`, "RecommendedActions_Get"],
+  ["GET", `${SV}/configurations`, "Configurations_ListByServer"],
+  ["GET", `${SV}/configurations/{configurationName}`, "Configurations_Get"],
+  ["PUT", `${SV}/configurations/{configurationName}`, "Configurations_CreateOrUpdate"],
+  ["GET", `${SV}/databases`, "Databases_ListByServer"],
+  ["DELETE", `${SV}/databases/{databaseName}`, "Databases_Delete"],
+  ["GET", `${SV}/databases/{databaseName}`, "Databases_Get"],
+  ["PUT", `${SV}/databases/{databaseName}`, "Databases_CreateOrUpdate"],
+  ["GET", `${SV}/firewallRules`, "FirewallRules_ListByServer"],
+  ["DELETE", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Delete"],
+  ["GET", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_Get"],
+  ["PUT", `${SV}/firewallRules/{firewallRuleName}`, "FirewallRules_CreateOrUpdate"],
+  ["GET", `${SV}/logFiles`, "LogFiles_ListByServer"],
+  ["GET", `${SV}/queryTexts`, "QueryTexts_ListByServer"],
+  ["GET", `${SV}/queryTexts/{queryId}`, "QueryTexts_Get"],
+  ["GET", `${SV}/replicas`, "Replicas_ListByServer"],
+  ["POST", `${SV}/restart`, "Servers_Restart"],
+  ["GET", `${SV}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_Get"],
+  ["PUT", `${SV}/securityAlertPolicies/{securityAlertPolicyName}`, "ServerSecurityAlertPolicies_CreateOrUpdate"],
+  ["GET", `${SV}/topQueryStatistics`, "TopQueryStatistics_ListByServer"],
+  ["GET", `${SV}/topQueryStatistics/{queryStatisticId}`, "TopQueryStatistics_Get"],
+  ["GET", `${SV}/virtualNetworkRules`, "VirtualNetworkRules_ListByServer"],
+  ["DELETE", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Delete"],
+  ["GET", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_Get"],
+  ["PUT", `${SV}/virtualNetworkRules/{virtualNetworkRuleName}`, "VirtualNetworkRules_CreateOrUpdate"],
+  ["GET", `${SV}/waitStatistics`, "WaitStatistics_ListByServer"],
+  ["GET", `${SV}/waitStatistics/{waitStatisticsId}`, "WaitStatistics_Get"],
 ];
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -583,12 +513,16 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-12-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
+}
+
+/** Path parameters shared by every server-scoped operation. */
+function scope(subscriptionId: string, resourceGroupName: string, serverName: string): PathParams {
+  return { subscriptionId, resourceGroupName, serverName };
 }
 
 function sanitizeHeaderValue(value: string): string {
@@ -605,8 +539,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function fillPath(template: string, params: PathParams): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -663,8 +596,7 @@ export class MySqlClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -686,105 +618,102 @@ export class MySqlClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.DBforMySQL/operations` - lists all available REST API operations. */
-  listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.DBforMySQL/operations", {
-      signal: options.signal,
-    });
+  /**
+   * Dispatch one route-table row.
+   *
+   * @param index row of {@link SDK_ENDPOINTS}
+   * @param params path template values
+   * @param options per-call options
+   * @param send query parameters and/or JSON body
+   */
+  private op<T>(
+    index: number,
+    params: PathParams,
+    options: RequestOptions = {},
+    send: { query?: Record<string, QueryValue>; body?: unknown } = {}
+  ): Promise<T> {
+    const endpoint = SDK_ENDPOINTS[index]!;
+    return this.request<T>(endpoint.method, fillPath(endpoint.path, params), { ...send, signal: options.signal });
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/checkNameAvailability`. */
+  /** Row 0 - `GET /providers/Microsoft.DBforMySQL/operations`: all REST API operations. */
+  listOperations(options: RequestOptions = {}): Promise<OperationListResult> {
+    return this.op<OperationListResult>(0, {}, options);
+  }
+
+  /** Row 1 - `POST .../checkNameAvailability`: checks whether a resource name is available. */
   checkNameAvailability(
     subscriptionId: string,
     body: NameAvailabilityRequest,
     options: RequestOptions = {}
   ): Promise<NameAvailability> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/checkNameAvailability", {
-      subscriptionId,
-    });
-    return this.request<NameAvailability>("POST", path, { body, signal: options.signal });
+    return this.op<NameAvailability>(1, { subscriptionId }, options, { body });
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/performanceTiers`. */
+  /** Row 2 - `GET .../locations/{locationName}/performanceTiers`: performance tiers. */
   listPerformanceTiers(
     subscriptionId: string,
     locationName: string,
     options: RequestOptions = {}
   ): Promise<PerformanceTierListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/performanceTiers",
-      { subscriptionId, locationName }
-    );
-    return this.request<PerformanceTierListResult>("GET", path, { signal: options.signal });
+    return this.op<PerformanceTierListResult>(2, { subscriptionId, locationName }, options);
   }
 
-  /** `GET .../locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}`. */
+  /** Row 3 - `GET .../recommendedActionSessionsAzureAsyncOperation/{operationId}`: status. */
   getRecommendedActionSessionOperationStatus(
     subscriptionId: string,
     locationName: string,
     operationId: string,
     options: RequestOptions = {}
   ): Promise<RecommendedActionSessionsOperationStatus> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}",
-      { subscriptionId, locationName, operationId }
-    );
-    return this.request<RecommendedActionSessionsOperationStatus>("GET", path, { signal: options.signal });
+    return this.op<RecommendedActionSessionsOperationStatus>(3, { subscriptionId, locationName, operationId }, options);
   }
 
-  /** `GET .../locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}`. */
+  /** Row 4 - `GET .../recommendedActionSessionsOperationResults/{operationId}`: results. */
   listRecommendedActionSessionResults(
     subscriptionId: string,
     locationName: string,
     operationId: string,
     options: RequestOptions = {}
   ): Promise<RecommendationActionsResultList> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}",
-      { subscriptionId, locationName, operationId }
-    );
-    return this.request<RecommendationActionsResultList>("GET", path, { signal: options.signal });
+    return this.op<RecommendationActionsResultList>(4, { subscriptionId, locationName, operationId }, options);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers`. */
+  /** Row 5 - `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers`. */
   listServers(subscriptionId: string, options: RequestOptions = {}): Promise<ServerListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/servers", { subscriptionId });
-    return this.request<ServerListResult>("GET", path, { signal: options.signal });
+    return this.op<ServerListResult>(5, { subscriptionId }, options);
   }
 
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMySQL/servers`. */
+  /** Row 6 - `GET .../resourceGroups/{resourceGroupName}/.../servers`. */
   listServersByResourceGroup(
     subscriptionId: string,
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<ServerListResult> {
-    const path = fillPath(SERVERS, { subscriptionId, resourceGroupName });
-    return this.request<ServerListResult>("GET", path, { signal: options.signal });
+    return this.op<ServerListResult>(6, { subscriptionId, resourceGroupName }, options);
   }
 
-  /** `DELETE .../servers/{serverName}` - deletes a server. */
-  async deleteServer(
+  /** Row 7 - `DELETE .../servers/{serverName}`: deletes a server. */
+  deleteServer(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}`, { subscriptionId, resourceGroupName, serverName });
-    await this.request<unknown>("DELETE", path, { signal: options.signal });
+    return this.op<void>(7, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}` - gets information about a server. */
+  /** Row 8 - `GET .../servers/{serverName}`: gets information about a server. */
   getServer(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<Server> {
-    const path = fillPath(`${SERVERS}/{serverName}`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<Server>("GET", path, { signal: options.signal });
+    return this.op<Server>(8, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `PATCH .../servers/{serverName}` - updates an existing server. */
+  /** Row 9 - `PATCH .../servers/{serverName}`: updates an existing server. */
   updateServer(
     subscriptionId: string,
     resourceGroupName: string,
@@ -792,11 +721,10 @@ export class MySqlClient {
     body: ServerUpdateParameters,
     options: RequestOptions = {}
   ): Promise<Server> {
-    const path = fillPath(`${SERVERS}/{serverName}`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<Server>("PATCH", path, { body, signal: options.signal });
+    return this.op<Server>(9, scope(subscriptionId, resourceGroupName, serverName), options, { body });
   }
 
-  /** `PUT .../servers/{serverName}` - creates a new server or updates an existing one. */
+  /** Row 10 - `PUT .../servers/{serverName}`: creates a server or updates an existing one. */
   createServer(
     subscriptionId: string,
     resourceGroupName: string,
@@ -804,41 +732,30 @@ export class MySqlClient {
     body: ServerForCreate,
     options: RequestOptions = {}
   ): Promise<Server> {
-    const path = fillPath(`${SERVERS}/{serverName}`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<Server>("PUT", path, { body, signal: options.signal });
+    return this.op<Server>(10, scope(subscriptionId, resourceGroupName, serverName), options, { body });
   }
 
-  /** `DELETE .../servers/{serverName}/Administrators/activeDirectory`. */
-  async deleteServerAdministrator(
+  /** Row 11 - `DELETE .../servers/{serverName}/Administrators/activeDirectory`. */
+  deleteServerAdministrator(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/Administrators/activeDirectory`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-    });
-    await this.request<unknown>("DELETE", path, { signal: options.signal });
+    return this.op<void>(11, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}/Administrators/activeDirectory`. */
+  /** Row 12 - `GET .../servers/{serverName}/Administrators/activeDirectory`. */
   getServerAdministrator(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<ServerAdministratorResource> {
-    const path = fillPath(`${SERVERS}/{serverName}/Administrators/activeDirectory`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-    });
-    return this.request<ServerAdministratorResource>("GET", path, { signal: options.signal });
+    return this.op<ServerAdministratorResource>(12, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `PUT .../servers/{serverName}/Administrators/activeDirectory`. */
+  /** Row 13 - `PUT .../servers/{serverName}/Administrators/activeDirectory`. */
   createOrUpdateServerAdministrator(
     subscriptionId: string,
     resourceGroupName: string,
@@ -846,37 +763,36 @@ export class MySqlClient {
     body: ServerAdministratorResource,
     options: RequestOptions = {}
   ): Promise<ServerAdministratorResource> {
-    const path = fillPath(`${SERVERS}/{serverName}/Administrators/activeDirectory`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
+    return this.op<ServerAdministratorResource>(13, scope(subscriptionId, resourceGroupName, serverName), options, {
+      body,
     });
-    return this.request<ServerAdministratorResource>("PUT", path, { body, signal: options.signal });
   }
 
-  /** `GET .../servers/{serverName}/administrators`. */
+  /** Row 14 - `GET .../servers/{serverName}/administrators`. */
   listServerAdministrators(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<ServerAdministratorResourceListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/administrators`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<ServerAdministratorResourceListResult>("GET", path, { signal: options.signal });
+    return this.op<ServerAdministratorResourceListResult>(
+      14,
+      scope(subscriptionId, resourceGroupName, serverName),
+      options
+    );
   }
 
-  /** `GET .../servers/{serverName}/advisors`. */
+  /** Row 15 - `GET .../servers/{serverName}/advisors`. */
   listAdvisors(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<AdvisorsResultList> {
-    const path = fillPath(`${SERVERS}/{serverName}/advisors`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<AdvisorsResultList>("GET", path, { signal: options.signal });
+    return this.op<AdvisorsResultList>(15, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}/advisors/{advisorName}`. */
+  /** Row 16 - `GET .../servers/{serverName}/advisors/{advisorName}`. */
   getAdvisor(
     subscriptionId: string,
     resourceGroupName: string,
@@ -884,17 +800,11 @@ export class MySqlClient {
     advisorName: string,
     options: RequestOptions = {}
   ): Promise<Advisor> {
-    const path = fillPath(`${SERVERS}/{serverName}/advisors/{advisorName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      advisorName,
-    });
-    return this.request<Advisor>("GET", path, { signal: options.signal });
+    return this.op<Advisor>(16, { ...scope(subscriptionId, resourceGroupName, serverName), advisorName }, options);
   }
 
-  /** `POST .../servers/{serverName}/advisors/{advisorName}/createRecommendedActionSession`. */
-  async createRecommendedActionSession(
+  /** Row 17 - `POST .../advisors/{advisorName}/createRecommendedActionSession`. */
+  createRecommendedActionSession(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
@@ -902,16 +812,15 @@ export class MySqlClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/advisors/{advisorName}/createRecommendedActionSession`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      advisorName,
-    });
-    await this.request<unknown>("POST", path, { query: { databaseName }, signal: options.signal });
+    return this.op<void>(
+      17,
+      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName },
+      options,
+      { query: { databaseName } }
+    );
   }
 
-  /** `GET .../servers/{serverName}/advisors/{advisorName}/recommendedActions`. */
+  /** Row 18 - `GET .../advisors/{advisorName}/recommendedActions`. */
   listRecommendedActions(
     subscriptionId: string,
     resourceGroupName: string,
@@ -920,19 +829,15 @@ export class MySqlClient {
     params: { sessionId?: string } = {},
     options: RequestOptions = {}
   ): Promise<RecommendationActionsResultList> {
-    const path = fillPath(`${SERVERS}/{serverName}/advisors/{advisorName}/recommendedActions`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      advisorName,
-    });
-    return this.request<RecommendationActionsResultList>("GET", path, {
-      query: { sessionId: params.sessionId },
-      signal: options.signal,
-    });
+    return this.op<RecommendationActionsResultList>(
+      18,
+      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName },
+      options,
+      { query: { sessionId: params.sessionId } }
+    );
   }
 
-  /** `GET .../servers/{serverName}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`. */
+  /** Row 19 - `GET .../advisors/{advisorName}/recommendedActions/{recommendedActionName}`. */
   getRecommendedAction(
     subscriptionId: string,
     resourceGroupName: string,
@@ -941,32 +846,24 @@ export class MySqlClient {
     recommendedActionName: string,
     options: RequestOptions = {}
   ): Promise<RecommendationAction> {
-    const path = fillPath(`${SERVERS}/{serverName}/advisors/{advisorName}/recommendedActions/{recommendedActionName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      advisorName,
-      recommendedActionName,
-    });
-    return this.request<RecommendationAction>("GET", path, { signal: options.signal });
+    return this.op<RecommendationAction>(
+      19,
+      { ...scope(subscriptionId, resourceGroupName, serverName), advisorName, recommendedActionName },
+      options
+    );
   }
 
-  /** `GET .../servers/{serverName}/configurations`. */
+  /** Row 20 - `GET .../servers/{serverName}/configurations`. */
   listConfigurations(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<ConfigurationListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/configurations`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-    });
-    return this.request<ConfigurationListResult>("GET", path, { signal: options.signal });
+    return this.op<ConfigurationListResult>(20, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}/configurations/{configurationName}`. */
+  /** Row 21 - `GET .../servers/{serverName}/configurations/{configurationName}`. */
   getConfiguration(
     subscriptionId: string,
     resourceGroupName: string,
@@ -974,16 +871,14 @@ export class MySqlClient {
     configurationName: string,
     options: RequestOptions = {}
   ): Promise<Configuration> {
-    const path = fillPath(`${SERVERS}/{serverName}/configurations/{configurationName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      configurationName,
-    });
-    return this.request<Configuration>("GET", path, { signal: options.signal });
+    return this.op<Configuration>(
+      21,
+      { ...scope(subscriptionId, resourceGroupName, serverName), configurationName },
+      options
+    );
   }
 
-  /** `PUT .../servers/{serverName}/configurations/{configurationName}`. */
+  /** Row 22 - `PUT .../servers/{serverName}/configurations/{configurationName}`. */
   createOrUpdateConfiguration(
     subscriptionId: string,
     resourceGroupName: string,
@@ -992,44 +887,36 @@ export class MySqlClient {
     body: Configuration,
     options: RequestOptions = {}
   ): Promise<Configuration> {
-    const path = fillPath(`${SERVERS}/{serverName}/configurations/{configurationName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      configurationName,
-    });
-    return this.request<Configuration>("PUT", path, { body, signal: options.signal });
+    return this.op<Configuration>(
+      22,
+      { ...scope(subscriptionId, resourceGroupName, serverName), configurationName },
+      options,
+      { body }
+    );
   }
 
-  /** `GET .../servers/{serverName}/databases`. */
+  /** Row 23 - `GET .../servers/{serverName}/databases`. */
   listDatabases(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<DatabaseListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/databases`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<DatabaseListResult>("GET", path, { signal: options.signal });
+    return this.op<DatabaseListResult>(23, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `DELETE .../servers/{serverName}/databases/{databaseName}`. */
-  async deleteDatabase(
+  /** Row 24 - `DELETE .../servers/{serverName}/databases/{databaseName}`. */
+  deleteDatabase(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/databases/{databaseName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      databaseName,
-    });
-    await this.request<unknown>("DELETE", path, { signal: options.signal });
+    return this.op<void>(24, { ...scope(subscriptionId, resourceGroupName, serverName), databaseName }, options);
   }
 
-  /** `GET .../servers/{serverName}/databases/{databaseName}`. */
+  /** Row 25 - `GET .../servers/{serverName}/databases/{databaseName}`. */
   getDatabase(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1037,16 +924,10 @@ export class MySqlClient {
     databaseName: string,
     options: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(`${SERVERS}/{serverName}/databases/{databaseName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      databaseName,
-    });
-    return this.request<Database>("GET", path, { signal: options.signal });
+    return this.op<Database>(25, { ...scope(subscriptionId, resourceGroupName, serverName), databaseName }, options);
   }
 
-  /** `PUT .../servers/{serverName}/databases/{databaseName}`. */
+  /** Row 26 - `PUT .../servers/{serverName}/databases/{databaseName}`. */
   createOrUpdateDatabase(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1055,44 +936,36 @@ export class MySqlClient {
     body: Database,
     options: RequestOptions = {}
   ): Promise<Database> {
-    const path = fillPath(`${SERVERS}/{serverName}/databases/{databaseName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      databaseName,
-    });
-    return this.request<Database>("PUT", path, { body, signal: options.signal });
+    return this.op<Database>(
+      26,
+      { ...scope(subscriptionId, resourceGroupName, serverName), databaseName },
+      options,
+      { body }
+    );
   }
 
-  /** `GET .../servers/{serverName}/firewallRules`. */
+  /** Row 27 - `GET .../servers/{serverName}/firewallRules`. */
   listFirewallRules(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<FirewallRuleListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/firewallRules`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<FirewallRuleListResult>("GET", path, { signal: options.signal });
+    return this.op<FirewallRuleListResult>(27, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `DELETE .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
-  async deleteFirewallRule(
+  /** Row 28 - `DELETE .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  deleteFirewallRule(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     firewallRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      firewallRuleName,
-    });
-    await this.request<unknown>("DELETE", path, { signal: options.signal });
+    return this.op<void>(28, { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName }, options);
   }
 
-  /** `GET .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  /** Row 29 - `GET .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
   getFirewallRule(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1100,16 +973,14 @@ export class MySqlClient {
     firewallRuleName: string,
     options: RequestOptions = {}
   ): Promise<FirewallRule> {
-    const path = fillPath(`${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      firewallRuleName,
-    });
-    return this.request<FirewallRule>("GET", path, { signal: options.signal });
+    return this.op<FirewallRule>(
+      29,
+      { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName },
+      options
+    );
   }
 
-  /** `PUT .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
+  /** Row 30 - `PUT .../servers/{serverName}/firewallRules/{firewallRuleName}`. */
   createOrUpdateFirewallRule(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1118,27 +989,25 @@ export class MySqlClient {
     body: FirewallRule,
     options: RequestOptions = {}
   ): Promise<FirewallRule> {
-    const path = fillPath(`${SERVERS}/{serverName}/firewallRules/{firewallRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      firewallRuleName,
-    });
-    return this.request<FirewallRule>("PUT", path, { body, signal: options.signal });
+    return this.op<FirewallRule>(
+      30,
+      { ...scope(subscriptionId, resourceGroupName, serverName), firewallRuleName },
+      options,
+      { body }
+    );
   }
 
-  /** `GET .../servers/{serverName}/logFiles`. */
+  /** Row 31 - `GET .../servers/{serverName}/logFiles`. */
   listLogFiles(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<LogFileListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/logFiles`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<LogFileListResult>("GET", path, { signal: options.signal });
+    return this.op<LogFileListResult>(31, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}/queryTexts`. */
+  /** Row 32 - `GET .../servers/{serverName}/queryTexts`. */
   listQueryTexts(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1146,11 +1015,12 @@ export class MySqlClient {
     queryIds: readonly string[],
     options: RequestOptions = {}
   ): Promise<QueryTextsResultList> {
-    const path = fillPath(`${SERVERS}/{serverName}/queryTexts`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<QueryTextsResultList>("GET", path, { query: { queryIds }, signal: options.signal });
+    return this.op<QueryTextsResultList>(32, scope(subscriptionId, resourceGroupName, serverName), options, {
+      query: { queryIds },
+    });
   }
 
-  /** `GET .../servers/{serverName}/queryTexts/{queryId}`. */
+  /** Row 33 - `GET .../servers/{serverName}/queryTexts/{queryId}`. */
   getQueryText(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1158,38 +1028,30 @@ export class MySqlClient {
     queryId: string,
     options: RequestOptions = {}
   ): Promise<QueryText> {
-    const path = fillPath(`${SERVERS}/{serverName}/queryTexts/{queryId}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      queryId,
-    });
-    return this.request<QueryText>("GET", path, { signal: options.signal });
+    return this.op<QueryText>(33, { ...scope(subscriptionId, resourceGroupName, serverName), queryId }, options);
   }
 
-  /** `GET .../servers/{serverName}/replicas`. */
+  /** Row 34 - `GET .../servers/{serverName}/replicas`. */
   listReplicas(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<ServerListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/replicas`, { subscriptionId, resourceGroupName, serverName });
-    return this.request<ServerListResult>("GET", path, { signal: options.signal });
+    return this.op<ServerListResult>(34, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `POST .../servers/{serverName}/restart` - restarts a server. */
-  async restartServer(
+  /** Row 35 - `POST .../servers/{serverName}/restart`: restarts a server. */
+  restartServer(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/restart`, { subscriptionId, resourceGroupName, serverName });
-    await this.request<unknown>("POST", path, { signal: options.signal });
+    return this.op<void>(35, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `GET .../servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`. */
+  /** Row 36 - `GET .../securityAlertPolicies/{securityAlertPolicyName}`. */
   getSecurityAlertPolicy(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1197,16 +1059,14 @@ export class MySqlClient {
     securityAlertPolicyName: string,
     options: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(`${SERVERS}/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      securityAlertPolicyName,
-    });
-    return this.request<ServerSecurityAlertPolicy>("GET", path, { signal: options.signal });
+    return this.op<ServerSecurityAlertPolicy>(
+      36,
+      { ...scope(subscriptionId, resourceGroupName, serverName), securityAlertPolicyName },
+      options
+    );
   }
 
-  /** `PUT .../servers/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`. */
+  /** Row 37 - `PUT .../securityAlertPolicies/{securityAlertPolicyName}`. */
   createOrUpdateSecurityAlertPolicy(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1215,16 +1075,15 @@ export class MySqlClient {
     body: ServerSecurityAlertPolicy,
     options: RequestOptions = {}
   ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(`${SERVERS}/{serverName}/securityAlertPolicies/{securityAlertPolicyName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      securityAlertPolicyName,
-    });
-    return this.request<ServerSecurityAlertPolicy>("PUT", path, { body, signal: options.signal });
+    return this.op<ServerSecurityAlertPolicy>(
+      37,
+      { ...scope(subscriptionId, resourceGroupName, serverName), securityAlertPolicyName },
+      options,
+      { body }
+    );
   }
 
-  /** `GET .../servers/{serverName}/topQueryStatistics`. */
+  /** Row 38 - `GET .../servers/{serverName}/topQueryStatistics`. */
   listTopQueryStatistics(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1232,15 +1091,12 @@ export class MySqlClient {
     body: TopQueryStatisticsInput,
     options: RequestOptions = {}
   ): Promise<TopQueryStatisticsResultList> {
-    const path = fillPath(`${SERVERS}/{serverName}/topQueryStatistics`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
+    return this.op<TopQueryStatisticsResultList>(38, scope(subscriptionId, resourceGroupName, serverName), options, {
+      body,
     });
-    return this.request<TopQueryStatisticsResultList>("GET", path, { body, signal: options.signal });
   }
 
-  /** `GET .../servers/{serverName}/topQueryStatistics/{queryStatisticId}`. */
+  /** Row 39 - `GET .../servers/{serverName}/topQueryStatistics/{queryStatisticId}`. */
   getTopQueryStatistic(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1248,48 +1104,39 @@ export class MySqlClient {
     queryStatisticId: string,
     options: RequestOptions = {}
   ): Promise<QueryStatistic> {
-    const path = fillPath(`${SERVERS}/{serverName}/topQueryStatistics/{queryStatisticId}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      queryStatisticId,
-    });
-    return this.request<QueryStatistic>("GET", path, { signal: options.signal });
+    return this.op<QueryStatistic>(
+      39,
+      { ...scope(subscriptionId, resourceGroupName, serverName), queryStatisticId },
+      options
+    );
   }
 
-  /** `GET .../servers/{serverName}/virtualNetworkRules`. */
+  /** Row 40 - `GET .../servers/{serverName}/virtualNetworkRules`. */
   listVirtualNetworkRules(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRuleListResult> {
-    const path = fillPath(`${SERVERS}/{serverName}/virtualNetworkRules`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-    });
-    return this.request<VirtualNetworkRuleListResult>("GET", path, { signal: options.signal });
+    return this.op<VirtualNetworkRuleListResult>(40, scope(subscriptionId, resourceGroupName, serverName), options);
   }
 
-  /** `DELETE .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
-  async deleteVirtualNetworkRule(
+  /** Row 41 - `DELETE .../virtualNetworkRules/{virtualNetworkRuleName}`. */
+  deleteVirtualNetworkRule(
     subscriptionId: string,
     resourceGroupName: string,
     serverName: string,
     virtualNetworkRuleName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(`${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      virtualNetworkRuleName,
-    });
-    await this.request<unknown>("DELETE", path, { signal: options.signal });
+    return this.op<void>(
+      41,
+      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
+      options
+    );
   }
 
-  /** `GET .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
+  /** Row 42 - `GET .../virtualNetworkRules/{virtualNetworkRuleName}`. */
   getVirtualNetworkRule(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1297,16 +1144,14 @@ export class MySqlClient {
     virtualNetworkRuleName: string,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(`${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      virtualNetworkRuleName,
-    });
-    return this.request<VirtualNetworkRule>("GET", path, { signal: options.signal });
+    return this.op<VirtualNetworkRule>(
+      42,
+      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
+      options
+    );
   }
 
-  /** `PUT .../servers/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`. */
+  /** Row 43 - `PUT .../virtualNetworkRules/{virtualNetworkRuleName}`. */
   createOrUpdateVirtualNetworkRule(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1315,16 +1160,15 @@ export class MySqlClient {
     body: VirtualNetworkRule,
     options: RequestOptions = {}
   ): Promise<VirtualNetworkRule> {
-    const path = fillPath(`${SERVERS}/{serverName}/virtualNetworkRules/{virtualNetworkRuleName}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      virtualNetworkRuleName,
-    });
-    return this.request<VirtualNetworkRule>("PUT", path, { body, signal: options.signal });
+    return this.op<VirtualNetworkRule>(
+      43,
+      { ...scope(subscriptionId, resourceGroupName, serverName), virtualNetworkRuleName },
+      options,
+      { body }
+    );
   }
 
-  /** `GET .../servers/{serverName}/waitStatistics`. */
+  /** Row 44 - `GET .../servers/{serverName}/waitStatistics`. */
   listWaitStatistics(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1332,15 +1176,12 @@ export class MySqlClient {
     body: WaitStatisticsInput,
     options: RequestOptions = {}
   ): Promise<WaitStatisticsResultList> {
-    const path = fillPath(`${SERVERS}/{serverName}/waitStatistics`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
+    return this.op<WaitStatisticsResultList>(44, scope(subscriptionId, resourceGroupName, serverName), options, {
+      body,
     });
-    return this.request<WaitStatisticsResultList>("GET", path, { body, signal: options.signal });
   }
 
-  /** `GET .../servers/{serverName}/waitStatistics/{waitStatisticsId}`. */
+  /** Row 45 - `GET .../servers/{serverName}/waitStatistics/{waitStatisticsId}`. */
   getWaitStatistic(
     subscriptionId: string,
     resourceGroupName: string,
@@ -1348,25 +1189,23 @@ export class MySqlClient {
     waitStatisticsId: string,
     options: RequestOptions = {}
   ): Promise<WaitStatistic> {
-    const path = fillPath(`${SERVERS}/{serverName}/waitStatistics/{waitStatisticsId}`, {
-      subscriptionId,
-      resourceGroupName,
-      serverName,
-      waitStatisticsId,
-    });
-    return this.request<WaitStatistic>("GET", path, { signal: options.signal });
+    return this.op<WaitStatistic>(
+      45,
+      { ...scope(subscriptionId, resourceGroupName, serverName), waitStatisticsId },
+      options
+    );
   }
 
   private async request<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const retry = attempt < this.maxRetries;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1380,19 +1219,13 @@ export class MySqlClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (retry && [429, 502, 503, 504].includes(response.status)) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1401,22 +1234,15 @@ export class MySqlClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (!retry) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
