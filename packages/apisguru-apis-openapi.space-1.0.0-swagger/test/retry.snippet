@@ -1,0 +1,24 @@
+# Manual smoke test for the OpenAPI space SDK against the live server.
+# Usage: BASE=https://openapi.space/api/v1 TOKEN=<token> sh test/retry.snippet
+
+BASE=${BASE:-https://openapi.space/api/v1}
+
+# 1. List the first APIs available on the server.
+curl -sS "$BASE/apis?limit=3&sort=NAME&order=ASC"
+
+# 2. Log in and capture the authentication token.
+curl -sS -X POST "$BASE/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"USERNAME","password":"PASSWORD"}'
+
+# 3. Verify the token is accepted (expects 200, not 403).
+curl -sS -X POST "$BASE/auth/ping" -H "Authorization: $TOKEN"
+
+# 4. Retry on 429/503 the same way the SDK does: honour Retry-After, then back off.
+for attempt in 1 2 3; do
+  code=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/apis" -H "Authorization: $TOKEN")
+  case "$code" in
+    429|502|503|504) sleep "$attempt" ;;
+    *) echo "status $code after $attempt attempt(s)"; break ;;
+  esac
+done
