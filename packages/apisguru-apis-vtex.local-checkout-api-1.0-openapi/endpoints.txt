@@ -1,0 +1,96 @@
+POST /api/checkout/pub/gatewayCallback/{orderGroup} (ProcessOrder)
+  body: -
+  200: -
+GET /api/checkout/pub/orderForm (CreateANewCart)
+  body: -
+  200: -
+GET /api/checkout/pub/orderForm/{orderFormId} (GetCartInformationById)
+  body: -
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/clientPreferencesData (AddClientPreferences)
+  body: type=object props=[locale,optinNewsLetter]
+  200: type=? props=[]
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/clientProfileData (AddClientProfile)
+  body: type=object props=[corporateDocument,corporateName,corporatePhone,document!,documentType!,email!,firstName!,isCorporate,lastName!,phone,stateInscription,tradeName]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/marketingData (AddMarketingData)
+  body: type=object props=[coupon,marketingTags,utmCampaign,utmMedium,utmSource,utmiCampaign,utmiPage,utmiPart]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/merchantContextData (AddMerchantContextData)
+  body: type=object props=[salesAssociateData!]
+  200: type=object props=[salesAssociateId]
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/paymentData (AddPaymentData)
+  body: type=object props=[payments]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/attachments/shippingData (AddShippingAddress)
+  body: type=object props=[clearAddressIfPostalCodeNotFound,logisticsInfo,selectedAddresses]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/coupons (AddCoupons)
+  body: type=object props=[text]
+  200: type=object props=[allowManualPrice,availableAccounts,availableAddresses,canEditData,clientPreferencesData,clientProfileData,commercialConditionData,customData,giftRegistryData,hooksData,ignoreProfileData,invoiceData,isCheckedIn,itemMetadata,items,itemsOrdination,loggedIn,marketingData,messages,openTextField,orderFormId,paymentData,profileProvider,ratesAndBenefitsData,salesChannel,selectableGifts,sellers,shippingData,storeId,storePreferencesData,subscriptionData,totalizers,userProfileId,userType,value]
+PUT /api/checkout/pub/orderForm/{orderFormId}/customData/{appId} (SetMultipleCustomFieldValues)
+  body: type=object props=[] additionalProperties
+  200: type=? props=[]
+PUT /api/checkout/pub/orderForm/{orderFormId}/customData/{appId}/{appFieldName} (SetSingleCustomFieldValue)
+  body: type=object props=[value!]
+  200: -
+DELETE /api/checkout/pub/orderForm/{orderFormId}/customData/{appId}/{appFieldName} (Removesinglecustomfieldvalue)
+  body: -
+  200: -
+GET /api/checkout/pub/orderForm/{orderFormId}/installments (GetCartInstallments)
+  body: -
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/items (Items)
+  body: type=object props=[orderItems]
+  200: type=object props=[allowManualPrice,availableAccounts,availableAddresses,canEditData,clientPreferencesData,clientProfileData,commercialConditionData,customData,giftRegistryData,hooksData,ignoreProfileData,invoiceData,isCheckedIn,itemMetadata,items,itemsOrdination,loggedIn,marketingData,messages,openTextField,orderFormId,paymentData,profileProvider,ratesAndBenefitsData,salesChannel,selectableGifts,sellers,shippingData,storeId,storePreferencesData,subscriptionData,totalizers,userProfileId,userType,value]
+POST /api/checkout/pub/orderForm/{orderFormId}/items/removeAll (RemoveAllItems)
+  body: type=object props=[]
+  200: type=object props=[]
+POST /api/checkout/pub/orderForm/{orderFormId}/items/update (ItemsUpdate)
+  body: type=object props=[orderItems]
+  200: type=object props=[allowManualPrice,availableAccounts,availableAddresses,canEditData,clientPreferencesData,clientProfileData,commercialConditionData,customData,giftRegistryData,hooksData,ignoreProfileData,invoiceData,isCheckedIn,itemMetadata,items,itemsOrdination,loggedIn,marketingData,messages,openTextField,orderFormId,paymentData,profileProvider,ratesAndBenefitsData,salesChannel,selectableGifts,sellers,shippingData,storeId,storePreferencesData,subscriptionData,totalizers,userProfileId,userType,value]
+PUT /api/checkout/pub/orderForm/{orderFormId}/items/{itemIndex}/price (PriceChange)
+  body: type=object props=[price!]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/messages/clear (ClearorderFormMessages)
+  body: type=object props=[]
+  200: type=object props=[allowManualPrice,availableAccounts,availableAddresses,canEditData,clientPreferencesData,clientProfileData,commercialConditionData,customData,giftRegistryData,hooksData,ignoreProfileData,invoiceData,isCheckedIn,itemMetadata,items,itemsOrdination,loggedIn,marketingData,messages,openTextField,orderFormId,paymentData,profileProvider,ratesAndBenefitsData,salesChannel,selectableGifts,sellers,shippingData,storeId,storePreferencesData,subscriptionData,totalizers,userProfileId,userType,value]
+PATCH /api/checkout/pub/orderForm/{orderFormId}/profile (IgnoreProfileData)
+  body: type=object props=[ignoreProfileData]
+  200: -
+POST /api/checkout/pub/orderForm/{orderFormId}/transaction (PlaceOrderFromExistingOrderForm)
+  body: type=object props=[interestValue!,optinNewsLetter,referenceId!,referenceValue!,savePersonalData,value!]
+  200: type=object props=[]
+POST /api/checkout/pub/orderForms/simulation (CartSimulation)
+  body: type=object props=[country,geoCoordinates,items,postalCode]
+  200: type=object props=[country,items,logisticsInfo,marketingData,paymentData,postalCode,ratesAndBenefitsData,selectableGifts]
+PUT /api/checkout/pub/orders (PlaceOrder)
+  body: type=object props=[clientProfileData!,items!,marketingData,openTextField,paymentData!,salesAssociateData,shippingData!]
+  200: type=object props=[orderForm,orders,transactionData]
+GET /api/checkout/pub/pickup-points (ListPickupPpointsByLocation)
+  body: -
+  200: -
+GET /api/checkout/pub/postal-code/{countryCode}/{postalCode} (GetAddressByPostalCode)
+  body: -
+  200: -
+GET /api/checkout/pub/profiles (GetClientProfileByEmail)
+  body: -
+  200: type=object props=[availableAccounts,availableAddresses,isComplete,profileProvider,userProfile,userProfileId]
+GET /api/checkout/pub/regions/{regionId} (GetSellersByRegion)
+  body: -
+  200: type=object props=[id,sellers]
+GET /api/checkout/pvt/configuration/orderForm (GetorderFormconfiguration)
+  body: -
+  200: type=? props=[]
+POST /api/checkout/pvt/configuration/orderForm (UpdateorderFormconfiguration)
+  body: type=object props=[allowManualPrice!,allowMultipleDeliveries!,apps!,decimalDigitsPrecision!,maskFirstPurchaseData,maxNumberOfWhiteLabelSellers,minimumQuantityAccumulatedForItems!,minimumValueAccumulated!,paymentConfiguration!,paymentSystemToCheckFirstInstallment,recaptchaValidation,taxConfiguration!]
+  200: -
+GET /api/checkout/pvt/configuration/window-to-change-seller (GetWindowToChangeSeller)
+  body: -
+  200: -
+POST /api/checkout/pvt/configuration/window-to-change-seller (UpdateWindowToChangeSeller)
+  body: type=object props=[waitingTime!]
+  200: -
+GET /checkout/changeToAnonymousUser/{orderFormId} (Removeallpersonaldata)
+  body: -
+  200: -
