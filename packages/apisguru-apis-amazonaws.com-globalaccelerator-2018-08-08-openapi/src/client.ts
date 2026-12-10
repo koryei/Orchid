@@ -6,7 +6,9 @@
  * is a POST to the service root with an `X-Amz-Target` header naming the
  * operation and a JSON body.
  */
+import { abortError, isAborted, sleep } from "./abort";
 import { appendQuery } from "./query";
+import { isRetryableStatus, nextBackoffMs, normaliseRetries, normaliseTimeout } from "./retry";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -53,11 +55,22 @@ export class GlobalAcceleratorApiError extends Error {
   }
 }
 
+/** Error thrown when a successful response body is not valid JSON. */
+export class MalformedResponseError extends Error {
+  readonly operationId: string;
+  readonly body: string;
+
+  constructor(operationId: string, body: string) {
+    super(`Malformed JSON response for ${operationId}`);
+    this.name = "MalformedResponseError";
+    this.operationId = operationId;
+    this.body = body;
+  }
+}
+
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://globalaccelerator.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "GlobalAccelerator_V20180706";
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /** Amazon Resource Name of a Global Accelerator resource. */
 export type GenericString = string;
@@ -678,14 +691,27 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
   operationId,
 }));
 
-function parseBody(text: string): unknown {
-  if (text.trim().length === 0) {
+function parseBody(text: string, operationId: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
     return {};
   }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(trimmed) as unknown;
   } catch {
-    return text;
+    throw new MalformedResponseError(operationId, trimmed);
+  }
+}
+
+function parseErrorBody(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return {};
+  }
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return trimmed;
   }
 }
 
@@ -698,20 +724,6 @@ function errorCode(body: unknown): string | undefined {
     }
   }
   return undefined;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
 }
 
 /**
@@ -739,8 +751,8 @@ export class GlobalAcceleratorClient {
       ...config.headers,
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.timeoutMs = normaliseTimeout(config.timeoutMs, 15_000);
+    this.maxRetries = normaliseRetries(config.maxRetries, 2);
     this.signal = config.signal;
   }
 
@@ -764,18 +776,19 @@ export class GlobalAcceleratorClient {
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    const cancelled = (): boolean => isAborted(external);
+    let lastError: unknown = new Error(`Request ${operationId} was never attempted`);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      if (external !== undefined) {
-        if (external.aborted) {
-          controller.abort();
-        }
-        external.addEventListener("abort", onAbort);
+      if (cancelled()) {
+        throw abortError(external);
       }
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        controller.abort(new Error(`Request ${operationId} timed out after ${this.timeoutMs}ms`));
+      }, this.timeoutMs);
+      const onAbort = (): void => controller.abort(abortError(external));
+      external?.addEventListener("abort", onAbort, { once: true });
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
@@ -788,16 +801,16 @@ export class GlobalAcceleratorClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const text = await response.text();
         if (response.ok) {
-          return parsed as T;
+          return parseBody(text, operationId) as T;
         }
-        if (
-          external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
-          attempt < this.maxRetries
-        ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        const parsed = parseErrorBody(text);
+        if (!cancelled() && isRetryableStatus(response.status) && attempt < this.maxRetries) {
+          await sleep(
+            nextBackoffMs(attempt, 50, response.headers.get("Retry-After")),
+            external
+          );
           continue;
         }
         throw new GlobalAcceleratorApiError(
@@ -808,11 +821,15 @@ export class GlobalAcceleratorClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof GlobalAcceleratorApiError || external?.aborted === true) {
+        if (
+          error instanceof GlobalAcceleratorApiError ||
+          error instanceof MalformedResponseError ||
+          cancelled()
+        ) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(nextBackoffMs(attempt, 50, null), external);
           continue;
         }
         throw error;

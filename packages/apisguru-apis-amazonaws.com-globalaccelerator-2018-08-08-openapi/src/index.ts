@@ -3,14 +3,32 @@ export {
   DEFAULT_REGION,
   GlobalAcceleratorApiError,
   GlobalAcceleratorClient,
+  MalformedResponseError,
   OPERATION_IDS,
   SDK_ENDPOINTS,
   SERVICE_TARGET_PREFIX,
   createClient,
 } from "./client";
 
+export { abortError, isAborted, sleep } from "./abort";
 export { appendQuery } from "./query";
+export {
+  MAX_BACKOFF_MS,
+  RETRYABLE_STATUSES,
+  isRetryableStatus,
+  nextBackoffMs,
+  normaliseRetries,
+  normaliseTimeout,
+} from "./retry";
+export { SingleFlightTokenSource, createAuthenticatedFetch } from "./auth";
 export { resolveSameOrigin } from "./url";
+
+export type {
+  AccessToken,
+  AccessTokenProvider,
+  AuthTokenSource,
+  SingleFlightTokenSourceOptions,
+} from "./auth";
 
 export type {
   AcceleratorStatus,

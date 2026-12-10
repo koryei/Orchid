@@ -11,53 +11,14 @@ import {
 import { appendQuery } from "../src/query";
 import { resolveSameOrigin } from "../src/url";
 import { MCP_TOOLS, callTool, findTool, listTools } from "../src/mcp";
-
-interface RecordedCall {
-  url: string;
-  method: string;
-  headers: Headers;
-  body: string | undefined;
-}
-
-type Responder = (call: RecordedCall) => Response | Promise<Response>;
-
-function mockFetch(responder: Responder): { fetch: typeof globalThis.fetch; calls: RecordedCall[] } {
-  const calls: RecordedCall[] = [];
-  const impl = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    const call: RecordedCall = {
-      url,
-      method: init?.method ?? "GET",
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : undefined,
-    };
-    calls.push(call);
-    return responder(call);
-  };
-  return { fetch: impl as typeof globalThis.fetch, calls };
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/x-amz-json-1.1" },
-  });
-}
-
-function callAt(calls: RecordedCall[], index: number): RecordedCall {
-  const call = calls[index];
-  if (call === undefined) {
-    throw new Error(`no recorded call at index ${index}`);
-  }
-  return call;
-}
-
-const BASE = "https://globalaccelerator.us-east-1.amazonaws.com";
-const ACCELERATOR_ARN =
-  "arn:aws:globalaccelerator::123456789012:accelerator/1234abcd-abcd-1234-abcd-1234abcdefgh";
-const LISTENER_ARN =
-  "arn:aws:globalaccelerator::123456789012:accelerator/1234abcd-abcd-1234-abcd-1234abcdefgh/listener/0123qwxe";
+import {
+  ACCELERATOR_ARN,
+  BASE,
+  LISTENER_ARN,
+  callAt,
+  json,
+  mockFetch,
+} from "./helpers";
 
 describe("GlobalAcceleratorClient", () => {
   test("defaults to the documented us-east-1 base URL and honours region overrides", () => {
