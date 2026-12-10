@@ -12,61 +12,51 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/cells", operationId: "CreateCell" },
-  { method: "GET", path: "/cells", operationId: "ListCells" },
-  { method: "POST", path: "/crossaccountauthorizations", operationId: "CreateCrossAccountAuthorization" },
-  { method: "GET", path: "/crossaccountauthorizations", operationId: "ListCrossAccountAuthorizations" },
-  { method: "POST", path: "/readinesschecks", operationId: "CreateReadinessCheck" },
-  { method: "GET", path: "/readinesschecks", operationId: "ListReadinessChecks" },
-  { method: "POST", path: "/recoverygroups", operationId: "CreateRecoveryGroup" },
-  { method: "GET", path: "/recoverygroups", operationId: "ListRecoveryGroups" },
-  { method: "POST", path: "/resourcesets", operationId: "CreateResourceSet" },
-  { method: "GET", path: "/resourcesets", operationId: "ListResourceSets" },
-  { method: "DELETE", path: "/cells/{cellName}", operationId: "DeleteCell" },
-  { method: "GET", path: "/cells/{cellName}", operationId: "GetCell" },
-  { method: "PUT", path: "/cells/{cellName}", operationId: "UpdateCell" },
-  {
-    method: "DELETE",
-    path: "/crossaccountauthorizations/{crossAccountAuthorization}",
-    operationId: "DeleteCrossAccountAuthorization",
-  },
-  { method: "DELETE", path: "/readinesschecks/{readinessCheckName}", operationId: "DeleteReadinessCheck" },
-  { method: "GET", path: "/readinesschecks/{readinessCheckName}", operationId: "GetReadinessCheck" },
-  { method: "PUT", path: "/readinesschecks/{readinessCheckName}", operationId: "UpdateReadinessCheck" },
-  { method: "DELETE", path: "/recoverygroups/{recoveryGroupName}", operationId: "DeleteRecoveryGroup" },
-  { method: "GET", path: "/recoverygroups/{recoveryGroupName}", operationId: "GetRecoveryGroup" },
-  { method: "PUT", path: "/recoverygroups/{recoveryGroupName}", operationId: "UpdateRecoveryGroup" },
-  { method: "DELETE", path: "/resourcesets/{resourceSetName}", operationId: "DeleteResourceSet" },
-  { method: "GET", path: "/resourcesets/{resourceSetName}", operationId: "GetResourceSet" },
-  { method: "PUT", path: "/resourcesets/{resourceSetName}", operationId: "UpdateResourceSet" },
-  {
-    method: "GET",
-    path: "/recoverygroups/{recoveryGroupName}/architectureRecommendations",
-    operationId: "GetArchitectureRecommendations",
-  },
-  { method: "GET", path: "/cellreadiness/{cellName}", operationId: "GetCellReadinessSummary" },
-  {
-    method: "GET",
-    path: "/readinesschecks/{readinessCheckName}/resource/{resourceIdentifier}/status",
-    operationId: "GetReadinessCheckResourceStatus",
-  },
-  {
-    method: "GET",
-    path: "/readinesschecks/{readinessCheckName}/status",
-    operationId: "GetReadinessCheckStatus",
-  },
-  {
-    method: "GET",
-    path: "/recoverygroupreadiness/{recoveryGroupName}",
-    operationId: "GetRecoveryGroupReadinessSummary",
-  },
-  { method: "GET", path: "/rules", operationId: "ListRules" },
-  { method: "GET", path: "/tags/{resource-arn}", operationId: "ListTagsForResources" },
-  { method: "POST", path: "/tags/{resource-arn}", operationId: "TagResource" },
-  { method: "DELETE", path: "/tags/{resource-arn}#tagKeys", operationId: "UntagResource" },
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", "/cells", "CreateCell"],
+  ["GET", "/cells", "ListCells"],
+  ["POST", "/crossaccountauthorizations", "CreateCrossAccountAuthorization"],
+  ["GET", "/crossaccountauthorizations", "ListCrossAccountAuthorizations"],
+  ["POST", "/readinesschecks", "CreateReadinessCheck"],
+  ["GET", "/readinesschecks", "ListReadinessChecks"],
+  ["POST", "/recoverygroups", "CreateRecoveryGroup"],
+  ["GET", "/recoverygroups", "ListRecoveryGroups"],
+  ["POST", "/resourcesets", "CreateResourceSet"],
+  ["GET", "/resourcesets", "ListResourceSets"],
+  ["DELETE", "/cells/{cellName}", "DeleteCell"],
+  ["GET", "/cells/{cellName}", "GetCell"],
+  ["PUT", "/cells/{cellName}", "UpdateCell"],
+  ["DELETE", "/crossaccountauthorizations/{crossAccountAuthorization}", "DeleteCrossAccountAuthorization"],
+  ["DELETE", "/readinesschecks/{readinessCheckName}", "DeleteReadinessCheck"],
+  ["GET", "/readinesschecks/{readinessCheckName}", "GetReadinessCheck"],
+  ["PUT", "/readinesschecks/{readinessCheckName}", "UpdateReadinessCheck"],
+  ["DELETE", "/recoverygroups/{recoveryGroupName}", "DeleteRecoveryGroup"],
+  ["GET", "/recoverygroups/{recoveryGroupName}", "GetRecoveryGroup"],
+  ["PUT", "/recoverygroups/{recoveryGroupName}", "UpdateRecoveryGroup"],
+  ["DELETE", "/resourcesets/{resourceSetName}", "DeleteResourceSet"],
+  ["GET", "/resourcesets/{resourceSetName}", "GetResourceSet"],
+  ["PUT", "/resourcesets/{resourceSetName}", "UpdateResourceSet"],
+  ["GET", "/recoverygroups/{recoveryGroupName}/architectureRecommendations", "GetArchitectureRecommendations"],
+  ["GET", "/cellreadiness/{cellName}", "GetCellReadinessSummary"],
+  [
+    "GET",
+    "/readinesschecks/{readinessCheckName}/resource/{resourceIdentifier}/status",
+    "GetReadinessCheckResourceStatus",
+  ],
+  ["GET", "/readinesschecks/{readinessCheckName}/status", "GetReadinessCheckStatus"],
+  ["GET", "/recoverygroupreadiness/{recoveryGroupName}", "GetRecoveryGroupReadinessSummary"],
+  ["GET", "/rules", "ListRules"],
+  ["GET", "/tags/{resource-arn}", "ListTagsForResources"],
+  ["POST", "/tags/{resource-arn}", "TagResource"],
+  ["DELETE", "/tags/{resource-arn}#tagKeys", "UntagResource"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -438,35 +428,26 @@ export class ApiError extends Error {
   }
 }
 
-interface RequestInitExtras {
-  readonly pathParams?: Readonly<Record<string, PathParam>>;
+interface SendOptions extends CallOptions {
+  readonly path?: Readonly<Record<string, PathParam>>;
   readonly query?: Readonly<Record<string, QueryValue>>;
   readonly body?: unknown;
-  readonly headers?: Readonly<Record<string, string>>;
-  readonly signal?: AbortSignal;
 }
 
-const DEFAULT_REGION = "us-east-1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-const MAX_RESULTS_LIMIT = 1000;
-const NAME_MAX_LENGTH = 64;
-const RESOURCE_SET_TYPE_PATTERN = /^AWS::[A-Za-z0-9]+::[A-Za-z0-9]+$/;
+const CELLS = "/cells";
+const CHECKS = "/readinesschecks";
+const GROUPS = "/recoverygroups";
+const SETS = "/resourcesets";
+const TAGS = "/tags/{resource-arn}";
+const RETRYABLE = [429, 500, 502, 503, 504];
 
-function defaultBaseUrl(region: string): string {
-  return `https://route53-recovery-readiness.${region}.amazonaws.com`;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodePathParam(value: PathParam): string {
+function segment(key: string, value: PathParam): string {
   const raw = String(value);
   if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
+    throw new TypeError(`${key} is required`);
+  }
+  if (key.endsWith("Name") && raw.length > 64) {
+    throw new RangeError(`${key} must be at most 64 characters`);
   }
   if (/[\r\n]/.test(raw)) {
     throw new Error("Invalid CRLF sequence in path parameter");
@@ -477,13 +458,35 @@ function encodePathParam(value: PathParam): string {
   return encodeURIComponent(raw);
 }
 
+function required(label: string, value: string, max = 0): void {
+  if (value.length === 0) {
+    throw new TypeError(`${label} is required`);
+  }
+  if (max > 0 && value.length > max) {
+    throw new RangeError(`${label} must be at most ${max} characters`);
+  }
+}
+
+function setType(value: string): void {
+  if (!/^AWS::[A-Za-z0-9]+::[A-Za-z0-9]+$/.test(value)) {
+    throw new TypeError("resourceSetType must match AWS::<service>::<type>");
+  }
+}
+
+function tagQuery(tagKeys: readonly string[]): Record<string, QueryValue> {
+  if (tagKeys.length === 0) {
+    throw new TypeError("tagKeys is required");
+  }
+  return { tagKeys };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function payload(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -497,41 +500,25 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function assertName(label: string, value: string): void {
-  if (value.length === 0) {
-    throw new TypeError(`${label} is required`);
+/** Per-call options: paging query (validated), path parameters, headers and signal. */
+function opts(
+  p: PagedParams,
+  path?: Readonly<Record<string, PathParam>>
+): SendOptions {
+  if (p.maxResults !== undefined && (!Number.isInteger(p.maxResults) || p.maxResults < 1 || p.maxResults > 1e3)) {
+    throw new RangeError("maxResults must be an integer between 1 and 1000");
   }
-  if (value.length > NAME_MAX_LENGTH) {
-    throw new RangeError(`${label} must be at most ${NAME_MAX_LENGTH} characters`);
-  }
-}
-
-function assertRequired(label: string, value: string): void {
-  if (value.length === 0) {
-    throw new TypeError(`${label} is required`);
-  }
-}
-
-function assertMaxResults(maxResults: number | undefined): void {
-  if (maxResults === undefined) {
-    return;
-  }
-  if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > MAX_RESULTS_LIMIT) {
-    throw new RangeError(`maxResults must be an integer between 1 and ${MAX_RESULTS_LIMIT}`);
-  }
-}
-
-function assertResourceSetType(resourceSetType: string): void {
-  if (!RESOURCE_SET_TYPE_PATTERN.test(resourceSetType)) {
-    throw new TypeError("resourceSetType must match AWS::<service>::<type>");
-  }
-}
-
-function tagQuery(tagKeys: readonly string[]): Record<string, QueryValue> {
-  if (tagKeys.length === 0) {
-    throw new TypeError("tagKeys is required");
-  }
-  return { tagKeys };
+  return {
+    path,
+    query: {
+      maxResults: p.maxResults,
+      nextToken: p.nextToken,
+      MaxResults: p.MaxResults,
+      NextToken: p.NextToken,
+    },
+    headers: p.headers,
+    signal: p.signal,
+  };
 }
 
 /**
@@ -551,8 +538,8 @@ export class RecoveryReadinessClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? defaultBaseUrl(this.region);
+    this.region = options.region ?? "us-east-1";
+    this.baseUrl = options.baseUrl ?? `https://route53-recovery-readiness.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -563,7 +550,7 @@ export class RecoveryReadinessClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(
     pathTemplate: string,
-    pathParams: Readonly<Record<string, PathParam>> = {},
+    path: Readonly<Record<string, PathParam>> = {},
     query: Readonly<Record<string, QueryValue>> = {}
   ): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
@@ -571,16 +558,14 @@ export class RecoveryReadinessClient {
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
-    const withoutFragment = pathTemplate.split("#")[0] ?? "";
-    const resolved = withoutFragment.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+    const rel = (pathTemplate.split("#")[0] ?? "").replace(/\{([^}]+)\}/g, (_m, key: string) => {
+      const value = path[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return encodePathParam(value);
+      return segment(key, value);
     });
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${rel.startsWith("/") ? rel : `/${rel}`}`);
     if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -600,477 +585,343 @@ export class RecoveryReadinessClient {
   }
 
   /** `POST /cells` - creates a cell in an account. */
-  async createCell(params: CreateCellParams): Promise<Cell> {
-    assertRequired("cellName", params.cellName);
-    return this.request<Cell>("POST", "/cells", {
-      body: { cellName: params.cellName, cells: params.cells, tags: params.tags },
-      headers: params.headers,
-      signal: params.signal,
+  async createCell(p: CreateCellParams): Promise<Cell> {
+    required("cellName", p.cellName);
+    return this.send<Cell>("POST", CELLS, {
+      ...opts(p),
+      body: { cellName: p.cellName, cells: p.cells, tags: p.tags },
     });
   }
 
   /** `GET /cells` - lists the cells for an account. */
-  async listCells(params: PagedParams = {}): Promise<ListCellsResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListCellsResponse>("GET", "/cells", {
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async listCells(p: PagedParams = {}): Promise<ListCellsResponse> {
+    return this.send<ListCellsResponse>("GET", CELLS, opts(p));
   }
 
   /** `POST /crossaccountauthorizations` - creates a cross-account readiness authorization. */
   async createCrossAccountAuthorization(
-    params: CreateCrossAccountAuthorizationParams
+    p: CreateCrossAccountAuthorizationParams
   ): Promise<{ readonly CrossAccountAuthorization?: string }> {
-    assertRequired("crossAccountAuthorization", params.crossAccountAuthorization);
-    return this.request<{ readonly CrossAccountAuthorization?: string }>(
+    required("crossAccountAuthorization", p.crossAccountAuthorization);
+    return this.send<{ readonly CrossAccountAuthorization?: string }>(
       "POST",
       "/crossaccountauthorizations",
-      {
-        body: { crossAccountAuthorization: params.crossAccountAuthorization },
-        headers: params.headers,
-        signal: params.signal,
-      }
+      { ...opts(p), body: { crossAccountAuthorization: p.crossAccountAuthorization } }
     );
   }
 
   /** `GET /crossaccountauthorizations` - lists the cross-account readiness authorizations. */
   async listCrossAccountAuthorizations(
-    params: PagedParams = {}
+    p: PagedParams = {}
   ): Promise<ListCrossAccountAuthorizationsResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListCrossAccountAuthorizationsResponse>("GET", "/crossaccountauthorizations", {
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+    return this.send<ListCrossAccountAuthorizationsResponse>(
+      "GET",
+      "/crossaccountauthorizations",
+      opts(p)
+    );
   }
 
   /** `POST /readinesschecks` - creates a readiness check in an account. */
-  async createReadinessCheck(params: CreateReadinessCheckParams): Promise<ReadinessCheck> {
-    assertRequired("readinessCheckName", params.readinessCheckName);
-    assertRequired("resourceSetName", params.resourceSetName);
-    return this.request<ReadinessCheck>("POST", "/readinesschecks", {
-      body: {
-        readinessCheckName: params.readinessCheckName,
-        resourceSetName: params.resourceSetName,
-        tags: params.tags,
-      },
-      headers: params.headers,
-      signal: params.signal,
+  async createReadinessCheck(p: CreateReadinessCheckParams): Promise<ReadinessCheck> {
+    required("readinessCheckName", p.readinessCheckName);
+    required("resourceSetName", p.resourceSetName);
+    return this.send<ReadinessCheck>("POST", CHECKS, {
+      ...opts(p),
+      body: { readinessCheckName: p.readinessCheckName, resourceSetName: p.resourceSetName, tags: p.tags },
     });
   }
 
   /** `GET /readinesschecks` - lists the readiness checks for an account. */
-  async listReadinessChecks(params: PagedParams = {}): Promise<ListReadinessChecksResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListReadinessChecksResponse>("GET", "/readinesschecks", {
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async listReadinessChecks(p: PagedParams = {}): Promise<ListReadinessChecksResponse> {
+    return this.send<ListReadinessChecksResponse>("GET", CHECKS, opts(p));
   }
 
   /** `POST /recoverygroups` - creates a recovery group in an account. */
-  async createRecoveryGroup(params: CreateRecoveryGroupParams): Promise<RecoveryGroup> {
-    assertRequired("recoveryGroupName", params.recoveryGroupName);
-    return this.request<RecoveryGroup>("POST", "/recoverygroups", {
-      body: {
-        recoveryGroupName: params.recoveryGroupName,
-        cells: params.cells,
-        tags: params.tags,
-      },
-      headers: params.headers,
-      signal: params.signal,
+  async createRecoveryGroup(p: CreateRecoveryGroupParams): Promise<RecoveryGroup> {
+    required("recoveryGroupName", p.recoveryGroupName);
+    return this.send<RecoveryGroup>("POST", GROUPS, {
+      ...opts(p),
+      body: { recoveryGroupName: p.recoveryGroupName, cells: p.cells, tags: p.tags },
     });
   }
 
   /** `GET /recoverygroups` - lists the recovery groups in an account. */
-  async listRecoveryGroups(params: PagedParams = {}): Promise<ListRecoveryGroupsResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListRecoveryGroupsResponse>("GET", "/recoverygroups", {
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async listRecoveryGroups(p: PagedParams = {}): Promise<ListRecoveryGroupsResponse> {
+    return this.send<ListRecoveryGroupsResponse>("GET", GROUPS, opts(p));
   }
 
   /** `POST /resourcesets` - creates a resource set. */
-  async createResourceSet(params: CreateResourceSetParams): Promise<ResourceSet> {
-    assertRequired("resourceSetName", params.resourceSetName);
-    assertResourceSetType(params.resourceSetType);
-    return this.request<ResourceSet>("POST", "/resourcesets", {
+  async createResourceSet(p: CreateResourceSetParams): Promise<ResourceSet> {
+    required("resourceSetName", p.resourceSetName);
+    setType(p.resourceSetType);
+    return this.send<ResourceSet>("POST", SETS, {
+      ...opts(p),
       body: {
-        resourceSetName: params.resourceSetName,
-        resourceSetType: params.resourceSetType,
-        resources: params.resources,
-        tags: params.tags,
+        resourceSetName: p.resourceSetName,
+        resourceSetType: p.resourceSetType,
+        resources: p.resources,
+        tags: p.tags,
       },
-      headers: params.headers,
-      signal: params.signal,
     });
   }
 
   /** `GET /resourcesets` - lists the resource sets in an account. */
-  async listResourceSets(params: PagedParams = {}): Promise<ListResourceSetsResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListResourceSetsResponse>("GET", "/resourcesets", {
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async listResourceSets(p: PagedParams = {}): Promise<ListResourceSetsResponse> {
+    return this.send<ListResourceSetsResponse>("GET", SETS, opts(p));
   }
 
   /** `DELETE /cells/{cellName}` - deletes a cell. */
-  async deleteCell(params: CellNameParams): Promise<void> {
-    assertName("cellName", params.cellName);
-    await this.request<unknown>("DELETE", "/cells/{cellName}", {
-      pathParams: { cellName: params.cellName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async deleteCell(p: CellNameParams): Promise<void> {
+    await this.send<unknown>("DELETE", `${CELLS}/{cellName}`, opts(p, { cellName: p.cellName }));
   }
 
   /** `GET /cells/{cellName}` - gets information about a cell. */
-  async getCell(params: CellNameParams): Promise<Cell> {
-    assertName("cellName", params.cellName);
-    return this.request<Cell>("GET", "/cells/{cellName}", {
-      pathParams: { cellName: params.cellName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async getCell(p: CellNameParams): Promise<Cell> {
+    return this.send<Cell>("GET", `${CELLS}/{cellName}`, opts(p, { cellName: p.cellName }));
   }
 
   /** `PUT /cells/{cellName}` - replaces the nested cells of a cell. */
-  async updateCell(params: UpdateCellParams): Promise<Cell> {
-    assertName("cellName", params.cellName);
-    return this.request<Cell>("PUT", "/cells/{cellName}", {
-      pathParams: { cellName: params.cellName },
-      body: { cells: params.cells },
-      headers: params.headers,
-      signal: params.signal,
+  async updateCell(p: UpdateCellParams): Promise<Cell> {
+    return this.send<Cell>("PUT", `${CELLS}/{cellName}`, {
+      ...opts(p, { cellName: p.cellName }),
+      body: { cells: p.cells },
     });
   }
 
   /** `DELETE /crossaccountauthorizations/{crossAccountAuthorization}` - deletes an authorization. */
   async deleteCrossAccountAuthorization(
-    params: DeleteCrossAccountAuthorizationParams
+    p: DeleteCrossAccountAuthorizationParams
   ): Promise<DeleteCrossAccountAuthorizationResponse> {
-    assertRequired("crossAccountAuthorization", params.crossAccountAuthorization);
-    return this.request<DeleteCrossAccountAuthorizationResponse>(
+    return this.send<DeleteCrossAccountAuthorizationResponse>(
       "DELETE",
       "/crossaccountauthorizations/{crossAccountAuthorization}",
-      {
-        pathParams: { crossAccountAuthorization: params.crossAccountAuthorization },
-        headers: params.headers,
-        signal: params.signal,
-      }
+      opts(p, { crossAccountAuthorization: p.crossAccountAuthorization })
     );
   }
 
   /** `DELETE /readinesschecks/{readinessCheckName}` - deletes a readiness check. */
-  async deleteReadinessCheck(params: ReadinessCheckNameParams): Promise<void> {
-    assertName("readinessCheckName", params.readinessCheckName);
-    await this.request<unknown>("DELETE", "/readinesschecks/{readinessCheckName}", {
-      pathParams: { readinessCheckName: params.readinessCheckName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async deleteReadinessCheck(p: ReadinessCheckNameParams): Promise<void> {
+    await this.send<unknown>(
+      "DELETE",
+      `${CHECKS}/{readinessCheckName}`,
+      opts(p, { readinessCheckName: p.readinessCheckName })
+    );
   }
 
   /** `GET /readinesschecks/{readinessCheckName}` - gets details about a readiness check. */
-  async getReadinessCheck(params: ReadinessCheckNameParams): Promise<ReadinessCheck> {
-    assertName("readinessCheckName", params.readinessCheckName);
-    return this.request<ReadinessCheck>("GET", "/readinesschecks/{readinessCheckName}", {
-      pathParams: { readinessCheckName: params.readinessCheckName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async getReadinessCheck(p: ReadinessCheckNameParams): Promise<ReadinessCheck> {
+    return this.send<ReadinessCheck>(
+      "GET",
+      `${CHECKS}/{readinessCheckName}`,
+      opts(p, { readinessCheckName: p.readinessCheckName })
+    );
   }
 
   /** `PUT /readinesschecks/{readinessCheckName}` - updates a readiness check. */
-  async updateReadinessCheck(params: UpdateReadinessCheckParams): Promise<ReadinessCheck> {
-    assertName("readinessCheckName", params.readinessCheckName);
-    assertRequired("resourceSetName", params.resourceSetName);
-    return this.request<ReadinessCheck>("PUT", "/readinesschecks/{readinessCheckName}", {
-      pathParams: { readinessCheckName: params.readinessCheckName },
-      body: { resourceSetName: params.resourceSetName },
-      headers: params.headers,
-      signal: params.signal,
+  async updateReadinessCheck(p: UpdateReadinessCheckParams): Promise<ReadinessCheck> {
+    required("resourceSetName", p.resourceSetName);
+    return this.send<ReadinessCheck>("PUT", `${CHECKS}/{readinessCheckName}`, {
+      ...opts(p, { readinessCheckName: p.readinessCheckName }),
+      body: { resourceSetName: p.resourceSetName },
     });
   }
 
   /** `DELETE /recoverygroups/{recoveryGroupName}` - deletes a recovery group. */
-  async deleteRecoveryGroup(params: RecoveryGroupNameParams): Promise<void> {
-    assertName("recoveryGroupName", params.recoveryGroupName);
-    await this.request<unknown>("DELETE", "/recoverygroups/{recoveryGroupName}", {
-      pathParams: { recoveryGroupName: params.recoveryGroupName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async deleteRecoveryGroup(p: RecoveryGroupNameParams): Promise<void> {
+    await this.send<unknown>(
+      "DELETE",
+      `${GROUPS}/{recoveryGroupName}`,
+      opts(p, { recoveryGroupName: p.recoveryGroupName })
+    );
   }
 
   /** `GET /recoverygroups/{recoveryGroupName}` - gets details about a recovery group. */
-  async getRecoveryGroup(params: RecoveryGroupNameParams): Promise<RecoveryGroup> {
-    assertName("recoveryGroupName", params.recoveryGroupName);
-    return this.request<RecoveryGroup>("GET", "/recoverygroups/{recoveryGroupName}", {
-      pathParams: { recoveryGroupName: params.recoveryGroupName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async getRecoveryGroup(p: RecoveryGroupNameParams): Promise<RecoveryGroup> {
+    return this.send<RecoveryGroup>(
+      "GET",
+      `${GROUPS}/{recoveryGroupName}`,
+      opts(p, { recoveryGroupName: p.recoveryGroupName })
+    );
   }
 
   /** `PUT /recoverygroups/{recoveryGroupName}` - updates a recovery group. */
-  async updateRecoveryGroup(params: UpdateRecoveryGroupParams): Promise<RecoveryGroup> {
-    assertName("recoveryGroupName", params.recoveryGroupName);
-    return this.request<RecoveryGroup>("PUT", "/recoverygroups/{recoveryGroupName}", {
-      pathParams: { recoveryGroupName: params.recoveryGroupName },
-      body: { cells: params.cells },
-      headers: params.headers,
-      signal: params.signal,
+  async updateRecoveryGroup(p: UpdateRecoveryGroupParams): Promise<RecoveryGroup> {
+    return this.send<RecoveryGroup>("PUT", `${GROUPS}/{recoveryGroupName}`, {
+      ...opts(p, { recoveryGroupName: p.recoveryGroupName }),
+      body: { cells: p.cells },
     });
   }
 
   /** `DELETE /resourcesets/{resourceSetName}` - deletes a resource set. */
-  async deleteResourceSet(params: ResourceSetNameParams): Promise<void> {
-    assertName("resourceSetName", params.resourceSetName);
-    await this.request<unknown>("DELETE", "/resourcesets/{resourceSetName}", {
-      pathParams: { resourceSetName: params.resourceSetName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async deleteResourceSet(p: ResourceSetNameParams): Promise<void> {
+    await this.send<unknown>(
+      "DELETE",
+      `${SETS}/{resourceSetName}`,
+      opts(p, { resourceSetName: p.resourceSetName })
+    );
   }
 
   /** `GET /resourcesets/{resourceSetName}` - displays the details about a resource set. */
-  async getResourceSet(params: ResourceSetNameParams): Promise<ResourceSet> {
-    assertName("resourceSetName", params.resourceSetName);
-    return this.request<ResourceSet>("GET", "/resourcesets/{resourceSetName}", {
-      pathParams: { resourceSetName: params.resourceSetName },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async getResourceSet(p: ResourceSetNameParams): Promise<ResourceSet> {
+    return this.send<ResourceSet>(
+      "GET",
+      `${SETS}/{resourceSetName}`,
+      opts(p, { resourceSetName: p.resourceSetName })
+    );
   }
 
   /** `PUT /resourcesets/{resourceSetName}` - updates a resource set. */
-  async updateResourceSet(params: UpdateResourceSetParams): Promise<ResourceSet> {
-    assertName("resourceSetName", params.resourceSetName);
-    assertResourceSetType(params.resourceSetType);
-    return this.request<ResourceSet>("PUT", "/resourcesets/{resourceSetName}", {
-      pathParams: { resourceSetName: params.resourceSetName },
-      body: { resourceSetType: params.resourceSetType, resources: params.resources },
-      headers: params.headers,
-      signal: params.signal,
+  async updateResourceSet(p: UpdateResourceSetParams): Promise<ResourceSet> {
+    setType(p.resourceSetType);
+    return this.send<ResourceSet>("PUT", `${SETS}/{resourceSetName}`, {
+      ...opts(p, { resourceSetName: p.resourceSetName }),
+      body: { resourceSetType: p.resourceSetType, resources: p.resources },
     });
   }
 
   /** `GET /recoverygroups/{recoveryGroupName}/architectureRecommendations`. */
   async getArchitectureRecommendations(
-    params: GetArchitectureRecommendationsParams
+    p: GetArchitectureRecommendationsParams
   ): Promise<GetArchitectureRecommendationsResponse> {
-    assertName("recoveryGroupName", params.recoveryGroupName);
-    assertMaxResults(params.maxResults);
-    return this.request<GetArchitectureRecommendationsResponse>(
+    return this.send<GetArchitectureRecommendationsResponse>(
       "GET",
-      "/recoverygroups/{recoveryGroupName}/architectureRecommendations",
-      {
-        pathParams: { recoveryGroupName: params.recoveryGroupName },
-        query: { maxResults: params.maxResults, nextToken: params.nextToken },
-        headers: params.headers,
-        signal: params.signal,
-      }
+      `${GROUPS}/{recoveryGroupName}/architectureRecommendations`,
+      { ...opts(p, { recoveryGroupName: p.recoveryGroupName }), query: { maxResults: p.maxResults, nextToken: p.nextToken } }
     );
   }
 
   /** `GET /cellreadiness/{cellName}` - gets the aggregate readiness of a cell. */
   async getCellReadinessSummary(
-    params: CellNameParams & PagedParams
+    p: CellNameParams & PagedParams
   ): Promise<GetCellReadinessSummaryResponse> {
-    assertName("cellName", params.cellName);
-    assertMaxResults(params.maxResults);
-    return this.request<GetCellReadinessSummaryResponse>("GET", "/cellreadiness/{cellName}", {
-      pathParams: { cellName: params.cellName },
-      query: pageQuery(params),
-      headers: params.headers,
-      signal: params.signal,
-    });
+    return this.send<GetCellReadinessSummaryResponse>(
+      "GET",
+      "/cellreadiness/{cellName}",
+      opts(p, { cellName: p.cellName })
+    );
   }
 
   /** `GET /readinesschecks/{readinessCheckName}/resource/{resourceIdentifier}/status`. */
   async getReadinessCheckResourceStatus(
-    params: GetReadinessCheckResourceStatusParams
+    p: GetReadinessCheckResourceStatusParams
   ): Promise<GetReadinessCheckResourceStatusResponse> {
-    assertName("readinessCheckName", params.readinessCheckName);
-    assertRequired("resourceIdentifier", params.resourceIdentifier);
-    assertMaxResults(params.maxResults);
-    return this.request<GetReadinessCheckResourceStatusResponse>(
+    return this.send<GetReadinessCheckResourceStatusResponse>(
       "GET",
-      "/readinesschecks/{readinessCheckName}/resource/{resourceIdentifier}/status",
-      {
-        pathParams: {
-          readinessCheckName: params.readinessCheckName,
-          resourceIdentifier: params.resourceIdentifier,
-        },
-        query: pageQuery(params),
-        headers: params.headers,
-        signal: params.signal,
-      }
+      `${CHECKS}/{readinessCheckName}/resource/{resourceIdentifier}/status`,
+      opts(p, {
+        readinessCheckName: p.readinessCheckName,
+        resourceIdentifier: p.resourceIdentifier,
+      })
     );
   }
 
   /** `GET /readinesschecks/{readinessCheckName}/status` - readiness status of a check. */
   async getReadinessCheckStatus(
-    params: ReadinessCheckNameParams
+    p: ReadinessCheckNameParams
   ): Promise<GetReadinessCheckStatusResponse> {
-    assertName("readinessCheckName", params.readinessCheckName);
-    assertMaxResults(params.maxResults);
-    return this.request<GetReadinessCheckStatusResponse>(
+    return this.send<GetReadinessCheckStatusResponse>(
       "GET",
-      "/readinesschecks/{readinessCheckName}/status",
-      {
-        pathParams: { readinessCheckName: params.readinessCheckName },
-        query: pageQuery(params),
-        headers: params.headers,
-        signal: params.signal,
-      }
+      `${CHECKS}/{readinessCheckName}/status`,
+      opts(p, { readinessCheckName: p.readinessCheckName })
     );
   }
 
   /** `GET /recoverygroupreadiness/{recoveryGroupName}` - summary of a recovery group. */
   async getRecoveryGroupReadinessSummary(
-    params: RecoveryGroupNameParams
+    p: RecoveryGroupNameParams
   ): Promise<GetRecoveryGroupReadinessSummaryResponse> {
-    assertName("recoveryGroupName", params.recoveryGroupName);
-    assertMaxResults(params.maxResults);
-    return this.request<GetRecoveryGroupReadinessSummaryResponse>(
+    return this.send<GetRecoveryGroupReadinessSummaryResponse>(
       "GET",
       "/recoverygroupreadiness/{recoveryGroupName}",
-      {
-        pathParams: { recoveryGroupName: params.recoveryGroupName },
-        query: pageQuery(params),
-        headers: params.headers,
-        signal: params.signal,
-      }
+      opts(p, { recoveryGroupName: p.recoveryGroupName })
     );
   }
 
   /** `GET /rules` - lists all readiness rules, or those for a resource type. */
-  async listRules(params: ListRulesParams = {}): Promise<ListRulesResponse> {
-    assertMaxResults(params.maxResults);
-    return this.request<ListRulesResponse>("GET", "/rules", {
-      query: { ...pageQuery(params), resourceType: params.resourceType },
-      headers: params.headers,
-      signal: params.signal,
+  async listRules(p: ListRulesParams = {}): Promise<ListRulesResponse> {
+    return this.send<ListRulesResponse>("GET", "/rules", {
+      ...opts(p),
+      query: { ...opts(p).query, resourceType: p.resourceType },
     });
   }
 
   /** `GET /tags/{resource-arn}` - lists the tags for a resource. */
-  async listTagsForResources(params: ListTagsForResourcesParams): Promise<ListTagsForResourcesResponse> {
-    assertRequired("resourceArn", params.resourceArn);
-    return this.request<ListTagsForResourcesResponse>("GET", "/tags/{resource-arn}", {
-      pathParams: { "resource-arn": params.resourceArn },
-      headers: params.headers,
-      signal: params.signal,
-    });
+  async listTagsForResources(p: ListTagsForResourcesParams): Promise<ListTagsForResourcesResponse> {
+    return this.send<ListTagsForResourcesResponse>(
+      "GET",
+      TAGS,
+      opts(p, { "resource-arn": p.resourceArn })
+    );
   }
 
   /** `POST /tags/{resource-arn}` - adds a tag to a resource. */
-  async tagResource(params: TagResourceParams): Promise<{ readonly [key: string]: unknown }> {
-    assertRequired("resourceArn", params.resourceArn);
-    return this.request<{ readonly [key: string]: unknown }>("POST", "/tags/{resource-arn}", {
-      pathParams: { "resource-arn": params.resourceArn },
-      body: { tags: params.tags },
-      headers: params.headers,
-      signal: params.signal,
+  async tagResource(p: TagResourceParams): Promise<{ readonly [key: string]: unknown }> {
+    return this.send<{ readonly [key: string]: unknown }>("POST", TAGS, {
+      ...opts(p, { "resource-arn": p.resourceArn }),
+      body: { tags: p.tags },
     });
   }
 
   /** `DELETE /tags/{resource-arn}#tagKeys` - removes tags from a resource. */
-  async untagResource(params: UntagResourceParams): Promise<void> {
-    assertRequired("resourceArn", params.resourceArn);
-    await this.request<unknown>("DELETE", "/tags/{resource-arn}#tagKeys", {
-      pathParams: { "resource-arn": params.resourceArn },
-      query: tagQuery(params.tagKeys),
-      headers: params.headers,
-      signal: params.signal,
+  async untagResource(p: UntagResourceParams): Promise<void> {
+    await this.send<unknown>("DELETE", `${TAGS}#tagKeys`, {
+      ...opts(p, { "resource-arn": p.resourceArn }),
+      query: tagQuery(p.tagKeys),
     });
   }
 
-  private async request<T>(method: string, path: string, init: RequestInitExtras = {}): Promise<T> {
-    const url = this.buildUrl(path, init.pathParams, init.query);
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
-    let lastError: unknown = null;
+  private async send<T>(method: string, path: string, o: SendOptions = {}): Promise<T> {
+    const url = this.buildUrl(path, o.path, o.query);
+    const body = o.body === undefined ? undefined : JSON.stringify(o.body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      init.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      o.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...(init.headers ?? {}) })) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries({ ...this.headers, ...o.headers })) {
+          if (/[\r\n]/.test(value)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
+          headers.set(key, value);
         }
         headers.set("Accept", "application/json");
-        if (payload !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: payload,
+          body,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const data = payload(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return data as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (attempt < this.maxRetries && RETRYABLE.includes(response.status)) {
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          await sleep(
+            Number.isFinite(after) && after > 0
+              ? Math.min(after * 1e3, 2e3)
+              : this.baseDelayMs * (attempt + 1)
+          );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        init.signal?.removeEventListener("abort", forwardAbort);
+        o.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-function pageQuery(params: PagedParams): Record<string, QueryValue> {
-  return {
-    maxResults: params.maxResults,
-    nextToken: params.nextToken,
-    MaxResults: params.MaxResults,
-    NextToken: params.NextToken,
-  };
 }
 
 /** Convenience factory mirroring `new RecoveryReadinessClient(options)`. */
