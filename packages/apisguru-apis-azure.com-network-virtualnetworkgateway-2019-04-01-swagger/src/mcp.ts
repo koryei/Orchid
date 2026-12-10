@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactText,
   type BgpPeerStatusListResult,
   type ClientOptions,
   type ConnectionResetSharedKey,
@@ -20,6 +21,28 @@ import {
   type VpnClientParameters,
   type VpnDeviceScriptParameters,
 } from "./client";
+import {
+  UnsafeMcpInputError,
+  advertisedRoutesSchema,
+  assertSafeInput,
+  bgpPeerStatusSchema,
+  connectionBodySchema,
+  connectionResetSharedKeyBodySchema,
+  connectionSchema,
+  connectionSharedKeyBodySchema,
+  connectionTagsSchema,
+  localGatewayBodySchema,
+  localGatewaySchema,
+  localGatewayTagsSchema,
+  resetGatewaySchema,
+  resourceGroupOnlySchema,
+  vpnClientIPsecBodySchema,
+  vpnClientParametersBodySchema,
+  vpnDeviceScriptBodySchema,
+  vpnGatewayBodySchema,
+  vpnGatewaySchema,
+  vpnGatewayTagsSchema,
+} from "./schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -61,315 +84,14 @@ const CONNECTION = `${NETWORK}/connections/{virtualNetworkGatewayConnectionName}
 const LOCAL_GATEWAY = `${NETWORK}/localNetworkGateways/{localNetworkGatewayName}`;
 const VPN_GATEWAY = `${NETWORK}/virtualNetworkGateways/{virtualNetworkGatewayName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription");
-
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Client API version override (defaults to 2019-04-01)");
-
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .regex(/^[-\w.()]+$/)
-  .describe("The name of the resource group");
-
-const connectionNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the virtual network gateway connection");
-
-const localGatewayNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the local network gateway");
-
-const vpnGatewayNameSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .describe("The name of the virtual network gateway");
-
-const subResourceSchema = z
-  .object({
-    id: z.string().min(1).optional().describe("Resource ID"),
-  })
-  .strict();
-
-const tagsRecordSchema = z.record(z.string()).describe("Resource tags");
-
-const tagsObjectSchema = z
-  .object({
-    tags: tagsRecordSchema.optional(),
-  })
-  .strict();
-
-const connectionSharedKeySchema = z
-  .object({
-    id: z.string().min(1).optional(),
-    value: z.string().min(1).describe("The virtual network connection shared key value"),
-  })
-  .strict();
-
-const connectionResetSharedKeySchema = z
-  .object({
-    keyLength: z
-      .number()
-      .int()
-      .min(1)
-      .max(128)
-      .describe("The virtual network connection reset shared key length, should between 1 and 128"),
-  })
-  .strict();
-
-const vpnClientParametersSchema = z
-  .object({
-    authenticationMethod: z.enum(["EAPTLS", "EAPMSCHAPv2"]).optional(),
-    clientRootCertificates: z.array(z.string()).optional(),
-    processorArchitecture: z.enum(["Amd64", "X86"]).optional(),
-    radiusServerAuthCertificate: z.string().optional(),
-  })
-  .strict();
-
-const vpnDeviceScriptParametersSchema = z
-  .object({
-    deviceFamily: z.string().min(1).optional(),
-    firmwareVersion: z.string().min(1).optional(),
-    vendor: z.string().min(1).optional(),
-  })
-  .strict();
-
-const ipsecPolicySchema = z
-  .object({
-    saLifeTimeSeconds: z.number().int(),
-    saDataSizeKilobytes: z.number().int(),
-    ipsecEncryption: z.string().min(1),
-    ipsecIntegrity: z.string().min(1),
-    ikeEncryption: z.string().min(1),
-    ikeIntegrity: z.string().min(1),
-    dhGroup: z.string().min(1),
-    pfsGroup: z.string().min(1),
-  })
-  .strict();
-
-const vpnClientIPsecParametersSchema = ipsecPolicySchema;
-
-const addressSpaceSchema = z
-  .object({
-    addressPrefixes: z.array(z.string()).optional(),
-  })
-  .strict();
-
-const bgpSettingsSchema = z
-  .object({
-    asn: z.number().int().optional(),
-    bgpPeeringAddress: z.string().optional(),
-    peerWeight: z.number().int().optional(),
-  })
-  .strict();
-
-const localNetworkGatewaySchema = z
-  .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: tagsRecordSchema.optional(),
-    etag: z.string().optional(),
-    properties: z
-      .object({
-        bgpSettings: bgpSettingsSchema.optional(),
-        gatewayIpAddress: z.string().optional(),
-        localNetworkAddressSpace: addressSpaceSchema.optional(),
-        provisioningState: z.string().optional(),
-        resourceGuid: z.string().optional(),
-      })
-      .strict(),
-  })
-  .strict();
-
-const virtualNetworkGatewaySchema = z
-  .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: tagsRecordSchema.optional(),
-    etag: z.string().optional(),
-    properties: z
-      .object({
-        activeActive: z.boolean().optional(),
-        bgpSettings: bgpSettingsSchema.optional(),
-        customRoutes: addressSpaceSchema.optional(),
-        enableBgp: z.boolean().optional(),
-        gatewayDefaultSite: subResourceSchema.optional(),
-        gatewayType: z.enum(["Vpn", "ExpressRoute"]).optional(),
-        ipConfigurations: z
-          .array(
-            z
-              .object({
-                id: z.string().optional(),
-                name: z.string().optional(),
-                etag: z.string().optional(),
-                properties: z
-                  .object({
-                    privateIPAllocationMethod: z.enum(["Static", "Dynamic"]).optional(),
-                    publicIPAddress: subResourceSchema.optional(),
-                    subnet: subResourceSchema.optional(),
-                  })
-                  .strict()
-                  .optional(),
-              })
-              .strict()
-          )
-          .optional(),
-        provisioningState: z.string().optional(),
-        resourceGuid: z.string().optional(),
-        sku: z
-          .object({
-            capacity: z.number().int().optional(),
-            name: z.string().optional(),
-            tier: z.string().optional(),
-          })
-          .strict()
-          .optional(),
-        vpnType: z.enum(["PolicyBased", "RouteBased"]).optional(),
-      })
-      .strict(),
-  })
-  .strict();
-
-const virtualNetworkGatewayConnectionSchema = z
-  .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: tagsRecordSchema.optional(),
-    etag: z.string().optional(),
-    properties: z
-      .object({
-        authorizationKey: z.string().optional(),
-        connectionProtocol: z.enum(["IKEv2", "IKEv1"]).optional(),
-        connectionType: z.string().min(1),
-        enableBgp: z.boolean().optional(),
-        expressRouteGatewayBypass: z.boolean().optional(),
-        ipsecPolicies: z.array(ipsecPolicySchema).optional(),
-        localNetworkGateway2: localNetworkGatewaySchema.optional(),
-        peer: subResourceSchema.optional(),
-        provisioningState: z.string().optional(),
-        resourceGuid: z.string().optional(),
-        routingWeight: z.number().int().optional(),
-        sharedKey: z.string().optional(),
-        usePolicyBasedTrafficSelectors: z.boolean().optional(),
-        virtualNetworkGateway1: virtualNetworkGatewaySchema,
-        virtualNetworkGateway2: virtualNetworkGatewaySchema.optional(),
-      })
-      .strict(),
-  })
-  .strict();
-
-const resourceGroupOnlySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const connectionSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkGatewayConnectionName: connectionNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const localGatewaySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    localNetworkGatewayName: localGatewayNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const vpnGatewaySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    virtualNetworkGatewayName: vpnGatewayNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const connectionTagsSchema = connectionSchema
-  .extend({ parameters: tagsObjectSchema })
-  .strict();
-
-const connectionBodySchema = connectionSchema
-  .extend({ connection: virtualNetworkGatewayConnectionSchema })
-  .strict();
-
-const connectionSharedKeyBodySchema = connectionSchema
-  .extend({ parameters: connectionSharedKeySchema })
-  .strict();
-
-const connectionResetSharedKeyBodySchema = connectionSchema
-  .extend({ parameters: connectionResetSharedKeySchema })
-  .strict();
-
-const vpnDeviceScriptBodySchema = connectionSchema
-  .extend({ parameters: vpnDeviceScriptParametersSchema })
-  .strict();
-
-const localGatewayTagsSchema = localGatewaySchema
-  .extend({ parameters: tagsObjectSchema })
-  .strict();
-
-const localGatewayBodySchema = localGatewaySchema
-  .extend({ localNetworkGateway: localNetworkGatewaySchema })
-  .strict();
-
-const vpnGatewayTagsSchema = vpnGatewaySchema
-  .extend({ parameters: tagsObjectSchema })
-  .strict();
-
-const vpnGatewayBodySchema = vpnGatewaySchema
-  .extend({ virtualNetworkGateway: virtualNetworkGatewaySchema })
-  .strict();
-
-const vpnClientParametersBodySchema = vpnGatewaySchema
-  .extend({ parameters: vpnClientParametersSchema })
-  .strict();
-
-const vpnClientIPsecBodySchema = vpnGatewaySchema
-  .extend({ parameters: vpnClientIPsecParametersSchema })
-  .strict();
-
-const advertisedRoutesSchema = vpnGatewaySchema
-  .extend({ peer: z.string().min(1).describe("The IP address of the peer") })
-  .strict();
-
-const bgpPeerStatusSchema = vpnGatewaySchema
-  .extend({ peer: z.string().min(1).optional().describe("The IP address of the peer to retrieve the status of") })
-  .strict();
-
-const resetGatewaySchema = vpnGatewaySchema
-  .extend({ gatewayVip: z.string().min(1).optional().describe("Virtual network gateway vip address") })
-  .strict();
-
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = error instanceof UnsafeMcpInputError ? raw : redactText(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -384,6 +106,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);

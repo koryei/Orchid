@@ -1,8 +1,15 @@
 export {
   ApiError,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  MAX_REQUEST_BODY_BYTES,
+  MAX_RESPONSE_BODY_BYTES,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
+  redactText,
+  sanitizePayload,
   type AddressSpace,
   type BgpPeerStatus,
   type BgpPeerStatusListResult,
@@ -44,6 +51,15 @@ export {
   type VpnClientParameters,
   type VpnDeviceScriptParameters,
 } from "./client";
+
+export {
+  MAX_MCP_ARRAY_LENGTH,
+  MAX_MCP_INPUT_BYTES,
+  MAX_MCP_INPUT_DEPTH,
+  MAX_MCP_STRING_LENGTH,
+  UnsafeMcpInputError,
+  assertSafeInput,
+} from "./schemas";
 
 export {
   MCP_SERVER,
