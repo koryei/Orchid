@@ -598,12 +598,48 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-09-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+/** Longest accepted path parameter value. */
+const MAX_PATH_PARAM_LENGTH = 512;
+/** Keys that can pollute an object prototype when merged naively. */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function assertSafePathValue(key: string, value: string): void {
+  if (value.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${key}`);
+  }
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (decoded.includes("\\")) {
+    throw new Error(`Path traversal blocked in parameter: ${key}`);
+  }
+  for (const segment of decoded.split("/")) {
+    if (segment === "." || segment === "..") {
+      throw new Error(`Path traversal blocked in parameter: ${key}`);
+    }
+  }
+}
+
 function fillPath(template: string, values: Record<string, string | undefined>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = values[key];
     if (value === undefined || value === "") {
       throw new Error(`Missing required path parameter: ${key}`);
     }
+    assertSafePathValue(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -612,7 +648,19 @@ function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (value.includes("\u0000")) {
+    throw new Error("Invalid NUL byte in header value");
+  }
   return value;
+}
+
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -665,6 +713,14 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (path.startsWith("//")) {
+      throw new Error("Protocol-relative request path blocked");
+    }
+    for (const segment of path.split("/")) {
+      if (segment === "." || segment === "..") {
+        throw new Error("Path traversal blocked in request path");
+      }
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -676,6 +732,9 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
+        if (UNSAFE_KEYS.has(key)) {
+          throw new Error(`Unsafe query parameter name: ${key}`);
+        }
         url.searchParams.set(key, String(value));
       }
     }
@@ -1451,14 +1510,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
         }
         for (const [key, value] of Object.entries(extraHeaders ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {

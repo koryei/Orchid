@@ -80,3 +80,27 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HardenedOrchidClient,
+  assertSafeBaseUrl,
+  createHardenedMcpServer,
+  hardenTool,
+  type HardenedClientOptions,
+} from "./hardened";
+
+export {
+  DEFAULT_JSON_LIMITS,
+  MAX_PATH_PARAM_LENGTH,
+  TokenMutex,
+  assertSafeJson,
+  assertSafePathValue,
+  assertSafeQueryEntry,
+  assertSafeRelativePath,
+  findUnsafeJson,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  type AccessTokenProvider,
+  type JsonLimits,
+} from "./security";
