@@ -282,8 +282,7 @@ export interface MetricValue {
   readonly _count?: number;
 }
 
-/** A metric.
- */
+/** A metric. */
 export interface Metric {
   readonly startTime?: string;
   readonly endTime?: string;
@@ -437,6 +436,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-04-08";
 const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
@@ -555,8 +555,7 @@ export class CosmosDbClient {
       throw new Error(`Unknown operationId: ${operationId}`);
     }
     const path = fillPath(endpoint.path, pathParams);
-    const result = await this.sendRaw(endpoint.method, path, { body, signal: options.signal });
-    return result;
+    return this.sendRaw(endpoint.method, path, { body, signal: options.signal });
   }
 
   /** `HEAD /providers/Microsoft.DocumentDB/databaseAccountNames/{accountName}`. */
@@ -966,10 +965,14 @@ export class CosmosDbClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let retryDelay: number | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -991,23 +994,26 @@ export class CosmosDbClient {
           return parsed;
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          retryDelay = this.retryDelay(response, attempt);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || options.signal?.aborted === true) {
           throw error;
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          retryDelay = this.baseDelayMs * (attempt + 1);
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
+        if (retryDelay !== null) {
+          await sleep(retryDelay);
+        }
       }
     }
 
@@ -1020,7 +1026,7 @@ export class CosmosDbClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
