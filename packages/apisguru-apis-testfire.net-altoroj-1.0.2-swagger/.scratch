@@ -1,0 +1,4 @@
+const DEFAULT_BASE_URL = "https://demo.testfire.net/api";
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
+/** Marker for public operations: never attach credentials, even a client-wide token. */
+const NO_AUTH = "";
