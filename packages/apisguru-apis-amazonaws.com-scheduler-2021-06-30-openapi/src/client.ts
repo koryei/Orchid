@@ -319,7 +319,7 @@ interface RequestInit_ {
  */
 export class SchedulerClient {
   private readonly baseUrl: string;
-  private readonly defaultHeaders: Record<string, string>;
+  private readonly defaultHeaders: Headers;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -331,11 +331,16 @@ export class SchedulerClient {
       /\/+$/,
       ""
     );
-    this.defaultHeaders = {
+    const headers = new Headers({
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
-    };
+    });
+    if (config.headers !== undefined) {
+      for (const [key, value] of Object.entries(config.headers)) {
+        headers.set(key, value);
+      }
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -353,6 +358,7 @@ export class SchedulerClient {
     const url = this.buildUrl(init.path);
     const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
     const external = options?.signal ?? this.signal;
+    const extraHeaders = options?.headers;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -361,9 +367,12 @@ export class SchedulerClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
+        const headers =
+          extraHeaders === undefined ? this.defaultHeaders : new Headers(this.defaultHeaders);
+        if (extraHeaders !== undefined) {
+          for (const [key, value] of Object.entries(extraHeaders)) {
+            headers.set(key, value);
+          }
         }
         const fetchInit: RequestInit = {
           method: init.method,
