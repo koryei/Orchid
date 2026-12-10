@@ -9,6 +9,12 @@
 import { abortError, isAborted, sleep } from "./abort";
 import { appendQuery } from "./query";
 import { isRetryableStatus, nextBackoffMs, normaliseRetries, normaliseTimeout } from "./retry";
+import {
+  assertNoPrototypePollution,
+  assertPayloadSize,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./security";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -691,6 +697,24 @@ export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => 
   operationId,
 }));
 
+/** Recursively redacts credentials from strings inside a parsed JSON value. */
+function redactValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    return redactSecrets(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactValue);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = redactValue(entry);
+    }
+    return out;
+  }
+  return value;
+}
+
 function parseBody(text: string, operationId: string): unknown {
   const trimmed = text.trim();
   if (trimmed.length === 0) {
@@ -699,7 +723,7 @@ function parseBody(text: string, operationId: string): unknown {
   try {
     return JSON.parse(trimmed) as unknown;
   } catch {
-    throw new MalformedResponseError(operationId, trimmed);
+    throw new MalformedResponseError(operationId, redactSecrets(trimmed));
   }
 }
 
@@ -709,9 +733,9 @@ function parseErrorBody(text: string): unknown {
     return {};
   }
   try {
-    return JSON.parse(trimmed) as unknown;
+    return redactValue(JSON.parse(trimmed) as unknown);
   } catch {
-    return trimmed;
+    return redactSecrets(trimmed);
   }
 }
 
@@ -730,7 +754,9 @@ function errorCode(body: unknown): string | undefined {
  * Client for AWS Global Accelerator.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place so each endpoint method stays a thin, typed wrapper. Every outbound
+ * request is validated first: headers may not smuggle CRLF, bodies may not be
+ * prototype-polluted or oversized, and URLs stay locked to the base origin.
  */
 export class GlobalAcceleratorClient {
   private readonly baseUrl: string;
@@ -745,11 +771,11 @@ export class GlobalAcceleratorClient {
     this.baseUrl = (
       config.baseUrl ?? `https://globalaccelerator.${region}.amazonaws.com`
     ).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    this.defaultHeaders = sanitizeHeaders({
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
       ...config.headers,
-    };
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = normaliseTimeout(config.timeoutMs, 15_000);
     this.maxRetries = normaliseRetries(config.maxRetries, 2);
@@ -774,7 +800,14 @@ export class GlobalAcceleratorClient {
   ): Promise<T> {
     const path = appendQuery(this.operationPath(operationId), query ?? {});
     const url = this.buildUrl(path);
+    if (body !== undefined) {
+      assertNoPrototypePollution(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (payload !== undefined) {
+      assertPayloadSize(payload);
+    }
+    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
     const cancelled = (): boolean => isAborted(external);
     let lastError: unknown = new Error(`Request ${operationId} was never attempted`);
@@ -792,7 +825,7 @@ export class GlobalAcceleratorClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {

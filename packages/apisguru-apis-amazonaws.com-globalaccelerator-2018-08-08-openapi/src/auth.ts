@@ -5,6 +5,7 @@
  * A burst of concurrent requests that find the cached token expired shares one
  * refresh promise, so exactly one token exchange happens per expiry window.
  */
+import { assertSafeHeader, redactSecrets } from "./security";
 
 /** A bearer token together with its absolute expiry time (epoch milliseconds). */
 export interface AccessToken {
@@ -93,12 +94,19 @@ export class SingleFlightTokenSource implements AuthTokenSource {
   }
 }
 
+function bearerHeader(token: string): string {
+  assertSafeHeader("Authorization", token);
+  return `Bearer ${token}`;
+}
+
 /**
  * Wraps a fetch implementation so every request carries
  * `Authorization: Bearer <token>`.
  *
  * A 401 response invalidates the used token and retries the request once with a
  * freshly refreshed token, which keeps concurrent callers on a single exchange.
+ * Tokens never appear in thrown error messages: transport failures are
+ * re-thrown with the credential redacted.
  */
 export function createAuthenticatedFetch(
   source: AuthTokenSource,
@@ -110,16 +118,27 @@ export function createAuthenticatedFetch(
   ): Promise<Response> => {
     const token = await source.getToken();
     const headers = new Headers(init?.headers);
-    headers.set("Authorization", `Bearer ${token}`);
-    const response = await baseFetch(input, { ...init, headers });
+    headers.set("Authorization", bearerHeader(token));
+    let response: Response;
+    try {
+      response = await baseFetch(input, { ...init, headers });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Authenticated request failed: ${redactSecrets(message)}`);
+    }
     if (response.status !== 401) {
       return response;
     }
     source.invalidate(token);
     const refreshed = await source.getToken();
     const retryHeaders = new Headers(init?.headers);
-    retryHeaders.set("Authorization", `Bearer ${refreshed}`);
-    return baseFetch(input, { ...init, headers: retryHeaders });
+    retryHeaders.set("Authorization", bearerHeader(refreshed));
+    try {
+      return await baseFetch(input, { ...init, headers: retryHeaders });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Authenticated request failed: ${redactSecrets(message)}`);
+    }
   };
   return authenticated as typeof globalThis.fetch;
 }

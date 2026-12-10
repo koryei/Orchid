@@ -59,6 +59,12 @@ import {
   type UpdateListenerRequest,
   type WithdrawByoipCidrRequest,
 } from "./client";
+import {
+  SecurityError,
+  assertNoPrototypePollution,
+  assertPayloadSize,
+  redactSecrets,
+} from "./security";
 
 const arnSchema = z
   .string()
@@ -315,6 +321,33 @@ export function getSharedClient(): GlobalAcceleratorClient {
   return sharedClient;
 }
 
+/**
+ * Rejects hostile input before it reaches a Zod schema: prototype-polluting
+ * keys, unbounded nesting and payloads larger than the transport limit.
+ */
+function guardToolInput(toolName: string, input: unknown): void {
+  assertNoPrototypePollution(input);
+  let serialised: string | undefined;
+  try {
+    serialised = JSON.stringify(input);
+  } catch {
+    throw new SecurityError(`Tool ${toolName} received a payload that is not serialisable JSON`);
+  }
+  if (serialised !== undefined) {
+    assertPayloadSize(serialised);
+  }
+}
+
+/** Replaces a thrown error with one whose message carries no credentials. */
+function redactError(error: unknown): Error {
+  if (error instanceof SecurityError) {
+    return error;
+  }
+  const redacted = new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
+  redacted.name = error instanceof Error ? error.name : "Error";
+  return redacted;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -323,7 +356,13 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: GlobalAcceleratorClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      guardToolInput(spec.name, input);
+      let parsed: z.infer<S>;
+      try {
+        parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      } catch (error) {
+        throw redactError(error);
+      }
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },

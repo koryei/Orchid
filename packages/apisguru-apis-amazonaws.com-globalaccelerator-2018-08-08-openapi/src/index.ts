@@ -154,3 +154,16 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_PAYLOAD_BYTES,
+  SecurityError,
+  assertNoPrototypePollution,
+  assertPayloadSize,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafePathSegment,
+  redactSecrets,
+  sanitizeHeaders,
+} from "./security";

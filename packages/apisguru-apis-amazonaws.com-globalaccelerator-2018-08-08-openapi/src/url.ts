@@ -4,6 +4,7 @@
  * Every request URL is derived from a configured base origin so a hostile path
  * can never redirect a signed request to a foreign host (SSRF guard).
  */
+import { assertSafePath } from "./security";
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
@@ -17,6 +18,7 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  assertSafePath(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
