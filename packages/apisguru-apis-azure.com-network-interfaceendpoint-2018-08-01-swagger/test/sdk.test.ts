@@ -1,0 +1,295 @@
+import { describe, expect, test } from "bun:test";
+import {
+  ApiError,
+  OrchidClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type FetchLike,
+  type InterfaceEndpoint,
+  type InterfaceEndpointListResult,
+} from "../src/client";
+import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
+
+interface Recorded {
+  url: string;
+  method: string;
+  headers: Headers;
+  body: string | null;
+}
+
+function mockFetch(
+  handler: (url: URL, init: RequestInit | undefined, call: number) => Response
+): { fetch: FetchLike; calls: Recorded[] } {
+  const calls: Recorded[] = [];
+  const fetchImpl: FetchLike = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const headers = new Headers(init?.headers);
+    calls.push({
+      url: url.toString(),
+      method: init?.method ?? "GET",
+      headers,
+      body: typeof init?.body === "string" ? init.body : null,
+    });
+    return handler(url, init, calls.length);
+  };
+  return { fetch: fetchImpl, calls };
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+const SUB = "sub-id";
+const RG = "rg1";
+const NAME = "testIe";
+const ITEM_PATH = `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/interfaceEndpoints/${NAME}`;
+
+const ENDPOINT: InterfaceEndpoint = {
+  id: ITEM_PATH,
+  location: "eastus",
+  name: NAME,
+  type: "Microsoft.Network/interfaceEndpoints",
+  etag: "etag-value",
+  properties: {
+    endpointService: { id: "/subscriptions/sub-id/providers/Microsoft.Provider/resourceType/resourceName" },
+    fqdn: "uniqueIdentifier.fqdn.windows.net",
+    networkInterfaces: [{ id: "/subscriptions/sub-id/networkInterfaces/ie1.nic.abcd1234" }],
+    owner: "User",
+    provisioningState: "Succeeded",
+    subnet: { id: "/subscriptions/sub-id/virtualNetworks/myVnet/subnets/mySubnet" },
+  },
+};
+
+const LIST_RESULT: InterfaceEndpointListResult = { value: [ENDPOINT], nextLink: "https://next" };
+
+describe("SDK endpoint manifest", () => {
+  test("covers every OpenAPI operation", () => {
+    const keys = SDK_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
+    expect(keys).toEqual([
+      "GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/interfaceEndpoints",
+      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/interfaceEndpoints",
+      "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/interfaceEndpoints/{interfaceEndpointName}",
+      "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/interfaceEndpoints/{interfaceEndpointName}",
+      "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/interfaceEndpoints/{interfaceEndpointName}",
+    ]);
+    expect(SDK_ENDPOINTS.every((endpoint) => endpoint.operationId.length > 0)).toBe(true);
+  });
+});
+
+describe("OrchidClient", () => {
+  test("interfaceEndpointsListBySubscription hits the subscription path with api-version", async () => {
+    const { fetch, calls } = mockFetch(() => json(LIST_RESULT));
+    const client = new OrchidClient({ fetch });
+    const result = await client.interfaceEndpointsListBySubscription({ subscriptionId: SUB });
+    expect(result).toEqual(LIST_RESULT);
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0]?.url ?? "");
+    expect(calls[0]?.method).toBe("GET");
+    expect(url.origin).toBe("https://management.azure.com");
+    expect(url.pathname).toBe(`/subscriptions/${SUB}/providers/Microsoft.Network/interfaceEndpoints`);
+    expect(url.searchParams.get("api-version")).toBe("2018-08-01");
+    expect(calls[0]?.headers.get("Accept")).toBe("application/json");
+  });
+
+  test("interfaceEndpointsList interpolates and encodes path params", async () => {
+    const { fetch, calls } = mockFetch(() => json(LIST_RESULT));
+    const client = createClient({ fetch });
+    const result = await client.interfaceEndpointsList({ subscriptionId: "sub id", resourceGroupName: "rg 1" });
+    expect(result).toEqual(LIST_RESULT);
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe(
+      "/subscriptions/sub%20id/resourceGroups/rg%201/providers/Microsoft.Network/interfaceEndpoints"
+    );
+  });
+
+  test("interfaceEndpointsGet uses GET, sends $expand and the bearer token", async () => {
+    const { fetch, calls } = mockFetch(() => json(ENDPOINT));
+    const client = new OrchidClient({ fetch, accessToken: "token-value" });
+    const result = await client.interfaceEndpointsGet({
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      interfaceEndpointName: NAME,
+      expand: "subnet",
+    });
+    expect(result).toEqual(ENDPOINT);
+    expect(calls[0]?.method).toBe("GET");
+    expect(calls[0]?.headers.get("Authorization")).toBe("Bearer token-value");
+    const url = new URL(calls[0]?.url ?? "");
+    expect(url.pathname).toBe(ITEM_PATH);
+    expect(url.searchParams.get("$expand")).toBe("subnet");
+  });
+
+  test("interfaceEndpointsCreateOrUpdate issues PUT with a JSON body", async () => {
+    const { fetch, calls } = mockFetch(() => json(ENDPOINT, 201));
+    const client = new OrchidClient({ fetch });
+    const result = await client.interfaceEndpointsCreateOrUpdate({
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      interfaceEndpointName: NAME,
+      body: ENDPOINT,
+    });
+    expect(result.properties?.provisioningState).toBe("Succeeded");
+    expect(calls[0]?.method).toBe("PUT");
+    expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
+    expect(calls[0]?.body).toBe(JSON.stringify(ENDPOINT));
+  });
+
+  test("interfaceEndpointsDelete issues DELETE and tolerates an empty 204 body", async () => {
+    const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
+    const client = new OrchidClient({ fetch });
+    const result = await client.interfaceEndpointsDelete({
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      interfaceEndpointName: NAME,
+    });
+    expect(result).toBeUndefined();
+    expect(calls[0]?.method).toBe("DELETE");
+  });
+
+  test("retries 429 honouring Retry-After before succeeding", async () => {
+    const { fetch, calls } = mockFetch((_url, _init, call) =>
+      call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json(ENDPOINT)
+    );
+    const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
+    await expect(
+      client.interfaceEndpointsGet({ subscriptionId: SUB, resourceGroupName: RG, interfaceEndpointName: NAME })
+    ).resolves.toEqual(ENDPOINT);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("retries 503 then surfaces ApiError when retries are exhausted", async () => {
+    const { fetch, calls } = mockFetch(() => json({ code: 503, message: "down" }, 503));
+    const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
+    const error = await client
+      .interfaceEndpointsListBySubscription({ subscriptionId: SUB })
+      .catch((err: unknown) => err);
+    expect(error instanceof ApiError).toBe(true);
+    if (error instanceof ApiError) {
+      expect(error.status).toBe(503);
+      expect(error.body).toEqual({ code: 503, message: "down" });
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  test("does not retry non-retryable 4xx errors", async () => {
+    const { fetch, calls } = mockFetch(() => json({ code: 404, message: "not found" }, 404));
+    const client = new OrchidClient({ fetch, maxRetries: 3 });
+    await expect(
+      client.interfaceEndpointsGet({ subscriptionId: SUB, resourceGroupName: RG, interfaceEndpointName: NAME })
+    ).rejects.toThrow("HTTP 404");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("rejects malformed JSON on a successful response", async () => {
+    const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
+    const client = new OrchidClient({ fetch, maxRetries: 0 });
+    await expect(client.interfaceEndpointsListBySubscription({ subscriptionId: SUB })).rejects.toThrow(
+      "Malformed JSON response"
+    );
+  });
+
+  test("rejects unsupported protocols and missing path parameters", () => {
+    const client = new OrchidClient({ baseUrl: "ftp://example.test" });
+    expect(() => client.buildUrl("/subscriptions/x/providers/Microsoft.Network/interfaceEndpoints")).toThrow(
+      "Unsupported protocol"
+    );
+    expect(() => client.interfaceEndpointsList({ subscriptionId: SUB, resourceGroupName: "" })).toThrow(
+      "Missing required path parameter"
+    );
+  });
+
+  test("rejects CRLF injection in header values", async () => {
+    const { fetch } = mockFetch(() => json(LIST_RESULT));
+    const client = new OrchidClient({ fetch, accessToken: "bad\r\ninjected", maxRetries: 0 });
+    await expect(client.interfaceEndpointsListBySubscription({ subscriptionId: SUB })).rejects.toThrow(
+      "Invalid CRLF sequence in header value"
+    );
+  });
+
+  test("aborts via the caller signal", async () => {
+    const controller = new AbortController();
+    const fetchImpl: FetchLike = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        controller.abort();
+      });
+    const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
+    await expect(
+      client.interfaceEndpointsListBySubscription({ subscriptionId: SUB }, { signal: controller.signal })
+    ).rejects.toThrow("aborted");
+  });
+});
+
+describe("MCP server", () => {
+  test("exposes one tool per OpenAPI operation with strict Zod schemas", () => {
+    const keys = MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`);
+    expect(keys).toHaveLength(5);
+    expect(keys).toContain("GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/interfaceEndpoints");
+    expect(keys).toContain(
+      "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/interfaceEndpoints/{interfaceEndpointName}"
+    );
+    for (const tool of MCP_TOOLS) {
+      expect(typeof tool.inputSchema.safeParse).toBe("function");
+      expect(typeof tool.handler).toBe("function");
+      expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
+    }
+  });
+
+  test("interface_endpoints_list_by_subscription handler executes the SDK call", async () => {
+    const { fetch, calls } = mockFetch(() => json(LIST_RESULT));
+    const tools = createMcpTools(new OrchidClient({ fetch }));
+    const tool = tools.find((entry) => entry.name === "interface_endpoints_list_by_subscription");
+    if (!tool) {
+      throw new Error("interface_endpoints_list_by_subscription tool missing");
+    }
+    const result = await tool.handler({ subscriptionId: SUB });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toBe(JSON.stringify(LIST_RESULT));
+    expect(calls[0]?.method).toBe("GET");
+  });
+
+  test("interface_endpoints_get validates input and reports HTTP failures", async () => {
+    const { fetch } = mockFetch(() => json({ code: 401, message: "unauthorized" }, 401));
+    const server = createMcpServer(new OrchidClient({ fetch }));
+    const invalid = await server.callTool("interface_endpoints_get", { subscriptionId: SUB });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.content[0]?.text).toContain("Invalid input");
+    const failure = await server.callTool("interface_endpoints_get", {
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      interfaceEndpointName: NAME,
+    });
+    expect(failure.isError).toBe(true);
+    expect(failure.content[0]?.text.startsWith("401:")).toBe(true);
+  });
+
+  test("interface_endpoints_create_or_update returns serialized data and unknown tools error", async () => {
+    const server = createMcpServer(new OrchidClient({ fetch: mockFetch(() => json(ENDPOINT)).fetch }));
+    const ok = await server.callTool("interface_endpoints_create_or_update", {
+      subscriptionId: SUB,
+      resourceGroupName: RG,
+      interfaceEndpointName: NAME,
+      body: ENDPOINT,
+    });
+    expect(ok.isError).toBeUndefined();
+    expect(ok.content[0]?.text).toBe(JSON.stringify(ENDPOINT));
+    const unknown = await server.callTool("does_not_exist", {});
+    expect(unknown.isError).toBe(true);
+    expect(server.listTools()).toHaveLength(5);
+  });
+
+  test("interface_endpoints_delete handler deletes and serializes the empty result", async () => {
+    const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
+    const tools = createMcpTools(new OrchidClient({ fetch }));
+    const tool = tools.find((entry) => entry.name === "interface_endpoints_delete");
+    if (!tool) {
+      throw new Error("interface_endpoints_delete tool missing");
+    }
+    const result = await tool.handler({ subscriptionId: SUB, resourceGroupName: RG, interfaceEndpointName: NAME });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toBe("null");
+    expect(calls[0]?.method).toBe("DELETE");
+  });
+});
