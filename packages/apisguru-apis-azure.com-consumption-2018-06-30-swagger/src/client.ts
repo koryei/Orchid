@@ -561,6 +561,18 @@ export interface BudgetsListResult {
   readonly value?: readonly Budget[];
 }
 
+/** Single-flight OAuth token configuration. */
+export interface OAuthRefreshOptions {
+  /** Cached access token, if one is already available. */
+  readonly token?: string;
+  /**
+   * Exchanges the refresh token for a new access token. Concurrent callers
+   * share at most one in-flight invocation, so the identity provider is never
+   * stampeded by parallel 401 responses.
+   */
+  readonly refresh: () => Promise<string>;
+}
+
 /** Constructor options for {@link ConsumptionClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -573,10 +585,16 @@ export interface ClientOptions {
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
+  /** Retries for 429/502/503/504, timeouts, 401 re-auth and network failures (default 2). */
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound applied to any single backoff delay in milliseconds (default 2000). */
+  maxRetryDelayMs?: number;
+  /** Single-flight OAuth token source used for bearer auth and 401 re-auth. */
+  oauth?: OAuthRefreshOptions;
+  /** Injectable backoff timer, defaults to `setTimeout`. */
+  sleep?: (ms: number) => Promise<void>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -615,6 +633,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-30";
+const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
 /** Raw response returned by the internal transport. */
@@ -692,6 +711,29 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /**
+ * Reject absolute URLs, protocol-relative paths and backslash tricks so a
+ * request can never escape the configured API origin (SSRF).
+ */
+function assertSameOrigin(path: string, base: string): void {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//") || path.includes("\\") || path.includes("@")) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+  const origin = new URL(base).origin;
+  const resolved = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+  if (resolved.origin !== origin) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+}
+
+/** Fatal identity-provider failure: retrying the API call cannot help. */
+class RefreshError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefreshError";
+  }
+}
+
+/**
  * Typed client for the Azure Consumption management API.
  *
  * @example
@@ -701,34 +743,78 @@ function parseBody(text: string, ok: boolean): unknown {
 export class ConsumptionClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
+  private refreshInFlight: Promise<string> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
+    this.token = options.token ?? options.oauth?.token;
+    this.refreshToken = options.oauth?.refresh;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+    this.sleepFn = options.sleep ?? sleep;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Current bearer token, if any (never persisted outside this instance). */
+  get currentToken(): string | undefined {
+    return this.token;
+  }
+
+  /**
+   * Single-flight OAuth refresh: every concurrent caller awaits the same
+   * in-flight promise, so N racing 401 responses trigger exactly one exchange.
+   */
+  async refreshAccessToken(): Promise<string> {
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const refresh = this.refreshToken;
+    if (!refresh) {
+      throw new RefreshError("No OAuth refresh function configured");
+    }
+    const pending = (async (): Promise<string> => {
+      try {
+        const next = await refresh();
+        if (typeof next !== "string" || next.length === 0) {
+          throw new RefreshError("OAuth refresh returned an empty token");
+        }
+        this.token = next;
+        return next;
+      } catch (error) {
+        if (error instanceof RefreshError) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : "OAuth refresh failed";
+        throw new RefreshError(message);
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+    this.refreshInFlight = pending;
+    return pending;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertSameOrigin(path, base);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -1183,10 +1269,18 @@ export class ConsumptionClient {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
+    let reauthenticated = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1214,18 +1308,33 @@ export class ConsumptionClient {
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
+        if (response.status === 401 && this.refreshToken && !reauthenticated && attempt < this.maxRetries) {
+          reauthenticated = true;
+          await this.refreshAccessToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await this.sleepFn(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof RefreshError) {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw new Error(`Request aborted: ${method} ${path}`);
+        }
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            await this.sleepFn(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
+          throw new Error(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await this.sleepFn(this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw error;
@@ -1242,11 +1351,11 @@ export class ConsumptionClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    const header = response.headers.get("Retry-After");
+    const seconds = header === null ? 0 : Number(header.trim());
+    const backoff =
+      Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : this.baseDelayMs * 2 ** attempt;
+    return Math.min(backoff, this.maxRetryDelayMs);
   }
 }
 
