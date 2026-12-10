@@ -1,0 +1,1 @@
+    await expect(client.listIndexes({ signal: controller.signal })).rejects.toThrow("aborted");
