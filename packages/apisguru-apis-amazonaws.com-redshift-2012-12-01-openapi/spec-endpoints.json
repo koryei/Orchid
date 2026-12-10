@@ -1,0 +1,1232 @@
+[
+ {
+  "method": "GET",
+  "path": "/#Action=AcceptReservedNodeExchange",
+  "operationId": "GET_AcceptReservedNodeExchange"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AcceptReservedNodeExchange",
+  "operationId": "POST_AcceptReservedNodeExchange"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AddPartner",
+  "operationId": "GET_AddPartner"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AddPartner",
+  "operationId": "POST_AddPartner"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AssociateDataShareConsumer",
+  "operationId": "GET_AssociateDataShareConsumer"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AssociateDataShareConsumer",
+  "operationId": "POST_AssociateDataShareConsumer"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AuthorizeClusterSecurityGroupIngress",
+  "operationId": "GET_AuthorizeClusterSecurityGroupIngress"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AuthorizeClusterSecurityGroupIngress",
+  "operationId": "POST_AuthorizeClusterSecurityGroupIngress"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AuthorizeDataShare",
+  "operationId": "GET_AuthorizeDataShare"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AuthorizeDataShare",
+  "operationId": "POST_AuthorizeDataShare"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AuthorizeEndpointAccess",
+  "operationId": "GET_AuthorizeEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AuthorizeEndpointAccess",
+  "operationId": "POST_AuthorizeEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=AuthorizeSnapshotAccess",
+  "operationId": "GET_AuthorizeSnapshotAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=AuthorizeSnapshotAccess",
+  "operationId": "POST_AuthorizeSnapshotAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=BatchDeleteClusterSnapshots",
+  "operationId": "GET_BatchDeleteClusterSnapshots"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=BatchDeleteClusterSnapshots",
+  "operationId": "POST_BatchDeleteClusterSnapshots"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=BatchModifyClusterSnapshots",
+  "operationId": "GET_BatchModifyClusterSnapshots"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=BatchModifyClusterSnapshots",
+  "operationId": "POST_BatchModifyClusterSnapshots"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CancelResize",
+  "operationId": "GET_CancelResize"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CancelResize",
+  "operationId": "POST_CancelResize"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CopyClusterSnapshot",
+  "operationId": "GET_CopyClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CopyClusterSnapshot",
+  "operationId": "POST_CopyClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateAuthenticationProfile",
+  "operationId": "GET_CreateAuthenticationProfile"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateAuthenticationProfile",
+  "operationId": "POST_CreateAuthenticationProfile"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCluster",
+  "operationId": "GET_CreateCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCluster",
+  "operationId": "POST_CreateCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateClusterParameterGroup",
+  "operationId": "GET_CreateClusterParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateClusterParameterGroup",
+  "operationId": "POST_CreateClusterParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateClusterSecurityGroup",
+  "operationId": "GET_CreateClusterSecurityGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateClusterSecurityGroup",
+  "operationId": "POST_CreateClusterSecurityGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateClusterSnapshot",
+  "operationId": "GET_CreateClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateClusterSnapshot",
+  "operationId": "POST_CreateClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateClusterSubnetGroup",
+  "operationId": "GET_CreateClusterSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateClusterSubnetGroup",
+  "operationId": "POST_CreateClusterSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateCustomDomainAssociation",
+  "operationId": "GET_CreateCustomDomainAssociation"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateCustomDomainAssociation",
+  "operationId": "POST_CreateCustomDomainAssociation"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateEndpointAccess",
+  "operationId": "GET_CreateEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateEndpointAccess",
+  "operationId": "POST_CreateEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateEventSubscription",
+  "operationId": "GET_CreateEventSubscription"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateEventSubscription",
+  "operationId": "POST_CreateEventSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateHsmClientCertificate",
+  "operationId": "GET_CreateHsmClientCertificate"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateHsmClientCertificate",
+  "operationId": "POST_CreateHsmClientCertificate"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateHsmConfiguration",
+  "operationId": "GET_CreateHsmConfiguration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateHsmConfiguration",
+  "operationId": "POST_CreateHsmConfiguration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateScheduledAction",
+  "operationId": "GET_CreateScheduledAction"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateScheduledAction",
+  "operationId": "POST_CreateScheduledAction"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateSnapshotCopyGrant",
+  "operationId": "GET_CreateSnapshotCopyGrant"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateSnapshotCopyGrant",
+  "operationId": "POST_CreateSnapshotCopyGrant"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateSnapshotSchedule",
+  "operationId": "GET_CreateSnapshotSchedule"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateSnapshotSchedule",
+  "operationId": "POST_CreateSnapshotSchedule"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateTags",
+  "operationId": "GET_CreateTags"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateTags",
+  "operationId": "POST_CreateTags"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=CreateUsageLimit",
+  "operationId": "GET_CreateUsageLimit"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=CreateUsageLimit",
+  "operationId": "POST_CreateUsageLimit"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeauthorizeDataShare",
+  "operationId": "GET_DeauthorizeDataShare"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeauthorizeDataShare",
+  "operationId": "POST_DeauthorizeDataShare"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteAuthenticationProfile",
+  "operationId": "GET_DeleteAuthenticationProfile"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteAuthenticationProfile",
+  "operationId": "POST_DeleteAuthenticationProfile"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCluster",
+  "operationId": "GET_DeleteCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCluster",
+  "operationId": "POST_DeleteCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteClusterParameterGroup",
+  "operationId": "GET_DeleteClusterParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteClusterParameterGroup",
+  "operationId": "POST_DeleteClusterParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteClusterSecurityGroup",
+  "operationId": "GET_DeleteClusterSecurityGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteClusterSecurityGroup",
+  "operationId": "POST_DeleteClusterSecurityGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteClusterSnapshot",
+  "operationId": "GET_DeleteClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteClusterSnapshot",
+  "operationId": "POST_DeleteClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteClusterSubnetGroup",
+  "operationId": "GET_DeleteClusterSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteClusterSubnetGroup",
+  "operationId": "POST_DeleteClusterSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteCustomDomainAssociation",
+  "operationId": "GET_DeleteCustomDomainAssociation"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteCustomDomainAssociation",
+  "operationId": "POST_DeleteCustomDomainAssociation"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteEndpointAccess",
+  "operationId": "GET_DeleteEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteEndpointAccess",
+  "operationId": "POST_DeleteEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteEventSubscription",
+  "operationId": "GET_DeleteEventSubscription"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteEventSubscription",
+  "operationId": "POST_DeleteEventSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteHsmClientCertificate",
+  "operationId": "GET_DeleteHsmClientCertificate"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteHsmClientCertificate",
+  "operationId": "POST_DeleteHsmClientCertificate"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteHsmConfiguration",
+  "operationId": "GET_DeleteHsmConfiguration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteHsmConfiguration",
+  "operationId": "POST_DeleteHsmConfiguration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeletePartner",
+  "operationId": "GET_DeletePartner"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeletePartner",
+  "operationId": "POST_DeletePartner"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteScheduledAction",
+  "operationId": "GET_DeleteScheduledAction"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteScheduledAction",
+  "operationId": "POST_DeleteScheduledAction"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteSnapshotCopyGrant",
+  "operationId": "GET_DeleteSnapshotCopyGrant"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteSnapshotCopyGrant",
+  "operationId": "POST_DeleteSnapshotCopyGrant"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteSnapshotSchedule",
+  "operationId": "GET_DeleteSnapshotSchedule"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteSnapshotSchedule",
+  "operationId": "POST_DeleteSnapshotSchedule"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteTags",
+  "operationId": "GET_DeleteTags"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteTags",
+  "operationId": "POST_DeleteTags"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DeleteUsageLimit",
+  "operationId": "GET_DeleteUsageLimit"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DeleteUsageLimit",
+  "operationId": "POST_DeleteUsageLimit"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeAccountAttributes",
+  "operationId": "GET_DescribeAccountAttributes"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeAccountAttributes",
+  "operationId": "POST_DescribeAccountAttributes"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeAuthenticationProfiles",
+  "operationId": "GET_DescribeAuthenticationProfiles"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeAuthenticationProfiles",
+  "operationId": "POST_DescribeAuthenticationProfiles"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterDbRevisions",
+  "operationId": "GET_DescribeClusterDbRevisions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterDbRevisions",
+  "operationId": "POST_DescribeClusterDbRevisions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterParameterGroups",
+  "operationId": "GET_DescribeClusterParameterGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterParameterGroups",
+  "operationId": "POST_DescribeClusterParameterGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterParameters",
+  "operationId": "GET_DescribeClusterParameters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterParameters",
+  "operationId": "POST_DescribeClusterParameters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterSecurityGroups",
+  "operationId": "GET_DescribeClusterSecurityGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterSecurityGroups",
+  "operationId": "POST_DescribeClusterSecurityGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterSnapshots",
+  "operationId": "GET_DescribeClusterSnapshots"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterSnapshots",
+  "operationId": "POST_DescribeClusterSnapshots"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterSubnetGroups",
+  "operationId": "GET_DescribeClusterSubnetGroups"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterSubnetGroups",
+  "operationId": "POST_DescribeClusterSubnetGroups"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterTracks",
+  "operationId": "GET_DescribeClusterTracks"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterTracks",
+  "operationId": "POST_DescribeClusterTracks"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusterVersions",
+  "operationId": "GET_DescribeClusterVersions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusterVersions",
+  "operationId": "POST_DescribeClusterVersions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeClusters",
+  "operationId": "GET_DescribeClusters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeClusters",
+  "operationId": "POST_DescribeClusters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeCustomDomainAssociations",
+  "operationId": "GET_DescribeCustomDomainAssociations"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeCustomDomainAssociations",
+  "operationId": "POST_DescribeCustomDomainAssociations"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeDataShares",
+  "operationId": "GET_DescribeDataShares"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeDataShares",
+  "operationId": "POST_DescribeDataShares"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeDataSharesForConsumer",
+  "operationId": "GET_DescribeDataSharesForConsumer"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeDataSharesForConsumer",
+  "operationId": "POST_DescribeDataSharesForConsumer"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeDataSharesForProducer",
+  "operationId": "GET_DescribeDataSharesForProducer"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeDataSharesForProducer",
+  "operationId": "POST_DescribeDataSharesForProducer"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeDefaultClusterParameters",
+  "operationId": "GET_DescribeDefaultClusterParameters"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeDefaultClusterParameters",
+  "operationId": "POST_DescribeDefaultClusterParameters"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEndpointAccess",
+  "operationId": "GET_DescribeEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEndpointAccess",
+  "operationId": "POST_DescribeEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEndpointAuthorization",
+  "operationId": "GET_DescribeEndpointAuthorization"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEndpointAuthorization",
+  "operationId": "POST_DescribeEndpointAuthorization"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEventCategories",
+  "operationId": "GET_DescribeEventCategories"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEventCategories",
+  "operationId": "POST_DescribeEventCategories"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEventSubscriptions",
+  "operationId": "GET_DescribeEventSubscriptions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEventSubscriptions",
+  "operationId": "POST_DescribeEventSubscriptions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeEvents",
+  "operationId": "GET_DescribeEvents"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeEvents",
+  "operationId": "POST_DescribeEvents"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeHsmClientCertificates",
+  "operationId": "GET_DescribeHsmClientCertificates"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeHsmClientCertificates",
+  "operationId": "POST_DescribeHsmClientCertificates"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeHsmConfigurations",
+  "operationId": "GET_DescribeHsmConfigurations"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeHsmConfigurations",
+  "operationId": "POST_DescribeHsmConfigurations"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeLoggingStatus",
+  "operationId": "GET_DescribeLoggingStatus"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeLoggingStatus",
+  "operationId": "POST_DescribeLoggingStatus"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeNodeConfigurationOptions",
+  "operationId": "GET_DescribeNodeConfigurationOptions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeNodeConfigurationOptions",
+  "operationId": "POST_DescribeNodeConfigurationOptions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeOrderableClusterOptions",
+  "operationId": "GET_DescribeOrderableClusterOptions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeOrderableClusterOptions",
+  "operationId": "POST_DescribeOrderableClusterOptions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribePartners",
+  "operationId": "GET_DescribePartners"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribePartners",
+  "operationId": "POST_DescribePartners"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReservedNodeExchangeStatus",
+  "operationId": "GET_DescribeReservedNodeExchangeStatus"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReservedNodeExchangeStatus",
+  "operationId": "POST_DescribeReservedNodeExchangeStatus"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReservedNodeOfferings",
+  "operationId": "GET_DescribeReservedNodeOfferings"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReservedNodeOfferings",
+  "operationId": "POST_DescribeReservedNodeOfferings"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeReservedNodes",
+  "operationId": "GET_DescribeReservedNodes"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeReservedNodes",
+  "operationId": "POST_DescribeReservedNodes"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeResize",
+  "operationId": "GET_DescribeResize"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeResize",
+  "operationId": "POST_DescribeResize"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeScheduledActions",
+  "operationId": "GET_DescribeScheduledActions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeScheduledActions",
+  "operationId": "POST_DescribeScheduledActions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeSnapshotCopyGrants",
+  "operationId": "GET_DescribeSnapshotCopyGrants"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeSnapshotCopyGrants",
+  "operationId": "POST_DescribeSnapshotCopyGrants"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeSnapshotSchedules",
+  "operationId": "GET_DescribeSnapshotSchedules"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeSnapshotSchedules",
+  "operationId": "POST_DescribeSnapshotSchedules"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeStorage",
+  "operationId": "GET_DescribeStorage"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeStorage",
+  "operationId": "POST_DescribeStorage"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeTableRestoreStatus",
+  "operationId": "GET_DescribeTableRestoreStatus"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeTableRestoreStatus",
+  "operationId": "POST_DescribeTableRestoreStatus"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeTags",
+  "operationId": "GET_DescribeTags"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeTags",
+  "operationId": "POST_DescribeTags"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DescribeUsageLimits",
+  "operationId": "GET_DescribeUsageLimits"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DescribeUsageLimits",
+  "operationId": "POST_DescribeUsageLimits"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DisableLogging",
+  "operationId": "GET_DisableLogging"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DisableLogging",
+  "operationId": "POST_DisableLogging"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DisableSnapshotCopy",
+  "operationId": "GET_DisableSnapshotCopy"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DisableSnapshotCopy",
+  "operationId": "POST_DisableSnapshotCopy"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=DisassociateDataShareConsumer",
+  "operationId": "GET_DisassociateDataShareConsumer"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=DisassociateDataShareConsumer",
+  "operationId": "POST_DisassociateDataShareConsumer"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=EnableLogging",
+  "operationId": "GET_EnableLogging"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=EnableLogging",
+  "operationId": "POST_EnableLogging"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=EnableSnapshotCopy",
+  "operationId": "GET_EnableSnapshotCopy"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=EnableSnapshotCopy",
+  "operationId": "POST_EnableSnapshotCopy"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=GetClusterCredentials",
+  "operationId": "GET_GetClusterCredentials"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=GetClusterCredentials",
+  "operationId": "POST_GetClusterCredentials"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=GetClusterCredentialsWithIAM",
+  "operationId": "GET_GetClusterCredentialsWithIAM"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=GetClusterCredentialsWithIAM",
+  "operationId": "POST_GetClusterCredentialsWithIAM"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=GetReservedNodeExchangeConfigurationOptions",
+  "operationId": "GET_GetReservedNodeExchangeConfigurationOptions"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=GetReservedNodeExchangeConfigurationOptions",
+  "operationId": "POST_GetReservedNodeExchangeConfigurationOptions"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=GetReservedNodeExchangeOfferings",
+  "operationId": "GET_GetReservedNodeExchangeOfferings"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=GetReservedNodeExchangeOfferings",
+  "operationId": "POST_GetReservedNodeExchangeOfferings"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyAquaConfiguration",
+  "operationId": "GET_ModifyAquaConfiguration"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyAquaConfiguration",
+  "operationId": "POST_ModifyAquaConfiguration"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyAuthenticationProfile",
+  "operationId": "GET_ModifyAuthenticationProfile"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyAuthenticationProfile",
+  "operationId": "POST_ModifyAuthenticationProfile"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyCluster",
+  "operationId": "GET_ModifyCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyCluster",
+  "operationId": "POST_ModifyCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterDbRevision",
+  "operationId": "GET_ModifyClusterDbRevision"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterDbRevision",
+  "operationId": "POST_ModifyClusterDbRevision"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterIamRoles",
+  "operationId": "GET_ModifyClusterIamRoles"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterIamRoles",
+  "operationId": "POST_ModifyClusterIamRoles"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterMaintenance",
+  "operationId": "GET_ModifyClusterMaintenance"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterMaintenance",
+  "operationId": "POST_ModifyClusterMaintenance"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterParameterGroup",
+  "operationId": "GET_ModifyClusterParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterParameterGroup",
+  "operationId": "POST_ModifyClusterParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterSnapshot",
+  "operationId": "GET_ModifyClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterSnapshot",
+  "operationId": "POST_ModifyClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterSnapshotSchedule",
+  "operationId": "GET_ModifyClusterSnapshotSchedule"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterSnapshotSchedule",
+  "operationId": "POST_ModifyClusterSnapshotSchedule"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyClusterSubnetGroup",
+  "operationId": "GET_ModifyClusterSubnetGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyClusterSubnetGroup",
+  "operationId": "POST_ModifyClusterSubnetGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyCustomDomainAssociation",
+  "operationId": "GET_ModifyCustomDomainAssociation"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyCustomDomainAssociation",
+  "operationId": "POST_ModifyCustomDomainAssociation"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyEndpointAccess",
+  "operationId": "GET_ModifyEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyEndpointAccess",
+  "operationId": "POST_ModifyEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyEventSubscription",
+  "operationId": "GET_ModifyEventSubscription"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyEventSubscription",
+  "operationId": "POST_ModifyEventSubscription"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyScheduledAction",
+  "operationId": "GET_ModifyScheduledAction"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyScheduledAction",
+  "operationId": "POST_ModifyScheduledAction"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifySnapshotCopyRetentionPeriod",
+  "operationId": "GET_ModifySnapshotCopyRetentionPeriod"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifySnapshotCopyRetentionPeriod",
+  "operationId": "POST_ModifySnapshotCopyRetentionPeriod"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifySnapshotSchedule",
+  "operationId": "GET_ModifySnapshotSchedule"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifySnapshotSchedule",
+  "operationId": "POST_ModifySnapshotSchedule"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ModifyUsageLimit",
+  "operationId": "GET_ModifyUsageLimit"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ModifyUsageLimit",
+  "operationId": "POST_ModifyUsageLimit"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=PauseCluster",
+  "operationId": "GET_PauseCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=PauseCluster",
+  "operationId": "POST_PauseCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=PurchaseReservedNodeOffering",
+  "operationId": "GET_PurchaseReservedNodeOffering"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=PurchaseReservedNodeOffering",
+  "operationId": "POST_PurchaseReservedNodeOffering"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RebootCluster",
+  "operationId": "GET_RebootCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RebootCluster",
+  "operationId": "POST_RebootCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RejectDataShare",
+  "operationId": "GET_RejectDataShare"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RejectDataShare",
+  "operationId": "POST_RejectDataShare"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ResetClusterParameterGroup",
+  "operationId": "GET_ResetClusterParameterGroup"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ResetClusterParameterGroup",
+  "operationId": "POST_ResetClusterParameterGroup"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ResizeCluster",
+  "operationId": "GET_ResizeCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ResizeCluster",
+  "operationId": "POST_ResizeCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RestoreFromClusterSnapshot",
+  "operationId": "GET_RestoreFromClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RestoreFromClusterSnapshot",
+  "operationId": "POST_RestoreFromClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RestoreTableFromClusterSnapshot",
+  "operationId": "GET_RestoreTableFromClusterSnapshot"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RestoreTableFromClusterSnapshot",
+  "operationId": "POST_RestoreTableFromClusterSnapshot"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=ResumeCluster",
+  "operationId": "GET_ResumeCluster"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=ResumeCluster",
+  "operationId": "POST_ResumeCluster"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RevokeClusterSecurityGroupIngress",
+  "operationId": "GET_RevokeClusterSecurityGroupIngress"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RevokeClusterSecurityGroupIngress",
+  "operationId": "POST_RevokeClusterSecurityGroupIngress"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RevokeEndpointAccess",
+  "operationId": "GET_RevokeEndpointAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RevokeEndpointAccess",
+  "operationId": "POST_RevokeEndpointAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RevokeSnapshotAccess",
+  "operationId": "GET_RevokeSnapshotAccess"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RevokeSnapshotAccess",
+  "operationId": "POST_RevokeSnapshotAccess"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=RotateEncryptionKey",
+  "operationId": "GET_RotateEncryptionKey"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=RotateEncryptionKey",
+  "operationId": "POST_RotateEncryptionKey"
+ },
+ {
+  "method": "GET",
+  "path": "/#Action=UpdatePartnerStatus",
+  "operationId": "GET_UpdatePartnerStatus"
+ },
+ {
+  "method": "POST",
+  "path": "/#Action=UpdatePartnerStatus",
+  "operationId": "POST_UpdatePartnerStatus"
+ }
+]
