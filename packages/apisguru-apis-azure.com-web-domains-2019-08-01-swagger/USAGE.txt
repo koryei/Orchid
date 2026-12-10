@@ -1,0 +1,16 @@
+Orchid SDK usage notes for the Azure Domains API (2019-08-01).
+
+1. Typed SDK client
+   import { OrchidClient } from "./src/index";
+   const client = new OrchidClient({ accessToken: process.env.AZURE_TOKEN });
+   const domains = await client.domainsList({ subscriptionId });
+   const domain = await client.domainsGet({ subscriptionId, resourceGroupName, domainName: "example.com" });
+
+2. Semantic MCP server
+   import { createMcpServer } from "./src/index";
+   const server = createMcpServer(client);
+   const result = await server.callTool("domains_list", { subscriptionId });
+
+3. Endpoint manifest (100% OpenAPI parity)
+   import { SDK_ENDPOINTS, MCP_TOOLS } from "./src/index";
+   SDK_ENDPOINTS.length === MCP_TOOLS.length === 15
