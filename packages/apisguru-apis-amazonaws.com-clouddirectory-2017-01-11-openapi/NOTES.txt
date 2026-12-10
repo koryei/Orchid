@@ -7,9 +7,15 @@ src/client.ts  Zero-dependency SDK. Pure fetch/URL/Headers/AbortController.
                Exports SDK_ENDPOINTS (66 operations, 100% OpenAPI parity).
 src/mcp.ts     Semantic MCP server. Exports MCP_TOOLS with strict Zod
                inputSchema + executable handler for each operation.
-src/index.ts   Re-exports client, types and MCP server.
-test/sdk.test.ts  Mock HTTP tests: transport, retry, typed errors, abort,
-                  MCP dispatch and schema validation.
+src/retry.ts   Retry policy: retryable statuses, Retry-After parsing
+               (delta seconds + HTTP dates), exponential backoff, abort probe.
+src/auth.ts    OAuthTokenProvider: bearer token cache with single-flight
+               refresh so concurrent callers share one refresh request.
+src/index.ts   Re-exports client, types, retry helpers and MCP server.
+test/          Stateful mock HTTP, chaos, OAuth race and MCP chaos suites
+               (shared harness in test/helpers.ts).
+bench/bench.ts Deterministic micro-benchmark printing
+               {"opsPerSec": N, "iterations": M}.
 
 Conventions
 -----------
@@ -21,3 +27,4 @@ Conventions
   string while remaining in the JSON body, matching the AWS JSON protocol.
 - 429/5xx responses are retried with exponential backoff honouring
   Retry-After; non-retryable failures raise CloudDirectoryApiError.
+- An aborted request (external signal or timeout) is never retried.

@@ -6,7 +6,9 @@
  * Directory data-plane endpoint; the directory ARN travels in the
  * `x-amz-data-partition` header.
  */
+import type { TokenProvider } from "./auth";
 import { appendQuery, type QueryValue } from "./query";
+import { RETRYABLE_STATUS, isAborted, retryDelayMs, sleep } from "./retry";
 import { resolveUrl, splitPathFragment } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -53,6 +55,8 @@ export interface CloudDirectoryClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  retryBaseDelayMs?: number;
+  tokenProvider?: TokenProvider;
   signal?: AbortSignal;
 }
 
@@ -74,8 +78,7 @@ export const DEFAULT_BASE_URL = `https://clouddirectory.${DEFAULT_REGION}.amazon
 export const API_PREFIX = "/amazonclouddirectory/2017-01-11";
 export const DATA_PARTITION_HEADER = "x-amz-data-partition";
 export const CONSISTENCY_HEADER = "x-amz-consistency-level";
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+export const DEFAULT_RETRY_BASE_DELAY_MS = 50;
 
 /** Amazon Resource Name. */
 export type Arn = string;
@@ -481,20 +484,6 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
-
 /** Collects pagination fields from a request body for query-string mirroring. */
 function paginationParams(body: JsonObject): Record<string, QueryValue> {
   const params: Record<string, QueryValue> = {};
@@ -522,6 +511,8 @@ export class CloudDirectoryClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: CloudDirectoryClientConfig = {}) {
@@ -538,6 +529,8 @@ export class CloudDirectoryClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.retryBaseDelayMs = config.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS;
+    this.tokenProvider = config.tokenProvider;
     this.signal = config.signal;
   }
 
@@ -562,22 +555,31 @@ export class CloudDirectoryClient {
     const url = this.buildUrl(`${API_PREFIX}${pathname}`, paginationParams(body));
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
+    const extraHeaders = options?.headers ?? {};
+    const authorization =
+      this.tokenProvider === undefined ? undefined : await this.tokenProvider.getToken();
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(external)) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
+        if (authorization !== undefined) {
+          headers.set("Authorization", `Bearer ${authorization}`);
+        }
         if (options?.directoryArn !== undefined) {
           headers.set(DATA_PARTITION_HEADER, options.directoryArn);
         }
         if (options?.consistencyLevel !== undefined) {
           headers.set(CONSISTENCY_HEADER, options.consistencyLevel);
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
@@ -592,7 +594,9 @@ export class CloudDirectoryClient {
           return parsed as OperationResponse<O>;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(
+            retryDelayMs(attempt, this.retryBaseDelayMs, response.headers.get("Retry-After"))
+          );
           continue;
         }
         throw new CloudDirectoryApiError(
@@ -605,8 +609,11 @@ export class CloudDirectoryClient {
         if (error instanceof CloudDirectoryApiError) {
           throw error;
         }
+        if (isAborted(external) || controller.signal.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(retryDelayMs(attempt, this.retryBaseDelayMs, null));
           continue;
         }
         throw error;

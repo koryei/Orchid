@@ -7,8 +7,11 @@ export {
   API_PREFIX,
   CloudDirectoryApiError,
   CloudDirectoryClient,
+  CONSISTENCY_HEADER,
+  DATA_PARTITION_HEADER,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
+  DEFAULT_RETRY_BASE_DELAY_MS,
   SDK_ENDPOINTS,
   createClient,
 } from "./client";
@@ -42,8 +45,11 @@ export type {
   TypedLinkSchemaAndFacetName,
   TypedLinkSpecifier,
 } from "./client";
+export { OAuthTokenProvider } from "./auth";
+export type { OAuthTokenProviderConfig, TokenProvider, TokenSet } from "./auth";
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 export type { McpTool } from "./mcp";
 export { appendQuery } from "./query";
 export type { QueryValue } from "./query";
+export { MAX_RETRY_DELAY_MS, RETRYABLE_STATUS, parseRetryAfter, retryDelayMs, sleep } from "./retry";
 export { resolveUrl, splitPathFragment } from "./url";

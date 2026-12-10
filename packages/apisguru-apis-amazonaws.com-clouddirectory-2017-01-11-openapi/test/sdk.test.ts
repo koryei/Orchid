@@ -13,46 +13,7 @@ import {
   createClient,
   splitPathFragment,
 } from "../src/index";
-
-interface Captured {
-  method: string;
-  url: string;
-  headers: Headers;
-  body: string;
-}
-
-type Responder = (request: Captured, attempt: number) => Response | Promise<Response>;
-
-function jsonResponse(
-  payload: unknown,
-  status = 200,
-  headers: Record<string, string> = {}
-): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-function mockFetch(responder: Responder): {
-  fetch: typeof globalThis.fetch;
-  requests: Captured[];
-} {
-  const requests: Captured[] = [];
-  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const captured: Captured = {
-      method: init?.method ?? "GET",
-      url: input instanceof URL ? input.toString() : String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : "",
-    };
-    requests.push(captured);
-    return responder(captured, requests.length);
-  }) as typeof globalThis.fetch;
-  return { fetch: fetchImpl, requests };
-}
-
-const DIRECTORY_ARN = "arn:aws:clouddirectory:us-east-1:123456789012:directory/Ab1Cd";
+import { DIRECTORY_ARN, jsonResponse, mockFetch } from "./helpers";
 
 describe("endpoint manifest", () => {
   test("SDK_ENDPOINTS lists every operation with a unique method and path", () => {
@@ -130,8 +91,8 @@ describe("SDK transport", () => {
   });
 
   test("retries retryable statuses and then succeeds", async () => {
-    const mock = mockFetch((_request, attempt) =>
-      attempt < 3
+    const mock = mockFetch((request) =>
+      request.attempt < 3
         ? jsonResponse({ message: "throttled" }, 429, { "Retry-After": "0" })
         : jsonResponse({ Tags: [] })
     );
@@ -139,6 +100,7 @@ describe("SDK transport", () => {
       baseUrl: "https://example.test",
       fetch: mock.fetch,
       maxRetries: 3,
+      retryBaseDelayMs: 1,
     });
     const result = await client.listTagsForResource({ ResourceArn: DIRECTORY_ARN });
     expect(result.Tags).toEqual([]);
@@ -224,7 +186,7 @@ describe("MCP tools", () => {
     expect(JSON.parse(mock.requests[0]?.body ?? "{}")).toEqual({});
   });
 
-  test("tool rejects input that violates its strict schema", async () => {
+  test("tool rejects input that violates its strict schema", () => {
     const tool = MCP_TOOLS.find((t) => t.name === "CreateSchema");
     expect(tool).toBeDefined();
     const parsed = tool?.inputSchema.safeParse({ Name: "invalid name with spaces" });
