@@ -5,6 +5,17 @@
  * Every operation uses only Web Standards: `fetch`, `URL`, `URLSearchParams`,
  * `Headers` and `AbortController`.
  */
+import {
+  assertSafeKey,
+  assertSafePath,
+  assertSafeScalar,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeErrorBody,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -70,6 +81,10 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum accepted response body in characters (default 4 MiB). */
+  maxResponseBytes?: number;
+  /** Bearer token provider; use a single-flight cache such as `TokenVault`. */
+  tokenProvider?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -100,6 +115,8 @@ export const DFR_BASE_URL = "https://echodata.epa.gov/echo";
 const SVC = "/dfr_rest_services.";
 
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+
+const DEFAULT_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 /** Operation keys of the DFR REST services (each one supports GET and POST). */
 export const DFR_SERVICES = [
@@ -189,13 +206,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = DFR_SERVICES.flatMap((key)
   { method: "POST", path: `${SVC}${key}`, operationId: operationId("POST", key) },
 ]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -206,7 +216,10 @@ function encodeForm(params: DfrQuery): string {
   const form = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") {
-      form.set(key, String(value));
+      assertSafeKey(key);
+      const text = String(value);
+      assertSafeScalar(text, key);
+      form.set(key, text);
     }
   }
   return form.toString();
@@ -234,7 +247,7 @@ function parsePayload(text: string, contentType: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new ApiError("Malformed JSON response", 200, text);
+    throw new ApiError("Malformed JSON response", 200, redactSecrets(text.slice(0, 512)));
   }
 }
 
@@ -251,6 +264,8 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxResponseBytes: number;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -259,23 +274,27 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    this.tokenProvider = options.tokenProvider;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = parseBaseUrl(base);
     const relative = path.startsWith("/") ? path : `/${path}`;
+    assertSafePath(relative);
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        assertSafeKey(key);
+        const text = String(value);
+        assertSafeScalar(text, key);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -308,6 +327,7 @@ export class OrchidClient {
     body: string | undefined,
     options: RequestOptions
   ): Promise<T> {
+    const bearer = this.tokenProvider === undefined ? undefined : await this.tokenProvider();
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -316,7 +336,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        if (bearer !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(bearer)}`);
         }
         headers.set("Accept", "application/json, text/csv;q=0.9, */*;q=0.8");
         if (body !== undefined) {
@@ -324,14 +347,21 @@ export class OrchidClient {
         }
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
         const text = await response.text();
+        if (text.length > this.maxResponseBytes) {
+          throw new ApiError(`Response exceeds ${this.maxResponseBytes} bytes`, response.status, undefined);
+        }
         if (response.ok) {
-          return parsePayload(text, response.headers.get("Content-Type") ?? "") as T;
+          return sanitizeJson(parsePayload(text, response.headers.get("Content-Type") ?? "")) as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parseErrorBody(text));
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${path}`,
+          response.status,
+          sanitizeErrorBody(parseErrorBody(text))
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -340,7 +370,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        const safe = redactSecrets(message);
+        throw safe === message ? error : new Error(safe);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forward);

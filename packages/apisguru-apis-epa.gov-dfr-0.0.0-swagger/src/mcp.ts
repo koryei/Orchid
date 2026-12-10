@@ -10,6 +10,12 @@ import {
   type DfrServiceKey,
   type HttpMethod,
 } from "./client";
+import {
+  MAX_QUERY_VALUE_LENGTH,
+  assertInputBounds,
+  redactSecrets,
+  sanitizeJson,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -49,6 +55,21 @@ const SERVER_VERSION = "0.0.0";
 /** The single POST operation whose parameters the OpenAPI document declares as query parameters. */
 const POST_QUERY_KEY = "get_d80d90s_details";
 
+/**
+ * Linear-time identifier pattern (no nested quantifiers, so ReDoS is impossible):
+ * letters, digits, dots, dashes, underscores and single spaces.
+ */
+const IDENTIFIER = /^[A-Za-z0-9._ -]+$/;
+
+/** Linear-time callback name pattern for JSONP output. */
+const CALLBACK = /^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/;
+
+/** Linear-time system acronym pattern. */
+const SYSTEM = /^[A-Za-z0-9]{1,16}$/;
+
+/** Linear-time month/quarter index pattern. */
+const QM_VALUE = /^[0-9]{1,3}$/;
+
 const outputSchema = z
   .enum(["JSON", "JSONP", "XML"])
   .optional()
@@ -56,13 +77,16 @@ const outputSchema = z
 
 const callbackSchema = z
   .string()
-  .min(1)
+  .max(64)
+  .regex(CALLBACK, "Callback must be a JavaScript identifier")
   .optional()
   .describe("JSONP callback function name; only used with JSONP output.");
 
 const pIdSchema = z
   .string()
   .min(1)
+  .max(MAX_QUERY_VALUE_LENGTH)
+  .regex(IDENTIFIER, "Identifier may contain letters, digits, dots, dashes, underscores and spaces")
   .describe(
     "EPA FRS REGISTRY_ID, or the facility identifier of RCRAINFO (HANDLER_ID), AFS (SCSC), ICIS NPDES (NPDES_ID) or SDWIS (PWS_ID)."
   );
@@ -73,7 +97,12 @@ const dataSchema = z
     p_id: pIdSchema,
     output: outputSchema,
     callback: callbackSchema,
-    p_system: z.string().min(1).optional().describe("Single EPA system acronym used to filter results."),
+    p_system: z
+      .string()
+      .max(16)
+      .regex(SYSTEM, "System acronym must be alphanumeric")
+      .optional()
+      .describe("Single EPA system acronym used to filter results."),
   })
   .strict();
 
@@ -83,13 +112,23 @@ const d80d90Schema = z
     p_id: pIdSchema,
     output: outputSchema,
     callback: callbackSchema,
-    p_npdes_id: z.string().min(1).optional().describe("NPDES permit identifier."),
+    p_npdes_id: z
+      .string()
+      .max(64)
+      .regex(IDENTIFIER, "NPDES identifier may contain letters, digits, dots, dashes, underscores and spaces")
+      .optional()
+      .describe("NPDES permit identifier."),
     p_missinglate: z
       .enum(["MISSING", "LATE"])
       .optional()
       .describe("Whether MISSING or LATE DMR violations are downloaded."),
     p_qmtype: z.enum(["MONTH", "QUARTER"]).optional().describe("Time frame type: MONTH or QUARTER."),
-    p_qmvalue: z.string().min(1).optional().describe("Month or quarter number, 1 to 39."),
+    p_qmvalue: z
+      .string()
+      .max(3)
+      .regex(QM_VALUE, "Month or quarter number must be numeric")
+      .optional()
+      .describe("Month or quarter number, 1 to 39."),
   })
   .strict();
 
@@ -136,8 +175,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -147,12 +187,17 @@ async function run(
   input: unknown,
   execute: (parsed: DfrQuery) => Promise<unknown>
 ): Promise<McpToolResult> {
+  try {
+    assertInputBounds(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed.data as DfrQuery));
+    return textResult(await execute(sanitizeJson(parsed.data) as DfrQuery));
   } catch (error) {
     return errorResult(error);
   }
@@ -200,7 +245,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = byName.get(name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
