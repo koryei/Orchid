@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-daniweb.com-4-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the DaniWeb Connect API (v4).",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
