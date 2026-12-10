@@ -1,10 +1,3 @@
-/**
- * Zero-dependency TypeScript SDK for the Amazon Chime SDK Identity API
- * (`apisguru-apis-amazonaws.com-chime-sdk-identity-2021-04-20-openapi`).
- *
- * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
- */
-
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -12,79 +5,54 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/app-instances", operationId: "CreateAppInstance" },
-  { method: "GET", path: "/app-instances", operationId: "ListAppInstances" },
-  { method: "POST", path: "/app-instances/{appInstanceArn}/admins", operationId: "CreateAppInstanceAdmin" },
-  { method: "GET", path: "/app-instances/{appInstanceArn}/admins", operationId: "ListAppInstanceAdmins" },
-  { method: "POST", path: "/app-instance-bots", operationId: "CreateAppInstanceBot" },
-  { method: "POST", path: "/app-instance-users", operationId: "CreateAppInstanceUser" },
-  { method: "DELETE", path: "/app-instances/{appInstanceArn}", operationId: "DeleteAppInstance" },
-  { method: "GET", path: "/app-instances/{appInstanceArn}", operationId: "DescribeAppInstance" },
-  { method: "PUT", path: "/app-instances/{appInstanceArn}", operationId: "UpdateAppInstance" },
-  {
-    method: "DELETE",
-    path: "/app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}",
-    operationId: "DeleteAppInstanceAdmin",
-  },
-  {
-    method: "GET",
-    path: "/app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}",
-    operationId: "DescribeAppInstanceAdmin",
-  },
-  { method: "DELETE", path: "/app-instance-bots/{appInstanceBotArn}", operationId: "DeleteAppInstanceBot" },
-  { method: "GET", path: "/app-instance-bots/{appInstanceBotArn}", operationId: "DescribeAppInstanceBot" },
-  { method: "PUT", path: "/app-instance-bots/{appInstanceBotArn}", operationId: "UpdateAppInstanceBot" },
-  { method: "DELETE", path: "/app-instance-users/{appInstanceUserArn}", operationId: "DeleteAppInstanceUser" },
-  { method: "GET", path: "/app-instance-users/{appInstanceUserArn}", operationId: "DescribeAppInstanceUser" },
-  { method: "PUT", path: "/app-instance-users/{appInstanceUserArn}", operationId: "UpdateAppInstanceUser" },
-  {
-    method: "DELETE",
-    path: "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}",
-    operationId: "DeregisterAppInstanceUserEndpoint",
-  },
-  {
-    method: "GET",
-    path: "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}",
-    operationId: "DescribeAppInstanceUserEndpoint",
-  },
-  {
-    method: "PUT",
-    path: "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}",
-    operationId: "UpdateAppInstanceUserEndpoint",
-  },
-  {
-    method: "GET",
-    path: "/app-instances/{appInstanceArn}/retention-settings",
-    operationId: "GetAppInstanceRetentionSettings",
-  },
-  {
-    method: "PUT",
-    path: "/app-instances/{appInstanceArn}/retention-settings",
-    operationId: "PutAppInstanceRetentionSettings",
-  },
-  { method: "GET", path: "/app-instance-bots#app-instance-arn", operationId: "ListAppInstanceBots" },
-  {
-    method: "GET",
-    path: "/app-instance-users/{appInstanceUserArn}/endpoints",
-    operationId: "ListAppInstanceUserEndpoints",
-  },
-  {
-    method: "POST",
-    path: "/app-instance-users/{appInstanceUserArn}/endpoints",
-    operationId: "RegisterAppInstanceUserEndpoint",
-  },
-  { method: "GET", path: "/app-instance-users#app-instance-arn", operationId: "ListAppInstanceUsers" },
-  { method: "GET", path: "/tags#arn", operationId: "ListTagsForResource" },
-  {
-    method: "PUT",
-    path: "/app-instance-users/{appInstanceUserArn}/expiration-settings",
-    operationId: "PutAppInstanceUserExpirationSettings",
-  },
-  { method: "POST", path: "/tags#operation=tag-resource", operationId: "TagResource" },
-  { method: "POST", path: "/tags#operation=untag-resource", operationId: "UntagResource" },
+const I = "/app-instances";
+const U = "/app-instance-users";
+const B = "/app-instance-bots";
+const A = "{appInstanceArn}";
+const UA = "{appInstanceUserArn}";
+const BA = "{appInstanceBotArn}";
+const E = "{endpointId}";
+
+/** Compact `[method, path, operationId]` route table backing {@link SDK_ENDPOINTS}. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", I, "CreateAppInstance"],
+  ["GET", I, "ListAppInstances"],
+  ["POST", `${I}/${A}/admins`, "CreateAppInstanceAdmin"],
+  ["GET", `${I}/${A}/admins`, "ListAppInstanceAdmins"],
+  ["POST", B, "CreateAppInstanceBot"],
+  ["POST", U, "CreateAppInstanceUser"],
+  ["DELETE", `${I}/${A}`, "DeleteAppInstance"],
+  ["GET", `${I}/${A}`, "DescribeAppInstance"],
+  ["PUT", `${I}/${A}`, "UpdateAppInstance"],
+  ["DELETE", `${I}/${A}/admins/{appInstanceAdminArn}`, "DeleteAppInstanceAdmin"],
+  ["GET", `${I}/${A}/admins/{appInstanceAdminArn}`, "DescribeAppInstanceAdmin"],
+  ["DELETE", `${B}/${BA}`, "DeleteAppInstanceBot"],
+  ["GET", `${B}/${BA}`, "DescribeAppInstanceBot"],
+  ["PUT", `${B}/${BA}`, "UpdateAppInstanceBot"],
+  ["DELETE", `${U}/${UA}`, "DeleteAppInstanceUser"],
+  ["GET", `${U}/${UA}`, "DescribeAppInstanceUser"],
+  ["PUT", `${U}/${UA}`, "UpdateAppInstanceUser"],
+  ["DELETE", `${U}/${UA}/endpoints/${E}`, "DeregisterAppInstanceUserEndpoint"],
+  ["GET", `${U}/${UA}/endpoints/${E}`, "DescribeAppInstanceUserEndpoint"],
+  ["PUT", `${U}/${UA}/endpoints/${E}`, "UpdateAppInstanceUserEndpoint"],
+  ["GET", `${I}/${A}/retention-settings`, "GetAppInstanceRetentionSettings"],
+  ["PUT", `${I}/${A}/retention-settings`, "PutAppInstanceRetentionSettings"],
+  ["GET", `${B}#app-instance-arn`, "ListAppInstanceBots"],
+  ["GET", `${U}/${UA}/endpoints`, "ListAppInstanceUserEndpoints"],
+  ["POST", `${U}/${UA}/endpoints`, "RegisterAppInstanceUserEndpoint"],
+  ["GET", `${U}#app-instance-arn`, "ListAppInstanceUsers"],
+  ["GET", "/tags#arn", "ListTagsForResource"],
+  ["PUT", `${U}/${UA}/expiration-settings`, "PutAppInstanceUserExpirationSettings"],
+  ["POST", "/tags#operation=tag-resource", "TagResource"],
+  ["POST", "/tags#operation=untag-resource", "UntagResource"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -503,27 +471,21 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_REGION = "us-east-1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const RETRY = [429, 500, 502, 503, 504];
 
-function defaultBaseUrl(region: string): string {
-  return `https://identity-chime.${region}.amazonaws.com`;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Fill `{placeholder}` slots of a path template with values, in order. */
+function bp(template: string, values: readonly (string | undefined)[]): string {
+  let n = 0;
+  return template.replace(/\{([^}]+)\}/g, (_m: string, k: string) => {
+    const v = values[n++];
+    if (v === undefined || v === "") {
+      throw new Error(`Missing path parameter: ${k}`);
+    }
+    return encodeURIComponent(v);
   });
 }
 
-function parseBody(text: string): unknown {
+function read(text: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -534,17 +496,26 @@ function parseBody(text: string): unknown {
   }
 }
 
-/** Narrow a decoded response body to the shape declared for an operation. */
-function asResponse<T>(raw: unknown): T {
-  const value: unknown = raw === undefined || raw === null ? {} : raw;
-  return value as T;
+function page(q: PaginationQuery): Record<string, QueryValue> {
+  return {
+    "max-results": q.maxResults,
+    "next-token": q.nextToken,
+    MaxResults: q.MaxResults,
+    NextToken: q.NextToken,
+  };
 }
 
-/** Arguments for the internal request helper. */
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Internal request arguments (`p` path params, `q` query, `b` body). */
 interface CallArgs {
-  readonly pathParams?: Readonly<Record<string, string>>;
-  readonly query?: Readonly<Record<string, QueryValue>>;
-  readonly body?: unknown;
+  readonly p?: readonly (string | undefined)[];
+  readonly q?: Readonly<Record<string, QueryValue>>;
+  readonly b?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
@@ -569,8 +540,8 @@ export class ChimeIdentityClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? DEFAULT_REGION;
-    this.baseUrl = options.baseUrl ?? defaultBaseUrl(this.region);
+    this.region = options.region ?? "us-east-1";
+    this.baseUrl = options.baseUrl ?? `https://identity-chime.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -585,20 +556,19 @@ export class ChimeIdentityClient {
    * from the request target because the parameter travels in the query string.
    */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
-    const rawPath = path.split("#")[0] ?? path;
-    const relative = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
-    const url = new URL(`${base}${relative}`);
+    const raw = path.split("#")[0] ?? path;
+    const url = new URL(`${base}${raw.startsWith("/") ? raw : `/${raw}`}`);
     if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new Error("SSRF blocked");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    for (const [k, v] of Object.entries(query ?? {})) {
+      if (v !== undefined && v !== null && v !== "") {
+        url.searchParams.set(k, String(v));
       }
     }
     return url;
@@ -606,483 +576,313 @@ export class ChimeIdentityClient {
 
   /** Render a path template such as `/app-instances/{appInstanceArn}`. */
   static buildPath(template: string, params: Readonly<Record<string, string>>): string {
-    return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
-      const value = params[key];
-      if (value === undefined || value === "") {
-        throw new Error(`Missing path parameter: ${key}`);
+    return template.replace(/\{([^}]+)\}/g, (_m: string, k: string) => {
+      const v = params[k];
+      if (v === undefined || v === "") {
+        throw new Error(`Missing path parameter: ${k}`);
       }
-      return encodeURIComponent(value);
+      return encodeURIComponent(v);
     });
   }
 
   /** `POST /app-instances` - create an `AppInstance`. */
-  async createAppInstance(
-    input: CreateAppInstanceRequest,
-    options: RequestOptions = {}
-  ): Promise<CreateAppInstanceResponse> {
-    const raw = await this.call("POST", "/app-instances", { body: input, ...options });
-    return asResponse<CreateAppInstanceResponse>(raw);
+  createAppInstance(i: CreateAppInstanceRequest, o?: RequestOptions): Promise<CreateAppInstanceResponse> {
+    return this.x("POST", I, { b: i, ...o });
   }
 
   /** `GET /app-instances` - list every `AppInstance` in the account. */
-  async listAppInstances(
-    input: PaginationQuery = {},
-    options: RequestOptions = {}
-  ): Promise<ListAppInstancesResponse> {
-    const raw = await this.call("GET", "/app-instances", {
-      query: paginationQuery(input),
-      ...options,
-    });
-    return asResponse<ListAppInstancesResponse>(raw);
+  listAppInstances(i: PaginationQuery = {}, o?: RequestOptions): Promise<ListAppInstancesResponse> {
+    return this.x("GET", I, { q: page(i), ...o });
   }
 
   /** `POST /app-instances/{appInstanceArn}/admins` - promote a user or bot to admin. */
-  async createAppInstanceAdmin(
-    input: CreateAppInstanceAdminRequest & { readonly appInstanceArn: string },
-    options: RequestOptions = {}
+  createAppInstanceAdmin(
+    i: CreateAppInstanceAdminRequest & { readonly appInstanceArn: string },
+    o?: RequestOptions
   ): Promise<CreateAppInstanceAdminResponse> {
-    const raw = await this.call("POST", "/app-instances/{appInstanceArn}/admins", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      body: { AppInstanceAdminArn: input.AppInstanceAdminArn },
-      ...options,
-    });
-    return asResponse<CreateAppInstanceAdminResponse>(raw);
+    const { appInstanceArn: a, ...b } = i;
+    return this.x("POST", `${I}/${A}/admins`, { p: [a], b, ...o });
   }
 
   /** `GET /app-instances/{appInstanceArn}/admins` - list the administrators. */
-  async listAppInstanceAdmins(
-    input: { readonly appInstanceArn: string } & PaginationQuery,
-    options: RequestOptions = {}
+  listAppInstanceAdmins(
+    i: { readonly appInstanceArn: string } & PaginationQuery,
+    o?: RequestOptions
   ): Promise<ListAppInstanceAdminsResponse> {
-    const raw = await this.call("GET", "/app-instances/{appInstanceArn}/admins", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      query: paginationQuery(input),
-      ...options,
-    });
-    return asResponse<ListAppInstanceAdminsResponse>(raw);
+    return this.x("GET", `${I}/${A}/admins`, { p: [i.appInstanceArn], q: page(i), ...o });
   }
 
   /** `POST /app-instance-bots` - create an `AppInstanceBot`. */
-  async createAppInstanceBot(
-    input: CreateAppInstanceBotRequest,
-    options: RequestOptions = {}
-  ): Promise<CreateAppInstanceBotResponse> {
-    const raw = await this.call("POST", "/app-instance-bots", { body: input, ...options });
-    return asResponse<CreateAppInstanceBotResponse>(raw);
+  createAppInstanceBot(i: CreateAppInstanceBotRequest, o?: RequestOptions): Promise<CreateAppInstanceBotResponse> {
+    return this.x("POST", B, { b: i, ...o });
   }
 
   /** `POST /app-instance-users` - create an `AppInstanceUser`. */
-  async createAppInstanceUser(
-    input: CreateAppInstanceUserRequest,
-    options: RequestOptions = {}
-  ): Promise<CreateAppInstanceUserResponse> {
-    const raw = await this.call("POST", "/app-instance-users", { body: input, ...options });
-    return asResponse<CreateAppInstanceUserResponse>(raw);
+  createAppInstanceUser(i: CreateAppInstanceUserRequest, o?: RequestOptions): Promise<CreateAppInstanceUserResponse> {
+    return this.x("POST", U, { b: i, ...o });
   }
 
   /** `DELETE /app-instances/{appInstanceArn}` - delete an `AppInstance`. */
-  async deleteAppInstance(
-    input: { readonly appInstanceArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.call("DELETE", "/app-instances/{appInstanceArn}", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      ...options,
-    });
+  async deleteAppInstance(i: { readonly appInstanceArn: string }, o?: RequestOptions): Promise<void> {
+    await this.x("DELETE", `${I}/${A}`, { p: [i.appInstanceArn], ...o });
   }
 
   /** `GET /app-instances/{appInstanceArn}` - describe an `AppInstance`. */
-  async describeAppInstance(
-    input: { readonly appInstanceArn: string },
-    options: RequestOptions = {}
+  describeAppInstance(
+    i: { readonly appInstanceArn: string },
+    o?: RequestOptions
   ): Promise<DescribeAppInstanceResponse> {
-    const raw = await this.call("GET", "/app-instances/{appInstanceArn}", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      ...options,
-    });
-    return asResponse<DescribeAppInstanceResponse>(raw);
+    return this.x("GET", `${I}/${A}`, { p: [i.appInstanceArn], ...o });
   }
 
   /** `PUT /app-instances/{appInstanceArn}` - update `AppInstance` metadata. */
-  async updateAppInstance(
-    input: UpdateAppInstanceRequest & { readonly appInstanceArn: string },
-    options: RequestOptions = {}
+  updateAppInstance(
+    i: UpdateAppInstanceRequest & { readonly appInstanceArn: string },
+    o?: RequestOptions
   ): Promise<UpdateAppInstanceResponse> {
-    const raw = await this.call("PUT", "/app-instances/{appInstanceArn}", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      body: { Name: input.Name, Metadata: input.Metadata },
-      ...options,
-    });
-    return asResponse<UpdateAppInstanceResponse>(raw);
+    return this.x("PUT", `${I}/${A}`, { p: [i.appInstanceArn], b: { Name: i.Name, Metadata: i.Metadata }, ...o });
   }
 
   /** `DELETE /app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}` - demote an admin. */
   async deleteAppInstanceAdmin(
-    input: { readonly appInstanceArn: string; readonly appInstanceAdminArn: string },
-    options: RequestOptions = {}
+    i: { readonly appInstanceArn: string; readonly appInstanceAdminArn: string },
+    o?: RequestOptions
   ): Promise<void> {
-    await this.call("DELETE", "/app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}", {
-      pathParams: {
-        appInstanceArn: input.appInstanceArn,
-        appInstanceAdminArn: input.appInstanceAdminArn,
-      },
-      ...options,
+    await this.x("DELETE", `${I}/${A}/admins/{appInstanceAdminArn}`, {
+      p: [i.appInstanceArn, i.appInstanceAdminArn],
+      ...o,
     });
   }
 
   /** `GET /app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}` - describe an admin. */
-  async describeAppInstanceAdmin(
-    input: { readonly appInstanceArn: string; readonly appInstanceAdminArn: string },
-    options: RequestOptions = {}
+  describeAppInstanceAdmin(
+    i: { readonly appInstanceArn: string; readonly appInstanceAdminArn: string },
+    o?: RequestOptions
   ): Promise<DescribeAppInstanceAdminResponse> {
-    const raw = await this.call(
-      "GET",
-      "/app-instances/{appInstanceArn}/admins/{appInstanceAdminArn}",
-      {
-        pathParams: {
-          appInstanceArn: input.appInstanceArn,
-          appInstanceAdminArn: input.appInstanceAdminArn,
-        },
-        ...options,
-      }
-    );
-    return asResponse<DescribeAppInstanceAdminResponse>(raw);
+    return this.x("GET", `${I}/${A}/admins/{appInstanceAdminArn}`, {
+      p: [i.appInstanceArn, i.appInstanceAdminArn],
+      ...o,
+    });
   }
 
   /** `DELETE /app-instance-bots/{appInstanceBotArn}` - delete an `AppInstanceBot`. */
-  async deleteAppInstanceBot(
-    input: { readonly appInstanceBotArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.call("DELETE", "/app-instance-bots/{appInstanceBotArn}", {
-      pathParams: { appInstanceBotArn: input.appInstanceBotArn },
-      ...options,
-    });
+  async deleteAppInstanceBot(i: { readonly appInstanceBotArn: string }, o?: RequestOptions): Promise<void> {
+    await this.x("DELETE", `${B}/${BA}`, { p: [i.appInstanceBotArn], ...o });
   }
 
   /** `GET /app-instance-bots/{appInstanceBotArn}` - describe an `AppInstanceBot`. */
-  async describeAppInstanceBot(
-    input: { readonly appInstanceBotArn: string },
-    options: RequestOptions = {}
+  describeAppInstanceBot(
+    i: { readonly appInstanceBotArn: string },
+    o?: RequestOptions
   ): Promise<DescribeAppInstanceBotResponse> {
-    const raw = await this.call("GET", "/app-instance-bots/{appInstanceBotArn}", {
-      pathParams: { appInstanceBotArn: input.appInstanceBotArn },
-      ...options,
-    });
-    return asResponse<DescribeAppInstanceBotResponse>(raw);
+    return this.x("GET", `${B}/${BA}`, { p: [i.appInstanceBotArn], ...o });
   }
 
   /** `PUT /app-instance-bots/{appInstanceBotArn}` - update an `AppInstanceBot`. */
-  async updateAppInstanceBot(
-    input: UpdateAppInstanceBotRequest & { readonly appInstanceBotArn: string },
-    options: RequestOptions = {}
+  updateAppInstanceBot(
+    i: UpdateAppInstanceBotRequest & { readonly appInstanceBotArn: string },
+    o?: RequestOptions
   ): Promise<UpdateAppInstanceBotResponse> {
-    const raw = await this.call("PUT", "/app-instance-bots/{appInstanceBotArn}", {
-      pathParams: { appInstanceBotArn: input.appInstanceBotArn },
-      body: {
-        Name: input.Name,
-        Metadata: input.Metadata,
-        ...(input.Configuration === undefined ? {} : { Configuration: input.Configuration }),
-      },
-      ...options,
+    return this.x("PUT", `${B}/${BA}`, {
+      p: [i.appInstanceBotArn],
+      b: { Name: i.Name, Metadata: i.Metadata, Configuration: i.Configuration },
+      ...o,
     });
-    return asResponse<UpdateAppInstanceBotResponse>(raw);
   }
 
   /** `DELETE /app-instance-users/{appInstanceUserArn}` - delete an `AppInstanceUser`. */
-  async deleteAppInstanceUser(
-    input: { readonly appInstanceUserArn: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.call("DELETE", "/app-instance-users/{appInstanceUserArn}", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-      ...options,
-    });
+  async deleteAppInstanceUser(i: { readonly appInstanceUserArn: string }, o?: RequestOptions): Promise<void> {
+    await this.x("DELETE", `${U}/${UA}`, { p: [i.appInstanceUserArn], ...o });
   }
 
   /** `GET /app-instance-users/{appInstanceUserArn}` - describe an `AppInstanceUser`. */
-  async describeAppInstanceUser(
-    input: { readonly appInstanceUserArn: string },
-    options: RequestOptions = {}
+  describeAppInstanceUser(
+    i: { readonly appInstanceUserArn: string },
+    o?: RequestOptions
   ): Promise<DescribeAppInstanceUserResponse> {
-    const raw = await this.call("GET", "/app-instance-users/{appInstanceUserArn}", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-      ...options,
-    });
-    return asResponse<DescribeAppInstanceUserResponse>(raw);
+    return this.x("GET", `${U}/${UA}`, { p: [i.appInstanceUserArn], ...o });
   }
 
   /** `PUT /app-instance-users/{appInstanceUserArn}` - update an `AppInstanceUser`. */
-  async updateAppInstanceUser(
-    input: UpdateAppInstanceUserRequest & { readonly appInstanceUserArn: string },
-    options: RequestOptions = {}
+  updateAppInstanceUser(
+    i: UpdateAppInstanceUserRequest & { readonly appInstanceUserArn: string },
+    o?: RequestOptions
   ): Promise<UpdateAppInstanceUserResponse> {
-    const raw = await this.call("PUT", "/app-instance-users/{appInstanceUserArn}", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-      body: { Name: input.Name, Metadata: input.Metadata },
-      ...options,
+    return this.x("PUT", `${U}/${UA}`, {
+      p: [i.appInstanceUserArn],
+      b: { Name: i.Name, Metadata: i.Metadata },
+      ...o,
     });
-    return asResponse<UpdateAppInstanceUserResponse>(raw);
   }
 
   /** `DELETE /app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}` - deregister an endpoint. */
   async deregisterAppInstanceUserEndpoint(
-    input: { readonly appInstanceUserArn: string; readonly endpointId: string },
-    options: RequestOptions = {}
+    i: { readonly appInstanceUserArn: string; readonly endpointId: string },
+    o?: RequestOptions
   ): Promise<void> {
-    await this.call("DELETE", "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn, endpointId: input.endpointId },
-      ...options,
-    });
+    await this.x("DELETE", `${U}/${UA}/endpoints/${E}`, { p: [i.appInstanceUserArn, i.endpointId], ...o });
   }
 
   /** `GET /app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}` - describe an endpoint. */
-  async describeAppInstanceUserEndpoint(
-    input: { readonly appInstanceUserArn: string; readonly endpointId: string },
-    options: RequestOptions = {}
+  describeAppInstanceUserEndpoint(
+    i: { readonly appInstanceUserArn: string; readonly endpointId: string },
+    o?: RequestOptions
   ): Promise<DescribeAppInstanceUserEndpointResponse> {
-    const raw = await this.call(
-      "GET",
-      "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}",
-      {
-        pathParams: { appInstanceUserArn: input.appInstanceUserArn, endpointId: input.endpointId },
-        ...options,
-      }
-    );
-    return asResponse<DescribeAppInstanceUserEndpointResponse>(raw);
+    return this.x("GET", `${U}/${UA}/endpoints/${E}`, { p: [i.appInstanceUserArn, i.endpointId], ...o });
   }
 
   /** `PUT /app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}` - update an endpoint. */
-  async updateAppInstanceUserEndpoint(
-    input: UpdateAppInstanceUserEndpointRequest & {
+  updateAppInstanceUserEndpoint(
+    i: UpdateAppInstanceUserEndpointRequest & {
       readonly appInstanceUserArn: string;
       readonly endpointId: string;
     },
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<UpdateAppInstanceUserEndpointResponse> {
-    const raw = await this.call(
-      "PUT",
-      "/app-instance-users/{appInstanceUserArn}/endpoints/{endpointId}",
-      {
-        pathParams: { appInstanceUserArn: input.appInstanceUserArn, endpointId: input.endpointId },
-        body: {
-          ...(input.Name === undefined ? {} : { Name: input.Name }),
-          ...(input.AllowMessages === undefined ? {} : { AllowMessages: input.AllowMessages }),
-        },
-        ...options,
-      }
-    );
-    return asResponse<UpdateAppInstanceUserEndpointResponse>(raw);
+    return this.x("PUT", `${U}/${UA}/endpoints/${E}`, {
+      p: [i.appInstanceUserArn, i.endpointId],
+      b: { Name: i.Name, AllowMessages: i.AllowMessages },
+      ...o,
+    });
   }
 
   /** `GET /app-instances/{appInstanceArn}/retention-settings` - get retention settings. */
-  async getAppInstanceRetentionSettings(
-    input: { readonly appInstanceArn: string },
-    options: RequestOptions = {}
+  getAppInstanceRetentionSettings(
+    i: { readonly appInstanceArn: string },
+    o?: RequestOptions
   ): Promise<AppInstanceRetentionSettingsResponse> {
-    const raw = await this.call("GET", "/app-instances/{appInstanceArn}/retention-settings", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      ...options,
-    });
-    return asResponse<AppInstanceRetentionSettingsResponse>(raw);
+    return this.x("GET", `${I}/${A}/retention-settings`, { p: [i.appInstanceArn], ...o });
   }
 
   /** `PUT /app-instances/{appInstanceArn}/retention-settings` - set retention settings. */
-  async putAppInstanceRetentionSettings(
-    input: PutAppInstanceRetentionSettingsRequest & { readonly appInstanceArn: string },
-    options: RequestOptions = {}
+  putAppInstanceRetentionSettings(
+    i: PutAppInstanceRetentionSettingsRequest & { readonly appInstanceArn: string },
+    o?: RequestOptions
   ): Promise<AppInstanceRetentionSettingsResponse> {
-    const raw = await this.call("PUT", "/app-instances/{appInstanceArn}/retention-settings", {
-      pathParams: { appInstanceArn: input.appInstanceArn },
-      body: { AppInstanceRetentionSettings: input.AppInstanceRetentionSettings },
-      ...options,
+    return this.x("PUT", `${I}/${A}/retention-settings`, {
+      p: [i.appInstanceArn],
+      b: { AppInstanceRetentionSettings: i.AppInstanceRetentionSettings },
+      ...o,
     });
-    return asResponse<AppInstanceRetentionSettingsResponse>(raw);
   }
 
   /** `GET /app-instance-bots#app-instance-arn` - list bots of an `AppInstance`. */
-  async listAppInstanceBots(
-    input: { readonly appInstanceArn: string } & PaginationQuery,
-    options: RequestOptions = {}
+  listAppInstanceBots(
+    i: { readonly appInstanceArn: string } & PaginationQuery,
+    o?: RequestOptions
   ): Promise<ListAppInstanceBotsResponse> {
-    const raw = await this.call("GET", "/app-instance-bots", {
-      query: { "app-instance-arn": input.appInstanceArn, ...paginationQuery(input) },
-      ...options,
-    });
-    return asResponse<ListAppInstanceBotsResponse>(raw);
+    return this.x("GET", B, { q: { "app-instance-arn": i.appInstanceArn, ...page(i) }, ...o });
   }
 
   /** `GET /app-instance-users/{appInstanceUserArn}/endpoints` - list endpoints of a user. */
-  async listAppInstanceUserEndpoints(
-    input: { readonly appInstanceUserArn: string } & PaginationQuery,
-    options: RequestOptions = {}
+  listAppInstanceUserEndpoints(
+    i: { readonly appInstanceUserArn: string } & PaginationQuery,
+    o?: RequestOptions
   ): Promise<ListAppInstanceUserEndpointsResponse> {
-    const raw = await this.call("GET", "/app-instance-users/{appInstanceUserArn}/endpoints", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-      query: paginationQuery(input),
-      ...options,
-    });
-    return asResponse<ListAppInstanceUserEndpointsResponse>(raw);
+    return this.x("GET", `${U}/${UA}/endpoints`, { p: [i.appInstanceUserArn], q: page(i), ...o });
   }
 
   /** `POST /app-instance-users/{appInstanceUserArn}/endpoints` - register an endpoint. */
-  async registerAppInstanceUserEndpoint(
-    input: RegisterAppInstanceUserEndpointRequest & { readonly appInstanceUserArn: string },
-    options: RequestOptions = {}
+  registerAppInstanceUserEndpoint(
+    i: RegisterAppInstanceUserEndpointRequest & { readonly appInstanceUserArn: string },
+    o?: RequestOptions
   ): Promise<RegisterAppInstanceUserEndpointResponse> {
-    const raw = await this.call("POST", "/app-instance-users/{appInstanceUserArn}/endpoints", {
-      pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-      body: {
-        ...(input.Name === undefined ? {} : { Name: input.Name }),
-        Type: input.Type,
-        ResourceArn: input.ResourceArn,
-        EndpointAttributes: input.EndpointAttributes,
-        ClientRequestToken: input.ClientRequestToken,
-        ...(input.AllowMessages === undefined ? {} : { AllowMessages: input.AllowMessages }),
-      },
-      ...options,
-    });
-    return asResponse<RegisterAppInstanceUserEndpointResponse>(raw);
+    const { appInstanceUserArn: a, ...b } = i;
+    return this.x("POST", `${U}/${UA}/endpoints`, { p: [a], b, ...o });
   }
 
   /** `GET /app-instance-users#app-instance-arn` - list users of an `AppInstance`. */
-  async listAppInstanceUsers(
-    input: { readonly appInstanceArn: string } & PaginationQuery,
-    options: RequestOptions = {}
+  listAppInstanceUsers(
+    i: { readonly appInstanceArn: string } & PaginationQuery,
+    o?: RequestOptions
   ): Promise<ListAppInstanceUsersResponse> {
-    const raw = await this.call("GET", "/app-instance-users", {
-      query: { "app-instance-arn": input.appInstanceArn, ...paginationQuery(input) },
-      ...options,
-    });
-    return asResponse<ListAppInstanceUsersResponse>(raw);
+    return this.x("GET", U, { q: { "app-instance-arn": i.appInstanceArn, ...page(i) }, ...o });
   }
 
   /** `GET /tags#arn` - list tags of a resource. */
-  async listTagsForResource(
-    input: { readonly arn: string },
-    options: RequestOptions = {}
-  ): Promise<ListTagsForResourceResponse> {
-    const raw = await this.call("GET", "/tags", { query: { arn: input.arn }, ...options });
-    return asResponse<ListTagsForResourceResponse>(raw);
+  listTagsForResource(i: { readonly arn: string }, o?: RequestOptions): Promise<ListTagsForResourceResponse> {
+    return this.x("GET", "/tags", { q: { arn: i.arn }, ...o });
   }
 
   /** `PUT /app-instance-users/{appInstanceUserArn}/expiration-settings` - set user expiration. */
-  async putAppInstanceUserExpirationSettings(
-    input: PutAppInstanceUserExpirationSettingsRequest & {
-      readonly appInstanceUserArn: string;
-    },
-    options: RequestOptions = {}
+  putAppInstanceUserExpirationSettings(
+    i: PutAppInstanceUserExpirationSettingsRequest & { readonly appInstanceUserArn: string },
+    o?: RequestOptions
   ): Promise<PutAppInstanceUserExpirationSettingsResponse> {
-    const raw = await this.call(
-      "PUT",
-      "/app-instance-users/{appInstanceUserArn}/expiration-settings",
-      {
-        pathParams: { appInstanceUserArn: input.appInstanceUserArn },
-        body: {
-          ...(input.ExpirationSettings === undefined
-            ? {}
-            : { ExpirationSettings: input.ExpirationSettings }),
-        },
-        ...options,
-      }
-    );
-    return asResponse<PutAppInstanceUserExpirationSettingsResponse>(raw);
+    return this.x("PUT", `${U}/${UA}/expiration-settings`, {
+      p: [i.appInstanceUserArn],
+      b: { ExpirationSettings: i.ExpirationSettings },
+      ...o,
+    });
   }
 
   /** `POST /tags#operation=tag-resource` - tag a resource. */
-  async tagResource(input: TagResourceRequest, options: RequestOptions = {}): Promise<void> {
-    await this.call("POST", "/tags", {
-      query: { operation: "tag-resource" },
-      body: { ResourceARN: input.ResourceARN, Tags: input.Tags },
-      ...options,
-    });
+  async tagResource(i: TagResourceRequest, o?: RequestOptions): Promise<void> {
+    await this.x("POST", "/tags", { q: { operation: "tag-resource" }, b: i, ...o });
   }
 
   /** `POST /tags#operation=untag-resource` - untag a resource. */
-  async untagResource(input: UntagResourceRequest, options: RequestOptions = {}): Promise<void> {
-    await this.call("POST", "/tags", {
-      query: { operation: "untag-resource" },
-      body: { ResourceARN: input.ResourceARN, TagKeys: input.TagKeys },
-      ...options,
-    });
+  async untagResource(i: UntagResourceRequest, o?: RequestOptions): Promise<void> {
+    await this.x("POST", "/tags", { q: { operation: "untag-resource" }, b: i, ...o });
   }
 
-  private async call(method: string, template: string, args: CallArgs = {}): Promise<unknown> {
-    const path = ChimeIdentityClient.buildPath(template, args.pathParams ?? {});
-    const url = this.buildUrl(path, args.query);
-    const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
-    const extraHeaders = args.headers ?? {};
-    let lastError: unknown = null;
+  private async x<T>(method: string, template: string, a: CallArgs = {}): Promise<T> {
+    const path = bp(template, a.p ?? []);
+    const url = this.buildUrl(path, a.q);
+    const payload = a.b === undefined ? undefined : JSON.stringify(a.b);
+    const caller = a.signal;
+    let last: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      args.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      caller?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [k, v] of Object.entries({ ...this.headers, ...a.headers })) {
+          if (/[\r\n]/.test(v)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
+          headers.set(k, v);
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
           init.body = payload;
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text);
-
+        const parsed = read(await response.text());
         if (response.ok) {
-          return parsed;
+          return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRY.includes(response.status) && attempt < this.maxRetries) {
+          const after = Number(response.headers.get("Retry-After") ?? "0");
+          await wait(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`${response.status} ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        last = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await wait(this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        args.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw last instanceof Error ? last : new Error(`${method} ${path}`);
   }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-function paginationQuery(input: PaginationQuery): Record<string, QueryValue> {
-  return {
-    "max-results": input.maxResults,
-    "next-token": input.nextToken,
-    MaxResults: input.MaxResults,
-    NextToken: input.NextToken,
-  };
 }
 
 /** Convenience factory mirroring `new ChimeIdentityClient(options)`. */
