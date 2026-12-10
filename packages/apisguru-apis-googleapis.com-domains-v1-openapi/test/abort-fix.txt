@@ -1,0 +1,11 @@
+Abort / retry fix notes (test/sdk.test.ts)
+
+- `retrieveAuthorizationCode(params, { signal })` takes the caller's
+  AbortSignal as a per-call option, not as a query parameter, so the abort
+  test passes it as the second argument.
+- On abort the SDK forwards the signal to its internal AbortController, the
+  injected fetch rejects with "aborted", and with `maxRetries: 0` the error
+  propagates unchanged instead of being retried.
+- `fillPath` keeps "/" inside resource names (projects/p/locations/global) but
+  percent-encodes everything else and rejects "." / ".." segments, which is
+  why URL.pathname assertions see unescaped slashes.
