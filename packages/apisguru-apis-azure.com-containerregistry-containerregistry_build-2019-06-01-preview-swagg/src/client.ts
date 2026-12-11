@@ -619,6 +619,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** OAuth access-token provider; concurrent callers share one refresh. */
+  getToken?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -652,46 +654,140 @@ export class ApiError extends Error {
   }
 }
 
+/** Maximum accepted response/request payload size in characters. */
+export const MAX_PAYLOAD_CHARS = 4 * 1024 * 1024;
+/** Maximum accepted object/array nesting depth for JSON payloads. */
+export const MAX_JSON_DEPTH = 32;
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const UNSAFE_HEADER_NAME = /[^!#$%&'*+.^_`|~0-9A-Za-z-]/;
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const SECRET_ASSIGNMENT =
+  /\b(refresh_token|access_token|id_token|token|password|secret|authorization|sig|signature)\b(\s*[:=]\s*)([^\s,;&"']+)/gi;
+const BEARER_SECRET = /\b(Bearer|Basic|SharedKey)\s+[A-Za-z0-9._~+/=-]+/gi;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Thrown when an input value could escape its URL, header or schema slot. */
+export class UnsafeInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeInputError";
+  }
+}
+
+/** Strip credentials from arbitrary text before it reaches a log or error message. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(BEARER_SECRET, "$1 [REDACTED]")
+    .replace(SECRET_ASSIGNMENT, (_match: string, name: string, sep: string) => `${name}${sep}[REDACTED]`);
+}
+
+/** Deep-find prototype-polluting keys in already parsed JSON. */
+function findDangerousKey(value: unknown, depth = 0): string | null {
+  if (depth > MAX_JSON_DEPTH) {
+    return "<max-depth>";
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findDangerousKey(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (DANGEROUS_KEYS.has(key)) return key;
+      const found = findDangerousKey((value as Record<string, unknown>)[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reject payloads carrying `__proto__`, `constructor` or `prototype` keys.
+ * Returns the input unchanged so it can be used inline.
+ */
+export function assertNoPrototypePollution<T>(value: T): T {
+  const found = findDangerousKey(value);
+  if (found) {
+    throw new UnsafeInputError(`Prototype pollution vector rejected: ${found}`);
   }
   return value;
 }
 
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
+/** Validate a header name and value; rejects CRLF, control characters and separators. */
+export function sanitizeHeader(name: string, value: string): [string, string] {
+  if (!name || UNSAFE_HEADER_NAME.test(name)) {
+    throw new UnsafeInputError(`Invalid header name: ${redactSecrets(name)}`);
   }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new UnsafeInputError(`Invalid CRLF sequence in header ${name}`);
+  }
+  return [name, value];
+}
+
+/** Validate and percent-encode one path segment. */
+export function encodeSegment(value: string | number | boolean): string {
+  const raw = String(value);
+  if (/[\r\n\u0000]/.test(raw)) {
+    throw new UnsafeInputError("Invalid CRLF sequence in path parameter");
+  }
+  if (raw.includes("\\")) {
+    throw new UnsafeInputError("Unsafe path parameter: backslash");
+  }
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  for (const candidate of [raw, decoded]) {
+    const lowered = candidate.toLowerCase();
+    if (candidate.includes("..") || lowered.includes("%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+      throw new UnsafeInputError(`Unsafe path parameter: ${redactSecrets(raw)}`);
+    }
   }
   return encodeURIComponent(raw);
+}
+
+/** Validate a query string value (no CRLF, no control characters). */
+function sanitizeQuery(value: QueryValue): string {
+  const raw = String(value);
+  if (/[\r\n\u0000]/.test(raw)) {
+    throw new UnsafeInputError("Invalid CRLF sequence in query parameter");
+  }
+  return raw;
+}
+
+/** Parse a response body, enforcing size limits and prototype-pollution checks. */
+function parseBody(text: string, ok: boolean): unknown {
+  if (text.length > MAX_PAYLOAD_CHARS) {
+    throw new ApiError("Response payload too large", 200, undefined);
+  }
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    assertNoPrototypePollution(parsed);
+    return parsed;
+  } catch (error) {
+    if (error instanceof UnsafeInputError) {
+      throw error;
+    }
+    if (ok) {
+      throw new ApiError("Malformed JSON response", 200, undefined);
+    }
+    return redactSecrets(text);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -710,6 +806,9 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly getToken: (() => Promise<string>) | undefined;
+  private tokenInFlight: Promise<string> | null = null;
+  private cachedToken: string | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -720,31 +819,70 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.getToken = options.getToken;
+    const base = new URL(this.baseUrl);
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new UnsafeInputError(`Unsupported protocol: ${base.protocol}`);
+    }
+    for (const [name, value] of Object.entries(this.headers)) {
+      sanitizeHeader(name, value);
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\r\n\u0000]/.test(path)) {
+      throw new UnsafeInputError("Invalid CRLF sequence in request path");
+    }
     const base = this.baseUrl.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
+    const origin = new URL(base).origin;
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new UnsafeInputError(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== origin || url.username !== "" || url.password !== "") {
+      throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
+    }
+    if (!url.pathname.startsWith("/subscriptions/")) {
+      throw new UnsafeInputError("Request path escaped the API root");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQuery(value));
       }
     }
     return url;
   }
 
+  /** Resolve the OAuth token once for all concurrent callers (mutex on refresh). */
+  private async authToken(): Promise<string | null> {
+    if (!this.getToken) {
+      return null;
+    }
+    if (this.cachedToken) {
+      return this.cachedToken;
+    }
+    if (!this.tokenInFlight) {
+      this.tokenInFlight = this.getToken()
+        .then((token) => {
+          if (/[\r\n\u0000]/.test(token)) {
+            throw new UnsafeInputError("Invalid CRLF sequence in bearer token");
+          }
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.tokenInFlight = null;
+        });
+    }
+    return this.tokenInFlight;
+  }
+
   private subscriptionOf(subscriptionId: string | undefined): string {
     const resolved = subscriptionId ?? this.subscriptionId;
     if (!resolved) {
-      throw new Error("Missing required path parameter: subscriptionId");
+      throw new UnsafeInputError("Missing required path parameter: subscriptionId");
     }
     return resolved;
   }
@@ -756,7 +894,7 @@ export class OrchidClient {
     )}/providers/Microsoft.ContainerRegistry/registries/${encodeSegment(scope.registryName)}`;
   }
 
-  /** `POST .../listBuildSourceUploadUrl` — get the upload location for build sources. */
+  /** `POST .../listBuildSourceUploadUrl` - get the upload location for build sources. */
   async registriesGetBuildSourceUploadUrl(
     scope: RegistryScope,
     options: RequestOptions = {}
@@ -770,7 +908,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../runs` — list all runs of a registry. */
+  /** `GET .../runs` - list all runs of a registry. */
   async runsList(params: RunsListParams, options: RequestOptions = {}): Promise<RunListResult> {
     return this.request<RunListResult>(
       "GET",
@@ -781,7 +919,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../runs/{runId}` — get one run. */
+  /** `GET .../runs/{runId}` - get one run. */
   async runsGet(scope: RegistryScope, runId: string, options: RequestOptions = {}): Promise<Run> {
     return this.request<Run>(
       "GET",
@@ -792,7 +930,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../runs/{runId}` — patch the run properties. */
+  /** `PATCH .../runs/{runId}` - patch the run properties. */
   async runsUpdate(
     scope: RegistryScope,
     runId: string,
@@ -808,7 +946,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../runs/{runId}/cancel` — cancel an existing run. */
+  /** `POST .../runs/{runId}/cancel` - cancel an existing run. */
   async runsCancel(scope: RegistryScope, runId: string, options: RequestOptions = {}): Promise<void> {
     await this.request<unknown>(
       "POST",
@@ -819,7 +957,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../runs/{runId}/listLogSasUrl` — get a link to download the run logs. */
+  /** `POST .../runs/{runId}/listLogSasUrl` - get a link to download the run logs. */
   async runsGetLogSasUrl(scope: RegistryScope, runId: string, options: RequestOptions = {}): Promise<RunGetLogResult> {
     return this.request<RunGetLogResult>(
       "POST",
@@ -830,12 +968,12 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../scheduleRun` — schedule a new run and add it to the run queue. */
+  /** `POST .../scheduleRun` - schedule a new run and add it to the run queue. */
   async registriesScheduleRun(scope: RegistryScope, body: RunRequest, options: RequestOptions = {}): Promise<Run> {
     return this.request<Run>("POST", `${this.registryBase(scope)}/scheduleRun`, {}, body, options);
   }
 
-  /** `GET .../taskRuns` — list all task runs of a registry. */
+  /** `GET .../taskRuns` - list all task runs of a registry. */
   async taskRunsList(scope: RegistryScope, options: RequestOptions = {}): Promise<TaskRunListResult> {
     return this.request<TaskRunListResult>(
       "GET",
@@ -846,7 +984,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../taskRuns/{taskRunName}` — delete a task run. */
+  /** `DELETE .../taskRuns/{taskRunName}` - delete a task run. */
   async taskRunsDelete(scope: RegistryScope, taskRunName: string, options: RequestOptions = {}): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -857,7 +995,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../taskRuns/{taskRunName}` — get one task run. */
+  /** `GET .../taskRuns/{taskRunName}` - get one task run. */
   async taskRunsGet(scope: RegistryScope, taskRunName: string, options: RequestOptions = {}): Promise<TaskRun> {
     return this.request<TaskRun>(
       "GET",
@@ -868,7 +1006,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../taskRuns/{taskRunName}` — update a task run. */
+  /** `PATCH .../taskRuns/{taskRunName}` - update a task run. */
   async taskRunsUpdate(
     scope: RegistryScope,
     taskRunName: string,
@@ -884,7 +1022,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../taskRuns/{taskRunName}` — create a task run. */
+  /** `PUT .../taskRuns/{taskRunName}` - create a task run. */
   async taskRunsCreate(
     scope: RegistryScope,
     taskRunName: string,
@@ -900,7 +1038,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../tasks` — list all tasks of a registry. */
+  /** `GET .../tasks` - list all tasks of a registry. */
   async tasksList(scope: RegistryScope, options: RequestOptions = {}): Promise<TaskListResult> {
     return this.request<TaskListResult>(
       "GET",
@@ -911,7 +1049,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../tasks/{taskName}` — delete a task. */
+  /** `DELETE .../tasks/{taskName}` - delete a task. */
   async tasksDelete(scope: RegistryScope, taskName: string, options: RequestOptions = {}): Promise<void> {
     await this.request<unknown>(
       "DELETE",
@@ -922,7 +1060,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../tasks/{taskName}` — get one task. */
+  /** `GET .../tasks/{taskName}` - get one task. */
   async tasksGet(scope: RegistryScope, taskName: string, options: RequestOptions = {}): Promise<Task> {
     return this.request<Task>(
       "GET",
@@ -933,7 +1071,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../tasks/{taskName}` — update a task. */
+  /** `PATCH .../tasks/{taskName}` - update a task. */
   async tasksUpdate(
     scope: RegistryScope,
     taskName: string,
@@ -949,7 +1087,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../tasks/{taskName}` — create a task. */
+  /** `PUT .../tasks/{taskName}` - create a task. */
   async tasksCreate(
     scope: RegistryScope,
     taskName: string,
@@ -965,7 +1103,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../tasks/{taskName}/listDetails` — get a task including all secrets. */
+  /** `POST .../tasks/{taskName}/listDetails` - get a task including all secrets. */
   async tasksGetDetails(scope: RegistryScope, taskName: string, options: RequestOptions = {}): Promise<Task> {
     return this.request<Task>(
       "POST",
@@ -984,6 +1122,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    const token = await this.authToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -994,13 +1133,21 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          const [name, clean] = sanitizeHeader(key, value);
+          headers.set(name, clean);
         }
         headers.set("Accept", "application/json");
+        if (token) {
+          headers.set("Authorization", `Bearer ${token}`);
+        }
         let payload: string | undefined;
         if (body !== undefined) {
+          const serialized = JSON.stringify(assertNoPrototypePollution(body));
+          if (serialized.length > MAX_PAYLOAD_CHARS) {
+            throw new UnsafeInputError("Request payload too large");
+          }
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = serialized;
         }
 
         const response = await this.fetchFn(url, {
@@ -1019,9 +1166,9 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${redactSecrets(path)}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof UnsafeInputError) {
           throw error;
         }
         lastError = error;
@@ -1039,7 +1186,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(`Request failed: ${method} ${redactSecrets(path)}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {

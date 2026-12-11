@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
-  ApiError,
+  MAX_JSON_DEPTH,
   OrchidClient,
+  UnsafeInputError,
+  redactSecrets,
   type ClientOptions,
   type Run,
   type RunGetLogResult,
@@ -52,21 +54,33 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-containerregistry-containerregistry_build-2019-06-01-preview-swagg";
 const SERVER_VERSION = "2019-06-01-preview";
 
-const subscriptionId = z.string().min(1).optional().describe("Azure subscription id (defaults to the client one)");
-const resourceGroupName = z.string().min(1).describe("The resource group that owns the container registry");
-const registryName = z
-  .string()
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const NO_CONTROL_CHARS = /^[^\u0000-\u001f\u007f]*$/;
+
+/**
+ * Length-capped string that rejects control characters (CR/LF/NUL) before any
+ * expensive check runs, so hostile input can never reach a backtracking regex.
+ */
+const safeString = (max: number): z.ZodString =>
+  z
+    .string()
+    .max(max)
+    .regex(NO_CONTROL_CHARS, { message: "String must not contain control characters" });
+
+const subscriptionId = safeString(64)
+  .min(1)
+  .optional()
+  .describe("Azure subscription id (defaults to the client one)");
+const resourceGroupName = safeString(90).min(1).describe("The resource group that owns the container registry");
+const registryName = safeString(50)
   .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9]*$/)
+  .regex(/^[a-zA-Z0-9]+$/)
   .describe("The container registry name (alphanumeric, 5-50 chars)");
-const runId = z.string().min(1).describe("The run id");
-const taskRunName = z.string().min(1).describe("The task run name");
-const taskName = z
-  .string()
+const runId = safeString(128).min(1).describe("The run id");
+const taskRunName = safeString(128).min(1).describe("The task run name");
+const taskName = safeString(50)
   .min(5)
-  .max(50)
-  .regex(/^[a-zA-Z0-9-_]*$/)
+  .regex(/^[a-zA-Z0-9_-]+$/)
   .describe("The container registry task name");
 
 const scope = { subscriptionId, resourceGroupName, registryName };
@@ -84,54 +98,56 @@ const platform = z
 const argument = z
   .object({
     isSecret: z.boolean().optional(),
-    name: z.string(),
-    value: z.string(),
+    name: safeString(1024),
+    value: safeString(65536),
   })
   .strict();
 
 const setValue = z
   .object({
     isSecret: z.boolean().optional(),
-    name: z.string(),
-    value: z.string(),
+    name: safeString(1024),
+    value: safeString(65536),
   })
   .strict();
 
 const runRequest = z
   .object({
     isArchiveEnabled: z.boolean().optional(),
-    type: z.string().min(1).describe("Run request discriminator, e.g. DockerBuildRequest or EncodedTaskRunRequest"),
-    agentConfiguration: z.object({ cpu: z.number().int().optional() }).strict().optional(),
-    arguments: z.array(argument).optional(),
+    type: safeString(64)
+      .min(1)
+      .describe("Run request discriminator, e.g. DockerBuildRequest or EncodedTaskRunRequest"),
+    agentConfiguration: z.object({ cpu: z.number().int().min(1).max(64).optional() }).strict().optional(),
+    arguments: z.array(argument).max(256).optional(),
     credentials: z
       .object({
-        customRegistries: z.record(z.string(), z.object({}).passthrough()).optional(),
+        customRegistries: z.record(safeString(253), z.object({}).strict()).optional(),
         sourceRegistry: z.object({ loginMode: z.enum(["None", "Default"]).optional() }).strict().optional(),
       })
       .strict()
       .optional(),
-    dockerFilePath: z.string().optional(),
-    encodedTaskContent: z.string().optional(),
-    encodedValuesContent: z.string().optional(),
-    imageNames: z.array(z.string()).optional(),
+    dockerFilePath: safeString(4096).optional(),
+    encodedTaskContent: safeString(1_048_576).optional(),
+    encodedValuesContent: safeString(1_048_576).optional(),
+    imageNames: z.array(safeString(512)).max(64).optional(),
     isPushEnabled: z.boolean().optional(),
     noCache: z.boolean().optional(),
     platform: platform.optional(),
-    sourceLocation: z.string().optional(),
-    target: z.string().optional(),
-    taskFilePath: z.string().optional(),
-    taskId: z.string().optional(),
+    sourceLocation: safeString(4096).optional(),
+    target: safeString(512).optional(),
+    taskFilePath: safeString(4096).optional(),
+    taskId: safeString(512).optional(),
     timeout: z.number().int().min(300).max(28800).optional(),
-    values: z.array(setValue).optional(),
-    valuesFilePath: z.string().optional(),
+    values: z.array(setValue).max(256).optional(),
+    valuesFilePath: safeString(4096).optional(),
     overrideTaskStepProperties: z
       .object({
-        arguments: z.array(argument).optional(),
-        contextPath: z.string().optional(),
-        file: z.string().optional(),
-        target: z.string().optional(),
-        updateTriggerToken: z.string().optional(),
-        values: z.array(setValue).optional(),
+        arguments: z.array(argument).max(256).optional(),
+        contextPath: safeString(4096).optional(),
+        file: safeString(4096).optional(),
+        target: safeString(512).optional(),
+        updateTriggerToken: safeString(4096).optional(),
+        values: z.array(setValue).max(256).optional(),
       })
       .strict()
       .optional(),
@@ -142,27 +158,30 @@ const runUpdateParameters = z.object({ isArchiveEnabled: z.boolean().optional() 
 
 const identityProperties = z
   .object({
-    principalId: z.string().optional(),
-    tenantId: z.string().optional(),
+    principalId: safeString(128).optional(),
+    tenantId: safeString(128).optional(),
     type: z.enum(["SystemAssigned", "UserAssigned", "SystemAssigned, UserAssigned", "None"]).optional(),
     userAssignedIdentities: z
-      .record(z.string(), z.object({ clientId: z.string().optional(), principalId: z.string().optional() }).strict())
+      .record(
+        safeString(1024),
+        z.object({ clientId: safeString(128).optional(), principalId: safeString(128).optional() }).strict()
+      )
       .optional(),
   })
   .strict();
 
 const task = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1),
-    tags: z.record(z.string(), z.string()).optional(),
+    id: safeString(1024).optional(),
+    name: safeString(256).optional(),
+    type: safeString(256).optional(),
+    location: safeString(64).min(1),
+    tags: z.record(safeString(512), safeString(512)).optional(),
     identity: identityProperties.optional(),
     properties: z
       .object({
-        agentConfiguration: z.object({ cpu: z.number().int().optional() }).strict().optional(),
-        creationDate: z.string().optional(),
+        agentConfiguration: z.object({ cpu: z.number().int().min(1).max(64).optional() }).strict().optional(),
+        creationDate: safeString(64).optional(),
         platform,
         provisioningState: z
           .enum(["Creating", "Updating", "Deleting", "Succeeded", "Failed", "Canceled"])
@@ -174,40 +193,41 @@ const task = z
               .array(
                 z
                   .object({
-                    digest: z.string().optional(),
-                    registry: z.string().optional(),
-                    repository: z.string().optional(),
-                    tag: z.string().optional(),
+                    digest: safeString(256).optional(),
+                    registry: safeString(256).optional(),
+                    repository: safeString(256).optional(),
+                    tag: safeString(256).optional(),
                     type: z.enum(["BuildTime", "RunTime"]).optional(),
                   })
                   .strict()
               )
+              .max(64)
               .optional(),
-            contextAccessToken: z.string().optional(),
-            contextPath: z.string().optional(),
+            contextAccessToken: safeString(8192).optional(),
+            contextPath: safeString(4096).optional(),
             type: z.enum(["Docker", "FileTask", "EncodedTask"]),
-            arguments: z.array(argument).optional(),
-            dockerFilePath: z.string().optional(),
-            imageNames: z.array(z.string()).optional(),
+            arguments: z.array(argument).max(256).optional(),
+            dockerFilePath: safeString(4096).optional(),
+            imageNames: z.array(safeString(512)).max(64).optional(),
             isPushEnabled: z.boolean().optional(),
             noCache: z.boolean().optional(),
-            target: z.string().optional(),
-            taskFilePath: z.string().optional(),
-            values: z.array(setValue).optional(),
-            valuesFilePath: z.string().optional(),
-            encodedTaskContent: z.string().optional(),
-            encodedValuesContent: z.string().optional(),
+            target: safeString(512).optional(),
+            taskFilePath: safeString(4096).optional(),
+            values: z.array(setValue).max(256).optional(),
+            valuesFilePath: safeString(4096).optional(),
+            encodedTaskContent: safeString(1_048_576).optional(),
+            encodedValuesContent: safeString(1_048_576).optional(),
           })
           .strict(),
-        timeout: z.number().int().optional(),
+        timeout: z.number().int().min(300).max(28800).optional(),
         trigger: z
           .object({
             baseImageTrigger: z
               .object({
                 baseImageTriggerType: z.enum(["All", "Runtime"]),
-                name: z.string(),
+                name: safeString(128),
                 status: z.enum(["Disabled", "Enabled"]).optional(),
-                updateTriggerEndpoint: z.string().optional(),
+                updateTriggerEndpoint: safeString(2048).optional(),
                 updateTriggerPayloadType: z.enum(["Default", "Token"]).optional(),
               })
               .strict()
@@ -216,30 +236,32 @@ const task = z
               .array(
                 z
                   .object({
-                    name: z.string(),
+                    name: safeString(128),
                     status: z.enum(["Disabled", "Enabled"]).optional(),
-                    sourceTriggerEvents: z.array(z.enum(["commit", "pullrequest"])),
+                    sourceTriggerEvents: z.array(z.enum(["commit", "pullrequest"])).max(8),
                     sourceRepository: z
                       .object({
-                        branch: z.string().optional(),
-                        repositoryUrl: z.string(),
+                        branch: safeString(256).optional(),
+                        repositoryUrl: safeString(2048),
                         sourceControlType: z.enum(["Github", "VisualStudioTeamService"]),
                       })
                       .strict(),
                   })
                   .strict()
               )
+              .max(64)
               .optional(),
             timerTriggers: z
               .array(
                 z
                   .object({
-                    name: z.string(),
-                    schedule: z.string(),
+                    name: safeString(128),
+                    schedule: safeString(256),
                     status: z.enum(["Disabled", "Enabled"]).optional(),
                   })
                   .strict()
               )
+              .max(64)
               .optional(),
           })
           .strict()
@@ -253,10 +275,10 @@ const task = z
 const taskUpdateParameters = z
   .object({
     identity: identityProperties.optional(),
-    tags: z.record(z.string(), z.string()).optional(),
+    tags: z.record(safeString(512), safeString(512)).optional(),
     properties: z
       .object({
-        agentConfiguration: z.object({ cpu: z.number().int().optional() }).strict().optional(),
+        agentConfiguration: z.object({ cpu: z.number().int().min(1).max(64).optional() }).strict().optional(),
         platform: z
           .object({
             architecture: z.enum(["amd64", "x86", "386", "arm", "arm64"]).optional(),
@@ -266,7 +288,7 @@ const taskUpdateParameters = z
           .strict()
           .optional(),
         status: z.enum(["Disabled", "Enabled"]).optional(),
-        timeout: z.number().int().optional(),
+        timeout: z.number().int().min(300).max(28800).optional(),
       })
       .strict()
       .optional(),
@@ -275,15 +297,15 @@ const taskUpdateParameters = z
 
 const taskRun = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().min(1),
-    tags: z.record(z.string(), z.string()).optional(),
+    id: safeString(1024).optional(),
+    name: safeString(256).optional(),
+    type: safeString(256).optional(),
+    location: safeString(64).min(1),
+    tags: z.record(safeString(512), safeString(512)).optional(),
     identity: identityProperties.optional(),
     properties: z
       .object({
-        forceUpdateTag: z.string().optional(),
+        forceUpdateTag: safeString(256).optional(),
         runRequest: runRequest.optional(),
       })
       .strict()
@@ -294,10 +316,10 @@ const taskRun = z
 const taskRunUpdateParameters = z
   .object({
     identity: identityProperties.optional(),
-    tags: z.record(z.string(), z.string()).optional(),
+    tags: z.record(safeString(512), safeString(512)).optional(),
     properties: z
       .object({
-        forceUpdateTag: z.string().optional(),
+        forceUpdateTag: safeString(256).optional(),
         runRequest: runRequest.optional(),
       })
       .strict()
@@ -305,7 +327,6 @@ const taskRunUpdateParameters = z
   })
   .strict();
 
-const emptySchema = z.object({}).strict();
 const scopeSchema = z.object(scope).strict();
 const runScopeSchema = z.object({ ...scope, runId }).strict();
 const taskScopeSchema = z.object(taskScope).strict();
@@ -313,11 +334,10 @@ const taskRunScopeSchema = z.object(taskRunScope).strict();
 const runsListSchema = z
   .object({
     ...scope,
-    filter: z
-      .string()
+    filter: safeString(2048)
       .optional()
       .describe("OData filter, e.g. contains(task, 'myTask'); logical operators except Not/Has/All are allowed"),
-    top: z.number().int().positive().optional().describe("Maximum number of runs to return"),
+    top: z.number().int().positive().max(1000).optional().describe("Maximum number of runs to return"),
   })
   .strict();
 const scheduleRunSchema = z.object({ ...scope, body: runRequest }).strict();
@@ -326,6 +346,27 @@ const taskRunCreateSchema = z.object({ ...scope, taskRunName, body: taskRun }).s
 const taskRunUpdateSchema = z.object({ ...scope, taskRunName, body: taskRunUpdateParameters }).strict();
 const taskCreateSchema = z.object({ ...scope, taskName, body: task }).strict();
 const taskUpdateSchema = z.object({ ...scope, taskName, body: taskUpdateParameters }).strict();
+
+/** Reject prototype-polluting keys and over-deep nesting in untrusted MCP input. */
+function assertSafeInput(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new UnsafeInputError("Input exceeds maximum nesting depth");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeInput(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new UnsafeInputError(`Prototype pollution vector rejected: ${key}`);
+      }
+      assertSafeInput((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
@@ -336,8 +377,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
+  const message = error instanceof Error ? redactSecrets(error.message) : "Unknown error";
+  const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
     isError: true,
@@ -351,6 +392,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -414,7 +456,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       inputSchema: runUpdateSchema,
       handler: (input) =>
         run(runUpdateSchema, input, async (parsed): Promise<Run> =>
-          client.runsUpdate(parsed, parsed.runId, parsed.body)
+          client.runsUpdate(parsed, parsed.runId, parsed.body as RunUpdateParameters)
         ),
     },
     {
@@ -592,7 +634,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
