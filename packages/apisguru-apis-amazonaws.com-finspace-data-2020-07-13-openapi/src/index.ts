@@ -7,59 +7,20 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
-
-export type { QueryParams, QueryValue, TemplateParts } from "./url";
-
 export type {
-  ApiAccess,
-  ApplicationPermission,
-  AwsCredentials,
-  ChangeType,
-  ChangesetErrorInfo,
-  ChangesetId,
-  ChangesetSummary,
-  ClientToken,
-  Credentials,
-  DataViewDestinationType,
-  DataViewDestinationTypeParams,
-  DataViewId,
-  DataViewStatus,
-  DataViewSummary,
-  Dataset,
-  DatasetId,
-  DatasetKind,
-  DatasetOwnerInfo,
-  DatasetStatus,
+  CallArgs,
+  ClientMethods,
   EndpointSpec,
-  ErrorCategory,
-  ExportFileFormat,
   FinSpaceDataClientConfig,
-  IngestionStatus,
   JsonObject,
-  LocationType,
-  PaginationToken,
-  PermissionGroup,
-  PermissionGroupByUser,
-  PermissionGroupId,
-  PermissionGroupMembershipStatus,
-  PermissionGroupParams,
+  OperationMethod,
   RequestOptions,
-  ResourcePermission,
-  ResultLimit,
-  S3Location,
-  SchemaDefinition,
-  SchemaUnion,
-  SdkEndpoint,
-  StringMap,
-  TimestampEpoch,
-  User,
-  UserByPermissionGroup,
-  UserId,
-  UserStatus,
-  UserType,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { ROWS, fragmentKeys, pathParamNames, rowName, rowParts } from "./rows";
+
+export type { OperationId, Row, RowParts } from "./rows";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, toolMethod } from "./mcp";
 
 export type { McpTool } from "./mcp";
