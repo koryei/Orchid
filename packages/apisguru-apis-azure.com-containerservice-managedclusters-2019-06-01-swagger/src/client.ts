@@ -438,6 +438,9 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01";
+const RETRYABLE = [429, 502, 503, 504];
+/** Hard ceiling for a server supplied `Retry-After`, in milliseconds. */
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Fill a `{placeholder}` path template, validating every segment. */
 function fill(template: string, values: object): string {
@@ -450,6 +453,35 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** True when the caller-supplied signal has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/**
+ * Parse a `Retry-After` header (delta-seconds *or* HTTP-date) into a bounded
+ * delay. Returns `null` when the header is absent or unparseable so the caller
+ * can fall back to exponential backoff.
+ */
+export function parseRetryAfter(raw: string | null, now: number = Date.now()): number | null {
+  if (raw === null) {
+    return null;
+  }
+  const text = raw.trim();
+  if (text.length === 0) {
+    return null;
+  }
+  const seconds = Number(text);
+  if (Number.isFinite(seconds)) {
+    return seconds <= 0 ? 0 : Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  }
+  const at = Date.parse(text);
+  if (!Number.isFinite(at)) {
+    return null;
+  }
+  return Math.min(Math.max(0, at - now), MAX_RETRY_AFTER_MS);
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -750,12 +782,16 @@ export class OrchidClient {
     const url = this.buildUrl(path, query);
     const payload = body === undefined ? undefined : sanitizeJsonPayload(body);
     const serialized = payload === undefined ? undefined : JSON.stringify(payload);
+    const caller = options.signal;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(caller)) {
+        throw new Error("Request aborted by the caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      caller?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = this.buildHeaders(await this.resolveToken());
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -769,14 +805,9 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        const retryable = attempt < this.maxRetries && [429, 502, 503, 504].includes(response.status);
-        if (retryable) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter, 2) * 1000
-              : this.baseDelayMs * (attempt + 1)
-          );
+        if (attempt < this.maxRetries && RETRYABLE.includes(response.status)) {
+          const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+          await sleep(retryAfter ?? this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -784,13 +815,16 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(caller)) {
+          throw new Error(redactSecrets(error instanceof Error ? error.message : "Request aborted"));
+        }
         if (attempt >= this.maxRetries) {
           throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
       }
     }
   }
