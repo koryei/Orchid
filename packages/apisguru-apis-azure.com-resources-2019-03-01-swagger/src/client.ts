@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { linkAbort } from "./abort";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -558,12 +559,12 @@ export class OrchidClient {
   }
 
   /** Resolve the bearer token, sharing one in-flight refresh across callers. */
-  private async resolveToken(): Promise<string | undefined> {
+  private resolveToken(): Promise<string | undefined> {
     if (this.token !== undefined) {
-      return this.token;
+      return Promise.resolve(this.token);
     }
     if (this.tokenProvider === undefined) {
-      return undefined;
+      return Promise.resolve(undefined);
     }
     if (this.pendingToken === null) {
       this.pendingToken = this.tokenProvider().then(
@@ -607,8 +608,7 @@ export class OrchidClient {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const detach = linkAbort(options.signal, controller);
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -653,7 +653,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        detach();
       }
     }
 

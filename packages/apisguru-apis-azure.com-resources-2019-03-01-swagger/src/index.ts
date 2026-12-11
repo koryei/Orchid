@@ -46,6 +46,9 @@ export {
   type TemplateHashResult,
 } from "./client";
 
+export { linkAbort } from "./abort";
+export { clampSlice, type Slice } from "./table";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
