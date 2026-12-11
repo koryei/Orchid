@@ -2,28 +2,20 @@
  * Defensive primitives shared by the zero-dependency SDK client and the
  * semantic MCP server.
  *
- * Every helper is deterministic, dependency free and throws a typed
- * `Error` describing the rejected class of input:
- *
- * - origin pinning and credential rejection (SSRF),
- * - dot-segment, separator and control-character rejection in path
- *   parameters (path traversal),
- * - dangerous-key stripping for JSON payloads (prototype pollution),
- * - CRLF and header-name validation (header injection),
- * - payload depth/size bounds and single-flight token refresh (DoS and
- *   credential races).
+ * The low-level validators live next to the request pipeline in
+ * `client.ts` (so the SDK bundle stays small); this module re-exports them
+ * under stable public names and adds the helpers only the MCP server needs:
+ * bounded-input guards and single-flight token refresh.
  */
+
+export { TokenResolver, type TokenProvider } from "./client";
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const MAX_JSON_DEPTH = 32;
 const MAX_INPUT_DEPTH = 12;
 const MAX_INPUT_NODES = 2048;
 const REDACTED = "[REDACTED]";
-
-/** Async or sync supplier of a short-lived bearer token. */
-export type TokenProvider = () => Promise<string> | string;
 
 /** Reject CR/LF, NUL and other control characters inside a header value. */
 export function sanitizeHeaderValue(value: string): string {
@@ -77,7 +69,7 @@ export function encodePathValue(name: string, value: string): string {
 }
 
 function sanitizeValue(value: unknown, depth: number): unknown {
-  if (depth > MAX_JSON_DEPTH) {
+  if (depth > 32) {
     throw new Error("Payload nesting too deep");
   }
   if (Array.isArray(value)) {
@@ -180,43 +172,4 @@ export function redactSecret(message: string, secret: string | undefined): strin
     return message;
   }
   return message.split(secret).join(REDACTED);
-}
-
-/**
- * Single-flight bearer token source.
- *
- * Concurrent callers that arrive while a refresh is in flight share the very
- * same promise, so a burst of parallel requests can never perform more than
- * one refresh (the classic OAuth refresh race). A provider that throws
- * synchronously is normalised into a rejected promise, and the in-flight slot
- * is always released, so one failed refresh can never poison later requests.
- */
-export class TokenResolver {
-  private readonly staticToken: string | undefined;
-  private readonly provider: TokenProvider | undefined;
-  private pending: Promise<string> | null = null;
-
-  constructor(staticToken: string | undefined, provider: TokenProvider | undefined) {
-    this.staticToken = staticToken;
-    this.provider = provider;
-  }
-
-  resolve(): Promise<string | undefined> {
-    const provider = this.provider;
-    if (provider === undefined) {
-      return Promise.resolve(this.staticToken);
-    }
-    if (this.pending === null) {
-      let created: Promise<string>;
-      try {
-        created = Promise.resolve(provider());
-      } catch (error) {
-        created = Promise.reject(error instanceof Error ? error : new Error(String(error)));
-      }
-      this.pending = created.finally(() => {
-        this.pending = null;
-      });
-    }
-    return this.pending;
-  }
 }
