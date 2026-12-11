@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { boundedString, boundedUnknown, safeRecord } from "./limits";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type CertificateBodyDescription,
   type CertificateDescription,
   type CertificateListDescription,
@@ -95,29 +97,46 @@ const LIST_KEYS = `${HUB}/listkeys`;
 const QUOTA_METRICS = `${HUB}/quotaMetrics`;
 const SKUS = `${HUB}/skus`;
 
+/** Longest ARM resource name accepted (the API rejects anything longer). */
+const MAX_RESOURCE_NAME = 256;
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/, "Must look like 2018-12-01-preview")
   .optional()
   .describe("Client API version query parameter, e.g. 2018-12-01-preview");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(MAX_RESOURCE_NAME)
   .describe("The subscription identifier that uniquely identifies the Azure subscription");
 
 const resourceGroupNameSchema = z
   .string()
   .min(1)
+  .max(MAX_RESOURCE_NAME)
   .describe("The name of the resource group that contains the IoT hub");
 
-const resourceNameSchema = z.string().min(1).describe("The name of the IoT hub");
+const resourceNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_RESOURCE_NAME)
+  .describe("The name of the IoT hub");
 
-const iotHubNameSchema = z.string().min(1).describe("The IoT hub to be tested");
+const iotHubNameSchema = z
+  .string()
+  .min(1)
+  .max(MAX_RESOURCE_NAME)
+  .describe("The IoT hub to be tested");
 
 const ifMatchSchema = z
   .string()
   .min(1)
+  .max(256)
+  .refine((value) => !/[\r\n\0]/.test(value), "Must not contain control characters")
   .optional()
   .describe("ETag of the resource sent as the If-Match header");
 
@@ -140,30 +159,30 @@ const namedHubScopeSchema = groupScopeSchema.extend({
   iotHubName: iotHubNameSchema,
 });
 
-const tagsSchema = z.record(z.string()).describe("Resource tags as a string to string dictionary");
+const tagsSchema = safeRecord(z.string().max(1024), "Resource tags");
 
 const routePropertiesSchema = z
   .object({
-    name: z.string().min(1),
-    source: z.string().min(1),
-    endpointNames: z.array(z.string()),
+    name: z.string().min(1).max(64),
+    source: z.string().min(1).max(64),
+    endpointNames: z.array(z.string().max(64)).max(20),
     isEnabled: z.boolean(),
-    condition: z.string().optional(),
+    condition: boundedString().optional(),
   })
   .strict();
 
 const routingMessageSchema = z
   .object({
-    body: z.string().optional(),
-    appProperties: z.record(z.string()).optional(),
-    systemProperties: z.record(z.string()).optional(),
+    body: boundedString().optional(),
+    appProperties: safeRecord(z.string().max(1024)).optional(),
+    systemProperties: safeRecord(z.string().max(1024)).optional(),
   })
   .strict();
 
 const routingTwinSchema = z
   .object({
-    tags: z.record(z.unknown()).optional(),
-    properties: z.record(z.unknown()).optional(),
+    tags: safeRecord(boundedUnknown).optional(),
+    properties: safeRecord(boundedUnknown).optional(),
   })
   .strict();
 
@@ -173,7 +192,7 @@ const listBySubscriptionSchema = subscriptionScopeSchema;
 
 const checkNameAvailabilitySchema = subscriptionScopeSchema.extend({
   body: z
-    .object({ name: z.string().min(1).describe("The name of the IoT hub to check") })
+    .object({ name: z.string().min(1).max(MAX_RESOURCE_NAME) })
     .strict()
     .describe("Set the name parameter to the name of the IoT hub to check"),
 });
@@ -185,7 +204,7 @@ const listByResourceGroupSchema = groupScopeSchema;
 const testAllRoutesSchema = namedHubScopeSchema.extend({
   body: z
     .object({
-      routingSource: z.string().optional(),
+      routingSource: z.string().max(64).optional(),
       message: routingMessageSchema.optional(),
       twin: routingTwinSchema.optional(),
     })
@@ -221,24 +240,24 @@ const createOrUpdateHubSchema = hubScopeSchema.extend({
   ifMatch: ifMatchSchema,
   body: z
     .object({
-      location: z.string().min(1),
+      location: z.string().min(1).max(64),
       sku: z
         .object({
-          name: z.string().min(1),
-          tier: z.string().optional(),
-          capacity: z.number().int().optional(),
+          name: z.string().min(1).max(32),
+          tier: z.string().max(32).optional(),
+          capacity: z.number().int().min(0).max(200).optional(),
         })
         .strict(),
       tags: tagsSchema.optional(),
-      etag: z.string().optional(),
-      properties: z.record(z.unknown()).optional(),
+      etag: z.string().max(256).optional(),
+      properties: safeRecord(boundedUnknown).optional(),
     })
     .strict()
     .describe("The IoT hub metadata and security metadata"),
 });
 
 const getKeysForKeyNameSchema = hubScopeSchema.extend({
-  keyName: z.string().min(1).describe("The name of the shared access policy"),
+  keyName: z.string().min(1).max(64).describe("The name of the shared access policy"),
 });
 
 const getStatsSchema = hubScopeSchema;
@@ -249,6 +268,7 @@ const certificateScopeSchema = hubScopeSchema.extend({
   certificateName: z
     .string()
     .min(1)
+    .max(64)
     .regex(/^[A-Za-z0-9-._]{1,64}$/, "Must match ^[A-Za-z0-9-._]{1,64}$")
     .describe("The name of the certificate"),
   ifMatch: ifMatchSchema,
@@ -256,10 +276,9 @@ const certificateScopeSchema = hubScopeSchema.extend({
 
 const certificateBodySchema = z
   .object({
-    certificate: z
-      .string()
-      .optional()
-      .describe("base-64 representation of the X509 leaf certificate .cer file or .pem content"),
+    certificate: boundedString(
+      "base-64 representation of the X509 leaf certificate .cer file or .pem content"
+    ).optional(),
   })
   .strict();
 
@@ -274,17 +293,21 @@ const certificatesVerifySchema = certificateScopeSchema.extend({
 });
 
 const consumerGroupsListSchema = hubScopeSchema.extend({
-  eventHubEndpointName: z.string().min(1).describe("The name of the Event Hub-compatible endpoint"),
+  eventHubEndpointName: z
+    .string()
+    .min(1)
+    .max(64)
+    .describe("The name of the Event Hub-compatible endpoint"),
 });
 
 const consumerGroupSchema = consumerGroupsListSchema.extend({
-  name: z.string().min(1).describe("The name of the consumer group"),
+  name: z.string().min(1).max(64).describe("The name of the consumer group"),
 });
 
 const exportDevicesSchema = hubScopeSchema.extend({
   body: z
     .object({
-      exportBlobContainerUri: z.string().min(1),
+      exportBlobContainerUri: boundedString().min(1),
       excludeKeys: z.boolean(),
     })
     .strict()
@@ -294,8 +317,8 @@ const exportDevicesSchema = hubScopeSchema.extend({
 const importDevicesSchema = hubScopeSchema.extend({
   body: z
     .object({
-      inputBlobContainerUri: z.string().min(1),
-      outputBlobContainerUri: z.string().min(1),
+      inputBlobContainerUri: boundedString().min(1),
+      outputBlobContainerUri: boundedString().min(1),
     })
     .strict()
     .describe("The parameters that specify the import devices operation"),
@@ -304,7 +327,7 @@ const importDevicesSchema = hubScopeSchema.extend({
 const listJobsSchema = hubScopeSchema;
 
 const getJobSchema = hubScopeSchema.extend({
-  jobId: z.string().min(1).describe("The job identifier"),
+  jobId: z.string().min(1).max(64).describe("The job identifier"),
 });
 
 const listKeysSchema = hubScopeSchema;
@@ -313,27 +336,47 @@ const quotaMetricsSchema = hubScopeSchema;
 
 const validSkusSchema = hubScopeSchema;
 
+/**
+ * Serialize a handler result. Strings are scrubbed of credential shapes and a
+ * value that cannot be serialized degrades to a marker instead of leaking an
+ * internal error.
+ */
 function textResult(data: unknown): McpToolResult {
   let text: string;
   if (data === undefined) {
     text = "null";
   } else if (typeof data === "string") {
-    text = data;
+    text = redactSecrets(data);
   } else {
-    text = JSON.stringify(data);
+    try {
+      text = JSON.stringify(data) ?? "null";
+    } catch {
+      text = "null";
+    }
   }
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Convert any failure into a redacted tool result. Validation issues are
+ * summarized by path, and transport/API messages are scrubbed so a bearer
+ * token can never appear in the MCP output.
+ */
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
-    const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    const detail = error.issues
+      .slice(0, 8)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+    return {
+      content: [{ type: "text", text: `Invalid input: ${redactSecrets(detail.join("; "))}` }],
+      isError: true,
+    };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -395,7 +438,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           client.iotHubResourceCheckNameAvailability({
             subscriptionId: parsed.subscriptionId,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as OperationInputs,
+            body: { name: parsed.body.name } satisfies OperationInputs,
           })
         ),
     },
@@ -437,7 +480,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceGroupName: parsed.resourceGroupName,
             iotHubName: parsed.iotHubName,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as TestAllRoutesInput,
+            body: parsed.body satisfies TestAllRoutesInput,
           })
         ),
     },
@@ -455,7 +498,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceGroupName: parsed.resourceGroupName,
             iotHubName: parsed.iotHubName,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as TestRouteInput,
+            body: parsed.body satisfies TestRouteInput,
           })
         ),
     },
@@ -509,7 +552,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceGroupName: parsed.resourceGroupName,
             resourceName: parsed.resourceName,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as TagsResource,
+            body: { tags: parsed.body.tags } satisfies TagsResource,
           })
         ),
     },
@@ -528,7 +571,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceName: parsed.resourceName,
             apiVersion: parsed.apiVersion,
             ifMatch: parsed.ifMatch,
-            body: parsed.body as IotHubDescription,
+            body: parsed.body satisfies IotHubDescription,
           })
         ),
     },
@@ -631,7 +674,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             apiVersion: parsed.apiVersion,
             certificateName: parsed.certificateName,
             ifMatch: parsed.ifMatch,
-            body: parsed.body as CertificateBodyDescription,
+            body: parsed.body satisfies CertificateBodyDescription,
           })
         ),
     },
@@ -673,7 +716,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             apiVersion: parsed.apiVersion,
             certificateName: parsed.certificateName,
             ifMatch: parsed.ifMatch,
-            body: parsed.body as CertificateVerificationDescription,
+            body: parsed.body satisfies CertificateVerificationDescription,
           })
         ),
     },
@@ -769,7 +812,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceGroupName: parsed.resourceGroupName,
             resourceName: parsed.resourceName,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as ExportDevicesRequest,
+            body: parsed.body satisfies ExportDevicesRequest,
           })
         ),
     },
@@ -787,7 +830,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
             resourceGroupName: parsed.resourceGroupName,
             resourceName: parsed.resourceName,
             apiVersion: parsed.apiVersion,
-            body: parsed.body as ImportDevicesRequest,
+            body: parsed.body satisfies ImportDevicesRequest,
           })
         ),
     },
@@ -879,7 +922,10 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name.slice(0, 64))}` }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },
