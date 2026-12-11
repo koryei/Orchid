@@ -2,8 +2,10 @@
  * Origin-locked URL construction for the SDK.
  *
  * Every request URL is derived from a configured base origin so a hostile path
- * can never redirect a request to a foreign host (SSRF guard).
+ * can never redirect a request to a foreign host (SSRF guard), and every path
+ * parameter is screened for traversal before it is encoded.
  */
+import { assertSafeKeys, assertSafePathSegment } from "./guard";
 
 /** A query value accepted by {@link appendQuery}. */
 export type QueryValue = string | number | boolean | ReadonlyArray<string | number> | undefined;
@@ -21,7 +23,7 @@ function entriesOf(params: object): Array<[string, unknown]> {
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (relative.startsWith("//") || relative.includes("\\") || /[\u0000-\u001f\u007f]/.test(relative)) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
@@ -34,8 +36,11 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined`,
  * `null` and empty values are dropped; array values repeat the key.
+ *
+ * @throws Error when `params` carries a prototype-polluting key.
  */
 export function appendQuery<T extends object>(path: string, params: T): string {
+  assertSafeKeys(params);
   const search = new URLSearchParams();
   for (const [key, value] of entriesOf(params)) {
     if (value === undefined || value === null || value === "") {
@@ -64,7 +69,7 @@ export function appendQuery<T extends object>(path: string, params: T): string {
  * Substitutes `{Name}` placeholders in an OpenAPI path template with URL
  * encoded values.
  *
- * @throws Error when a placeholder has no value.
+ * @throws Error when a placeholder has no value or the value is hostile.
  */
 export function fillPath<T extends object>(template: string, params: T): string {
   const record = params as Record<string, unknown>;
@@ -73,6 +78,6 @@ export function fillPath<T extends object>(template: string, params: T): string 
     if (value === undefined) {
       throw new Error(`Missing path parameter ${key} for ${template}`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertSafePathSegment(value));
   });
 }
