@@ -6,6 +6,7 @@
  * `https://appsync.{region}.amazonaws.com`, signed with AWS Signature V4
  * (the `Authorization` header is supplied by the caller).
  */
+import { abortError, backoffDelay, sleep } from "./resilience";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -52,12 +53,14 @@ export type DefinitionFormat = "SDL" | "JSON";
 export class AppSyncApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  readonly retryAfter: string | null;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number, body: unknown, retryAfter: string | null = null) {
     super(message);
     this.name = "AppSyncApiError";
     this.status = status;
     this.body = body;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -257,21 +260,10 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
-}
+/** Base delay for exponential backoff between retries. */
+const RETRY_BASE_MS = 20;
 
 /**
  * Client for the AWS AppSync API.
@@ -302,6 +294,13 @@ export class AppSyncClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
+  /**
+   * Performs one HTTP call with retries.
+   *
+   * Retries cover transient statuses (429/500/502/503/504), network failures
+   * and per-attempt timeouts, honouring `Retry-After`. A caller-initiated abort
+   * is terminal: it is never retried and never wrapped in {@link AppSyncApiError}.
+   */
   private async request<T>(
     method: string,
     path: string,
@@ -311,13 +310,17 @@ export class AppSyncClient {
     const url = this.buildUrl(path);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
+    const timeoutMs = this.timeoutMs;
+    let lastError: unknown = new Error(`Request failed: ${method} ${path}`);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    const attemptOnce = async (): Promise<T> => {
+      if (external?.aborted === true) {
+        throw abortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
+      external?.addEventListener("abort", onAbort, { once: true });
+      const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
@@ -336,28 +339,34 @@ export class AppSyncClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
-        }
         throw new AppSyncApiError(
           `HTTP ${response.status} for ${method} ${path}`,
           response.status,
-          parsed
+          parsed,
+          response.headers.get("Retry-After")
         );
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+        external?.removeEventListener("abort", onAbort);
+      }
+    };
+
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      try {
+        return await attemptOnce();
       } catch (error) {
+        if (external?.aborted === true) {
+          throw abortError();
+        }
         lastError = error;
-        if (error instanceof AppSyncApiError) {
+        const retryable = error instanceof AppSyncApiError ? RETRYABLE_STATUS.has(error.status) : true;
+        if (!retryable || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
+        const retryAfter = error instanceof AppSyncApiError ? error.retryAfter : null;
+        await sleep(backoffDelay(attempt, RETRY_BASE_MS, retryAfter), external);
       }
     }
     throw lastError;
