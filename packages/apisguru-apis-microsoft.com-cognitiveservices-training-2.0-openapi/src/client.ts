@@ -3,6 +3,9 @@
  *
  * Only Web Standards are used (`fetch`, `URL`, `Headers`, `AbortController`,
  * `FormData`), so the same code runs in browsers, Bun, Deno and Node 18+.
+ *
+ * Every operation is described once as a short row in the route table; the
+ * `SDK_ENDPOINTS` manifest is derived from it so the minified bundle stays tiny.
  */
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
@@ -17,11 +20,11 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-export type QueryValue = string | number | boolean | undefined | null;
+export type QueryValue = string | number | boolean | undefined | null | readonly string[];
 export type QueryParams = { readonly [key: string]: QueryValue };
 
 export interface RequestOptions {
-  readonly query?: QueryParams;
+  readonly query?: object;
   readonly body?: unknown;
   readonly headers?: { readonly [key: string]: string };
   readonly signal?: AbortSignal;
@@ -333,22 +336,19 @@ export class ApiError extends Error {
   }
 }
 
+const P = "/projects/{projectId}";
+const I = P + "/images";
+const N = P + "/iterations/{iterationId}";
+const T = P + "/tags";
 const DEFAULT_BASE_URL = "https://southcentralus.api.cognitive.microsoft.com/customvision/v2.0/Training";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const UNSAFE = /[\r\n\0]/;
 
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe characters in header ${name}`);
+function check(value: string, label: string): string {
+  if (UNSAFE.test(value) || value.includes("..") || value.includes("/") || value.includes("\\")) {
+    throw new Error(`Unsafe ${label}: ${value}`);
   }
   return value;
-}
-
-function encodePathSegment(value: string): string {
-  if (value.length === 0 || value.includes("..") || value.includes("/") || value.includes("\\") || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function parseBody(text: string): unknown {
@@ -358,10 +358,6 @@ function parseBody(text: string): unknown {
   } catch {
     return text;
   }
-}
-
-function joinIds(ids: readonly string[] | undefined): string | undefined {
-  return ids && ids.length > 0 ? ids.join(",") : undefined;
 }
 
 function imagePart(data: Uint8Array | string): string | Blob {
@@ -375,205 +371,176 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams?: { readonly [key: string]: string },
-  query?: QueryParams
-): URL {
+export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Record<string, string>, query?: object): URL {
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+  const resolved = pathTemplate.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
-    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathSegment(value);
+    if (!value) throw new Error(`Missing path parameter: ${key}`);
+    return encodeURIComponent(check(value, "path parameter"));
   });
   const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (query) {
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
-    }
+  const url = new URL(`${base.origin}${prefix}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
+  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  for (const [key, value] of Object.entries(query ?? {}) as Array<[string, QueryValue]>) {
+    if (value === undefined || value === null) continue;
+    url.searchParams.set(key, Array.isArray(value) ? value.join(",") : String(value));
   }
   return url;
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/domains", operationId: "GetDomains" },
-  { method: "GET", path: "/domains/{domainId}", operationId: "GetDomain" },
-  { method: "GET", path: "/projects", operationId: "GetProjects" },
-  { method: "POST", path: "/projects", operationId: "CreateProject" },
-  { method: "DELETE", path: "/projects/{projectId}", operationId: "DeleteProject" },
-  { method: "GET", path: "/projects/{projectId}", operationId: "GetProject" },
-  { method: "PATCH", path: "/projects/{projectId}", operationId: "UpdateProject" },
-  { method: "DELETE", path: "/projects/{projectId}/images", operationId: "DeleteImages" },
-  { method: "POST", path: "/projects/{projectId}/images", operationId: "CreateImagesFromData" },
-  { method: "POST", path: "/projects/{projectId}/images/files", operationId: "CreateImagesFromFiles" },
-  { method: "GET", path: "/projects/{projectId}/images/id", operationId: "GetImagesByIds" },
-  { method: "POST", path: "/projects/{projectId}/images/predictions", operationId: "CreateImagesFromPredictions" },
-  { method: "DELETE", path: "/projects/{projectId}/images/regions", operationId: "DeleteImageRegions" },
-  { method: "POST", path: "/projects/{projectId}/images/regions", operationId: "CreateImageRegions" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged", operationId: "GetTaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged/count", operationId: "GetTaggedImageCount" },
-  { method: "DELETE", path: "/projects/{projectId}/images/tags", operationId: "DeleteImageTags" },
-  { method: "POST", path: "/projects/{projectId}/images/tags", operationId: "CreateImageTags" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged", operationId: "GetUntaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged/count", operationId: "GetUntaggedImageCount" },
-  { method: "POST", path: "/projects/{projectId}/images/urls", operationId: "CreateImagesFromUrls" },
-  { method: "GET", path: "/projects/{projectId}/iterations", operationId: "GetIterations" },
-  { method: "DELETE", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "DeleteIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "GetIteration" },
-  { method: "PATCH", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "UpdateIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "GetExports" },
-  { method: "POST", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "ExportIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/performance", operationId: "GetIterationPerformance" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/performance/images", operationId: "GetImagePerformances" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/performance/images/count", operationId: "GetImagePerformanceCount" },
-  { method: "DELETE", path: "/projects/{projectId}/predictions", operationId: "DeletePrediction" },
-  { method: "POST", path: "/projects/{projectId}/predictions/query", operationId: "QueryPredictions" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/image", operationId: "QuickTestImage" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/url", operationId: "QuickTestImageUrl" },
-  { method: "GET", path: "/projects/{projectId}/tags", operationId: "GetTags" },
-  { method: "POST", path: "/projects/{projectId}/tags", operationId: "CreateTag" },
-  { method: "DELETE", path: "/projects/{projectId}/tags/{tagId}", operationId: "DeleteTag" },
-  { method: "GET", path: "/projects/{projectId}/tags/{tagId}", operationId: "GetTag" },
-  { method: "PATCH", path: "/projects/{projectId}/tags/{tagId}", operationId: "UpdateTag" },
-  { method: "POST", path: "/projects/{projectId}/train", operationId: "TrainProject" },
-  { method: "POST", path: "/{projectId}/images/{imageId}/regionproposals", operationId: "GetImageRegionProposals" },
+/**
+ * One compact row per OpenAPI operation: `"METHOD path-template OperationId"`.
+ * `~` expands to the shared `/projects/{projectId}` prefix.
+ */
+const ROWS = [
+  "GET /domains GetDomains",
+  "GET /domains/{domainId} GetDomain",
+  "GET /projects GetProjects",
+  "POST /projects CreateProject",
+  "DELETE ~ DeleteProject",
+  "GET ~ GetProject",
+  "PATCH ~ UpdateProject",
+  "DELETE ~/images DeleteImages",
+  "POST ~/images CreateImagesFromData",
+  "POST ~/images/files CreateImagesFromFiles",
+  "GET ~/images/id GetImagesByIds",
+  "POST ~/images/predictions CreateImagesFromPredictions",
+  "DELETE ~/images/regions DeleteImageRegions",
+  "POST ~/images/regions CreateImageRegions",
+  "GET ~/images/tagged GetTaggedImages",
+  "GET ~/images/tagged/count GetTaggedImageCount",
+  "DELETE ~/images/tags DeleteImageTags",
+  "POST ~/images/tags CreateImageTags",
+  "GET ~/images/untagged GetUntaggedImages",
+  "GET ~/images/untagged/count GetUntaggedImageCount",
+  "POST ~/images/urls CreateImagesFromUrls",
+  "GET ~/iterations GetIterations",
+  "DELETE ~/iterations/{iterationId} DeleteIteration",
+  "GET ~/iterations/{iterationId} GetIteration",
+  "PATCH ~/iterations/{iterationId} UpdateIteration",
+  "GET ~/iterations/{iterationId}/export GetExports",
+  "POST ~/iterations/{iterationId}/export ExportIteration",
+  "GET ~/iterations/{iterationId}/performance GetIterationPerformance",
+  "GET ~/iterations/{iterationId}/performance/images GetImagePerformances",
+  "GET ~/iterations/{iterationId}/performance/images/count GetImagePerformanceCount",
+  "DELETE ~/predictions DeletePrediction",
+  "POST ~/predictions/query QueryPredictions",
+  "POST ~/quicktest/image QuickTestImage",
+  "POST ~/quicktest/url QuickTestImageUrl",
+  "GET ~/tags GetTags",
+  "POST ~/tags CreateTag",
+  "DELETE ~/tags/{tagId} DeleteTag",
+  "GET ~/tags/{tagId} GetTag",
+  "PATCH ~/tags/{tagId} UpdateTag",
+  "POST ~/train TrainProject",
+  "POST /{projectId}/images/{imageId}/regionproposals GetImageRegionProposals",
 ];
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((row) => {
+  const [method, raw, operationId] = row.split(" ");
+  return { method: method as HttpMethod, path: (raw ?? "").replace("~", P), operationId: operationId ?? "" };
+});
 
 export class TrainingClient {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
-  private readonly defaultHeaders: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly defaults: Readonly<Record<string, string>>;
+  private readonly limits: readonly [number, number, number];
 
   constructor(config: ClientConfig = {}) {
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
-    this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.baseDelayMs = config.baseDelayMs ?? 50;
-
+    this.fetchImpl = config.fetch ?? ((url, init) => globalThis.fetch(url, init));
+    this.limits = [config.timeoutMs ?? 15_000, config.maxRetries ?? 2, config.baseDelayMs ?? 50];
     const headers: Record<string, string> = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
-    }
-    if (config.apiKey) headers["Training-Key"] = assertSafeHeader("Training-Key", config.apiKey);
-    this.defaultHeaders = headers;
+    for (const [key, value] of Object.entries(config.headers ?? {})) headers[key] = check(value, `header ${key}`);
+    if (config.apiKey) headers["Training-Key"] = check(config.apiKey, "Training-Key");
+    this.defaults = headers;
   }
 
-  private async send(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: { readonly [key: string]: string },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
-    let attempt = 0;
-    for (;;) {
-      const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
-      }
-      let body: BodyInit | undefined;
-      const raw = options?.body;
-      if (raw !== undefined) {
+  /**
+   * Performs one API call with timeout, retry and error handling. Path
+   * parameters are taken positionally from `args` (one per `{name}` in the
+   * template), followed by an optional query object and an optional body.
+   * The `never` return type lets every typed method forward it without a cast.
+   */
+  private async call(method: HttpMethod, path: string, ...args: unknown[]): Promise<never> {
+    const keys = [...path.matchAll(/\{(\w+)\}/g)].map((match) => match[1] ?? "");
+    const pathParams: Record<string, string> = {};
+    keys.forEach((key, index) => (pathParams[key] = String(args[index])));
+    const url = buildUrl(this.baseUrl, path, pathParams, args[keys.length] as object | undefined).toString();
+    const body = args[keys.length + 1];
+    const [timeoutMs, maxRetries, baseDelayMs] = this.limits;
+    for (let attempt = 0; ; attempt += 1) {
+      const headers = new Headers(this.defaults);
+      let payload: BodyInit | undefined;
+      if (body !== undefined) {
         if (
-          typeof raw === "string" ||
-          raw instanceof FormData ||
-          raw instanceof Blob ||
-          raw instanceof ArrayBuffer ||
-          ArrayBuffer.isView(raw) ||
-          raw instanceof URLSearchParams
+          typeof body === "object" &&
+          !(body instanceof FormData) &&
+          !(body instanceof Blob) &&
+          !(body instanceof ArrayBuffer) &&
+          !ArrayBuffer.isView(body) &&
+          !(body instanceof URLSearchParams)
         ) {
-          body = raw as BodyInit;
-        } else {
           headers.set("Content-Type", "application/json");
-          body = JSON.stringify(raw);
+          payload = JSON.stringify(body);
+        } else {
+          payload = body as BodyInit;
         }
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      if (options?.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
-      }
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const response = await this.fetchImpl(url.toString(), { method, headers, body, signal: controller.signal });
+        const response = await this.fetchImpl(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
-        if (response.ok) return parseBody(text);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
-          await sleep(delay);
-          attempt += 1;
-          continue;
+        if (response.ok) return parseBody(text) as never;
+        if (!RETRYABLE.has(response.status) || attempt >= maxRetries) {
+          throw new ApiError(`Custom Vision request failed with status ${response.status}`, response.status, parseBody(text));
         }
-        throw new ApiError(`Custom Vision request failed with status ${response.status}`, response.status, parseBody(text));
+        const retryAfter = Number(response.headers.get("retry-after") ?? "0");
+        await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : baseDelayMs * 2 ** attempt);
       } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
-        await sleep(this.baseDelayMs * 2 ** attempt);
-        attempt += 1;
+        if (error instanceof ApiError || attempt >= maxRetries) throw error;
+        await sleep(baseDelayMs * 2 ** attempt);
       } finally {
         clearTimeout(timer);
       }
     }
   }
 
-  private async request<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: { readonly [key: string]: string },
-    options?: RequestOptions
-  ): Promise<T> {
-    const payload = await this.send(method, pathTemplate, pathParams, options);
-    return payload as T;
-  }
-
   getDomains(): Promise<Domain[] | null> {
-    return this.request<Domain[] | null>("GET", "/domains");
+    return this.call("GET", "/domains");
   }
 
   getDomain(domainId: string): Promise<Domain | null> {
-    return this.request<Domain | null>("GET", "/domains/{domainId}", { domainId });
+    return this.call("GET", "/domains/{domainId}", domainId);
   }
 
   getProjects(): Promise<Project[] | null> {
-    return this.request<Project[] | null>("GET", "/projects");
+    return this.call("GET", "/projects");
   }
 
   createProject(params: CreateProjectParams): Promise<Project | null> {
-    return this.request<Project | null>("POST", "/projects", undefined, {
-      query: { name: params.name, description: params.description, domainId: params.domainId },
-    });
+    return this.call("POST", "/projects", params);
   }
 
   deleteProject(projectId: string): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}", { projectId });
+    return this.call("DELETE", P, projectId);
   }
 
   getProject(projectId: string): Promise<Project | null> {
-    return this.request<Project | null>("GET", "/projects/{projectId}", { projectId });
+    return this.call("GET", P, projectId);
   }
 
   updateProject(projectId: string, project: Project): Promise<Project | null> {
-    return this.request<Project | null>("PATCH", "/projects/{projectId}", { projectId }, { body: project });
+    return this.call("PATCH", P, projectId, undefined, project);
   }
 
   deleteImages(projectId: string, imageIds: readonly string[]): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/images", { projectId }, {
-      query: { imageIds: joinIds(imageIds) },
-    });
+    return this.call("DELETE", I, projectId, { imageIds });
   }
 
   createImagesFromData(
@@ -583,223 +550,146 @@ export class TrainingClient {
   ): Promise<ImageCreateSummary | null> {
     const form = new FormData();
     form.append("imageData", imagePart(imageData));
-    return this.request<ImageCreateSummary | null>("POST", "/projects/{projectId}/images", { projectId }, {
-      query: { tagIds: joinIds(tagIds) },
-      body: form,
-    });
+    return this.call("POST", I, projectId, { tagIds }, form);
   }
 
   createImagesFromFiles(projectId: string, batch: ImageFileCreateBatch): Promise<ImageCreateSummary | null> {
-    return this.request<ImageCreateSummary | null>("POST", "/projects/{projectId}/images/files", { projectId }, {
-      body: batch,
-    });
+    return this.call("POST", I + "/files", projectId, undefined, batch);
   }
 
   getImagesByIds(projectId: string, imageIds?: readonly string[], iterationId?: string): Promise<Image[] | null> {
-    return this.request<Image[] | null>("GET", "/projects/{projectId}/images/id", { projectId }, {
-      query: { imageIds: joinIds(imageIds), iterationId },
-    });
+    return this.call("GET", I + "/id", projectId, { imageIds, iterationId });
   }
 
   createImagesFromPredictions(projectId: string, batch: ImageIdCreateBatch): Promise<ImageCreateSummary | null> {
-    return this.request<ImageCreateSummary | null>("POST", "/projects/{projectId}/images/predictions", { projectId }, {
-      body: batch,
-    });
+    return this.call("POST", I + "/predictions", projectId, undefined, batch);
   }
 
   deleteImageRegions(projectId: string, regionIds: readonly string[]): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/images/regions", { projectId }, {
-      query: { regionIds: joinIds(regionIds) },
-    });
+    return this.call("DELETE", I + "/regions", projectId, { regionIds });
   }
 
   createImageRegions(projectId: string, batch: ImageRegionCreateBatch): Promise<ImageRegionCreateSummary | null> {
-    return this.request<ImageRegionCreateSummary | null>("POST", "/projects/{projectId}/images/regions", { projectId }, {
-      body: batch,
-    });
+    return this.call("POST", I + "/regions", projectId, undefined, batch);
   }
 
   getTaggedImages(projectId: string, query?: IterationImageQuery): Promise<Image[] | null> {
-    return this.request<Image[] | null>("GET", "/projects/{projectId}/images/tagged", { projectId }, {
-      query: {
-        iterationId: query?.iterationId,
-        tagIds: joinIds(query?.tagIds),
-        orderBy: query?.orderBy,
-        take: query?.take,
-        skip: query?.skip,
-      },
-    });
+    return this.call("GET", I + "/tagged", projectId, query);
   }
 
   getTaggedImageCount(projectId: string, iterationId?: string, tagIds?: readonly string[]): Promise<number> {
-    return this.request<number>("GET", "/projects/{projectId}/images/tagged/count", { projectId }, {
-      query: { iterationId, tagIds: joinIds(tagIds) },
-    });
+    return this.call("GET", I + "/tagged/count", projectId, { iterationId, tagIds });
   }
 
   deleteImageTags(projectId: string, imageIds: readonly string[], tagIds: readonly string[]): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/images/tags", { projectId }, {
-      query: { imageIds: joinIds(imageIds), tagIds: joinIds(tagIds) },
-    });
+    return this.call("DELETE", I + "/tags", projectId, { imageIds, tagIds });
   }
 
   createImageTags(projectId: string, batch: ImageTagCreateBatch): Promise<ImageTagCreateSummary | null> {
-    return this.request<ImageTagCreateSummary | null>("POST", "/projects/{projectId}/images/tags", { projectId }, {
-      body: batch,
-    });
+    return this.call("POST", I + "/tags", projectId, undefined, batch);
   }
 
   getUntaggedImages(projectId: string, query?: Omit<IterationImageQuery, "tagIds">): Promise<Image[] | null> {
-    return this.request<Image[] | null>("GET", "/projects/{projectId}/images/untagged", { projectId }, {
-      query: { iterationId: query?.iterationId, orderBy: query?.orderBy, take: query?.take, skip: query?.skip },
-    });
+    return this.call("GET", I + "/untagged", projectId, query);
   }
 
   getUntaggedImageCount(projectId: string, iterationId?: string): Promise<number> {
-    return this.request<number>("GET", "/projects/{projectId}/images/untagged/count", { projectId }, {
-      query: { iterationId },
-    });
+    return this.call("GET", I + "/untagged/count", projectId, { iterationId });
   }
 
   createImagesFromUrls(projectId: string, batch: ImageUrlCreateBatch): Promise<ImageCreateSummary | null> {
-    return this.request<ImageCreateSummary | null>("POST", "/projects/{projectId}/images/urls", { projectId }, {
-      body: batch,
-    });
+    return this.call("POST", I + "/urls", projectId, undefined, batch);
   }
 
   getIterations(projectId: string): Promise<Iteration[] | null> {
-    return this.request<Iteration[] | null>("GET", "/projects/{projectId}/iterations", { projectId });
+    return this.call("GET", P + "/iterations", projectId);
   }
 
   deleteIteration(projectId: string, iterationId: string): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/iterations/{iterationId}", { projectId, iterationId });
+    return this.call("DELETE", N, projectId, iterationId);
   }
 
   getIteration(projectId: string, iterationId: string): Promise<Iteration | null> {
-    return this.request<Iteration | null>("GET", "/projects/{projectId}/iterations/{iterationId}", {
-      projectId,
-      iterationId,
-    });
+    return this.call("GET", N, projectId, iterationId);
   }
 
   updateIteration(projectId: string, iterationId: string, iteration: Iteration): Promise<Iteration | null> {
-    return this.request<Iteration | null>(
-      "PATCH",
-      "/projects/{projectId}/iterations/{iterationId}",
-      { projectId, iterationId },
-      { body: iteration }
-    );
+    return this.call("PATCH", N, projectId, iterationId, undefined, iteration);
   }
 
   getExports(projectId: string, iterationId: string): Promise<Export[] | null> {
-    return this.request<Export[] | null>("GET", "/projects/{projectId}/iterations/{iterationId}/export", {
-      projectId,
-      iterationId,
-    });
+    return this.call("GET", N + "/export", projectId, iterationId);
   }
 
   exportIteration(projectId: string, iterationId: string, platform: string, flavor?: string): Promise<Export | null> {
-    return this.request<Export | null>("POST", "/projects/{projectId}/iterations/{iterationId}/export", {
-      projectId,
-      iterationId,
-    }, { query: { platform, flavor } });
+    return this.call("POST", N + "/export", projectId, iterationId, { platform, flavor });
   }
 
-  getIterationPerformance(projectId: string, iterationId: string, threshold?: number, overlapThreshold?: number): Promise<IterationPerformance | null> {
-    return this.request<IterationPerformance | null>(
-      "GET",
-      "/projects/{projectId}/iterations/{iterationId}/performance",
-      { projectId, iterationId },
-      { query: { threshold, overlapThreshold } }
-    );
+  getIterationPerformance(
+    projectId: string,
+    iterationId: string,
+    threshold?: number,
+    overlapThreshold?: number
+  ): Promise<IterationPerformance | null> {
+    return this.call("GET", N + "/performance", projectId, iterationId, { threshold, overlapThreshold });
   }
 
-  getImagePerformances(projectId: string, iterationId: string, query?: IterationImageQuery): Promise<ImagePerformance[] | null> {
-    return this.request<ImagePerformance[] | null>(
-      "GET",
-      "/projects/{projectId}/iterations/{iterationId}/performance/images",
-      { projectId, iterationId },
-      {
-        query: {
-          tagIds: joinIds(query?.tagIds),
-          orderBy: query?.orderBy,
-          take: query?.take,
-          skip: query?.skip,
-        },
-      }
-    );
+  getImagePerformances(
+    projectId: string,
+    iterationId: string,
+    query?: IterationImageQuery
+  ): Promise<ImagePerformance[] | null> {
+    return this.call("GET", N + "/performance/images", projectId, iterationId, query);
   }
 
   getImagePerformanceCount(projectId: string, iterationId: string, tagIds?: readonly string[]): Promise<number> {
-    return this.request<number>(
-      "GET",
-      "/projects/{projectId}/iterations/{iterationId}/performance/images/count",
-      { projectId, iterationId },
-      { query: { tagIds: joinIds(tagIds) } }
-    );
+    return this.call("GET", N + "/performance/images/count", projectId, iterationId, { tagIds });
   }
 
   deletePrediction(projectId: string, ids: readonly string[]): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/predictions", { projectId }, {
-      query: { ids: joinIds(ids) },
-    });
+    return this.call("DELETE", P + "/predictions", projectId, { ids });
   }
 
   queryPredictions(projectId: string, token: PredictionQueryToken): Promise<PredictionQueryResult | null> {
-    return this.request<PredictionQueryResult | null>("POST", "/projects/{projectId}/predictions/query", { projectId }, {
-      body: token,
-    });
+    return this.call("POST", P + "/predictions/query", projectId, undefined, token);
   }
 
   quickTestImage(projectId: string, imageData: Uint8Array | string, iterationId?: string): Promise<ImagePrediction | null> {
     const form = new FormData();
     form.append("imageData", imagePart(imageData));
-    return this.request<ImagePrediction | null>("POST", "/projects/{projectId}/quicktest/image", { projectId }, {
-      query: { iterationId },
-      body: form,
-    });
+    return this.call("POST", P + "/quicktest/image", projectId, { iterationId }, form);
   }
 
   quickTestImageUrl(projectId: string, imageUrl: ImageUrl, iterationId?: string): Promise<ImagePrediction | null> {
-    return this.request<ImagePrediction | null>("POST", "/projects/{projectId}/quicktest/url", { projectId }, {
-      query: { iterationId },
-      body: imageUrl,
-    });
+    return this.call("POST", P + "/quicktest/url", projectId, { iterationId }, imageUrl);
   }
 
   getTags(projectId: string, iterationId?: string): Promise<Tag[] | null> {
-    return this.request<Tag[] | null>("GET", "/projects/{projectId}/tags", { projectId }, { query: { iterationId } });
+    return this.call("GET", T, projectId, { iterationId });
   }
 
   createTag(projectId: string, name: string, description?: string): Promise<Tag | null> {
-    return this.request<Tag | null>("POST", "/projects/{projectId}/tags", { projectId }, {
-      query: { name, description },
-    });
+    return this.call("POST", T, projectId, { name, description });
   }
 
   deleteTag(projectId: string, tagId: string): Promise<void> {
-    return this.request<void>("DELETE", "/projects/{projectId}/tags/{tagId}", { projectId, tagId });
+    return this.call("DELETE", T + "/{tagId}", projectId, tagId);
   }
 
   getTag(projectId: string, tagId: string, iterationId?: string): Promise<Tag | null> {
-    return this.request<Tag | null>("GET", "/projects/{projectId}/tags/{tagId}", { projectId, tagId }, {
-      query: { iterationId },
-    });
+    return this.call("GET", T + "/{tagId}", projectId, tagId, { iterationId });
   }
 
   updateTag(projectId: string, tagId: string, tag: Tag): Promise<Tag | null> {
-    return this.request<Tag | null>("PATCH", "/projects/{projectId}/tags/{tagId}", { projectId, tagId }, { body: tag });
+    return this.call("PATCH", T + "/{tagId}", projectId, tagId, undefined, tag);
   }
 
   trainProject(projectId: string): Promise<Iteration | null> {
-    return this.request<Iteration | null>("POST", "/projects/{projectId}/train", { projectId });
+    return this.call("POST", P + "/train", projectId);
   }
 
   getImageRegionProposals(projectId: string, imageId: string): Promise<ImageRegionProposal | null> {
-    return this.request<ImageRegionProposal | null>("POST", "/{projectId}/images/{imageId}/regionproposals", {
-      projectId,
-      imageId,
-    });
+    return this.call("POST", "/{projectId}/images/{imageId}/regionproposals", projectId, imageId);
   }
 }
 
