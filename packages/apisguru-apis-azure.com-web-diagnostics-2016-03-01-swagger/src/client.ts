@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-web-diagnostics-2016-03-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation lives in one compact route table (`ROUTES`) and the typed
+ * methods are installed from it, so the shipped bundle stays tiny.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -13,95 +15,49 @@ export interface EndpointSpec {
 }
 
 const WEB = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Web";
-const SITE = `${WEB}/sites/{siteName}`;
-const SLOT = `${SITE}/slots/{slot}`;
-const ENVIRONMENT = `${WEB}/hostingEnvironments/{name}`;
+
+/** Scope letter -> path prefix. `e` environment, `s` site, `l` slot. */
+const SCOPES = {
+  e: `${WEB}/hostingEnvironments/{name}`,
+  s: `${WEB}/sites/{siteName}`,
+  l: `${WEB}/sites/{siteName}/slots/{slot}`,
+};
+
+/**
+ * `[method, scope, tail, methodName]` for 100% of the OpenAPI operations.
+ * The operation id is derived from the method name (`Diagnostics_` + PascalCase).
+ */
+const ROUTES: readonly (readonly [string, string, string, string])[] = [
+  ["GET", "e", "/detectors", "listHostingEnvironmentDetectorResponses"],
+  ["GET", "e", "/detectors/{detectorName}", "getHostingEnvironmentDetectorResponse"],
+  ["GET", "s", "/detectors", "listSiteDetectorResponses"],
+  ["GET", "s", "/detectors/{detectorName}", "getSiteDetectorResponse"],
+  ["GET", "s", "/diagnostics", "listSiteDiagnosticCategories"],
+  ["GET", "s", "/diagnostics/{diagnosticCategory}", "getSiteDiagnosticCategory"],
+  ["GET", "s", "/diagnostics/{diagnosticCategory}/analyses", "listSiteAnalyses"],
+  ["GET", "s", "/diagnostics/{diagnosticCategory}/analyses/{analysisName}", "getSiteAnalysis"],
+  ["POST", "s", "/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute", "executeSiteAnalysis"],
+  ["GET", "s", "/diagnostics/{diagnosticCategory}/detectors", "listSiteDetectors"],
+  ["GET", "s", "/diagnostics/{diagnosticCategory}/detectors/{detectorName}", "getSiteDetector"],
+  ["POST", "s", "/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute", "executeSiteDetector"],
+  ["GET", "l", "/detectors", "listSiteDetectorResponsesSlot"],
+  ["GET", "l", "/detectors/{detectorName}", "getSiteDetectorResponseSlot"],
+  ["GET", "l", "/diagnostics", "listSiteDiagnosticCategoriesSlot"],
+  ["GET", "l", "/diagnostics/{diagnosticCategory}", "getSiteDiagnosticCategorySlot"],
+  ["GET", "l", "/diagnostics/{diagnosticCategory}/analyses", "listSiteAnalysesSlot"],
+  ["GET", "l", "/diagnostics/{diagnosticCategory}/analyses/{analysisName}", "getSiteAnalysisSlot"],
+  ["POST", "l", "/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute", "executeSiteAnalysisSlot"],
+  ["GET", "l", "/diagnostics/{diagnosticCategory}/detectors", "listSiteDetectorsSlot"],
+  ["GET", "l", "/diagnostics/{diagnosticCategory}/detectors/{detectorName}", "getSiteDetectorSlot"],
+  ["POST", "l", "/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute", "executeSiteDetectorSlot"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: `${ENVIRONMENT}/detectors`,
-    operationId: "Diagnostics_ListHostingEnvironmentDetectorResponses",
-  },
-  {
-    method: "GET",
-    path: `${ENVIRONMENT}/detectors/{detectorName}`,
-    operationId: "Diagnostics_GetHostingEnvironmentDetectorResponse",
-  },
-  { method: "GET", path: `${SITE}/detectors`, operationId: "Diagnostics_ListSiteDetectorResponses" },
-  { method: "GET", path: `${SITE}/detectors/{detectorName}`, operationId: "Diagnostics_GetSiteDetectorResponse" },
-  { method: "GET", path: `${SITE}/diagnostics`, operationId: "Diagnostics_ListSiteDiagnosticCategories" },
-  {
-    method: "GET",
-    path: `${SITE}/diagnostics/{diagnosticCategory}`,
-    operationId: "Diagnostics_GetSiteDiagnosticCategory",
-  },
-  { method: "GET", path: `${SITE}/diagnostics/{diagnosticCategory}/analyses`, operationId: "Diagnostics_ListSiteAnalyses" },
-  {
-    method: "GET",
-    path: `${SITE}/diagnostics/{diagnosticCategory}/analyses/{analysisName}`,
-    operationId: "Diagnostics_GetSiteAnalysis",
-  },
-  {
-    method: "POST",
-    path: `${SITE}/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute`,
-    operationId: "Diagnostics_ExecuteSiteAnalysis",
-  },
-  { method: "GET", path: `${SITE}/diagnostics/{diagnosticCategory}/detectors`, operationId: "Diagnostics_ListSiteDetectors" },
-  {
-    method: "GET",
-    path: `${SITE}/diagnostics/{diagnosticCategory}/detectors/{detectorName}`,
-    operationId: "Diagnostics_GetSiteDetector",
-  },
-  {
-    method: "POST",
-    path: `${SITE}/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute`,
-    operationId: "Diagnostics_ExecuteSiteDetector",
-  },
-  { method: "GET", path: `${SLOT}/detectors`, operationId: "Diagnostics_ListSiteDetectorResponsesSlot" },
-  {
-    method: "GET",
-    path: `${SLOT}/detectors/{detectorName}`,
-    operationId: "Diagnostics_GetSiteDetectorResponseSlot",
-  },
-  { method: "GET", path: `${SLOT}/diagnostics`, operationId: "Diagnostics_ListSiteDiagnosticCategoriesSlot" },
-  {
-    method: "GET",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}`,
-    operationId: "Diagnostics_GetSiteDiagnosticCategorySlot",
-  },
-  {
-    method: "GET",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/analyses`,
-    operationId: "Diagnostics_ListSiteAnalysesSlot",
-  },
-  {
-    method: "GET",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/analyses/{analysisName}`,
-    operationId: "Diagnostics_GetSiteAnalysisSlot",
-  },
-  {
-    method: "POST",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute`,
-    operationId: "Diagnostics_ExecuteSiteAnalysisSlot",
-  },
-  {
-    method: "GET",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/detectors`,
-    operationId: "Diagnostics_ListSiteDetectorsSlot",
-  },
-  {
-    method: "GET",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/detectors/{detectorName}`,
-    operationId: "Diagnostics_GetSiteDetectorSlot",
-  },
-  {
-    method: "POST",
-    path: `${SLOT}/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute`,
-    operationId: "Diagnostics_ExecuteSiteDetectorSlot",
-  },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, scope, tail, name]) => ({
+  method,
+  path: `${SCOPES[scope as "e"]}${tail}`,
+  operationId: `Diagnostics_${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -392,33 +348,24 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2016-03-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const MAX_TOKEN_LENGTH = 8192;
 const POLLUTED_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const UNSAFE_PATH_PATTERN = /\.\.|[/\\%?#]|%2e|%2f|%5c|%25/i;
-const UNSAFE_QUERY_KEY_PATTERN = /[\r\n]/;
-const REDACTED = "[REDACTED]";
+const CONTROL_PATTERN = /[\r\n\0]/;
 
-/** Messages never echo caller-supplied values, so a token can never leak through them. */
-function safeMessage(message: string): string {
-  return message;
-}
-
+/**
+ * Error messages never echo caller-supplied values, so a bearer token or a
+ * hostile path segment can never leak back through an exception message.
+ */
 function sanitizeHeaderValue(value: string): string {
-  if (typeof value !== "string") {
-    throw new Error(safeMessage("Header value must be a string"));
-  }
-  if (/[\r\n\0]/.test(value)) {
-    throw new Error(safeMessage("Invalid CRLF sequence in header value"));
+  if (CONTROL_PATTERN.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
 function sanitizeHeaderName(name: string): string {
   if (!/^[A-Za-z0-9!#$&'*+\-.^_`|~]+$/.test(name)) {
-    throw new Error(safeMessage("Invalid header name"));
+    throw new Error("Invalid header name");
   }
   return name;
 }
@@ -426,25 +373,25 @@ function sanitizeHeaderName(name: string): string {
 function sanitizePathParam(key: string, value: PathValue): string {
   const raw = String(value);
   if (UNSAFE_PATH_PATTERN.test(raw)) {
-    throw new Error(safeMessage(`Unsafe path parameter: ${key}`));
+    throw new Error(`Unsafe path parameter: ${key}`);
   }
   return encodeURIComponent(raw);
 }
 
 function sanitizeQueryKey(key: string): string {
-  if (key.length === 0 || key.length > 256 || UNSAFE_QUERY_KEY_PATTERN.test(key) || POLLUTED_KEYS.has(key)) {
-    throw new Error(safeMessage("Unsafe query parameter name"));
+  if (key.length === 0 || key.length > 256 || CONTROL_PATTERN.test(key) || POLLUTED_KEYS.has(key)) {
+    throw new Error("Unsafe query parameter name");
   }
   return key;
 }
 
 function sanitizeQueryValue(key: string, value: QueryValue): string {
   const raw = String(value);
-  if (/[\r\n\0]/.test(raw)) {
-    throw new Error(safeMessage(`Invalid control character in query parameter: ${key}`));
+  if (CONTROL_PATTERN.test(raw)) {
+    throw new Error(`Invalid control character in query parameter: ${key}`);
   }
-  if (raw.length > MAX_TOKEN_LENGTH) {
-    throw new Error(safeMessage(`Query parameter too long: ${key}`));
+  if (raw.length > 8192) {
+    throw new Error(`Query parameter too long: ${key}`);
   }
   return raw;
 }
@@ -454,19 +401,17 @@ function redact(text: string, secrets: readonly string[]): string {
   let out = text;
   for (const secret of secrets) {
     if (secret.length >= 4) {
-      out = out.split(secret).join(REDACTED);
+      out = out.split(secret).join("[REDACTED]");
     }
   }
   return out;
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function parseBody(text: string, ok: boolean, status: number, pathTemplate: string): unknown {
+function parseBody(text: string, ok: boolean, status: number, path: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -474,18 +419,92 @@ function parseBody(text: string, ok: boolean, status: number, pathTemplate: stri
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError(safeMessage(`Malformed JSON response for ${pathTemplate}`), status, undefined);
+      throw new ApiError(`Malformed JSON response for ${path}`, status, undefined);
     }
     return text;
   }
 }
 
 function timeQuery(range: TimeRangeParams | undefined): Record<string, QueryValue> {
-  return {
-    startTime: range?.startTime,
-    endTime: range?.endTime,
-    timeGrain: range?.timeGrain,
-  };
+  return { startTime: range?.startTime, endTime: range?.endTime, timeGrain: range?.timeGrain };
+}
+
+/** Tails that accept the optional `startTime`/`endTime`/`timeGrain` window. */
+const RANGE_TAIL = /\/execute$|\/detectors\/\{detectorName\}$/;
+
+/** Typed surface installed on {@link OrchidClient} from the route table. */
+interface OrchidApi {
+  listHostingEnvironmentDetectorResponses(
+    name: string,
+    options?: RequestOptions
+  ): Promise<DetectorResponseCollection>;
+  getHostingEnvironmentDetectorResponse(
+    params: EnvironmentDetectorParams,
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DetectorResponse>;
+  listSiteDetectorResponses(params: SiteParams, options?: RequestOptions): Promise<DetectorResponseCollection>;
+  getSiteDetectorResponse(
+    params: SiteDetectorParams,
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DetectorResponse>;
+  listSiteDiagnosticCategories(params: SiteParams, options?: RequestOptions): Promise<DiagnosticCategoryCollection>;
+  getSiteDiagnosticCategory(params: DiagnosticParams, options?: RequestOptions): Promise<DiagnosticCategory>;
+  listSiteAnalyses(params: DiagnosticParams, options?: RequestOptions): Promise<DiagnosticAnalysisCollection>;
+  getSiteAnalysis(params: AnalysisParams, options?: RequestOptions): Promise<DiagnosticAnalysis>;
+  executeSiteAnalysis(
+    params: AnalysisParams,
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DiagnosticAnalysis>;
+  listSiteDetectors(params: DiagnosticParams, options?: RequestOptions): Promise<DiagnosticDetectorCollection>;
+  getSiteDetector(params: DetectorParams, options?: RequestOptions): Promise<DiagnosticDetectorCollection>;
+  executeSiteDetector(
+    params: DetectorParams,
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DiagnosticDetectorResponse>;
+  listSiteDetectorResponsesSlot(params: SlotParams, options?: RequestOptions): Promise<DetectorResponseCollection>;
+  getSiteDetectorResponseSlot(
+    params: SlotParams & { detectorName: string },
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DetectorResponse>;
+  listSiteDiagnosticCategoriesSlot(
+    params: SlotParams,
+    options?: RequestOptions
+  ): Promise<DiagnosticCategoryCollection>;
+  getSiteDiagnosticCategorySlot(
+    params: SlotParams & { diagnosticCategory: string },
+    options?: RequestOptions
+  ): Promise<DiagnosticCategory>;
+  listSiteAnalysesSlot(
+    params: SlotParams & { diagnosticCategory: string },
+    options?: RequestOptions
+  ): Promise<DiagnosticAnalysisCollection>;
+  getSiteAnalysisSlot(
+    params: SlotParams & { diagnosticCategory: string; analysisName: string },
+    options?: RequestOptions
+  ): Promise<DiagnosticAnalysis>;
+  executeSiteAnalysisSlot(
+    params: SlotParams & { diagnosticCategory: string; analysisName: string },
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DiagnosticAnalysis>;
+  listSiteDetectorsSlot(
+    params: SlotParams & { diagnosticCategory: string },
+    options?: RequestOptions
+  ): Promise<DiagnosticDetectorCollection>;
+  getSiteDetectorSlot(
+    params: SlotParams & { diagnosticCategory: string; detectorName: string },
+    options?: RequestOptions
+  ): Promise<DiagnosticDetectorCollection>;
+  executeSiteDetectorSlot(
+    params: SlotParams & { diagnosticCategory: string; detectorName: string },
+    range?: TimeRangeParams,
+    options?: RequestOptions
+  ): Promise<DiagnosticDetectorResponse>;
 }
 
 /**
@@ -499,33 +518,41 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
   readonly resourceGroupName: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private cachedToken: string | undefined;
-  private pendingToken: Promise<string | undefined> | null = null;
+  /** api version, token provider, headers, timeout, retries, backoff, fetch. */
+  private v: string;
+  private k: ClientOptions["accessToken"];
+  private h: Readonly<Record<string, string>>;
+  private t: number;
+  private m: number;
+  private d: number;
+  private f: FetchLike;
+  private c: string | undefined;
+  private p: Promise<string | undefined> | null = null;
 
-  constructor(
-    options: ClientOptions & { subscriptionId?: string; resourceGroupName?: string } = {}
-  ) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+  static {
+    const proto = OrchidClient.prototype as unknown as Record<string, unknown>;
+    for (const route of ROUTES) {
+      proto[route[3]] = function (this: OrchidClient, ...args: unknown[]): Promise<unknown> {
+        return this.dispatch(route, args);
+      };
+    }
+  }
+
+  constructor(options: ClientOptions & { subscriptionId?: string; resourceGroupName?: string } = {}) {
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
     this.subscriptionId = options.subscriptionId ?? "";
     this.resourceGroupName = options.resourceGroupName ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.v = options.apiVersion ?? "2016-03-01";
+    this.k = options.accessToken;
     const safeHeaders: Record<string, string> = Object.create(null) as Record<string, string>;
     for (const [key, value] of Object.entries(options.headers ?? {})) {
       safeHeaders[sanitizeHeaderName(key)] = sanitizeHeaderValue(value);
     }
-    this.headers = safeHeaders;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.h = safeHeaders;
+    this.t = options.timeoutMs ?? 15_000;
+    this.m = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -534,15 +561,15 @@ export class OrchidClient {
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    if (typeof pathTemplate !== "string" || pathTemplate.includes("://") || pathTemplate.startsWith("//")) {
-      throw new Error(safeMessage("Unsafe path template"));
+    if (pathTemplate.includes("://") || pathTemplate.startsWith("//")) {
+      throw new Error("Unsafe path template");
     }
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(safeMessage(`Unsupported protocol: ${base.protocol}`));
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
     if (base.username !== "" || base.password !== "") {
-      throw new Error(safeMessage("Base URL must not embed credentials"));
+      throw new Error("Base URL must not embed credentials");
     }
     const fallback: Record<string, string> = {
       subscriptionId: this.subscriptionId,
@@ -550,21 +577,22 @@ export class OrchidClient {
     };
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       if (POLLUTED_KEYS.has(key)) {
-        throw new Error(safeMessage(`Unsafe path parameter: ${key}`));
+        throw new Error(`Unsafe path parameter: ${key}`);
       }
-      const own = Object.prototype.hasOwnProperty.call(pathParams, key);
-      const fallbackOwn = Object.prototype.hasOwnProperty.call(fallback, key);
-      const value = own ? pathParams[key] : fallbackOwn ? fallback[key] : undefined;
+      const value = Object.prototype.hasOwnProperty.call(pathParams, key)
+        ? pathParams[key]
+        : Object.prototype.hasOwnProperty.call(fallback, key)
+          ? fallback[key]
+          : undefined;
       if (value === undefined || value === "") {
-        throw new Error(safeMessage(`Missing required path parameter: ${key}`));
+        throw new Error(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(key, value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
+    const url = new URL(`${base.origin}${basePath}${resolved.startsWith("/") ? "" : "/"}${resolved}`);
     if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
-      throw new Error(safeMessage("URL origin mismatch (SSRF blocked)"));
+      throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -574,332 +602,50 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET .../hostingEnvironments/{name}/detectors` — list environment detector responses. */
-  async listHostingEnvironmentDetectorResponses(
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<DetectorResponseCollection> {
-    return this.request<DetectorResponseCollection>("GET", `${ENVIRONMENT}/detectors`, { name }, {}, options);
-  }
-
-  /** `GET .../hostingEnvironments/{name}/detectors/{detectorName}` — environment detector response. */
-  async getHostingEnvironmentDetectorResponse(
-    params: EnvironmentDetectorParams,
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DetectorResponse> {
-    return this.request<DetectorResponse>(
-      "GET",
-      `${ENVIRONMENT}/detectors/{detectorName}`,
-      { name: params.name, detectorName: params.detectorName },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../sites/{siteName}/detectors` — list site detector responses. */
-  async listSiteDetectorResponses(
-    params: SiteParams,
-    options: RequestOptions = {}
-  ): Promise<DetectorResponseCollection> {
-    return this.request<DetectorResponseCollection>("GET", `${SITE}/detectors`, { ...params }, {}, options);
-  }
-
-  /** `GET .../sites/{siteName}/detectors/{detectorName}` — get a site detector response. */
-  async getSiteDetectorResponse(
-    params: SiteDetectorParams,
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DetectorResponse> {
-    return this.request<DetectorResponse>(
-      "GET",
-      `${SITE}/detectors/{detectorName}`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../sites/{siteName}/diagnostics` — list diagnostic categories. */
-  async listSiteDiagnosticCategories(
-    params: SiteParams,
-    options: RequestOptions = {}
-  ): Promise<DiagnosticCategoryCollection> {
-    return this.request<DiagnosticCategoryCollection>("GET", `${SITE}/diagnostics`, { ...params }, {}, options);
-  }
-
-  /** `GET .../sites/{siteName}/diagnostics/{diagnosticCategory}` — get one diagnostic category. */
-  async getSiteDiagnosticCategory(
-    params: DiagnosticParams,
-    options: RequestOptions = {}
-  ): Promise<DiagnosticCategory> {
-    return this.request<DiagnosticCategory>(
-      "GET",
-      `${SITE}/diagnostics/{diagnosticCategory}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../diagnostics/{diagnosticCategory}/analyses` — list analyses. */
-  async listSiteAnalyses(params: DiagnosticParams, options: RequestOptions = {}): Promise<DiagnosticAnalysisCollection> {
-    return this.request<DiagnosticAnalysisCollection>(
-      "GET",
-      `${SITE}/diagnostics/{diagnosticCategory}/analyses`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../diagnostics/{diagnosticCategory}/analyses/{analysisName}` — get one analysis. */
-  async getSiteAnalysis(params: AnalysisParams, options: RequestOptions = {}): Promise<DiagnosticAnalysis> {
-    return this.request<DiagnosticAnalysis>(
-      "GET",
-      `${SITE}/diagnostics/{diagnosticCategory}/analyses/{analysisName}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../analyses/{analysisName}/execute` — execute one analysis. */
-  async executeSiteAnalysis(
-    params: AnalysisParams,
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DiagnosticAnalysis> {
-    return this.request<DiagnosticAnalysis>(
-      "POST",
-      `${SITE}/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../diagnostics/{diagnosticCategory}/detectors` — list detectors. */
-  async listSiteDetectors(
-    params: DiagnosticParams,
-    options: RequestOptions = {}
-  ): Promise<DiagnosticDetectorCollection> {
-    return this.request<DiagnosticDetectorCollection>(
-      "GET",
-      `${SITE}/diagnostics/{diagnosticCategory}/detectors`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../diagnostics/{diagnosticCategory}/detectors/{detectorName}` — get one detector. */
-  async getSiteDetector(params: DetectorParams, options: RequestOptions = {}): Promise<DiagnosticDetectorCollection> {
-    return this.request<DiagnosticDetectorCollection>(
-      "GET",
-      `${SITE}/diagnostics/{diagnosticCategory}/detectors/{detectorName}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../detectors/{detectorName}/execute` — execute one detector. */
-  async executeSiteDetector(
-    params: DetectorParams,
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DiagnosticDetectorResponse> {
-    return this.request<DiagnosticDetectorResponse>(
-      "POST",
-      `${SITE}/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/detectors` — list slot detector responses. */
-  async listSiteDetectorResponsesSlot(
-    params: SlotParams,
-    options: RequestOptions = {}
-  ): Promise<DetectorResponseCollection> {
-    return this.request<DetectorResponseCollection>("GET", `${SLOT}/detectors`, { ...params }, {}, options);
-  }
-
-  /** `GET .../slots/{slot}/detectors/{detectorName}` — get a slot detector response. */
-  async getSiteDetectorResponseSlot(
-    params: SlotParams & { detectorName: string },
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DetectorResponse> {
-    return this.request<DetectorResponse>(
-      "GET",
-      `${SLOT}/detectors/{detectorName}`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/diagnostics` — list slot diagnostic categories. */
-  async listSiteDiagnosticCategoriesSlot(
-    params: SlotParams,
-    options: RequestOptions = {}
-  ): Promise<DiagnosticCategoryCollection> {
-    return this.request<DiagnosticCategoryCollection>("GET", `${SLOT}/diagnostics`, { ...params }, {}, options);
-  }
-
-  /** `GET .../slots/{slot}/diagnostics/{diagnosticCategory}` — get one slot category. */
-  async getSiteDiagnosticCategorySlot(
-    params: SlotParams & { diagnosticCategory: string },
-    options: RequestOptions = {}
-  ): Promise<DiagnosticCategory> {
-    return this.request<DiagnosticCategory>(
-      "GET",
-      `${SLOT}/diagnostics/{diagnosticCategory}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/diagnostics/{diagnosticCategory}/analyses` — list slot analyses. */
-  async listSiteAnalysesSlot(
-    params: SlotParams & { diagnosticCategory: string },
-    options: RequestOptions = {}
-  ): Promise<DiagnosticAnalysisCollection> {
-    return this.request<DiagnosticAnalysisCollection>(
-      "GET",
-      `${SLOT}/diagnostics/{diagnosticCategory}/analyses`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/diagnostics/{diagnosticCategory}/analyses/{analysisName}` — get slot analysis. */
-  async getSiteAnalysisSlot(
-    params: SlotParams & { diagnosticCategory: string; analysisName: string },
-    options: RequestOptions = {}
-  ): Promise<DiagnosticAnalysis> {
-    return this.request<DiagnosticAnalysis>(
-      "GET",
-      `${SLOT}/diagnostics/{diagnosticCategory}/analyses/{analysisName}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../slots/{slot}/analyses/{analysisName}/execute` — execute slot analysis. */
-  async executeSiteAnalysisSlot(
-    params: SlotParams & { diagnosticCategory: string; analysisName: string },
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DiagnosticAnalysis> {
-    return this.request<DiagnosticAnalysis>(
-      "POST",
-      `${SLOT}/diagnostics/{diagnosticCategory}/analyses/{analysisName}/execute`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/diagnostics/{diagnosticCategory}/detectors` — list slot detectors. */
-  async listSiteDetectorsSlot(
-    params: SlotParams & { diagnosticCategory: string },
-    options: RequestOptions = {}
-  ): Promise<DiagnosticDetectorCollection> {
-    return this.request<DiagnosticDetectorCollection>(
-      "GET",
-      `${SLOT}/diagnostics/{diagnosticCategory}/detectors`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `GET .../slots/{slot}/diagnostics/{diagnosticCategory}/detectors/{detectorName}` — get slot detector. */
-  async getSiteDetectorSlot(
-    params: SlotParams & { diagnosticCategory: string; detectorName: string },
-    options: RequestOptions = {}
-  ): Promise<DiagnosticDetectorCollection> {
-    return this.request<DiagnosticDetectorCollection>(
-      "GET",
-      `${SLOT}/diagnostics/{diagnosticCategory}/detectors/{detectorName}`,
-      { ...params },
-      {},
-      options
-    );
-  }
-
-  /** `POST .../slots/{slot}/detectors/{detectorName}/execute` — execute slot detector. */
-  async executeSiteDetectorSlot(
-    params: SlotParams & { diagnosticCategory: string; detectorName: string },
-    range: TimeRangeParams = {},
-    options: RequestOptions = {}
-  ): Promise<DiagnosticDetectorResponse> {
-    return this.request<DiagnosticDetectorResponse>(
-      "POST",
-      `${SLOT}/diagnostics/{diagnosticCategory}/detectors/{detectorName}/execute`,
-      { ...params },
-      timeQuery(range),
-      options
-    );
-  }
-
   /** Resolve the access token once, collapsing concurrent refreshes into one call. */
   private async resolveToken(): Promise<string | undefined> {
-    const provider = this.accessToken;
+    const provider = this.k;
     if (typeof provider !== "function") {
       return provider;
     }
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
+    if (this.c !== undefined) {
+      return this.c;
     }
-    if (this.pendingToken !== null) {
-      return this.pendingToken;
-    }
-    const pending = (async (): Promise<string | undefined> => {
+    this.p ??= (async (): Promise<string | undefined> => {
       const token = await provider();
       if (token !== undefined) {
         sanitizeHeaderValue(token);
       }
-      this.cachedToken = token;
+      this.c = token;
       return token;
     })();
-    this.pendingToken = pending;
     try {
-      return await pending;
+      return await this.p;
     } finally {
-      this.pendingToken = null;
+      this.p = null;
     }
   }
 
+  /** Issue one operation with timeout, retry/backoff and secret redaction. */
   private async request<T>(
     method: string,
-    pathTemplate: string,
+    path: string,
     pathParams: Record<string, PathValue>,
     query: Record<string, QueryValue>,
     options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      ...query,
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const url = this.buildUrl(path, pathParams, { ...query, "api-version": options.apiVersion ?? this.v });
     let lastError: unknown = null;
     let token: string | undefined;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.m; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.t);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
+        for (const [key, value] of Object.entries(this.h)) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -908,19 +654,18 @@ export class OrchidClient {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
 
-        const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status, pathTemplate);
+        const response = await this.f(url, { method, headers, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok, response.status, path);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if ([429, 502, 503, 504].includes(response.status) && attempt < this.m) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(
-          redact(`HTTP ${response.status} for ${method} ${pathTemplate}`, [token ?? ""]),
+          redact(`HTTP ${response.status} for ${method} ${path}`, [token ?? ""]),
           response.status,
           parsed
         );
@@ -929,8 +674,8 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.m) {
+          await sleep(this.d * (attempt + 1));
           continue;
         }
         throw redactError(error, [token ?? ""]);
@@ -943,7 +688,7 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw redactError(lastError, [token ?? ""]);
     }
-    throw new Error(redact(`Request failed: ${method} ${pathTemplate}`, [token ?? ""]));
+    throw new Error(redact(`Request failed: ${method} ${path}`, [token ?? ""]));
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -951,9 +696,23 @@ export class OrchidClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.d * (attempt + 1);
+  }
+
+  /** Dispatch one route-table entry; shared by every installed operation method. */
+  private dispatch(route: readonly [string, string, string, string], args: readonly unknown[]): Promise<unknown> {
+    const first = args[0];
+    const params: Record<string, PathValue> =
+      typeof first === "string" ? { name: first } : ((first ?? {}) as Record<string, PathValue>);
+    const ranged = RANGE_TAIL.test(route[2]);
+    const range = ranged ? (args[1] as TimeRangeParams | undefined) : undefined;
+    const options = (ranged ? args[2] : args[1]) as RequestOptions | undefined;
+    return this.request(route[0], `${SCOPES[route[1] as "e"]}${route[2]}`, params, timeQuery(range), options ?? {});
   }
 }
+
+/** Typed operation methods are installed on the class from {@link ROUTES}. */
+export interface OrchidClient extends OrchidApi {}
 
 /** Replace any secret occurrence inside an error message while keeping the error class. */
 function redactError(error: unknown, secrets: readonly string[]): unknown {
