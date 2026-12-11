@@ -1,9 +1,11 @@
 /**
  * Zero-dependency TypeScript SDK for AWS Private 5G (API version 2021-12-03).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation is a REST call against
- * `https://private-networks.<region>.amazonaws.com`.
+ * Every operation is one row of a compact route table. The typed methods, the
+ * `SDK_ENDPOINTS` manifest and the MCP tools are all derived from that table,
+ * so adding an endpoint costs one short string and the minified bundle stays
+ * small. Requests use only Web Standards: fetch, URL, URLSearchParams, Headers
+ * and AbortController.
  *
  * Hostile input (origin overrides, path traversal, prototype pollution, CRLF
  * header injection, oversized payloads, credential leakage) is refused by the
@@ -250,35 +252,36 @@ export interface NetworkSite {
   statusReason?: string;
 }
 
+/** Request of {@link PrivateNetworksClient.acknowledgeOrderReceipt}. */
 export interface AcknowledgeOrderReceiptRequest extends JsonObject {
   orderArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.acknowledgeOrderReceipt}. */
 export interface AcknowledgeOrderReceiptResponse extends JsonObject {
   order: Order;
 }
-
+/** Request of {@link PrivateNetworksClient.activateDeviceIdentifier}. */
 export interface ActivateDeviceIdentifierRequest extends JsonObject {
   deviceIdentifierArn: string;
   clientToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.activateDeviceIdentifier}. */
 export interface ActivateDeviceIdentifierResponse extends JsonObject {
   deviceIdentifier: DeviceIdentifier;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.activateNetworkSite}. */
 export interface ActivateNetworkSiteRequest extends JsonObject {
   networkSiteArn: string;
   shippingAddress: Address;
   clientToken?: string;
   commitmentConfiguration?: CommitmentConfiguration;
 }
-
+/** Response of {@link PrivateNetworksClient.activateNetworkSite}. */
 export interface ActivateNetworkSiteResponse extends JsonObject {
   networkSite?: NetworkSite;
 }
-
+/** Request of {@link PrivateNetworksClient.configureAccessPoint}. */
 export interface ConfigureAccessPointRequest extends JsonObject {
   accessPointArn: string;
   cpiSecretKey?: string;
@@ -287,23 +290,23 @@ export interface ConfigureAccessPointRequest extends JsonObject {
   cpiUsername?: string;
   position?: Position;
 }
-
+/** Response of {@link PrivateNetworksClient.configureAccessPoint}. */
 export interface ConfigureAccessPointResponse extends JsonObject {
   accessPoint: NetworkResource;
 }
-
+/** Request of {@link PrivateNetworksClient.createNetwork}. */
 export interface CreateNetworkRequest extends JsonObject {
   networkName: string;
   clientToken?: string;
   description?: string;
   tags?: TagMap;
 }
-
+/** Response of {@link PrivateNetworksClient.createNetwork}. */
 export interface CreateNetworkResponse extends JsonObject {
   network: Network;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.createNetworkSite}. */
 export interface CreateNetworkSiteRequest extends JsonObject {
   networkArn: string;
   networkSiteName: string;
@@ -314,168 +317,168 @@ export interface CreateNetworkSiteRequest extends JsonObject {
   pendingPlan?: SitePlan;
   tags?: TagMap;
 }
-
+/** Response of {@link PrivateNetworksClient.createNetworkSite}. */
 export interface CreateNetworkSiteResponse extends JsonObject {
   networkSite?: NetworkSite;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.deactivateDeviceIdentifier}. */
 export interface DeactivateDeviceIdentifierRequest extends JsonObject {
   deviceIdentifierArn: string;
   clientToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.deactivateDeviceIdentifier}. */
 export interface DeactivateDeviceIdentifierResponse extends JsonObject {
   deviceIdentifier: DeviceIdentifier;
 }
-
+/** Request of {@link PrivateNetworksClient.deleteNetwork}. */
 export interface DeleteNetworkRequest extends JsonObject {
   networkArn: string;
   clientToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.deleteNetwork}. */
 export interface DeleteNetworkResponse extends JsonObject {
   network: Network;
 }
-
+/** Request of {@link PrivateNetworksClient.deleteNetworkSite}. */
 export interface DeleteNetworkSiteRequest extends JsonObject {
   networkSiteArn: string;
   clientToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.deleteNetworkSite}. */
 export interface DeleteNetworkSiteResponse extends JsonObject {
   networkSite?: NetworkSite;
 }
-
+/** Request of {@link PrivateNetworksClient.getNetwork}. */
 export interface GetNetworkRequest extends JsonObject {
   networkArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.getNetwork}. */
 export interface GetNetworkResponse extends JsonObject {
   network: Network;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.getNetworkSite}. */
 export interface GetNetworkSiteRequest extends JsonObject {
   networkSiteArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.getNetworkSite}. */
 export interface GetNetworkSiteResponse extends JsonObject {
   networkSite?: NetworkSite;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.getDeviceIdentifier}. */
 export interface GetDeviceIdentifierRequest extends JsonObject {
   deviceIdentifierArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.getDeviceIdentifier}. */
 export interface GetDeviceIdentifierResponse extends JsonObject {
   deviceIdentifier?: DeviceIdentifier;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.getNetworkResource}. */
 export interface GetNetworkResourceRequest extends JsonObject {
   networkResourceArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.getNetworkResource}. */
 export interface GetNetworkResourceResponse extends JsonObject {
   networkResource: NetworkResource;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.getOrder}. */
 export interface GetOrderRequest extends JsonObject {
   orderArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.getOrder}. */
 export interface GetOrderResponse extends JsonObject {
   order: Order;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.listDeviceIdentifiers}. */
 export interface ListDeviceIdentifiersRequest extends JsonObject {
   networkArn: string;
   filters?: Record<string, string[]>;
   maxResults?: number;
   startToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listDeviceIdentifiers}. */
 export interface ListDeviceIdentifiersResponse extends JsonObject {
   deviceIdentifiers?: DeviceIdentifier[];
   nextToken?: string;
 }
-
+/** Request of {@link PrivateNetworksClient.listNetworkResources}. */
 export interface ListNetworkResourcesRequest extends JsonObject {
   networkArn: string;
   filters?: Record<string, string[]>;
   maxResults?: number;
   startToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listNetworkResources}. */
 export interface ListNetworkResourcesResponse extends JsonObject {
   networkResources?: NetworkResource[];
   nextToken?: string;
 }
-
+/** Request of {@link PrivateNetworksClient.listNetworkSites}. */
 export interface ListNetworkSitesRequest extends JsonObject {
   networkArn: string;
   filters?: Record<string, string[]>;
   maxResults?: number;
   startToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listNetworkSites}. */
 export interface ListNetworkSitesResponse extends JsonObject {
   networkSites?: NetworkSite[];
   nextToken?: string;
 }
-
+/** Request of {@link PrivateNetworksClient.listNetworks}. */
 export interface ListNetworksRequest extends JsonObject {
   filters?: Record<string, string[]>;
   maxResults?: number;
   startToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listNetworks}. */
 export interface ListNetworksResponse extends JsonObject {
   networks?: Network[];
   nextToken?: string;
 }
-
+/** Request of {@link PrivateNetworksClient.listOrders}. */
 export interface ListOrdersRequest extends JsonObject {
   networkArn: string;
   filters?: Record<string, string[]>;
   maxResults?: number;
   startToken?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listOrders}. */
 export interface ListOrdersResponse extends JsonObject {
   nextToken?: string;
   orders?: Order[];
 }
-
+/** Request of {@link PrivateNetworksClient.listTagsForResource}. */
 export interface ListTagsForResourceRequest extends JsonObject {
   resourceArn: string;
 }
-
+/** Response of {@link PrivateNetworksClient.listTagsForResource}. */
 export interface ListTagsForResourceResponse extends JsonObject {
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.tagResource}. */
 export interface TagResourceRequest extends JsonObject {
   resourceArn: string;
   tags: TagMap;
 }
-
+/** Response of {@link PrivateNetworksClient.tagResource}. */
 export interface TagResourceResponse extends JsonObject {
   [key: string]: unknown;
 }
-
+/** Request of {@link PrivateNetworksClient.ping}. */
 export interface PingRequest extends JsonObject {
   [key: string]: unknown;
 }
-
+/** Response of {@link PrivateNetworksClient.ping}. */
 export interface PingResponse extends JsonObject {
   status?: string;
 }
-
+/** Request of {@link PrivateNetworksClient.startNetworkResourceUpdate}. */
 export interface StartNetworkResourceUpdateRequest extends JsonObject {
   networkResourceArn: string;
   updateType: UpdateType;
@@ -483,76 +486,111 @@ export interface StartNetworkResourceUpdateRequest extends JsonObject {
   returnReason?: string;
   shippingAddress?: Address;
 }
-
+/** Response of {@link PrivateNetworksClient.startNetworkResourceUpdate}. */
 export interface StartNetworkResourceUpdateResponse extends JsonObject {
   networkResource?: NetworkResource;
 }
-
+/** Request of {@link PrivateNetworksClient.untagResource}. */
 export interface UntagResourceRequest extends JsonObject {
   resourceArn: string;
   tagKeys: string[];
 }
-
+/** Response of {@link PrivateNetworksClient.untagResource}. */
 export interface UntagResourceResponse extends JsonObject {
   [key: string]: unknown;
 }
-
+/** Request of {@link PrivateNetworksClient.updateNetworkSite}. */
 export interface UpdateNetworkSiteRequest extends JsonObject {
   networkSiteArn: string;
   clientToken?: string;
   description?: string;
 }
-
+/** Response of {@link PrivateNetworksClient.updateNetworkSite}. */
 export interface UpdateNetworkSiteResponse extends JsonObject {
   networkSite?: NetworkSite;
   tags?: TagMap;
 }
-
+/** Request of {@link PrivateNetworksClient.updateNetworkSitePlan}. */
 export interface UpdateNetworkSitePlanRequest extends JsonObject {
   networkSiteArn: string;
   pendingPlan: SitePlan;
   clientToken?: string;
 }
 
-/** Every operation of the OpenAPI document, in specification order. */
-export const OPERATIONS = [
-  { operationId: "AcknowledgeOrderReceipt", method: "POST", path: "/v1/orders/acknowledge" },
-  { operationId: "ActivateDeviceIdentifier", method: "POST", path: "/v1/device-identifiers/activate" },
-  { operationId: "ActivateNetworkSite", method: "POST", path: "/v1/network-sites/activate" },
-  { operationId: "ConfigureAccessPoint", method: "POST", path: "/v1/network-resources/configure" },
-  { operationId: "CreateNetwork", method: "POST", path: "/v1/networks" },
-  { operationId: "CreateNetworkSite", method: "POST", path: "/v1/network-sites" },
-  { operationId: "DeactivateDeviceIdentifier", method: "POST", path: "/v1/device-identifiers/deactivate" },
-  { operationId: "DeleteNetwork", method: "DELETE", path: "/v1/networks/{networkArn}" },
-  { operationId: "GetNetwork", method: "GET", path: "/v1/networks/{networkArn}" },
-  { operationId: "DeleteNetworkSite", method: "DELETE", path: "/v1/network-sites/{networkSiteArn}" },
-  { operationId: "GetNetworkSite", method: "GET", path: "/v1/network-sites/{networkSiteArn}" },
-  { operationId: "GetDeviceIdentifier", method: "GET", path: "/v1/device-identifiers/{deviceIdentifierArn}" },
-  { operationId: "GetNetworkResource", method: "GET", path: "/v1/network-resources/{networkResourceArn}" },
-  { operationId: "GetOrder", method: "GET", path: "/v1/orders/{orderArn}" },
-  { operationId: "ListDeviceIdentifiers", method: "POST", path: "/v1/device-identifiers/list" },
-  { operationId: "ListNetworkResources", method: "POST", path: "/v1/network-resources" },
-  { operationId: "ListNetworkSites", method: "POST", path: "/v1/network-sites/list" },
-  { operationId: "ListNetworks", method: "POST", path: "/v1/networks/list" },
-  { operationId: "ListOrders", method: "POST", path: "/v1/orders/list" },
-  { operationId: "ListTagsForResource", method: "GET", path: "/tags/{resourceArn}" },
-  { operationId: "TagResource", method: "POST", path: "/tags/{resourceArn}" },
-  { operationId: "Ping", method: "GET", path: "/ping" },
-  { operationId: "StartNetworkResourceUpdate", method: "POST", path: "/v1/network-resources/update" },
-  { operationId: "UntagResource", method: "DELETE", path: "/tags/{resourceArn}#tagKeys" },
-  { operationId: "UpdateNetworkSite", method: "PUT", path: "/v1/network-sites/site" },
-  { operationId: "UpdateNetworkSitePlan", method: "PUT", path: "/v1/network-sites/plan" },
-] as const;
+/**
+ * Every operation of the OpenAPI document, in specification order.
+ *
+ * One row per operation: `METHOD path[?queryKey,queryKey] OperationId`.
+ * Path parameters are the `{name}` segments of the path; a query key is sent
+ * from the same input field when it is present. This table is the single
+ * source of truth for the typed methods, {@link SDK_ENDPOINTS} and the tools
+ * of the MCP server in `./mcp`.
+ */
+export const ROUTES: readonly string[] = [
+  "POST /v1/orders/acknowledge AcknowledgeOrderReceipt",
+  "POST /v1/device-identifiers/activate ActivateDeviceIdentifier",
+  "POST /v1/network-sites/activate ActivateNetworkSite",
+  "POST /v1/network-resources/configure ConfigureAccessPoint",
+  "POST /v1/networks CreateNetwork",
+  "POST /v1/network-sites CreateNetworkSite",
+  "POST /v1/device-identifiers/deactivate DeactivateDeviceIdentifier",
+  "DELETE /v1/networks/{networkArn}?clientToken DeleteNetwork",
+  "GET /v1/networks/{networkArn} GetNetwork",
+  "DELETE /v1/network-sites/{networkSiteArn}?clientToken DeleteNetworkSite",
+  "GET /v1/network-sites/{networkSiteArn} GetNetworkSite",
+  "GET /v1/device-identifiers/{deviceIdentifierArn} GetDeviceIdentifier",
+  "GET /v1/network-resources/{networkResourceArn} GetNetworkResource",
+  "GET /v1/orders/{orderArn} GetOrder",
+  "POST /v1/device-identifiers/list?maxResults,startToken ListDeviceIdentifiers",
+  "POST /v1/network-resources?maxResults,startToken ListNetworkResources",
+  "POST /v1/network-sites/list?maxResults,startToken ListNetworkSites",
+  "POST /v1/networks/list?maxResults,startToken ListNetworks",
+  "POST /v1/orders/list?maxResults,startToken ListOrders",
+  "GET /tags/{resourceArn} ListTagsForResource",
+  "POST /tags/{resourceArn} TagResource",
+  "GET /ping Ping",
+  "POST /v1/network-resources/update StartNetworkResourceUpdate",
+  "DELETE /tags/{resourceArn}#tagKeys?tagKeys UntagResource",
+  "PUT /v1/network-sites/site UpdateNetworkSite",
+  "PUT /v1/network-sites/plan UpdateNetworkSitePlan",
+];
 
-/** Identifier of one operation. */
-export type OperationId = (typeof OPERATIONS)[number]["operationId"];
+/** One parsed row of {@link ROUTES}: verb, path, id, query keys, path params. */
+export interface Route {
+  readonly m: HttpMethod;
+  readonly p: string;
+  readonly id: string;
+  readonly q: readonly string[];
+  readonly ps: readonly string[];
+}
+
+/** Splits a compact route row into its executable descriptor. */
+export function parseRoute(row: string): Route {
+  const [m, target = "", id = ""] = row.split(" ") as [HttpMethod, string, string];
+  const [p = "", query = ""] = target.split("?");
+  return {
+    m,
+    p,
+    id,
+    q: query === "" ? [] : query.split(","),
+    ps: (p.match(/\{[^}]+\}/g) ?? []).map((param) => param.slice(1, -1)),
+  };
+}
+
+const routes: Route[] = ROUTES.map(parseRoute);
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((operation) => ({
-  method: operation.method,
-  path: operation.path,
-  operationId: operation.operationId,
+export const SDK_ENDPOINTS: EndpointSpec[] = routes.map((r) => ({
+  method: r.m,
+  path: r.p,
+  operationId: r.id,
 }));
+
+/** Manifest of every operation, in specification order. */
+export const OPERATIONS: EndpointSpec[] = SDK_ENDPOINTS;
+
+/** Identifier of one operation. */
+export type OperationId = EndpointSpec["operationId"];
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
@@ -606,13 +644,13 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
 }
 
 /** Substitutes `{name}` placeholders with percent-encoded path parameters. */
-export function fillPath(template: string, params: Record<string, string>): string {
+export function fillPath(template: string, params: Record<string, unknown>): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
     const value = params[name];
-    if (value === undefined) {
+    if (value === undefined || value === null) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(assertSafePathParam(name, value));
+    return encodeURIComponent(assertSafePathParam(name, String(value)));
   });
 }
 
@@ -645,29 +683,51 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
-interface SendParams {
-  pathParams?: Record<string, string>;
-  query?: Record<string, QueryValue>;
-  body?: unknown;
-  options?: RequestOptions;
+/** Typed method surface derived from the route table. */
+export interface PrivateNetworksClient {
+  acknowledgeOrderReceipt(input: AcknowledgeOrderReceiptRequest, options?: RequestOptions): Promise<AcknowledgeOrderReceiptResponse>;
+  activateDeviceIdentifier(input: ActivateDeviceIdentifierRequest, options?: RequestOptions): Promise<ActivateDeviceIdentifierResponse>;
+  activateNetworkSite(input: ActivateNetworkSiteRequest, options?: RequestOptions): Promise<ActivateNetworkSiteResponse>;
+  configureAccessPoint(input: ConfigureAccessPointRequest, options?: RequestOptions): Promise<ConfigureAccessPointResponse>;
+  createNetwork(input: CreateNetworkRequest, options?: RequestOptions): Promise<CreateNetworkResponse>;
+  createNetworkSite(input: CreateNetworkSiteRequest, options?: RequestOptions): Promise<CreateNetworkSiteResponse>;
+  deactivateDeviceIdentifier(input: DeactivateDeviceIdentifierRequest, options?: RequestOptions): Promise<DeactivateDeviceIdentifierResponse>;
+  deleteNetwork(input: DeleteNetworkRequest, options?: RequestOptions): Promise<DeleteNetworkResponse>;
+  getNetwork(input: GetNetworkRequest, options?: RequestOptions): Promise<GetNetworkResponse>;
+  deleteNetworkSite(input: DeleteNetworkSiteRequest, options?: RequestOptions): Promise<DeleteNetworkSiteResponse>;
+  getNetworkSite(input: GetNetworkSiteRequest, options?: RequestOptions): Promise<GetNetworkSiteResponse>;
+  getDeviceIdentifier(input: GetDeviceIdentifierRequest, options?: RequestOptions): Promise<GetDeviceIdentifierResponse>;
+  getNetworkResource(input: GetNetworkResourceRequest, options?: RequestOptions): Promise<GetNetworkResourceResponse>;
+  getOrder(input: GetOrderRequest, options?: RequestOptions): Promise<GetOrderResponse>;
+  listDeviceIdentifiers(input: ListDeviceIdentifiersRequest, options?: RequestOptions): Promise<ListDeviceIdentifiersResponse>;
+  listNetworkResources(input: ListNetworkResourcesRequest, options?: RequestOptions): Promise<ListNetworkResourcesResponse>;
+  listNetworkSites(input: ListNetworkSitesRequest, options?: RequestOptions): Promise<ListNetworkSitesResponse>;
+  listNetworks(input?: ListNetworksRequest, options?: RequestOptions): Promise<ListNetworksResponse>;
+  listOrders(input: ListOrdersRequest, options?: RequestOptions): Promise<ListOrdersResponse>;
+  listTagsForResource(input: ListTagsForResourceRequest, options?: RequestOptions): Promise<ListTagsForResourceResponse>;
+  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<TagResourceResponse>;
+  ping(input?: PingRequest, options?: RequestOptions): Promise<PingResponse>;
+  startNetworkResourceUpdate(input: StartNetworkResourceUpdateRequest, options?: RequestOptions): Promise<StartNetworkResourceUpdateResponse>;
+  untagResource(input: UntagResourceRequest, options?: RequestOptions): Promise<UntagResourceResponse>;
+  updateNetworkSite(input: UpdateNetworkSiteRequest, options?: RequestOptions): Promise<UpdateNetworkSiteResponse>;
+  updateNetworkSitePlan(input: UpdateNetworkSitePlanRequest, options?: RequestOptions): Promise<UpdateNetworkSiteResponse>;
 }
 
 /**
  * Client for AWS Private 5G.
  *
  * Transport concerns (origin locking, header validation, payload limits,
- * timeouts, abort signals, retry with backoff) live in one place so each
- * endpoint method stays a thin wrapper.
+ * timeouts, abort signals, retry with backoff) live in one place, and every
+ * endpoint method is a thin wrapper around {@link request}.
  */
 export class PrivateNetworksClient {
   private readonly baseUrl: string;
@@ -683,8 +743,11 @@ export class PrivateNetworksClient {
       /\/+$/,
       ""
     );
-    const custom = sanitizeHeaders(config.headers ?? {});
-    this.defaultHeaders = { "Content-Type": "application/json", Accept: "application/json", ...custom };
+    this.defaultHeaders = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      ...sanitizeHeaders(config.headers ?? {}),
+    };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -696,23 +759,33 @@ export class PrivateNetworksClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
-  private async send<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    params: SendParams = {}
-  ): Promise<T> {
-    const filled = fillPath(pathTemplate, params.pathParams ?? {});
-    const path = appendQuery(filled, params.query ?? {});
-    const url = this.buildUrl(path);
-    if (params.body !== undefined) {
-      assertSafeJson(params.body);
+  /**
+   * Executes one route: path parameters, query keys, body, headers, timeout,
+   * abort signal and retry. Validation failures reject the returned promise.
+   */
+  async request<T>(route: Route, input: JsonObject, options?: RequestOptions): Promise<T> {
+    const query: Record<string, QueryValue> = {};
+    for (const key of route.q) {
+      const value = input[key];
+      if (value !== undefined) {
+        query[key] = Array.isArray(value) ? value.map(String) : String(value);
+      }
     }
-    const payload = params.body === undefined ? undefined : JSON.stringify(params.body);
-    const extraHeaders = sanitizeHeaders(params.options?.headers ?? {});
-    const external = params.options?.signal ?? this.signal;
-    let lastError: unknown;
+    const url = this.buildUrl(appendQuery(fillPath(route.p, input), query));
+    const body =
+      route.m === "POST" || route.m === "PUT"
+        ? Object.fromEntries(
+            Object.entries(input).filter(([key]) => !route.ps.includes(key) && !route.q.includes(key))
+          )
+        : undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
+    const external = options?.signal ?? this.signal;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -723,14 +796,10 @@ export class PrivateNetworksClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          headers.set(key, value);
-        }
         const response = await this.fetchImpl(url, {
-          method,
-          headers,
-          body: payload,
+          method: route.m,
+          headers: new Headers({ ...this.defaultHeaders, ...extraHeaders }),
+          body: text,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text());
@@ -742,320 +811,48 @@ export class PrivateNetworksClient {
           RETRYABLE_STATUS.has(response.status) &&
           attempt < this.maxRetries
         ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new PrivateNetworksApiError(
-          `HTTP ${response.status} for ${method} ${pathTemplate}`,
+          `HTTP ${response.status} for ${route.m} ${route.p}`,
           response.status,
           parsed,
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
         if (error instanceof PrivateNetworksApiError || external?.aborted === true) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
+}
 
-  /** Acknowledges that the specified network order was received. */
-  acknowledgeOrderReceipt(
-    body: AcknowledgeOrderReceiptRequest,
-    options?: RequestOptions
-  ): Promise<AcknowledgeOrderReceiptResponse> {
-    return this.send<AcknowledgeOrderReceiptResponse>("POST", "/v1/orders/acknowledge", {
-      body,
-      options,
-    });
-  }
-
-  /** Activates the specified device identifier. */
-  activateDeviceIdentifier(
-    body: ActivateDeviceIdentifierRequest,
-    options?: RequestOptions
-  ): Promise<ActivateDeviceIdentifierResponse> {
-    return this.send<ActivateDeviceIdentifierResponse>(
-      "POST",
-      "/v1/device-identifiers/activate",
-      { body, options }
-    );
-  }
-
-  /** Activates the specified network site. */
-  activateNetworkSite(
-    body: ActivateNetworkSiteRequest,
-    options?: RequestOptions
-  ): Promise<ActivateNetworkSiteResponse> {
-    return this.send<ActivateNetworkSiteResponse>("POST", "/v1/network-sites/activate", {
-      body,
-      options,
-    });
-  }
-
-  /** Configures the specified network resource. */
-  configureAccessPoint(
-    body: ConfigureAccessPointRequest,
-    options?: RequestOptions
-  ): Promise<ConfigureAccessPointResponse> {
-    return this.send<ConfigureAccessPointResponse>(
-      "POST",
-      "/v1/network-resources/configure",
-      { body, options }
-    );
-  }
-
-  /** Creates a network. */
-  createNetwork(
-    body: CreateNetworkRequest,
-    options?: RequestOptions
-  ): Promise<CreateNetworkResponse> {
-    return this.send<CreateNetworkResponse>("POST", "/v1/networks", { body, options });
-  }
-
-  /** Creates a network site. */
-  createNetworkSite(
-    body: CreateNetworkSiteRequest,
-    options?: RequestOptions
-  ): Promise<CreateNetworkSiteResponse> {
-    return this.send<CreateNetworkSiteResponse>("POST", "/v1/network-sites", { body, options });
-  }
-
-  /** Deactivates the specified device identifier. */
-  deactivateDeviceIdentifier(
-    body: DeactivateDeviceIdentifierRequest,
-    options?: RequestOptions
-  ): Promise<DeactivateDeviceIdentifierResponse> {
-    return this.send<DeactivateDeviceIdentifierResponse>(
-      "POST",
-      "/v1/device-identifiers/deactivate",
-      { body, options }
-    );
-  }
-
-  /** Deletes the specified network. */
-  deleteNetwork(
-    params: DeleteNetworkRequest,
-    options?: RequestOptions
-  ): Promise<DeleteNetworkResponse> {
-    const { networkArn, clientToken } = params;
-    return this.send<DeleteNetworkResponse>("DELETE", "/v1/networks/{networkArn}", {
-      pathParams: { networkArn },
-      query: { clientToken },
-      options,
-    });
-  }
-
-  /** Gets the specified network. */
-  getNetwork(params: GetNetworkRequest, options?: RequestOptions): Promise<GetNetworkResponse> {
-    return this.send<GetNetworkResponse>("GET", "/v1/networks/{networkArn}", {
-      pathParams: { networkArn: params.networkArn },
-      options,
-    });
-  }
-
-  /** Deletes the specified network site. */
-  deleteNetworkSite(
-    params: DeleteNetworkSiteRequest,
-    options?: RequestOptions
-  ): Promise<DeleteNetworkSiteResponse> {
-    const { networkSiteArn, clientToken } = params;
-    return this.send<DeleteNetworkSiteResponse>("DELETE", "/v1/network-sites/{networkSiteArn}", {
-      pathParams: { networkSiteArn },
-      query: { clientToken },
-      options,
-    });
-  }
-
-  /** Gets the specified network site. */
-  getNetworkSite(
-    params: GetNetworkSiteRequest,
-    options?: RequestOptions
-  ): Promise<GetNetworkSiteResponse> {
-    return this.send<GetNetworkSiteResponse>("GET", "/v1/network-sites/{networkSiteArn}", {
-      pathParams: { networkSiteArn: params.networkSiteArn },
-      options,
-    });
-  }
-
-  /** Gets the specified device identifier. */
-  getDeviceIdentifier(
-    params: GetDeviceIdentifierRequest,
-    options?: RequestOptions
-  ): Promise<GetDeviceIdentifierResponse> {
-    return this.send<GetDeviceIdentifierResponse>(
-      "GET",
-      "/v1/device-identifiers/{deviceIdentifierArn}",
-      { pathParams: { deviceIdentifierArn: params.deviceIdentifierArn }, options }
-    );
-  }
-
-  /** Gets the specified network resource. */
-  getNetworkResource(
-    params: GetNetworkResourceRequest,
-    options?: RequestOptions
-  ): Promise<GetNetworkResourceResponse> {
-    return this.send<GetNetworkResourceResponse>(
-      "GET",
-      "/v1/network-resources/{networkResourceArn}",
-      { pathParams: { networkResourceArn: params.networkResourceArn }, options }
-    );
-  }
-
-  /** Gets the specified order. */
-  getOrder(params: GetOrderRequest, options?: RequestOptions): Promise<GetOrderResponse> {
-    return this.send<GetOrderResponse>("GET", "/v1/orders/{orderArn}", {
-      pathParams: { orderArn: params.orderArn },
-      options,
-    });
-  }
-
-  /** Lists device identifiers matching the given filters. */
-  listDeviceIdentifiers(
-    body: ListDeviceIdentifiersRequest,
-    options?: RequestOptions
-  ): Promise<ListDeviceIdentifiersResponse> {
-    const { maxResults, startToken } = body;
-    return this.send<ListDeviceIdentifiersResponse>("POST", "/v1/device-identifiers/list", {
-      query: { maxResults, startToken },
-      body,
-      options,
-    });
-  }
-
-  /** Lists network resources matching the given filters. */
-  listNetworkResources(
-    body: ListNetworkResourcesRequest,
-    options?: RequestOptions
-  ): Promise<ListNetworkResourcesResponse> {
-    const { maxResults, startToken } = body;
-    return this.send<ListNetworkResourcesResponse>("POST", "/v1/network-resources", {
-      query: { maxResults, startToken },
-      body,
-      options,
-    });
-  }
-
-  /** Lists network sites matching the given filters. */
-  listNetworkSites(
-    body: ListNetworkSitesRequest,
-    options?: RequestOptions
-  ): Promise<ListNetworkSitesResponse> {
-    const { maxResults, startToken } = body;
-    return this.send<ListNetworkSitesResponse>("POST", "/v1/network-sites/list", {
-      query: { maxResults, startToken },
-      body,
-      options,
-    });
-  }
-
-  /** Lists networks matching the given filters. */
-  listNetworks(
-    body: ListNetworksRequest = {},
-    options?: RequestOptions
-  ): Promise<ListNetworksResponse> {
-    const { maxResults, startToken } = body;
-    return this.send<ListNetworksResponse>("POST", "/v1/networks/list", {
-      query: { maxResults, startToken },
-      body,
-      options,
-    });
-  }
-
-  /** Lists orders matching the given filters. */
-  listOrders(body: ListOrdersRequest, options?: RequestOptions): Promise<ListOrdersResponse> {
-    const { maxResults, startToken } = body;
-    return this.send<ListOrdersResponse>("POST", "/v1/orders/list", {
-      query: { maxResults, startToken },
-      body,
-      options,
-    });
-  }
-
-  /** Lists the tags for the specified resource. */
-  listTagsForResource(
-    params: ListTagsForResourceRequest,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    return this.send<ListTagsForResourceResponse>("GET", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: params.resourceArn },
-      options,
-    });
-  }
-
-  /** Adds tags to the specified resource. */
-  tagResource(
-    params: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<TagResourceResponse> {
-    return this.send<TagResourceResponse>("POST", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: params.resourceArn },
-      body: { tags: params.tags },
-      options,
-    });
-  }
-
-  /** Checks the health of the service. */
-  ping(params: PingRequest = {}, options?: RequestOptions): Promise<PingResponse> {
-    const body = Object.keys(params).length > 0 ? params : undefined;
-    return this.send<PingResponse>("GET", "/ping", { body, options });
-  }
-
-  /** Updates or returns a network resource, or changes its commitment. */
-  startNetworkResourceUpdate(
-    body: StartNetworkResourceUpdateRequest,
-    options?: RequestOptions
-  ): Promise<StartNetworkResourceUpdateResponse> {
-    return this.send<StartNetworkResourceUpdateResponse>(
-      "POST",
-      "/v1/network-resources/update",
-      { body, options }
-    );
-  }
-
-  /** Removes tags from the specified resource. */
-  untagResource(
-    params: UntagResourceRequest,
-    options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.send<UntagResourceResponse>("DELETE", "/tags/{resourceArn}#tagKeys", {
-      pathParams: { resourceArn: params.resourceArn },
-      query: { tagKeys: params.tagKeys },
-      options,
-    });
-  }
-
-  /** Updates the specified network site. */
-  updateNetworkSite(
-    body: UpdateNetworkSiteRequest,
-    options?: RequestOptions
-  ): Promise<UpdateNetworkSiteResponse> {
-    return this.send<UpdateNetworkSiteResponse>("PUT", "/v1/network-sites/site", {
-      body,
-      options,
-    });
-  }
-
-  /** Updates the specified network site plan. */
-  updateNetworkSitePlan(
-    body: UpdateNetworkSitePlanRequest,
-    options?: RequestOptions
-  ): Promise<UpdateNetworkSiteResponse> {
-    return this.send<UpdateNetworkSiteResponse>("PUT", "/v1/network-sites/plan", {
-      body,
-      options,
-    });
-  }
+/**
+ * Binds one method per route on the prototype, named after the operation id,
+ * so the class body stays small and the route table stays the single source
+ * of truth for the SDK surface.
+ */
+for (const route of routes) {
+  Object.defineProperty(
+    PrivateNetworksClient.prototype,
+    route.id.charAt(0).toLowerCase() + route.id.slice(1),
+    {
+      value(this: PrivateNetworksClient, input: JsonObject = {}, options?: RequestOptions) {
+        return this.request(route, input, options);
+      },
+      configurable: true,
+      writable: true,
+    }
+  );
 }
 
 /** Creates a client with the given configuration. */
@@ -1065,4 +862,3 @@ export function createClient(
   return new PrivateNetworksClient(config);
 }
 export type { TokenRefresher } from "./security";
-
