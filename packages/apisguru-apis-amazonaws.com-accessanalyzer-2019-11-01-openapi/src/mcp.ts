@@ -3,7 +3,9 @@
  *
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
- * client.
+ * client. Tools are built by looping over `SDK_ENDPOINTS`, so the tool list can
+ * never drift from the SDK surface; only the per-operation schema shape and
+ * description are written out by hand.
  *
  * Schemas are bounded (string lengths, array sizes, record keys) and inputs
  * with prototype-mutating keys are rejected before schema parsing, so hostile
@@ -14,8 +16,10 @@ import { z } from "zod";
 import { structuralProblem } from "./guard";
 import {
   AccessAnalyzerClient,
+  SDK_ENDPOINTS,
   type AnalyzerArn,
   type Configuration,
+  type EndpointSpec,
   type FilterCriteriaMap,
   type JsonObject,
   type ResourceType,
@@ -188,74 +192,29 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: AccessAnalyzerClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
+/** Per-operation description and input shape, keyed by operation id. */
+interface ToolSpec {
   readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: AccessAnalyzerClient) => Promise<unknown>;
+  readonly shape: z.ZodRawShape;
 }
 
-let sharedClient: AccessAnalyzerClient | null = null;
-
-/** Lazily created default client used when a handler gets no explicit one. */
-export function getSharedClient(): AccessAnalyzerClient {
-  if (sharedClient === null) {
-    sharedClient = new AccessAnalyzerClient();
-  }
-  return sharedClient;
-}
-
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: AccessAnalyzerClient): Promise<unknown> => {
-      const problem = structuralProblem(input, MAX_INPUT_DEPTH, MAX_INPUT_NODES);
-      if (problem !== null) {
-        return Promise.reject(new Error(problem));
-      }
-      const parsed = spec.inputSchema.safeParse(input);
-      if (!parsed.success) {
-        return Promise.reject(new Error(`Invalid input for MCP tool: ${spec.name}`));
-      }
-      return spec.handler(parsed.data, client ?? getSharedClient());
-    },
-  };
-}
-
-/** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "ApplyArchiveRule",
-    description: "Retroactively applies an archive rule to existing findings that meet its criteria.",
-    method: "PUT",
-    path: "/archive-rule",
-    inputSchema: z.object({
+const TOOL_SPECS: Record<string, ToolSpec> = {
+  ApplyArchiveRule: {
+    description:
+      "Retroactively applies an archive rule to existing findings that meet its criteria.",
+    shape: {
       analyzerArn: analyzerArnSchema,
       ruleName: nameSchema,
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.applyArchiveRule(input),
-  }),
-  defineTool({
-    name: "CancelPolicyGeneration",
+    },
+  },
+  CancelPolicyGeneration: {
     description: "Cancels the requested policy generation job.",
-    method: "PUT",
-    path: "/policy/generation/{jobId}",
-    inputSchema: z.object({ jobId: jobIdSchema }),
-    handler: (input, client) => client.cancelPolicyGeneration(input),
-  }),
-  defineTool({
-    name: "GetGeneratedPolicy",
+    shape: { jobId: jobIdSchema },
+  },
+  GetGeneratedPolicy: {
     description: "Retrieves the policy that was produced by a completed policy generation job.",
-    method: "GET",
-    path: "/policy/generation/{jobId}",
-    inputSchema: z.object({
+    shape: {
       jobId: jobIdSchema,
       includeResourcePlaceholders: z
         .boolean()
@@ -265,29 +224,21 @@ export const MCP_TOOLS: McpTool[] = [
         .boolean()
         .optional()
         .describe("Emit service-level policy templates."),
-    }),
-    handler: (input, client) => client.getGeneratedPolicy(input),
-  }),
-  defineTool({
-    name: "CreateAccessPreview",
+    },
+  },
+  CreateAccessPreview: {
     description: "Creates an access preview that previews findings before deploying permissions.",
-    method: "PUT",
-    path: "/access-preview",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       configurations: z
         .record(keySchema("configuration"), configurationSchema)
         .describe("Map of resource ARN to proposed access control configuration."),
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.createAccessPreview(input),
-  }),
-  defineTool({
-    name: "CreateAnalyzer",
+    },
+  },
+  CreateAnalyzer: {
     description: "Creates an analyzer for your account.",
-    method: "PUT",
-    path: "/analyzer",
-    inputSchema: z.object({
+    shape: {
       analyzerName: nameSchema,
       type: analyzerTypeSchema,
       archiveRules: z
@@ -297,173 +248,115 @@ export const MCP_TOOLS: McpTool[] = [
         .describe("Archive rules to add to the new analyzer."),
       tags: tagsSchema.optional(),
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.createAnalyzer(input),
-  }),
-  defineTool({
-    name: "ListAnalyzers",
+    },
+  },
+  ListAnalyzers: {
     description: "Retrieves a paginated list of analyzers.",
-    method: "GET",
-    path: "/analyzer",
-    inputSchema: z.object({
+    shape: {
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
       type: analyzerTypeSchema.optional(),
-    }),
-    handler: (input, client) => client.listAnalyzers(input),
-  }),
-  defineTool({
-    name: "CreateArchiveRule",
+    },
+  },
+  CreateArchiveRule: {
     description: "Creates an archive rule for the specified analyzer.",
-    method: "PUT",
-    path: "/analyzer/{analyzerName}/archive-rule",
-    inputSchema: z.object({
+    shape: {
       analyzerName: nameSchema,
       ruleName: nameSchema,
       filter: filterSchema,
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.createArchiveRule(input),
-  }),
-  defineTool({
-    name: "ListArchiveRules",
+    },
+  },
+  ListArchiveRules: {
     description: "Retrieves a list of archive rules created for the specified analyzer.",
-    method: "GET",
-    path: "/analyzer/{analyzerName}/archive-rule",
-    inputSchema: z.object({
+    shape: {
       analyzerName: nameSchema,
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
-    }),
-    handler: (input, client) => client.listArchiveRules(input),
-  }),
-  defineTool({
-    name: "DeleteAnalyzer",
-    description: "Deletes the specified analyzer and all findings it generated. This cannot be undone.",
-    method: "DELETE",
-    path: "/analyzer/{analyzerName}",
-    inputSchema: z.object({
+    },
+  },
+  DeleteAnalyzer: {
+    description:
+      "Deletes the specified analyzer and all findings it generated. This cannot be undone.",
+    shape: {
       analyzerName: nameSchema,
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.deleteAnalyzer(input),
-  }),
-  defineTool({
-    name: "GetAnalyzer",
+    },
+  },
+  GetAnalyzer: {
     description: "Retrieves information about the specified analyzer.",
-    method: "GET",
-    path: "/analyzer/{analyzerName}",
-    inputSchema: z.object({ analyzerName: nameSchema }),
-    handler: (input, client) => client.getAnalyzer(input),
-  }),
-  defineTool({
-    name: "DeleteArchiveRule",
+    shape: { analyzerName: nameSchema },
+  },
+  DeleteArchiveRule: {
     description: "Deletes the specified archive rule.",
-    method: "DELETE",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    inputSchema: z.object({
+    shape: {
       analyzerName: nameSchema,
       ruleName: nameSchema,
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.deleteArchiveRule(input),
-  }),
-  defineTool({
-    name: "GetArchiveRule",
+    },
+  },
+  GetArchiveRule: {
     description: "Retrieves information about an archive rule.",
-    method: "GET",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    inputSchema: z.object({ analyzerName: nameSchema, ruleName: nameSchema }),
-    handler: (input, client) => client.getArchiveRule(input),
-  }),
-  defineTool({
-    name: "UpdateArchiveRule",
+    shape: { analyzerName: nameSchema, ruleName: nameSchema },
+  },
+  UpdateArchiveRule: {
     description: "Updates the criteria and values for the specified archive rule.",
-    method: "PUT",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    inputSchema: z.object({
+    shape: {
       analyzerName: nameSchema,
       ruleName: nameSchema,
       filter: filterSchema,
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.updateArchiveRule(input),
-  }),
-  defineTool({
-    name: "GetAccessPreview",
+    },
+  },
+  GetAccessPreview: {
     description: "Retrieves information about an access preview for the specified analyzer.",
-    method: "GET",
-    path: "/access-preview/{accessPreviewId}#analyzerArn",
-    inputSchema: z.object({
+    shape: {
       accessPreviewId: accessPreviewIdSchema,
       analyzerArn: analyzerArnSchema,
-    }),
-    handler: (input, client) => client.getAccessPreview(input),
-  }),
-  defineTool({
-    name: "GetAnalyzedResource",
+    },
+  },
+  GetAnalyzedResource: {
     description: "Retrieves information about a resource that was analyzed.",
-    method: "GET",
-    path: "/analyzed-resource#analyzerArn&resourceArn",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       resourceArn: resourceArnSchema,
-    }),
-    handler: (input, client) => client.getAnalyzedResource(input),
-  }),
-  defineTool({
-    name: "GetFinding",
+    },
+  },
+  GetFinding: {
     description: "Retrieves information about the specified finding.",
-    method: "GET",
-    path: "/finding/{id}#analyzerArn",
-    inputSchema: z.object({ id: findingIdSchema, analyzerArn: analyzerArnSchema }),
-    handler: (input, client) => client.getFinding(input),
-  }),
-  defineTool({
-    name: "ListAccessPreviewFindings",
-    description: "Retrieves a list of access preview findings generated by the specified access preview.",
-    method: "POST",
-    path: "/access-preview/{accessPreviewId}",
-    inputSchema: z.object({
+    shape: { id: findingIdSchema, analyzerArn: analyzerArnSchema },
+  },
+  ListAccessPreviewFindings: {
+    description:
+      "Retrieves a list of access preview findings generated by the specified access preview.",
+    shape: {
       accessPreviewId: accessPreviewIdSchema,
       analyzerArn: analyzerArnSchema,
       filter: filterSchema.optional(),
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
-    }),
-    handler: (input, client) => client.listAccessPreviewFindings(input),
-  }),
-  defineTool({
-    name: "ListAccessPreviews",
+    },
+  },
+  ListAccessPreviews: {
     description: "Retrieves a list of access previews for the specified analyzer.",
-    method: "GET",
-    path: "/access-preview#analyzerArn",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
-    }),
-    handler: (input, client) => client.listAccessPreviews(input),
-  }),
-  defineTool({
-    name: "ListAnalyzedResources",
+    },
+  },
+  ListAnalyzedResources: {
     description: "Retrieves a list of resources of the specified type that have been analyzed.",
-    method: "POST",
-    path: "/analyzed-resource",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       resourceType: resourceTypeSchema.optional(),
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
-    }),
-    handler: (input, client) => client.listAnalyzedResources(input),
-  }),
-  defineTool({
-    name: "ListFindings",
+    },
+  },
+  ListFindings: {
     description: "Retrieves a list of findings generated by the specified analyzer.",
-    method: "POST",
-    path: "/finding",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       filter: filterSchema.optional(),
       sort: z
@@ -474,41 +367,29 @@ export const MCP_TOOLS: McpTool[] = [
         .optional(),
       nextToken: tokenSchema.optional(),
       maxResults: maxResultsSchema.optional(),
-    }),
-    handler: (input, client) => client.listFindings(input),
-  }),
-  defineTool({
-    name: "UpdateFindings",
+    },
+  },
+  UpdateFindings: {
     description: "Updates the status of the specified findings to active or archived.",
-    method: "PUT",
-    path: "/finding",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       status: z.enum(["ACTIVE", "ARCHIVED"]).describe("Target status for the findings."),
       ids: z.array(findingIdSchema).max(100).optional(),
       resourceArn: resourceArnSchema.optional(),
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.updateFindings(input),
-  }),
-  defineTool({
-    name: "ListPolicyGenerations",
+    },
+  },
+  ListPolicyGenerations: {
     description: "Lists all of the policy generations requested in the last seven days.",
-    method: "GET",
-    path: "/policy/generation",
-    inputSchema: z.object({
+    shape: {
       principalArn: principalArnSchema.optional().describe("IAM entity ARN used to filter results."),
       maxResults: maxResultsSchema.optional(),
       nextToken: tokenSchema.optional(),
-    }),
-    handler: (input, client) => client.listPolicyGenerations(input),
-  }),
-  defineTool({
-    name: "StartPolicyGeneration",
+    },
+  },
+  StartPolicyGeneration: {
     description: "Starts the policy generation request for an IAM entity.",
-    method: "PUT",
-    path: "/policy/generation",
-    inputSchema: z.object({
+    shape: {
       policyGenerationDetails: z.object({
         principalArn: principalArnSchema.describe(
           "ARN of the IAM entity for which the policy is generated."
@@ -519,31 +400,19 @@ export const MCP_TOOLS: McpTool[] = [
         .optional()
         .describe("CloudTrail access details: trails, accessRole, startTime and optional endTime."),
       clientToken: clientTokenSchema.optional(),
-    }),
-    handler: (input, client) => client.startPolicyGeneration(input),
-  }),
-  defineTool({
-    name: "ListTagsForResource",
+    },
+  },
+  ListTagsForResource: {
     description: "Retrieves a list of tags applied to the specified resource.",
-    method: "GET",
-    path: "/tags/{resourceArn}",
-    inputSchema: z.object({ resourceArn: resourceArnSchema }),
-    handler: (input, client) => client.listTagsForResource(input),
-  }),
-  defineTool({
-    name: "TagResource",
+    shape: { resourceArn: resourceArnSchema },
+  },
+  TagResource: {
     description: "Adds a tag to the specified resource.",
-    method: "POST",
-    path: "/tags/{resourceArn}",
-    inputSchema: z.object({ resourceArn: resourceArnSchema, tags: tagsSchema }),
-    handler: (input: { resourceArn: string; tags: TagsMap }, client) => client.tagResource(input),
-  }),
-  defineTool({
-    name: "StartResourceScan",
+    shape: { resourceArn: resourceArnSchema, tags: tagsSchema },
+  },
+  StartResourceScan: {
     description: "Immediately starts a scan of the policies applied to the specified resource.",
-    method: "POST",
-    path: "/resource/scan",
-    inputSchema: z.object({
+    shape: {
       analyzerArn: analyzerArnSchema,
       resourceArn: resourceArnSchema,
       resourceOwnerAccount: z
@@ -551,30 +420,22 @@ export const MCP_TOOLS: McpTool[] = [
         .regex(/^\d{12}$/)
         .optional()
         .describe("12 digit account ID that owns the resource."),
-    }),
-    handler: (input, client) => client.startResourceScan(input),
-  }),
-  defineTool({
-    name: "UntagResource",
+    },
+  },
+  UntagResource: {
     description: "Removes a tag from the specified resource.",
-    method: "DELETE",
-    path: "/tags/{resourceArn}#tagKeys",
-    inputSchema: z.object({
+    shape: {
       resourceArn: resourceArnSchema,
       tagKeys: z
         .array(z.string().max(128))
         .min(1)
         .max(50)
         .describe("Tag keys to remove from the resource."),
-    }),
-    handler: (input, client) => client.untagResource(input),
-  }),
-  defineTool({
-    name: "ValidatePolicy",
+    },
+  },
+  ValidatePolicy: {
     description: "Requests the validation of a policy and returns actionable findings.",
-    method: "POST",
-    path: "/policy/validation",
-    inputSchema: z.object({
+    shape: {
       policyDocument: z.string().min(1).max(1_000_000).describe("JSON policy document to validate."),
       policyType: policyTypeSchema,
       locale: z
@@ -593,10 +454,57 @@ export const MCP_TOOLS: McpTool[] = [
         .describe("Resource type the policy will attach to; only valid for resource policies."),
       maxResults: maxResultsSchema.optional(),
       nextToken: tokenSchema.optional(),
-    }),
-    handler: (input, client) => client.validatePolicy(input),
-  }),
-];
+    },
+  },
+};
+
+let sharedClient: AccessAnalyzerClient | null = null;
+
+/** Lazily created default client used when a handler gets no explicit one. */
+export function getSharedClient(): AccessAnalyzerClient {
+  if (sharedClient === null) {
+    sharedClient = new AccessAnalyzerClient();
+  }
+  return sharedClient;
+}
+
+/** Looks up the hand-written schema and description of one endpoint. */
+function specFor(endpoint: EndpointSpec): ToolSpec {
+  const spec = TOOL_SPECS[endpoint.operationId];
+  if (spec === undefined) {
+    throw new Error(`No MCP tool spec for operation: ${endpoint.operationId}`);
+  }
+  return spec;
+}
+
+function buildTool(endpoint: EndpointSpec): McpTool {
+  const spec = specFor(endpoint);
+  const schema = z.object(spec.shape);
+  return {
+    name: endpoint.operationId,
+    description: spec.description,
+    method: endpoint.method,
+    path: endpoint.path,
+    inputSchema: schema,
+    handler: (input: unknown, client?: AccessAnalyzerClient): Promise<unknown> => {
+      const problem = structuralProblem(input, MAX_INPUT_DEPTH, MAX_INPUT_NODES);
+      if (problem !== null) {
+        return Promise.reject(new Error(problem));
+      }
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        return Promise.reject(new Error(`Invalid input for MCP tool: ${endpoint.operationId}`));
+      }
+      return (client ?? getSharedClient()).call({
+        op: endpoint.operationId,
+        ...(parsed.data as Record<string, unknown>),
+      });
+    },
+  };
+}
+
+/** Every MCP tool exposed by this server, one per OpenAPI operation. */
+export const MCP_TOOLS: readonly McpTool[] = SDK_ENDPOINTS.map(buildTool);
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
@@ -631,3 +539,5 @@ export type AccessAnalyzerArn = AnalyzerArn;
 export type AccessAnalyzerFilter = FilterCriteriaMap;
 /** Analyzed resource type, re-exported for tool consumers. */
 export type AccessAnalyzerResourceType = ResourceType;
+/** Tag map shape, re-exported for tool consumers. */
+export type AccessAnalyzerTags = TagsMap;

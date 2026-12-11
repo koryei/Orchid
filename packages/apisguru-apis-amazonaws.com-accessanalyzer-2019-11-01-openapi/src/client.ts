@@ -2,11 +2,16 @@
  * Zero-dependency TypeScript SDK for the AWS IAM Access Analyzer API
  * (2019-11-01).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation is a thin typed wrapper over one shared
- * transport that resolves the OpenAPI path template, query parameters and
- * optional JSON body described by
- * `specs/valid/apisguru-apis-amazonaws.com-accessanalyzer-2019-11-01-openapi.json`.
+ * The whole surface is described by one compact route table: each row is
+ * `METHOD /path operationId`, optionally with a `#query&query` suffix for
+ * parameters the OpenAPI document documents as a fragment. Method names,
+ * SDK_ENDPOINTS and request paths are all derived from those rows, so one
+ * operation costs one short string instead of a method body. Interfaces are
+ * type-only and vanish from the emitted bundle.
+ *
+ * Transport uses only Web Standards: fetch, URL, URLSearchParams, Headers and
+ * AbortController. URL hardening lives in ./url, input hardening in ./guard and
+ * single-flight token refresh in ./auth.
  */
 import { TokenProvider } from "./auth";
 import { assertBodySize, assertPlainJson, assertSafeHeader, dropPollutionKeys } from "./guard";
@@ -43,23 +48,13 @@ export interface AccessAnalyzerClientConfig {
   authorization?: TokenProvider;
 }
 
-/** Error thrown for every non-2xx response. */
-export class AccessAnalyzerApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "AccessAnalyzerApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://access-analyzer.${DEFAULT_REGION}.amazonaws.com`;
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** Service endpoint for `region`. */
+function endpoint(region: string): string {
+  return `https://access-analyzer.${region}.amazonaws.com`;
+}
 
 /** Amazon resource name of an analyzer. */
 export type AnalyzerArn = string;
@@ -116,8 +111,6 @@ export type ValidatePolicyFindingType = "ERROR" | "SECURITY_WARNING" | "SUGGESTI
 
 /** Map of tag key to tag value. */
 export type TagsMap = Record<string, string>;
-/** Map of filter key to comparison operators. */
-export type FilterCriteriaMap = Record<string, Criterion>;
 
 /** Comparison operators for one filter key. */
 export interface Criterion {
@@ -126,6 +119,9 @@ export interface Criterion {
   contains?: string[];
   exists?: boolean;
 }
+
+/** Map of filter key to comparison operators. */
+export type FilterCriteriaMap = Record<string, Criterion>;
 
 /** Criteria used to sort findings. */
 export interface SortCriteria {
@@ -329,83 +325,367 @@ export interface InlineArchiveRule {
   filter: FilterCriteriaMap;
 }
 
-interface CallOptions {
-  pathParams?: Record<string, string | number | boolean | undefined>;
-  query?: QueryParams;
-  body?: JsonObject;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
+/** One resolved row of the route table. */
+interface Route {
+  readonly m: string;
+  readonly p: string;
+  readonly id: string;
+  readonly f: readonly string[];
 }
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "PUT", path: "/archive-rule", operationId: "ApplyArchiveRule" },
-  { method: "PUT", path: "/policy/generation/{jobId}", operationId: "CancelPolicyGeneration" },
-  { method: "GET", path: "/policy/generation/{jobId}", operationId: "GetGeneratedPolicy" },
-  { method: "PUT", path: "/access-preview", operationId: "CreateAccessPreview" },
-  { method: "PUT", path: "/analyzer", operationId: "CreateAnalyzer" },
-  { method: "GET", path: "/analyzer", operationId: "ListAnalyzers" },
-  { method: "PUT", path: "/analyzer/{analyzerName}/archive-rule", operationId: "CreateArchiveRule" },
-  { method: "GET", path: "/analyzer/{analyzerName}/archive-rule", operationId: "ListArchiveRules" },
-  { method: "DELETE", path: "/analyzer/{analyzerName}", operationId: "DeleteAnalyzer" },
-  { method: "GET", path: "/analyzer/{analyzerName}", operationId: "GetAnalyzer" },
-  {
-    method: "DELETE",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    operationId: "DeleteArchiveRule",
-  },
-  {
-    method: "GET",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    operationId: "GetArchiveRule",
-  },
-  {
-    method: "PUT",
-    path: "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-    operationId: "UpdateArchiveRule",
-  },
-  {
-    method: "GET",
-    path: "/access-preview/{accessPreviewId}#analyzerArn",
-    operationId: "GetAccessPreview",
-  },
-  {
-    method: "GET",
-    path: "/analyzed-resource#analyzerArn&resourceArn",
-    operationId: "GetAnalyzedResource",
-  },
-  { method: "GET", path: "/finding/{id}#analyzerArn", operationId: "GetFinding" },
-  {
-    method: "POST",
-    path: "/access-preview/{accessPreviewId}",
-    operationId: "ListAccessPreviewFindings",
-  },
-  { method: "GET", path: "/access-preview#analyzerArn", operationId: "ListAccessPreviews" },
-  { method: "POST", path: "/analyzed-resource", operationId: "ListAnalyzedResources" },
-  { method: "POST", path: "/finding", operationId: "ListFindings" },
-  { method: "PUT", path: "/finding", operationId: "UpdateFindings" },
-  { method: "GET", path: "/policy/generation", operationId: "ListPolicyGenerations" },
-  { method: "PUT", path: "/policy/generation", operationId: "StartPolicyGeneration" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "POST", path: "/resource/scan", operationId: "StartResourceScan" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "POST", path: "/policy/validation", operationId: "ValidatePolicy" },
+
+/**
+ * The route table: `METHOD /path operationId`.
+ *
+ * Parameter classification: a key named by the path template is a path
+ * parameter, a fragment key or a documented query key travels in the query
+ * string, everything else is a JSON body field.
+ */
+const ROUTE_ROWS: readonly string[] = [
+  "PUT /archive-rule ApplyArchiveRule",
+  "PUT /policy/generation/{jobId} CancelPolicyGeneration",
+  "GET /policy/generation/{jobId} GetGeneratedPolicy",
+  "PUT /access-preview CreateAccessPreview",
+  "PUT /analyzer CreateAnalyzer",
+  "GET /analyzer ListAnalyzers",
+  "PUT /analyzer/{analyzerName}/archive-rule CreateArchiveRule",
+  "GET /analyzer/{analyzerName}/archive-rule ListArchiveRules",
+  "DELETE /analyzer/{analyzerName} DeleteAnalyzer",
+  "GET /analyzer/{analyzerName} GetAnalyzer",
+  "DELETE /analyzer/{analyzerName}/archive-rule/{ruleName} DeleteArchiveRule",
+  "GET /analyzer/{analyzerName}/archive-rule/{ruleName} GetArchiveRule",
+  "PUT /analyzer/{analyzerName}/archive-rule/{ruleName} UpdateArchiveRule",
+  "GET /access-preview/{accessPreviewId}#analyzerArn GetAccessPreview",
+  "GET /analyzed-resource#analyzerArn&resourceArn GetAnalyzedResource",
+  "GET /finding/{id}#analyzerArn GetFinding",
+  "POST /access-preview/{accessPreviewId} ListAccessPreviewFindings",
+  "GET /access-preview#analyzerArn ListAccessPreviews",
+  "POST /analyzed-resource ListAnalyzedResources",
+  "POST /finding ListFindings",
+  "PUT /finding UpdateFindings",
+  "GET /policy/generation ListPolicyGenerations",
+  "PUT /policy/generation StartPolicyGeneration",
+  "GET /tags/{resourceArn} ListTagsForResource",
+  "POST /tags/{resourceArn} TagResource",
+  "POST /resource/scan StartResourceScan",
+  "DELETE /tags/{resourceArn}#tagKeys UntagResource",
+  "POST /policy/validation ValidatePolicy",
 ];
 
+const ROUTE_LIST: readonly Route[] = ROUTE_ROWS.map((row) => {
+  const first = row.indexOf(" ");
+  const last = row.lastIndexOf(" ");
+  const raw = row.slice(first + 1, last);
+  return {
+    m: row.slice(0, first),
+    p: raw,
+    id: row.slice(last + 1),
+    f: splitTemplate(raw).fragmentKeys,
+  };
+});
+
+const BY_ID = new Map<string, Route>(ROUTE_LIST.map((route) => [route.id, route]));
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_LIST.map((route) => ({
+  method: route.m,
+  path: route.p,
+  operationId: route.id,
+}));
+
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+
+/** One call described by an operation id plus its parameters. */
+export interface Call {
+  readonly op: string;
+  readonly headers?: Record<string, string>;
+  readonly signal?: AbortSignal;
+}
+
+export interface ApplyArchiveRuleInput {
+  analyzerArn: AnalyzerArn;
+  ruleName: Name;
+  clientToken?: string;
+}
+export interface CancelPolicyGenerationInput {
+  jobId: JobId;
+}
+export interface GetGeneratedPolicyInput {
+  jobId: JobId;
+  includeResourcePlaceholders?: boolean;
+  includeServiceLevelTemplate?: boolean;
+}
+export interface CreateAccessPreviewInput {
+  analyzerArn: AnalyzerArn;
+  configurations: Record<string, Configuration>;
+  clientToken?: string;
+}
+export interface CreateAnalyzerInput {
+  analyzerName: Name;
+  type: AnalyzerType;
+  archiveRules?: InlineArchiveRule[];
+  tags?: TagsMap;
+  clientToken?: string;
+}
+export interface ListAnalyzersInput {
+  nextToken?: Token;
+  maxResults?: number;
+  type?: AnalyzerType;
+}
+export interface CreateArchiveRuleInput {
+  analyzerName: Name;
+  ruleName: Name;
+  filter: FilterCriteriaMap;
+  clientToken?: string;
+}
+export interface ListArchiveRulesInput {
+  analyzerName: Name;
+  nextToken?: Token;
+  maxResults?: number;
+}
+export interface DeleteAnalyzerInput {
+  analyzerName: Name;
+  clientToken?: string;
+}
+export interface GetAnalyzerInput {
+  analyzerName: Name;
+}
+export interface DeleteArchiveRuleInput {
+  analyzerName: Name;
+  ruleName: Name;
+  clientToken?: string;
+}
+export interface GetArchiveRuleInput {
+  analyzerName: Name;
+  ruleName: Name;
+}
+export interface UpdateArchiveRuleInput {
+  analyzerName: Name;
+  ruleName: Name;
+  filter: FilterCriteriaMap;
+  clientToken?: string;
+}
+export interface GetAccessPreviewInput {
+  accessPreviewId: AccessPreviewId;
+  analyzerArn: AnalyzerArn;
+}
+export interface GetAnalyzedResourceInput {
+  analyzerArn: AnalyzerArn;
+  resourceArn: ResourceArn;
+}
+export interface GetFindingInput {
+  id: FindingId;
+  analyzerArn: AnalyzerArn;
+}
+export interface ListAccessPreviewFindingsInput {
+  accessPreviewId: AccessPreviewId;
+  analyzerArn: AnalyzerArn;
+  filter?: FilterCriteriaMap;
+  nextToken?: Token;
+  maxResults?: number;
+}
+export interface ListAccessPreviewsInput {
+  analyzerArn: AnalyzerArn;
+  nextToken?: Token;
+  maxResults?: number;
+}
+export interface ListAnalyzedResourcesInput {
+  analyzerArn: AnalyzerArn;
+  resourceType?: ResourceType;
+  nextToken?: Token;
+  maxResults?: number;
+}
+export interface ListFindingsInput {
+  analyzerArn: AnalyzerArn;
+  filter?: FilterCriteriaMap;
+  sort?: SortCriteria;
+  nextToken?: Token;
+  maxResults?: number;
+}
+export interface UpdateFindingsInput {
+  analyzerArn: AnalyzerArn;
+  status: FindingStatusUpdate;
+  ids?: FindingId[];
+  resourceArn?: ResourceArn;
+  clientToken?: string;
+}
+export interface ListPolicyGenerationsInput {
+  principalArn?: string;
+  maxResults?: number;
+  nextToken?: Token;
+}
+export interface StartPolicyGenerationInput {
+  policyGenerationDetails: { principalArn: string };
+  cloudTrailDetails?: JsonObject;
+  clientToken?: string;
+}
+export interface ListTagsForResourceInput {
+  resourceArn: ResourceArn;
+}
+export interface TagResourceInput {
+  resourceArn: ResourceArn;
+  tags: TagsMap;
+}
+export interface StartResourceScanInput {
+  analyzerArn: AnalyzerArn;
+  resourceArn: ResourceArn;
+  resourceOwnerAccount?: string;
+}
+export interface UntagResourceInput {
+  resourceArn: ResourceArn;
+  tagKeys: string[];
+}
+export interface ValidatePolicyInput {
+  policyDocument: string;
+  policyType: PolicyType;
+  locale?: Locale;
+  validatePolicyResourceType?: string;
+  maxResults?: number;
+  nextToken?: Token;
+}
+
+/** Result types of the operations that return a document. */
+export interface GetGeneratedPolicyOutput {
+  jobDetails: JobDetails;
+  generatedPolicyResult: GeneratedPolicyResult;
+}
+export interface EntityArnOutput {
+  arn?: AnalyzerArn;
+}
+export interface IdOutput {
+  id: AccessPreviewId;
+}
+export interface AnalyzersOutput {
+  analyzers: AnalyzerSummary[];
+  nextToken?: Token;
+  [key: string]: unknown;
+}
+export interface ArchiveRulesOutput {
+  archiveRules: ArchiveRuleSummary[];
+  nextToken?: Token;
+}
+export interface AnalyzerOutput {
+  analyzer: AnalyzerSummary;
+}
+export interface ArchiveRuleOutput {
+  archiveRule: ArchiveRuleSummary;
+}
+export interface AccessPreviewOutput {
+  accessPreview: AccessPreview;
+}
+export interface AnalyzedResourceOutput {
+  resource?: AnalyzedResource;
+}
+export interface FindingOutput {
+  finding?: Finding;
+}
+export interface AccessPreviewFindingsOutput {
+  findings: AccessPreviewFinding[];
+  nextToken?: Token;
+}
+export interface AccessPreviewsOutput {
+  accessPreviews: AccessPreviewSummary[];
+  nextToken?: Token;
+}
+export interface AnalyzedResourcesOutput {
+  analyzedResources: AnalyzedResourceSummary[];
+  nextToken?: Token;
+}
+export interface FindingsOutput {
+  findings: FindingSummary[];
+  nextToken?: Token;
+}
+export interface PolicyGenerationsOutput {
+  policyGenerations: PolicyGeneration[];
+  nextToken?: Token;
+}
+export interface JobIdOutput {
+  jobId: JobId;
+}
+export interface TagsOutput {
+  tags?: TagsMap;
+}
+export interface ValidatePolicyOutput {
+  findings: ValidatePolicyFinding[];
+  nextToken?: Token;
+}
+
+/** Typed method surface of {@link AccessAnalyzerClient}. */
+export interface AccessAnalyzerSdk {
+  applyArchiveRule(i: ApplyArchiveRuleInput, o?: RequestOptions): Promise<void>;
+  cancelPolicyGeneration(i: CancelPolicyGenerationInput, o?: RequestOptions): Promise<JsonObject>;
+  getGeneratedPolicy(
+    i: GetGeneratedPolicyInput,
+    o?: RequestOptions
+  ): Promise<GetGeneratedPolicyOutput>;
+  createAccessPreview(i: CreateAccessPreviewInput, o?: RequestOptions): Promise<IdOutput>;
+  createAnalyzer(i: CreateAnalyzerInput, o?: RequestOptions): Promise<EntityArnOutput>;
+  listAnalyzers(i?: ListAnalyzersInput, o?: RequestOptions): Promise<AnalyzersOutput>;
+  createArchiveRule(i: CreateArchiveRuleInput, o?: RequestOptions): Promise<void>;
+  listArchiveRules(i: ListArchiveRulesInput, o?: RequestOptions): Promise<ArchiveRulesOutput>;
+  deleteAnalyzer(i: DeleteAnalyzerInput, o?: RequestOptions): Promise<void>;
+  getAnalyzer(i: GetAnalyzerInput, o?: RequestOptions): Promise<AnalyzerOutput>;
+  deleteArchiveRule(i: DeleteArchiveRuleInput, o?: RequestOptions): Promise<void>;
+  getArchiveRule(i: GetArchiveRuleInput, o?: RequestOptions): Promise<ArchiveRuleOutput>;
+  updateArchiveRule(i: UpdateArchiveRuleInput, o?: RequestOptions): Promise<void>;
+  getAccessPreview(i: GetAccessPreviewInput, o?: RequestOptions): Promise<AccessPreviewOutput>;
+  getAnalyzedResource(
+    i: GetAnalyzedResourceInput,
+    o?: RequestOptions
+  ): Promise<AnalyzedResourceOutput>;
+  getFinding(i: GetFindingInput, o?: RequestOptions): Promise<FindingOutput>;
+  listAccessPreviewFindings(
+    i: ListAccessPreviewFindingsInput,
+    o?: RequestOptions
+  ): Promise<AccessPreviewFindingsOutput>;
+  listAccessPreviews(i: ListAccessPreviewsInput, o?: RequestOptions): Promise<AccessPreviewsOutput>;
+  listAnalyzedResources(
+    i: ListAnalyzedResourcesInput,
+    o?: RequestOptions
+  ): Promise<AnalyzedResourcesOutput>;
+  listFindings(i: ListFindingsInput, o?: RequestOptions): Promise<FindingsOutput>;
+  updateFindings(i: UpdateFindingsInput, o?: RequestOptions): Promise<void>;
+  listPolicyGenerations(
+    i?: ListPolicyGenerationsInput,
+    o?: RequestOptions
+  ): Promise<PolicyGenerationsOutput>;
+  startPolicyGeneration(i: StartPolicyGenerationInput, o?: RequestOptions): Promise<JobIdOutput>;
+  listTagsForResource(i: ListTagsForResourceInput, o?: RequestOptions): Promise<TagsOutput>;
+  tagResource(i: TagResourceInput, o?: RequestOptions): Promise<JsonObject>;
+  startResourceScan(i: StartResourceScanInput, o?: RequestOptions): Promise<void>;
+  untagResource(i: UntagResourceInput, o?: RequestOptions): Promise<JsonObject>;
+  validatePolicy(i: ValidatePolicyInput, o?: RequestOptions): Promise<ValidatePolicyOutput>;
+}
+
+/** Query parameters that travel in the query string rather than the body. */
+const QUERY_KEYS = "maxResults nextToken tagKeys clientToken includeResourcePlaceholders includeServiceLevelTemplate";
+
+/** Reserved call fields that are never request parameters. */
+const RETRYABLE = [429, 500, 502, 503, 504];
+
+/** Error thrown for every non-2xx response. */
+export class AccessAnalyzerApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "AccessAnalyzerApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
   }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    const parsed: unknown = JSON.parse(text);
+    dropPollutionKeys(parsed);
+    return parsed;
   } catch {
     return text;
   }
-  dropPollutionKeys(parsed);
-  return parsed;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -414,21 +694,57 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
+}
+
+interface SplitCall {
+  readonly route: Route;
+  readonly pathParams: Record<string, string | number | boolean>;
+  readonly query: QueryParams;
+  readonly body: JsonObject | undefined;
+}
+
+/** Splits the flat parameters of `call` into path, query and body values. */
+function splitCall(call: Call): SplitCall {
+  const route = BY_ID.get(call.op);
+  if (route === undefined) {
+    throw new Error(`Unknown operation: ${call.op}`);
+  }
+  const pathNames = new Set([...route.p.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? ""));
+  const pathParams: Record<string, string | number | boolean> = {};
+  const query: QueryParams = {};
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(call as unknown as Record<string, unknown>)) {
+    if (key === "op" || key === "headers" || key === "signal") {
+      continue;
+    }
+    if (pathNames.has(key)) {
+      pathParams[key] = value as string | number | boolean;
+    } else if (route.f.includes(key) || QUERY_KEYS.includes(key)) {
+      query[key] = value as QueryParams[string];
+    } else {
+      body[key] = value;
+    }
+  }
+  return { route, pathParams, query, body: Object.keys(body).length === 0 ? undefined : body };
 }
 
 /**
  * Client for the AWS IAM Access Analyzer API.
  *
- * Transport concerns (origin locking, header and body sanitising, timeouts,
- * abort signals, retry with backoff, single-flight token refresh) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Every operation goes through {@link call}, which resolves the route table
+ * row, splits path/query/body parameters and applies the shared transport
+ * (origin locking, header and body sanitising, timeouts, abort signals, retry
+ * with backoff, single-flight token refresh). The typed methods are installed
+ * from the route table in the constructor.
  */
+export interface AccessAnalyzerClient extends AccessAnalyzerSdk {}
+
 export class AccessAnalyzerClient {
   private readonly baseUrl: string;
   private readonly defaultHeaders: Record<string, string>;
@@ -439,8 +755,7 @@ export class AccessAnalyzerClient {
   private readonly authorization: TokenProvider | undefined;
 
   constructor(config: AccessAnalyzerClientConfig = {}) {
-    const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://access-analyzer.${region}.amazonaws.com`).replace(
+    this.baseUrl = (config.baseUrl ?? endpoint(config.region ?? DEFAULT_REGION)).replace(
       /\/+$/,
       ""
     );
@@ -453,6 +768,19 @@ export class AccessAnalyzerClient {
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
     this.authorization = config.authorization;
+    const self = this;
+    const methods: Record<string, (input?: unknown, options?: RequestOptions) => Promise<unknown>> =
+      {};
+    for (const route of ROUTE_LIST) {
+      const name = route.id.charAt(0).toLowerCase() + route.id.slice(1);
+      methods[name] = (input, options) =>
+        self.call({
+          op: route.id,
+          ...(input as Record<string, unknown> | undefined),
+          ...options,
+        });
+    }
+    Object.assign(self, methods);
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -460,32 +788,25 @@ export class AccessAnalyzerClient {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
-  private async request<T>(
-    method: string,
-    operationId: string,
-    template: string,
-    options: CallOptions = {}
-  ): Promise<T> {
-    const parts = splitTemplate(template);
-    const query: QueryParams = { ...options.query };
+  /** Executes one operation described by `call`. */
+  async call<T = unknown>(call: Call): Promise<T> {
+    const { route, pathParams, query, body } = splitCall(call);
+    const parts = splitTemplate(route.p);
     for (const key of parts.fragmentKeys) {
       const value = query[key];
       if (value === undefined || value === null) {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
-    const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    if (options.body !== undefined) {
-      assertPlainJson(options.body);
+    const url = this.buildUrl(fillPath(parts.path, pathParams), query);
+    if (body !== undefined) {
+      assertPlainJson(body);
     }
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     if (payload !== undefined) {
       assertBodySize(payload);
     }
-    for (const [name, value] of Object.entries(options.headers ?? {})) {
-      assertSafeHeader(name, value);
-    }
-    const external = options.signal ?? this.signal;
+    const external = call.signal ?? this.signal;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -503,11 +824,12 @@ export class AccessAnalyzerClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(call.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: route.m,
           headers,
           body: payload,
           signal: controller.signal,
@@ -516,12 +838,12 @@ export class AccessAnalyzerClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new AccessAnalyzerApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${route.id}`,
           response.status,
           parsed
         );
@@ -531,7 +853,7 @@ export class AccessAnalyzerClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         throw error;
@@ -541,381 +863,6 @@ export class AccessAnalyzerClient {
       }
     }
     throw lastError;
-  }
-
-  /** Retroactively applies the archive rule to existing findings that meet its criteria. */
-  applyArchiveRule(
-    input: { analyzerArn: AnalyzerArn; ruleName: Name; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>("PUT", "ApplyArchiveRule", "/archive-rule", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Cancels the requested policy generation. */
-  cancelPolicyGeneration(input: { jobId: JobId }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request<JsonObject>("PUT", "CancelPolicyGeneration", "/policy/generation/{jobId}", {
-      pathParams: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves the policy that was generated using StartPolicyGeneration. */
-  getGeneratedPolicy(
-    input: {
-      jobId: JobId;
-      includeResourcePlaceholders?: boolean;
-      includeServiceLevelTemplate?: boolean;
-    },
-    options?: RequestOptions
-  ): Promise<{ jobDetails: JobDetails; generatedPolicyResult: GeneratedPolicyResult }> {
-    const { jobId, ...query } = input;
-    return this.request("GET", "GetGeneratedPolicy", "/policy/generation/{jobId}", {
-      pathParams: { jobId },
-      query,
-      ...options,
-    });
-  }
-
-  /** Creates an access preview that previews findings before deploying permissions. */
-  createAccessPreview(
-    input: {
-      analyzerArn: AnalyzerArn;
-      configurations: Record<string, Configuration>;
-      clientToken?: string;
-    },
-    options?: RequestOptions
-  ): Promise<{ id: AccessPreviewId }> {
-    return this.request<{ id: AccessPreviewId }>("PUT", "CreateAccessPreview", "/access-preview", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Creates an analyzer for your account. */
-  createAnalyzer(
-    input: {
-      analyzerName: Name;
-      type: AnalyzerType;
-      archiveRules?: InlineArchiveRule[];
-      tags?: TagsMap;
-      clientToken?: string;
-    },
-    options?: RequestOptions
-  ): Promise<{ arn?: AnalyzerArn }> {
-    return this.request<{ arn?: AnalyzerArn }>("PUT", "CreateAnalyzer", "/analyzer", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of analyzers. */
-  listAnalyzers(
-    input: { nextToken?: Token; maxResults?: number; type?: AnalyzerType } = {},
-    options?: RequestOptions
-  ): Promise<{ analyzers: AnalyzerSummary[]; nextToken?: Token }> {
-    return this.request("GET", "ListAnalyzers", "/analyzer", { query: input, ...options });
-  }
-
-  /** Creates an archive rule for the specified analyzer. */
-  createArchiveRule(
-    input: { analyzerName: Name; ruleName: Name; filter: FilterCriteriaMap; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    const { analyzerName, ...body } = input;
-    return this.request<void>("PUT", "CreateArchiveRule", "/analyzer/{analyzerName}/archive-rule", {
-      pathParams: { analyzerName },
-      body,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of archive rules created for the specified analyzer. */
-  listArchiveRules(
-    input: { analyzerName: Name; nextToken?: Token; maxResults?: number },
-    options?: RequestOptions
-  ): Promise<{ archiveRules: ArchiveRuleSummary[]; nextToken?: Token }> {
-    const { analyzerName, ...query } = input;
-    return this.request("GET", "ListArchiveRules", "/analyzer/{analyzerName}/archive-rule", {
-      pathParams: { analyzerName },
-      query,
-      ...options,
-    });
-  }
-
-  /** Deletes the specified analyzer. */
-  deleteAnalyzer(
-    input: { analyzerName: Name; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    const { analyzerName, ...query } = input;
-    return this.request<void>("DELETE", "DeleteAnalyzer", "/analyzer/{analyzerName}", {
-      pathParams: { analyzerName },
-      query,
-      ...options,
-    });
-  }
-
-  /** Retrieves information about the specified analyzer. */
-  getAnalyzer(
-    input: { analyzerName: Name },
-    options?: RequestOptions
-  ): Promise<{ analyzer: AnalyzerSummary }> {
-    return this.request("GET", "GetAnalyzer", "/analyzer/{analyzerName}", {
-      pathParams: input,
-      ...options,
-    });
-  }
-
-  /** Deletes the specified archive rule. */
-  deleteArchiveRule(
-    input: { analyzerName: Name; ruleName: Name; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    const { analyzerName, ruleName, ...query } = input;
-    return this.request<void>(
-      "DELETE",
-      "DeleteArchiveRule",
-      "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-      { pathParams: { analyzerName, ruleName }, query, ...options }
-    );
-  }
-
-  /** Retrieves information about an archive rule. */
-  getArchiveRule(
-    input: { analyzerName: Name; ruleName: Name },
-    options?: RequestOptions
-  ): Promise<{ archiveRule: ArchiveRuleSummary }> {
-    return this.request("GET", "GetArchiveRule", "/analyzer/{analyzerName}/archive-rule/{ruleName}", {
-      pathParams: input,
-      ...options,
-    });
-  }
-
-  /** Updates the criteria and values for the specified archive rule. */
-  updateArchiveRule(
-    input: { analyzerName: Name; ruleName: Name; filter: FilterCriteriaMap; clientToken?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    const { analyzerName, ruleName, ...body } = input;
-    return this.request<void>(
-      "PUT",
-      "UpdateArchiveRule",
-      "/analyzer/{analyzerName}/archive-rule/{ruleName}",
-      { pathParams: { analyzerName, ruleName }, body, ...options }
-    );
-  }
-
-  /** Retrieves information about an access preview for the specified analyzer. */
-  getAccessPreview(
-    input: { accessPreviewId: AccessPreviewId; analyzerArn: AnalyzerArn },
-    options?: RequestOptions
-  ): Promise<{ accessPreview: AccessPreview }> {
-    return this.request("GET", "GetAccessPreview", "/access-preview/{accessPreviewId}#analyzerArn", {
-      pathParams: { accessPreviewId: input.accessPreviewId },
-      query: { analyzerArn: input.analyzerArn },
-      ...options,
-    });
-  }
-
-  /** Retrieves information about a resource that was analyzed. */
-  getAnalyzedResource(
-    input: { analyzerArn: AnalyzerArn; resourceArn: ResourceArn },
-    options?: RequestOptions
-  ): Promise<{ resource?: AnalyzedResource }> {
-    return this.request("GET", "GetAnalyzedResource", "/analyzed-resource#analyzerArn&resourceArn", {
-      query: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves information about the specified finding. */
-  getFinding(
-    input: { id: FindingId; analyzerArn: AnalyzerArn },
-    options?: RequestOptions
-  ): Promise<{ finding?: Finding }> {
-    return this.request("GET", "GetFinding", "/finding/{id}#analyzerArn", {
-      pathParams: { id: input.id },
-      query: { analyzerArn: input.analyzerArn },
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of access preview findings generated by the specified access preview. */
-  listAccessPreviewFindings(
-    input: {
-      accessPreviewId: AccessPreviewId;
-      analyzerArn: AnalyzerArn;
-      filter?: FilterCriteriaMap;
-      nextToken?: Token;
-      maxResults?: number;
-    },
-    options?: RequestOptions
-  ): Promise<{ findings: AccessPreviewFinding[]; nextToken?: Token }> {
-    const { accessPreviewId, maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListAccessPreviewFindings", "/access-preview/{accessPreviewId}", {
-      pathParams: { accessPreviewId },
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of access previews for the specified analyzer. */
-  listAccessPreviews(
-    input: { analyzerArn: AnalyzerArn; nextToken?: Token; maxResults?: number },
-    options?: RequestOptions
-  ): Promise<{ accessPreviews: AccessPreviewSummary[]; nextToken?: Token }> {
-    return this.request("GET", "ListAccessPreviews", "/access-preview#analyzerArn", {
-      query: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of resources of the specified type that have been analyzed. */
-  listAnalyzedResources(
-    input: {
-      analyzerArn: AnalyzerArn;
-      resourceType?: ResourceType;
-      nextToken?: Token;
-      maxResults?: number;
-    },
-    options?: RequestOptions
-  ): Promise<{ analyzedResources: AnalyzedResourceSummary[]; nextToken?: Token }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListAnalyzedResources", "/analyzed-resource", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of findings generated by the specified analyzer. */
-  listFindings(
-    input: {
-      analyzerArn: AnalyzerArn;
-      filter?: FilterCriteriaMap;
-      sort?: SortCriteria;
-      nextToken?: Token;
-      maxResults?: number;
-    },
-    options?: RequestOptions
-  ): Promise<{ findings: FindingSummary[]; nextToken?: Token }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ListFindings", "/finding", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
-  }
-
-  /** Updates the status for the specified findings. */
-  updateFindings(
-    input: {
-      analyzerArn: AnalyzerArn;
-      status: FindingStatusUpdate;
-      ids?: FindingId[];
-      resourceArn?: ResourceArn;
-      clientToken?: string;
-    },
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>("PUT", "UpdateFindings", "/finding", { body: input, ...options });
-  }
-
-  /** Lists all of the policy generations requested in the last seven days. */
-  listPolicyGenerations(
-    input: { principalArn?: string; maxResults?: number; nextToken?: Token } = {},
-    options?: RequestOptions
-  ): Promise<{ policyGenerations: PolicyGeneration[]; nextToken?: Token }> {
-    return this.request("GET", "ListPolicyGenerations", "/policy/generation", {
-      query: input,
-      ...options,
-    });
-  }
-
-  /** Starts the policy generation request. */
-  startPolicyGeneration(
-    input: {
-      policyGenerationDetails: { principalArn: string };
-      cloudTrailDetails?: JsonObject;
-      clientToken?: string;
-    },
-    options?: RequestOptions
-  ): Promise<{ jobId: JobId }> {
-    return this.request<{ jobId: JobId }>("PUT", "StartPolicyGeneration", "/policy/generation", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Retrieves a list of tags applied to the specified resource. */
-  listTagsForResource(
-    input: { resourceArn: ResourceArn },
-    options?: RequestOptions
-  ): Promise<{ tags?: TagsMap }> {
-    return this.request("GET", "ListTagsForResource", "/tags/{resourceArn}", {
-      pathParams: input,
-      ...options,
-    });
-  }
-
-  /** Adds a tag to the specified resource. */
-  tagResource(
-    input: { resourceArn: ResourceArn; tags: TagsMap },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    const { resourceArn, ...body } = input;
-    return this.request<JsonObject>("POST", "TagResource", "/tags/{resourceArn}", {
-      pathParams: { resourceArn },
-      body,
-      ...options,
-    });
-  }
-
-  /** Immediately starts a scan of the policies applied to the specified resource. */
-  startResourceScan(
-    input: { analyzerArn: AnalyzerArn; resourceArn: ResourceArn; resourceOwnerAccount?: string },
-    options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>("POST", "StartResourceScan", "/resource/scan", {
-      body: input,
-      ...options,
-    });
-  }
-
-  /** Removes a tag from the specified resource. */
-  untagResource(
-    input: { resourceArn: ResourceArn; tagKeys: string[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request<JsonObject>("DELETE", "UntagResource", "/tags/{resourceArn}#tagKeys", {
-      pathParams: { resourceArn: input.resourceArn },
-      query: { tagKeys: input.tagKeys },
-      ...options,
-    });
-  }
-
-  /** Requests the validation of a policy and returns a list of findings. */
-  validatePolicy(
-    input: {
-      policyDocument: string;
-      policyType: PolicyType;
-      locale?: Locale;
-      validatePolicyResourceType?: string;
-      maxResults?: number;
-      nextToken?: Token;
-    },
-    options?: RequestOptions
-  ): Promise<{ findings: ValidatePolicyFinding[]; nextToken?: Token }> {
-    const { maxResults, nextToken, ...body } = input;
-    return this.request("POST", "ValidatePolicy", "/policy/validation", {
-      query: { maxResults, nextToken },
-      body,
-      ...options,
-    });
   }
 }
 

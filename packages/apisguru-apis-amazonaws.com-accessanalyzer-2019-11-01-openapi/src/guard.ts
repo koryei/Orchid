@@ -19,6 +19,7 @@ export const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\u0000]/;
+const FORBIDDEN_KEY = "Payload contains a forbidden object key";
 
 /** Whether `key` is a prototype-mutating object key. */
 export function isPollutionKey(key: string): boolean {
@@ -26,9 +27,19 @@ export function isPollutionKey(key: string): boolean {
 }
 
 /**
+ * Whether `value` still carries the plain object prototype. A payload that
+ * assigned a `__proto__` key somewhere has already swapped its prototype, so
+ * the mutation is detected even though the key itself is no longer own.
+ */
+function hasPlainPrototype(value: object): boolean {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
  * Describes the first structural problem found in `value` (prototype-mutating
- * key, excessive depth or excessive node count), or `null` when it is clean.
- * The returned message never contains the inspected data.
+ * key, swapped prototype, excessive depth or excessive node count), or `null`
+ * when it is clean. The returned message never contains the inspected data.
  */
 export function structuralProblem(
   value: unknown,
@@ -56,10 +67,13 @@ export function structuralProblem(
       }
       return null;
     }
+    if (!hasPlainPrototype(current)) {
+      return FORBIDDEN_KEY;
+    }
     const record = current as Record<string, unknown>;
     for (const key of Object.keys(record)) {
       if (isPollutionKey(key)) {
-        return "Payload contains a forbidden object key";
+        return FORBIDDEN_KEY;
       }
       const problem = walk(record[key], depth + 1);
       if (problem !== null) {
@@ -72,8 +86,8 @@ export function structuralProblem(
 }
 
 /**
- * Throws when `value` carries a prototype-mutating key or exceeds the depth and
- * node budget.
+ * Throws when `value` carries a prototype-mutating key, a swapped prototype or
+ * exceeds the depth and node budget.
  */
 export function assertPlainJson(value: unknown): void {
   const problem = structuralProblem(value);
