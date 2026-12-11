@@ -1,0 +1,25 @@
+import type { EndpointRow } from "./part-1";
+
+export const PART_2: readonly EndpointRow[] = [
+  ["PUT", "/v1/email/deliverability-dashboard", "PutDeliverabilityDashboardOption"],
+  ["GET", "/v1/email/deliverability-dashboard/test-reports/{ReportId}", "GetDeliverabilityTestReport"],
+  ["GET", "/v1/email/deliverability-dashboard/campaigns/{CampaignId}", "GetDomainDeliverabilityCampaign"],
+  ["GET", "/v1/email/deliverability-dashboard/statistics-report/{Domain}#StartDate&EndDate", "GetDomainStatisticsReport"],
+  ["GET", "/v1/email/deliverability-dashboard/test-reports", "ListDeliverabilityTestReports"],
+  ["GET", "/v1/email/deliverability-dashboard/domains/{SubscribedDomain}/campaigns#StartDate&EndDate", "ListDomainDeliverabilityCampaigns"],
+  ["GET", "/v1/email/tags#ResourceArn", "ListTagsForResource"],
+  ["PUT", "/v1/email/account/dedicated-ips/warmup", "PutAccountDedicatedIpWarmupAttributes"],
+  ["PUT", "/v1/email/account/sending", "PutAccountSendingAttributes"],
+  ["PUT", "/v1/email/configuration-sets/{ConfigurationSetName}/delivery-options", "PutConfigurationSetDeliveryOptions"],
+  ["PUT", "/v1/email/configuration-sets/{ConfigurationSetName}/reputation-options", "PutConfigurationSetReputationOptions"],
+  ["PUT", "/v1/email/configuration-sets/{ConfigurationSetName}/sending", "PutConfigurationSetSendingOptions"],
+  ["PUT", "/v1/email/configuration-sets/{ConfigurationSetName}/tracking-options", "PutConfigurationSetTrackingOptions"],
+  ["PUT", "/v1/email/dedicated-ips/{IP}/pool", "PutDedicatedIpInPool"],
+  ["PUT", "/v1/email/dedicated-ips/{IP}/warmup", "PutDedicatedIpWarmupAttributes"],
+  ["PUT", "/v1/email/identities/{EmailIdentity}/dkim", "PutEmailIdentityDkimAttributes"],
+  ["PUT", "/v1/email/identities/{EmailIdentity}/feedback", "PutEmailIdentityFeedbackAttributes"],
+  ["PUT", "/v1/email/identities/{EmailIdentity}/mail-from", "PutEmailIdentityMailFromAttributes"],
+  ["POST", "/v1/email/outbound-emails", "SendEmail"],
+  ["POST", "/v1/email/tags", "TagResource"],
+  ["DELETE", "/v1/email/tags#ResourceArn&TagKeys", "UntagResource"],
+];

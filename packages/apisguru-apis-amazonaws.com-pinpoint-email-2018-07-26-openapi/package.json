@@ -1,0 +1,17 @@
+{
+  "name": "@orchid/apisguru-apis-amazonaws.com-pinpoint-email-2018-07-26-openapi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}
