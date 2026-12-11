@@ -1,21 +1,7 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type CDDriveFile,
-  type CDDriveFolder,
-  type CDDriveItemsPage,
-  type ClientOptions,
-  type Episode,
-  type Piece,
-  type Program,
-  type ProgramInformationBatch,
-  type Segment,
-  type Spot,
-  type SpotInsertion,
-  type BroadcastService,
-} from "./client";
-import { MAX_STRING_LENGTH, assertSafePayload, redactSecrets } from "./security";
+import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { ROWS } from "./endpoints";
+import { MAX_STRING_LENGTH, assertSafePayload, redactSecrets, toJsonBody } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -53,65 +39,62 @@ const SERVER_NAME = "apisguru-apis-prss.org-2.0.0-openapi";
 const SERVER_VERSION = "0.0.1";
 
 /** Bounded free-text string shared by every schema (DoS guard). */
-const safeText = z.string().max(MAX_STRING_LENGTH);
+const text = z.string().max(MAX_STRING_LENGTH);
 
-const pagingShape = {
+const paging = {
   pageStart: z.number().int().min(0).optional().describe("Start page of results, first item indexed at 0."),
   pageSize: z.number().int().min(0).max(500).optional().describe("Number of items to return, 0-500."),
   orderById: z.enum(["asc", "desc"]).optional().describe("Sort order by ID."),
 };
 
-const emptySchema = z.object({}).strict();
+const empty = z.object({}).strict();
+const id = z.object({ id: z.number().int().describe("Numeric resource ID.") }).strict();
+const fileId = z.object({ fileId: z.number().int().describe("CD Drive file ID.") }).strict();
+const folderId = z.object({ folderId: z.number().int().describe("CD Drive folder ID.") }).strict();
+const batchId = z.object({ batchId: z.number().int().min(0) }).strict();
+const pages = z.object({ ...paging }).strict();
 
-const idSchema = z.object({ id: z.number().int().describe("Numeric resource ID.") }).strict();
-
-const fileIdSchema = z.object({ fileId: z.number().int().describe("CD Drive file ID.") }).strict();
-
-const folderIdSchema = z.object({ folderId: z.number().int().describe("CD Drive folder ID.") }).strict();
-
-const broadcastServicesSchema = z.object({ ...pagingShape }).strict();
-
-const episodesSchema = z
+const episodes = z
   .object({
     programId: z.number().int().describe("ID of the program that owns the episodes."),
     id: z.number().int().optional().describe("Filter by episode ID."),
     beginAirDateAfter: z.string().max(64).optional().describe("Inclusive lower bound on the episode air window start."),
     endAirDateBefore: z.string().max(64).optional().describe("Inclusive upper bound on the episode air window end."),
-    ...pagingShape,
+    ...paging,
   })
   .strict();
 
-const uploadFileSchema = z
+const upload = z
   .object({
     name: z.string().min(1).max(255).describe("File name including extension."),
     parentId: z.number().int().min(0).optional().describe("Parent folder ID, 0 for the root folder."),
     contentMd5: z.string().max(64).optional().describe("Optional MD5 of the content for an integrity check."),
-    content: safeText.optional().describe("UTF-8 file content to upload."),
+    content: text.optional().describe("UTF-8 file content to upload."),
   })
   .strict();
 
-const downloadFileSchema = z
+const download = z
   .object({
     fileId: z.number().int(),
     range: z.string().max(128).optional().describe("Single byte range, e.g. bytes=0-1023."),
   })
   .strict();
 
-const createFolderSchema = z
+const folderCreate = z
   .object({
     name: z.string().min(1).max(255).describe("Folder name."),
     parentId: z.number().int().min(0).optional().describe("Parent folder ID, 0 for the root folder."),
   })
   .strict();
 
-const deleteFolderSchema = z
+const folderDelete = z
   .object({
     folderId: z.number().int(),
     recursive: z.boolean().optional().describe("Delete the folder with its contents when true."),
   })
   .strict();
 
-const folderItemsSchema = z
+const folderItems = z
   .object({
     folderId: z.number().int().describe("Folder ID; 0 is the uppermost CD Drive folder."),
     offset: z.number().int().min(0).optional().describe("Offset into the items to begin the response."),
@@ -119,7 +102,7 @@ const folderItemsSchema = z
   })
   .strict();
 
-const batchCreateSchema = z
+const batchCreate = z
   .object({
     uri: z.string().min(1).max(2048).describe("CD Drive URI of the metadata file, e.g. cddrive:///show/metadata.xml."),
     format: z.literal("radiodns").describe("Metadata format."),
@@ -134,11 +117,9 @@ const batchCreateSchema = z
   })
   .strict();
 
-const batchIdSchema = z.object({ batchId: z.number().int().min(0) }).strict();
+const piecesList = z.object({ episodeId: z.number().int().describe("Episode that owns the pieces.") }).strict();
 
-const piecesListSchema = z.object({ episodeId: z.number().int().describe("Episode that owns the pieces.") }).strict();
-
-const pieceBodySchema = z
+const pieceBody = z
   .object({
     episodeId: z.number().int(),
     title: z.string().max(37).optional(),
@@ -153,22 +134,22 @@ const pieceBodySchema = z
   })
   .strict();
 
-const programSearchSchema = z
+const programSearch = z
   .object({
-    keywords: safeText.optional().describe("Free text matched against program title or description."),
-    ...pagingShape,
+    keywords: text.optional().describe("Free text matched against program title or description."),
+    ...paging,
   })
   .strict();
 
-const segmentsListSchema = z
+const segmentsList = z
   .object({
     episodeId: z.number().int().describe("Episode that owns the segments."),
     segmentNumber: z.number().int().optional(),
-    ...pagingShape,
+    ...paging,
   })
   .strict();
 
-const segmentCreateSchema = z
+const segmentCreate = z
   .object({
     episodeId: z.number().int(),
     segmentNumber: z.number().int().min(1),
@@ -178,9 +159,7 @@ const segmentCreateSchema = z
   })
   .strict();
 
-const spotInsertionsSchema = z.object({ ...pagingShape }).strict();
-
-const spotInsertionBodySchema = z
+const spotInsertionBody = z
   .object({
     programId: z.number().int().min(0),
     broadcastServiceId: z.number().int().min(0),
@@ -196,9 +175,7 @@ const spotInsertionBodySchema = z
   })
   .strict();
 
-const spotsSchema = z.object({ ...pagingShape }).strict();
-
-const spotCreateSchema = z
+const spotCreate = z
   .object({
     cdDriveUri: z.string().min(1).max(2048).describe("CD Drive URI of the spot audio."),
     name: z.string().min(1).max(255).describe("Unique spot name."),
@@ -206,7 +183,7 @@ const spotCreateSchema = z
   })
   .strict();
 
-const programInformationSchema = z
+const programInformation = z
   .object({
     fqdn: z
       .string()
@@ -214,25 +191,334 @@ const programInformationSchema = z
       .max(253)
       .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/)
       .describe("FQDN of the environment where the service runs."),
-    sid: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).describe("Service ID from the SI document, e.g. files or streams."),
+    sid: z.string().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).describe("Service ID from the SI document, e.g. files."),
     date: z.string().max(8).regex(/^\d{8}$/).describe("Schedule date in yyyymmdd form."),
     apiKey: z.string().max(256).optional().describe("RadioDNS SPI API client ID, required for national PI documents."),
   })
   .strict();
 
+type Input = Record<string, unknown>;
+
+const num = (input: Input, key: string): number => Number(input[key]);
+const str = (input: Input, key: string): string => String(input[key]);
+const optNum = (input: Input, key: string): number | undefined => (input[key] === undefined ? undefined : Number(input[key]));
+const optStr = (input: Input, key: string): string | undefined => (input[key] === undefined ? undefined : String(input[key]));
+
+function jsonBody(value: Input): string {
+  return toJsonBody(value);
+}
+
+function formBody(value: Input): URLSearchParams {
+  const form = new URLSearchParams();
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry !== undefined) {
+      form.set(key, String(entry));
+    }
+  }
+  return form;
+}
+
+/** Per-operation behaviour bound to one row of the route table. */
+interface RowSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly schema: z.ZodTypeAny;
+  readonly invoke: (client: OrchidClient, input: Input) => Promise<unknown>;
+}
+
+const SPECS: Readonly<Record<string, RowSpec>> = {
+  "GET /api/v2/broadcastservices": {
+    name: "list_broadcast_services",
+    description: "Gets broadcast services matching the given criteria.",
+    schema: pages,
+    invoke: (c, i) => c.call("GET", "/api/v2/broadcastservices", { query: { ...pagingOf(i) } }),
+  },
+  "GET /api/v2/broadcastservices/{id}": {
+    name: "get_broadcast_service",
+    description: "Returns the broadcast service matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/broadcastservices/{id}", { path: { id: num(i, "id") } }),
+  },
+  "POST /api/v2/cddrive/files/content": {
+    name: "upload_cd_drive_file",
+    description: "Uploads a file to the customer's private CD Drive.",
+    schema: upload,
+    invoke: (c, i) => {
+      const form = new FormData();
+      form.set("name", str(i, "name"));
+      if (i.parentId !== undefined) {
+        form.set("parent-id", String(i.parentId));
+      }
+      form.set("file", new Blob([optStr(i, "content") ?? ""]), str(i, "name"));
+      const md5 = optStr(i, "contentMd5");
+      return c.call("POST", "/api/v2/cddrive/files/content", {
+        body: form,
+        headers: md5 === undefined ? undefined : { "Content-MD5": md5 },
+      });
+    },
+  },
+  "DELETE /api/v2/cddrive/files/{file-id}": {
+    name: "delete_cd_drive_file",
+    description: "Deletes a file from the customer's private CD Drive.",
+    schema: fileId,
+    invoke: (c, i) => c.call("DELETE", "/api/v2/cddrive/files/{file-id}", { path: { "file-id": num(i, "fileId") } }),
+  },
+  "GET /api/v2/cddrive/files/{file-id}": {
+    name: "get_cd_drive_file",
+    description: "Gets information about a file in the CD Drive.",
+    schema: fileId,
+    invoke: (c, i) => c.call("GET", "/api/v2/cddrive/files/{file-id}", { path: { "file-id": num(i, "fileId") } }),
+  },
+  "GET /api/v2/cddrive/files/{file-id}/content": {
+    name: "download_cd_drive_file",
+    description: "Downloads a file from the CD Drive.",
+    schema: download,
+    invoke: (c, i) => {
+      const range = optStr(i, "range");
+      return c.call("GET", "/api/v2/cddrive/files/{file-id}/content", {
+        path: { "file-id": num(i, "fileId") },
+        headers: range === undefined ? undefined : { Range: range },
+      });
+    },
+  },
+  "POST /api/v2/cddrive/folders": {
+    name: "create_cd_drive_folder",
+    description: "Creates a new folder in the CD Drive.",
+    schema: folderCreate,
+    invoke: (c, i) =>
+      c.call("POST", "/api/v2/cddrive/folders", {
+        body: formBody({ name: str(i, "name"), "parent-id": optNum(i, "parentId") }),
+      }),
+  },
+  "DELETE /api/v2/cddrive/folders/{folder-id}": {
+    name: "delete_cd_drive_folder",
+    description: "Deletes a folder from the CD Drive.",
+    schema: folderDelete,
+    invoke: (c, i) =>
+      c.call("DELETE", "/api/v2/cddrive/folders/{folder-id}", {
+        path: { "folder-id": num(i, "folderId") },
+        query: { recursive: i.recursive as QueryFlag },
+      }),
+  },
+  "GET /api/v2/cddrive/folders/{folder-id}": {
+    name: "get_cd_drive_folder",
+    description: "Gets information about a folder in the CD Drive.",
+    schema: folderId,
+    invoke: (c, i) => c.call("GET", "/api/v2/cddrive/folders/{folder-id}", { path: { "folder-id": num(i, "folderId") } }),
+  },
+  "GET /api/v2/cddrive/folders/{folder-id}/items": {
+    name: "list_cd_drive_folder_items",
+    description: "Gets the items in a CD Drive folder.",
+    schema: folderItems,
+    invoke: (c, i) =>
+      c.call("GET", "/api/v2/cddrive/folders/{folder-id}/items", {
+        path: { "folder-id": num(i, "folderId") },
+        query: { offset: optNum(i, "offset"), limit: optNum(i, "limit") },
+      }),
+  },
+  "GET /api/v2/episodes": {
+    name: "list_episodes",
+    description: "Gets episodes matching the given criteria.",
+    schema: episodes,
+    invoke: (c, i) =>
+      c.call("GET", "/api/v2/episodes", {
+        query: {
+          id: optNum(i, "id"),
+          beginAirDateAfter: optStr(i, "beginAirDateAfter"),
+          endAirDateBefore: optStr(i, "endAirDateBefore"),
+          programId: num(i, "programId"),
+          ...pagingOf(i),
+        },
+      }),
+  },
+  "GET /api/v2/episodes/{id}": {
+    name: "get_episode",
+    description: "Returns the episode matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/episodes/{id}", { path: { id: num(i, "id") } }),
+  },
+  "POST /api/v2/metapub/program-information/batch": {
+    name: "create_program_information_batch",
+    description: "Creates an EPG batch operation over metadata staged in CD Drive.",
+    schema: batchCreate,
+    invoke: (c, i) => c.call("POST", "/api/v2/metapub/program-information/batch", { body: jsonBody(i) }),
+  },
+  "GET /api/v2/metapub/program-information/batch/{batch-id}": {
+    name: "get_program_information_batch",
+    description: "Gets an EPG batch operation.",
+    schema: batchId,
+    invoke: (c, i) =>
+      c.call("GET", "/api/v2/metapub/program-information/batch/{batch-id}", {
+        path: { "batch-id": num(i, "batchId") },
+      }),
+  },
+  "GET /api/v2/pieces": {
+    name: "list_pieces",
+    description: "Returns the pieces matching the query parameters.",
+    schema: piecesList,
+    invoke: (c, i) => c.call("GET", "/api/v2/pieces", { query: { episodeId: num(i, "episodeId") } }),
+  },
+  "POST /api/v2/pieces": {
+    name: "create_piece",
+    description: "Creates a new piece.",
+    schema: pieceBody,
+    invoke: (c, i) => c.call("POST", "/api/v2/pieces", { body: jsonBody(i) }),
+  },
+  "DELETE /api/v2/pieces/{id}": {
+    name: "delete_piece",
+    description: "Deletes the piece with the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("DELETE", "/api/v2/pieces/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/pieces/{id}": {
+    name: "get_piece",
+    description: "Returns the piece matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/pieces/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/programs/search": {
+    name: "search_programs",
+    description: "Optimized free-text search for programs.",
+    schema: programSearch,
+    invoke: (c, i) =>
+      c.call("GET", "/api/v2/programs/search", {
+        query: { keywords: optStr(i, "keywords"), pageStart: optNum(i, "pageStart"), pageSize: optNum(i, "pageSize") },
+      }),
+  },
+  "GET /api/v2/programs/{id}": {
+    name: "get_program",
+    description: "Returns the program matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/programs/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/segments": {
+    name: "list_segments",
+    description: "Returns the segments matching the query parameters.",
+    schema: segmentsList,
+    invoke: (c, i) =>
+      c.call("GET", "/api/v2/segments", {
+        query: { episodeId: num(i, "episodeId"), segmentNumber: optNum(i, "segmentNumber"), ...pagingOf(i) },
+      }),
+  },
+  "POST /api/v2/segments": {
+    name: "create_segment",
+    description: "Creates a new segment.",
+    schema: segmentCreate,
+    invoke: (c, i) => c.call("POST", "/api/v2/segments", { body: formBody(i) }),
+  },
+  "DELETE /api/v2/segments/{id}": {
+    name: "delete_segment",
+    description: "Deletes the segment with the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("DELETE", "/api/v2/segments/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/segments/{id}": {
+    name: "get_segment",
+    description: "Returns the segment matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/segments/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/segments/{id}/content": {
+    name: "get_segment_content",
+    description: "Returns the audio content of the segment.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/segments/{id}/content", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/spotinsertions": {
+    name: "list_spot_insertions",
+    description: "Returns the spot insertions matching the query parameters.",
+    schema: pages,
+    invoke: (c, i) => c.call("GET", "/api/v2/spotinsertions", { query: { ...pagingOf(i) } }),
+  },
+  "POST /api/v2/spotinsertions": {
+    name: "create_spot_insertion",
+    description: "Creates a new spot insertion.",
+    schema: spotInsertionBody,
+    invoke: (c, i) => c.call("POST", "/api/v2/spotinsertions", { body: jsonBody(i) }),
+  },
+  "DELETE /api/v2/spotinsertions/{id}": {
+    name: "delete_spot_insertion",
+    description: "Deletes the spot insertion with the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("DELETE", "/api/v2/spotinsertions/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/spotinsertions/{id}": {
+    name: "get_spot_insertion",
+    description: "Returns the spot insertion matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/spotinsertions/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/spots": {
+    name: "list_spots",
+    description: "Returns the spots matching the query parameters.",
+    schema: pages,
+    invoke: (c, i) => c.call("GET", "/api/v2/spots", { query: { ...pagingOf(i) } }),
+  },
+  "POST /api/v2/spots": {
+    name: "create_spot",
+    description: "Creates a new spot.",
+    schema: spotCreate,
+    invoke: (c, i) => c.call("POST", "/api/v2/spots", { body: formBody(i) }),
+  },
+  "DELETE /api/v2/spots/{id}": {
+    name: "delete_spot",
+    description: "Deletes the spot with the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("DELETE", "/api/v2/spots/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /api/v2/spots/{id}": {
+    name: "get_spot",
+    description: "Returns the spot matching the given ID.",
+    schema: id,
+    invoke: (c, i) => c.call("GET", "/api/v2/spots/{id}", { path: { id: num(i, "id") } }),
+  },
+  "GET /radiodns/spi/3.1/GI.xml": {
+    name: "get_group_information",
+    description: "Returns the RadioDNS group information (GI) document.",
+    schema: empty,
+    invoke: (c) => c.call("GET", "/radiodns/spi/3.1/GI.xml"),
+  },
+  "GET /radiodns/spi/3.1/SI.xml": {
+    name: "get_service_information",
+    description: "Returns the RadioDNS service information (SI) document.",
+    schema: empty,
+    invoke: (c) => c.call("GET", "/radiodns/spi/3.1/SI.xml"),
+  },
+  "GET /radiodns/spi/3.1/id/{fqdn}/{sid}/{date}_PI.xml": {
+    name: "get_program_information",
+    description: "Returns the RadioDNS program information (PI) document for a service and day.",
+    schema: programInformation,
+    invoke: (c, i) => {
+      const key = optStr(i, "apiKey");
+      return c.call("GET", "/radiodns/spi/3.1/id/{fqdn}/{sid}/{date}_PI.xml", {
+        path: { fqdn: str(i, "fqdn"), sid: str(i, "sid"), date: str(i, "date") },
+        headers: key === undefined ? undefined : { "x-radiodnsspi-api-key": key },
+      });
+    },
+  },
+};
+
+/** Query flag value accepted by the SDK. */
+type QueryFlag = string | number | boolean | null | undefined;
+
+function pagingOf(input: Input): Record<string, QueryFlag> {
+  return {
+    pageStart: optNum(input, "pageStart"),
+    pageSize: optNum(input, "pageSize"),
+    orderById: optStr(input, "orderById"),
+  };
+}
+
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  const rendered = typeof data === "string" ? data : JSON.stringify(data);
+  return { content: [{ type: "text", text: rendered }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   const safe = redactSecrets(message);
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -256,353 +542,22 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "list_broadcast_services",
-      description: "Gets broadcast services matching the given criteria from GET /api/v2/broadcastservices.",
-      method: "GET",
-      path: "/api/v2/broadcastservices",
-      operationId: "get_broadcastservices",
-      inputSchema: broadcastServicesSchema,
+  return ROWS.map((row) => {
+    const spec = SPECS[`${row.method} ${row.path}`];
+    if (spec === undefined) {
+      throw new Error(`Missing MCP tool for ${row.method} ${row.path}`);
+    }
+    return {
+      name: spec.name,
+      description: spec.description,
+      method: row.method,
+      path: row.path,
+      operationId: row.operationId,
+      inputSchema: spec.schema,
       handler: (input) =>
-        run(broadcastServicesSchema, input, (p): Promise<BroadcastService[]> => client.listBroadcastServices(p)),
-    },
-    {
-      name: "get_broadcast_service",
-      description: "Returns the broadcast service matching the given ID from GET /api/v2/broadcastservices/{id}.",
-      method: "GET",
-      path: "/api/v2/broadcastservices/{id}",
-      operationId: "get_broadcastservices_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<BroadcastService> => client.getBroadcastService(p.id)),
-    },
-    {
-      name: "upload_cd_drive_file",
-      description: "Uploads a file to the customer's private CD Drive via POST /api/v2/cddrive/files/content.",
-      method: "POST",
-      path: "/api/v2/cddrive/files/content",
-      operationId: "post_cddrive_files_content",
-      inputSchema: uploadFileSchema,
-      handler: (input) =>
-        run(uploadFileSchema, input, (p): Promise<CDDriveFile> => {
-          const form = new FormData();
-          form.set("name", p.name);
-          if (p.parentId !== undefined) {
-            form.set("parent-id", String(p.parentId));
-          }
-          form.set("file", new Blob([p.content ?? ""]), p.name);
-          return client.uploadFile(form, { contentMd5: p.contentMd5 });
-        }),
-    },
-    {
-      name: "delete_cd_drive_file",
-      description: "Deletes a file from the customer's private CD Drive via DELETE /api/v2/cddrive/files/{file-id}.",
-      method: "DELETE",
-      path: "/api/v2/cddrive/files/{file-id}",
-      operationId: "delete_cddrive_files_fileId",
-      inputSchema: fileIdSchema,
-      handler: (input) => run(fileIdSchema, input, (p): Promise<void> => client.deleteFile(p.fileId)),
-    },
-    {
-      name: "get_cd_drive_file",
-      description: "Gets information about a file in the CD Drive via GET /api/v2/cddrive/files/{file-id}.",
-      method: "GET",
-      path: "/api/v2/cddrive/files/{file-id}",
-      operationId: "get_cddrive_files_fileId",
-      inputSchema: fileIdSchema,
-      handler: (input) => run(fileIdSchema, input, (p): Promise<CDDriveFile> => client.getFile(p.fileId)),
-    },
-    {
-      name: "download_cd_drive_file",
-      description: "Downloads a file from the CD Drive via GET /api/v2/cddrive/files/{file-id}/content.",
-      method: "GET",
-      path: "/api/v2/cddrive/files/{file-id}/content",
-      operationId: "get_cddrive_files_fileId_content",
-      inputSchema: downloadFileSchema,
-      handler: (input) =>
-        run(downloadFileSchema, input, (p): Promise<string> => client.downloadFile(p.fileId, { range: p.range })),
-    },
-    {
-      name: "create_cd_drive_folder",
-      description: "Creates a new folder in the CD Drive via POST /api/v2/cddrive/folders.",
-      method: "POST",
-      path: "/api/v2/cddrive/folders",
-      operationId: "post_cddrive_folders",
-      inputSchema: createFolderSchema,
-      handler: (input) => run(createFolderSchema, input, (p): Promise<CDDriveFolder> => client.createFolder(p)),
-    },
-    {
-      name: "delete_cd_drive_folder",
-      description: "Deletes a folder from the CD Drive via DELETE /api/v2/cddrive/folders/{folder-id}.",
-      method: "DELETE",
-      path: "/api/v2/cddrive/folders/{folder-id}",
-      operationId: "delete_cddrive_folders_folderId",
-      inputSchema: deleteFolderSchema,
-      handler: (input) =>
-        run(deleteFolderSchema, input, (p): Promise<void> => client.deleteFolder(p.folderId, { recursive: p.recursive })),
-    },
-    {
-      name: "get_cd_drive_folder",
-      description: "Gets information about a folder in the CD Drive via GET /api/v2/cddrive/folders/{folder-id}.",
-      method: "GET",
-      path: "/api/v2/cddrive/folders/{folder-id}",
-      operationId: "get_cddrive_folders_folderId",
-      inputSchema: folderIdSchema,
-      handler: (input) => run(folderIdSchema, input, (p): Promise<CDDriveFolder> => client.getFolder(p.folderId)),
-    },
-    {
-      name: "list_cd_drive_folder_items",
-      description: "Gets the items in a CD Drive folder via GET /api/v2/cddrive/folders/{folder-id}/items.",
-      method: "GET",
-      path: "/api/v2/cddrive/folders/{folder-id}/items",
-      operationId: "get_cddrive_folders_folderId_items",
-      inputSchema: folderItemsSchema,
-      handler: (input) =>
-        run(folderItemsSchema, input, (p): Promise<CDDriveItemsPage> =>
-          client.listFolderItems(p.folderId, { offset: p.offset, limit: p.limit })
-        ),
-    },
-    {
-      name: "list_episodes",
-      description: "Gets episodes matching the given criteria from GET /api/v2/episodes.",
-      method: "GET",
-      path: "/api/v2/episodes",
-      operationId: "get_episodes",
-      inputSchema: episodesSchema,
-      handler: (input) => run(episodesSchema, input, (p): Promise<Episode[]> => client.listEpisodes(p)),
-    },
-    {
-      name: "get_episode",
-      description: "Returns the episode matching the given ID from GET /api/v2/episodes/{id}.",
-      method: "GET",
-      path: "/api/v2/episodes/{id}",
-      operationId: "get_episodes_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<Episode> => client.getEpisode(p.id)),
-    },
-    {
-      name: "create_program_information_batch",
-      description:
-        "Creates an EPG batch operation over metadata staged in CD Drive via POST /api/v2/metapub/program-information/batch.",
-      method: "POST",
-      path: "/api/v2/metapub/program-information/batch",
-      operationId: "post_metapub_programInformation_batch",
-      inputSchema: batchCreateSchema,
-      handler: (input) =>
-        run(batchCreateSchema, input, (p): Promise<ProgramInformationBatch> => client.createProgramInformationBatch(p)),
-    },
-    {
-      name: "get_program_information_batch",
-      description: "Gets an EPG batch operation via GET /api/v2/metapub/program-information/batch/{batch-id}.",
-      method: "GET",
-      path: "/api/v2/metapub/program-information/batch/{batch-id}",
-      operationId: "get_metapub_programInformation_batch_batchId",
-      inputSchema: batchIdSchema,
-      handler: (input) =>
-        run(batchIdSchema, input, (p): Promise<ProgramInformationBatch> => client.getProgramInformationBatch(p.batchId)),
-    },
-    {
-      name: "list_pieces",
-      description: "Returns the pieces matching the query parameters from GET /api/v2/pieces.",
-      method: "GET",
-      path: "/api/v2/pieces",
-      operationId: "get_pieces",
-      inputSchema: piecesListSchema,
-      handler: (input) => run(piecesListSchema, input, (p): Promise<Piece[]> => client.listPieces(p)),
-    },
-    {
-      name: "create_piece",
-      description: "Creates a new piece via POST /api/v2/pieces.",
-      method: "POST",
-      path: "/api/v2/pieces",
-      operationId: "post_pieces",
-      inputSchema: pieceBodySchema,
-      handler: (input) => run(pieceBodySchema, input, (p): Promise<Piece> => client.createPiece(p)),
-    },
-    {
-      name: "delete_piece",
-      description: "Deletes the piece with the given ID via DELETE /api/v2/pieces/{id}.",
-      method: "DELETE",
-      path: "/api/v2/pieces/{id}",
-      operationId: "delete_pieces_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<void> => client.deletePiece(p.id)),
-    },
-    {
-      name: "get_piece",
-      description: "Returns the piece matching the given ID from GET /api/v2/pieces/{id}.",
-      method: "GET",
-      path: "/api/v2/pieces/{id}",
-      operationId: "get_pieces_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<Piece> => client.getPiece(p.id)),
-    },
-    {
-      name: "search_programs",
-      description: "Optimized free-text search for programs via GET /api/v2/programs/search.",
-      method: "GET",
-      path: "/api/v2/programs/search",
-      operationId: "get_programs_search",
-      inputSchema: programSearchSchema,
-      handler: (input) => run(programSearchSchema, input, (p): Promise<Program[]> => client.searchPrograms(p)),
-    },
-    {
-      name: "get_program",
-      description: "Returns the program matching the given ID from GET /api/v2/programs/{id}.",
-      method: "GET",
-      path: "/api/v2/programs/{id}",
-      operationId: "get_programs_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<Program> => client.getProgram(p.id)),
-    },
-    {
-      name: "list_segments",
-      description: "Returns the segments matching the query parameters from GET /api/v2/segments.",
-      method: "GET",
-      path: "/api/v2/segments",
-      operationId: "get_segments",
-      inputSchema: segmentsListSchema,
-      handler: (input) => run(segmentsListSchema, input, (p): Promise<Segment[]> => client.listSegments(p)),
-    },
-    {
-      name: "create_segment",
-      description: "Creates a new segment via POST /api/v2/segments.",
-      method: "POST",
-      path: "/api/v2/segments",
-      operationId: "post_segments",
-      inputSchema: segmentCreateSchema,
-      handler: (input) => run(segmentCreateSchema, input, (p): Promise<Segment> => client.createSegment(p)),
-    },
-    {
-      name: "delete_segment",
-      description: "Deletes the segment with the given ID via DELETE /api/v2/segments/{id}.",
-      method: "DELETE",
-      path: "/api/v2/segments/{id}",
-      operationId: "delete_segments_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<void> => client.deleteSegment(p.id)),
-    },
-    {
-      name: "get_segment",
-      description: "Returns the segment matching the given ID from GET /api/v2/segments/{id}.",
-      method: "GET",
-      path: "/api/v2/segments/{id}",
-      operationId: "get_segments_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<Segment> => client.getSegment(p.id)),
-    },
-    {
-      name: "get_segment_content",
-      description: "Returns the audio content of the segment via GET /api/v2/segments/{id}/content.",
-      method: "GET",
-      path: "/api/v2/segments/{id}/content",
-      operationId: "get_segments_id_content",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<string> => client.getSegmentContent(p.id)),
-    },
-    {
-      name: "list_spot_insertions",
-      description: "Returns the spot insertions matching the query parameters from GET /api/v2/spotinsertions.",
-      method: "GET",
-      path: "/api/v2/spotinsertions",
-      operationId: "get_spotinsertions",
-      inputSchema: spotInsertionsSchema,
-      handler: (input) => run(spotInsertionsSchema, input, (p): Promise<SpotInsertion[]> => client.listSpotInsertions(p)),
-    },
-    {
-      name: "create_spot_insertion",
-      description: "Creates a new spot insertion via POST /api/v2/spotinsertions.",
-      method: "POST",
-      path: "/api/v2/spotinsertions",
-      operationId: "post_spotinsertions",
-      inputSchema: spotInsertionBodySchema,
-      handler: (input) =>
-        run(spotInsertionBodySchema, input, (p): Promise<SpotInsertion> => client.createSpotInsertion(p)),
-    },
-    {
-      name: "delete_spot_insertion",
-      description: "Deletes the spot insertion with the given ID via DELETE /api/v2/spotinsertions/{id}.",
-      method: "DELETE",
-      path: "/api/v2/spotinsertions/{id}",
-      operationId: "delete_spotinsertions_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<void> => client.deleteSpotInsertion(p.id)),
-    },
-    {
-      name: "get_spot_insertion",
-      description: "Returns the spot insertion matching the given ID from GET /api/v2/spotinsertions/{id}.",
-      method: "GET",
-      path: "/api/v2/spotinsertions/{id}",
-      operationId: "get_spotinsertions_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<SpotInsertion> => client.getSpotInsertion(p.id)),
-    },
-    {
-      name: "list_spots",
-      description: "Returns the spots matching the query parameters from GET /api/v2/spots.",
-      method: "GET",
-      path: "/api/v2/spots",
-      operationId: "get_spots",
-      inputSchema: spotsSchema,
-      handler: (input) => run(spotsSchema, input, (p): Promise<Spot[]> => client.listSpots(p)),
-    },
-    {
-      name: "create_spot",
-      description: "Creates a new spot via POST /api/v2/spots.",
-      method: "POST",
-      path: "/api/v2/spots",
-      operationId: "post_spots",
-      inputSchema: spotCreateSchema,
-      handler: (input) => run(spotCreateSchema, input, (p): Promise<Spot> => client.createSpot(p)),
-    },
-    {
-      name: "delete_spot",
-      description: "Deletes the spot with the given ID via DELETE /api/v2/spots/{id}.",
-      method: "DELETE",
-      path: "/api/v2/spots/{id}",
-      operationId: "delete_spots_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<void> => client.deleteSpot(p.id)),
-    },
-    {
-      name: "get_spot",
-      description: "Returns the spot matching the given ID from GET /api/v2/spots/{id}.",
-      method: "GET",
-      path: "/api/v2/spots/{id}",
-      operationId: "get_spots_id",
-      inputSchema: idSchema,
-      handler: (input) => run(idSchema, input, (p): Promise<Spot> => client.getSpot(p.id)),
-    },
-    {
-      name: "get_group_information",
-      description: "Returns the RadioDNS group information (GI) document from GET /radiodns/spi/3.1/GI.xml.",
-      method: "GET",
-      path: "/radiodns/spi/3.1/GI.xml",
-      operationId: "get_radiodns_spi_31_GI_xml",
-      inputSchema: emptySchema,
-      handler: (input) => run(emptySchema, input, (): Promise<string> => client.getGroupInformation()),
-    },
-    {
-      name: "get_service_information",
-      description: "Returns the RadioDNS service information (SI) document from GET /radiodns/spi/3.1/SI.xml.",
-      method: "GET",
-      path: "/radiodns/spi/3.1/SI.xml",
-      operationId: "get_radiodns_spi_31_SI_xml",
-      inputSchema: emptySchema,
-      handler: (input) => run(emptySchema, input, (): Promise<string> => client.getServiceInformation()),
-    },
-    {
-      name: "get_program_information",
-      description:
-        "Returns the RadioDNS program information (PI) document for a service and day from GET /radiodns/spi/3.1/id/{fqdn}/{sid}/{date}_PI.xml.",
-      method: "GET",
-      path: "/radiodns/spi/3.1/id/{fqdn}/{sid}/{date}_PI.xml",
-      operationId: "get_radiodns_spi_31_id_fqdn_sid_date_PI_xml",
-      inputSchema: programInformationSchema,
-      handler: (input) =>
-        run(programInformationSchema, input, (p): Promise<string> => client.getProgramInformation(p)),
-    },
-  ];
+        run(spec.schema, input, (parsed) => spec.invoke(client, parsed as Record<string, unknown>)),
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -612,8 +567,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     tools,
-    listTools: () =>
-      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+    listTools: () => tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {

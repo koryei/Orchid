@@ -58,11 +58,15 @@ describe("redteam: SSRF and origin override", () => {
   });
 
   test("base URLs carrying credentials or non-http protocols are refused", () => {
-    expect(() => new OrchidClient({ baseUrl: "https://user:pass@contentdepot.prss.org" }).buildUrl("/api/v2/spots")).toThrow(
-      "URL credentials are not allowed"
+    expect(() =>
+      new OrchidClient({ baseUrl: "https://user:pass@contentdepot.prss.org" }).buildUrl("/api/v2/spots")
+    ).toThrow("URL credentials are not allowed");
+    expect(() => new OrchidClient({ baseUrl: "file:///etc/passwd" }).buildUrl("/api/v2/spots")).toThrow(
+      "Unsupported protocol"
     );
-    expect(() => new OrchidClient({ baseUrl: "file:///etc/passwd" }).buildUrl("/api/v2/spots")).toThrow("Unsupported protocol");
-    expect(() => assertSafeUrl(new URL("https://evil.test/api"), "https://contentdepot.prss.org")).toThrow("SSRF blocked");
+    expect(() => assertSafeUrl(new URL("https://evil.test/api"), "https://contentdepot.prss.org")).toThrow(
+      "SSRF blocked"
+    );
   });
 });
 
@@ -79,6 +83,8 @@ describe("redteam: path traversal", () => {
   test("raw traversal in the endpoint template is rejected before any request", () => {
     const client = new OrchidClient();
     expect(() => client.buildUrl("/api/v2/../admin")).toThrow("Rejected path traversal sequence");
+    expect(() => client.buildUrl("/api/v2/%2e%2e/admin")).toThrow("Rejected path traversal sequence");
+    expect(() => client.buildUrl("/api/v2\\admin")).toThrow("Rejected path traversal sequence");
   });
 });
 
@@ -96,7 +102,14 @@ describe("redteam: prototype pollution", () => {
     const { fetch, calls } = mockFetch(() => json({ id: 1 }));
     const client = new OrchidClient({ fetch });
     const hostile = JSON.parse('{"__proto__":{"isAdmin":true},"title":"x"}') as unknown as Piece;
-    await expect(client.createPiece(hostile)).rejects.toThrow("unsafe key __proto__");
+    let failure: unknown = null;
+    try {
+      await client.call("POST", "/api/v2/pieces", { body: toJsonBody(hostile) });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure instanceof Error).toBe(true);
+    expect(failure instanceof Error ? failure.message : "").toContain("unsafe key __proto__");
     expect(calls).toHaveLength(0);
   });
 });
@@ -105,14 +118,25 @@ describe("redteam: CRLF and header injection", () => {
   test("auth and custom header values cannot smuggle extra headers", async () => {
     const { fetch, calls } = mockFetch(() => json({ id: 1, title: "p" }));
     const injected = new OrchidClient({ fetch, token: "abc\r\nX-Evil: 1" });
-    await expect(injected.getProgram(1)).rejects.toThrow("CRLF");
+    await expect(injected.call("GET", "/api/v2/programs/{id}", { path: { id: 1 } })).rejects.toThrow("CRLF");
     const headerInjected = new OrchidClient({ fetch, headers: { "X-Trace": "ok\nSet-Cookie: a=b" } });
-    await expect(headerInjected.getProgram(1)).rejects.toThrow("CRLF");
+    await expect(headerInjected.call("GET", "/api/v2/programs/{id}", { path: { id: 1 } })).rejects.toThrow("CRLF");
     const nameInjected = new OrchidClient({ fetch, headers: { "X-Evil: 1\r\n": "v" } });
-    await expect(nameInjected.getProgram(1)).rejects.toThrow("Invalid header name");
+    await expect(nameInjected.call("GET", "/api/v2/programs/{id}", { path: { id: 1 } })).rejects.toThrow(
+      "Invalid header name"
+    );
     expect(calls).toHaveLength(0);
     expect(() => sanitizeHeaderValue("a\u0000b")).toThrow("CRLF");
     expect(() => sanitizeHeaderName("Bad Name")).toThrow("Invalid header name");
+  });
+
+  test("per-call headers are sanitised too", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch });
+    await expect(
+      client.call("GET", "/api/v2/spots", { headers: { "X-Range": "bytes=0-1\r\nX-Evil: 1" } })
+    ).rejects.toThrow("CRLF");
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -155,7 +179,7 @@ describe("redteam: token leakage and OAuth refresh races", () => {
   test("network errors never surface the bearer token", async () => {
     const leaking: FetchLike = () => Promise.reject(new Error(`connect ECONNREFUSED with ${TOKEN}`));
     const client = new OrchidClient({ fetch: leaking, token: TOKEN, maxRetries: 0 });
-    const error = await client.getProgram(1).catch((err: unknown) => err);
+    const error = await client.call("GET", "/api/v2/programs/{id}", { path: { id: 1 } }).catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     const message = error instanceof Error ? error.message : String(error);
     expect(message).not.toContain(TOKEN);
@@ -166,7 +190,7 @@ describe("redteam: token leakage and OAuth refresh races", () => {
   test("API errors keep their status while the MCP layer redacts secrets", async () => {
     const failing: FetchLike = () => Promise.reject(new Error(`token=${TOKEN}`));
     const client = new OrchidClient({ fetch: failing, token: TOKEN, maxRetries: 0 });
-    const error = await client.getProgram(1).catch((err: unknown) => err);
+    const error = await client.call("GET", "/api/v2/programs/{id}", { path: { id: 1 } }).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(false);
     const tools = createMcpTools(new OrchidClient({ fetch: failing, token: TOKEN, maxRetries: 0 }));
     const tool = tools.find((entry) => entry.name === "get_program");

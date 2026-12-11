@@ -3,27 +3,19 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
-  type ApiProblem,
-  type BroadcastService,
-  type CDDriveFile,
-  type CDDriveFolder,
-  type CDDriveItem,
-  type CDDriveItemsPage,
+  type CallArgs,
   type ClientOptions,
   type EndpointSpec,
-  type Episode,
   type FetchLike,
   type PageParams,
   type PathParams,
   type Piece,
-  type Program,
-  type ProgramInformationBatch,
   type QueryValue,
   type RequestOptions,
-  type Segment,
-  type Spot,
   type SpotInsertion,
 } from "./client";
+
+export { ROWS, paramNames } from "./endpoints";
 
 export {
   MCP_SERVER,
