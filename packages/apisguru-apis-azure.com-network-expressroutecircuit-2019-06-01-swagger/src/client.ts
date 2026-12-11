@@ -4,6 +4,15 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  MAX_RESPONSE_CHARS,
+  assertSafeJsonValue,
+  assertSafeParam,
+  assertSafePath,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
+import { redactError } from "./redact";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -459,22 +468,16 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, op
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function fillPath(template: string, values: object): string {
   const record = values as Record<string, string | undefined>;
-  return template.replace(/\{(\w+)\}/g, (_match: string, key: string): string => {
+  const filled = template.replace(/\{(\w+)\}/g, (_match: string, key: string): string => {
     const value = record[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafeParam(key, value));
   });
+  return assertSafePath(filled);
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -496,17 +499,23 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
+  if (text.length > MAX_RESPONSE_CHARS) {
+    throw new ApiError("Response body too large", status, undefined);
+  }
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as unknown;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
+  assertSafeJsonValue(parsed);
+  return parsed;
 }
 
 /** Parses a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
@@ -702,7 +711,10 @@ export class OrchidClient {
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.tokenProvider = options.tokenProvider;
     this.accessToken = options.accessToken;
-    this.headers = new Headers(options.headers);
+    this.headers = new Headers();
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      this.headers.set(sanitizeHeaderName(name), sanitizeHeaderValue(value));
+    }
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -718,7 +730,7 @@ export class OrchidClient {
         return this.request(
           method,
           fillPath(path, params),
-          { "api-version": apiVersion },
+          { "api-version": assertSafeParam("apiVersion", apiVersion) },
           hasBody ? body : undefined,
           callOptions ?? {}
         );
@@ -729,7 +741,8 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const normalised = path.startsWith("/") ? path : `/${path}`;
+    const url = new URL(`${base}${assertSafePath(normalised)}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -761,6 +774,7 @@ export class OrchidClient {
     let token = await this.token();
     let refreshed = false;
     let lastError: unknown = null;
+    const secrets: (string | undefined)[] = [token, this.accessToken];
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (options.signal?.aborted) {
@@ -782,6 +796,7 @@ export class OrchidClient {
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
+          assertSafeJsonValue(body);
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
@@ -795,6 +810,7 @@ export class OrchidClient {
         if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
           refreshed = true;
           token = await this.tokenProvider.refresh(token);
+          secrets.push(token);
           attempt -= 1;
           continue;
         }
@@ -817,17 +833,14 @@ export class OrchidClient {
           await sleep(delayFor(null, attempt, this.baseDelayMs), options.signal);
           continue;
         }
-        throw lastError;
+        throw lastError instanceof Error ? redactError(lastError, secrets) : lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw lastError instanceof Error ? redactError(lastError, secrets) : new Error(`Request failed: ${method} ${path}`);
   }
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_JSON_DEPTH, assertSafeJsonValue, assertSafeParam, redactSecrets } from "./security";
 import {
   ApiError,
   OrchidClient,
@@ -70,25 +71,52 @@ const CONNECTION_PATH = `${CONNECTIONS_PATH}/{connectionName}`;
 const PEER_CONNECTIONS_PATH = `${PEERING_PATH}/peerConnections`;
 const PEER_CONNECTION_PATH = `${PEER_CONNECTIONS_PATH}/{connectionName}`;
 
+function isSafeParam(field: string, value: string): boolean {
+  try {
+    assertSafeParam(field, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A single path segment: rejects traversal, encoded separators and control characters. */
+const pathSegment = (field: string, description: string): z.ZodTypeAny =>
+  z
+    .string()
+    .min(1)
+    .max(512)
+    .refine((value: string) => isSafeParam(field, value), { message: `Unsafe value for ${field}` })
+    .describe(description);
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .refine((value: string) => isSafeParam("apiVersion", value), { message: "Unsafe value for apiVersion" })
   .optional()
   .describe("Client API version query parameter, e.g. 2019-06-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
+const subscriptionIdSchema = pathSegment(
+  "subscriptionId",
+  "Subscription credentials that uniquely identify the Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
-const circuitNameSchema = z.string().min(1).describe("The name of the express route circuit");
-const authorizationNameSchema = z.string().min(1).describe("The name of the authorization");
-const peeringNameSchema = z.string().min(1).describe("The name of the peering");
-const connectionNameSchema = z.string().min(1).describe("The name of the express route circuit connection");
-const devicePathSchema = z.string().min(1).describe("The path of the device");
+const resourceGroupNameSchema = pathSegment("resourceGroupName", "The name of the resource group");
+const circuitNameSchema = pathSegment("circuitName", "The name of the express route circuit");
+const authorizationNameSchema = pathSegment("authorizationName", "The name of the authorization");
+const peeringNameSchema = pathSegment("peeringName", "The name of the peering");
+const connectionNameSchema = pathSegment("connectionName", "The name of the express route circuit connection");
+const devicePathSchema = pathSegment("devicePath", "The path of the device");
 
-const jsonObjectSchema = z.record(z.string(), z.unknown());
+/** Bounded, prototype-safe JSON object schema (depth and node limits enforced). */
+const jsonObjectSchema = z
+  .preprocess((raw: unknown) => {
+    assertSafeJsonValue(raw);
+    return raw;
+  }, z.record(z.string(), z.unknown()))
+  .describe(`JSON payload, max depth ${MAX_JSON_DEPTH}`);
+
 const tagsBodySchema = z
   .object({ tags: z.record(z.string(), z.string()).optional() })
   .strict()
@@ -215,7 +243,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, []);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -228,6 +257,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJsonValue(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
