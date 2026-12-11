@@ -1,0 +1,13 @@
+    return this.inflight;
+  }
+
+  /** Cached token while it is outside the expiry skew window, else null. */
+  private valid(): string | null {
+    if (this.current === null) {
+      return null;
+    }
+    if (this.current.expiresAt - this.skewMs <= this.now()) {
+      return null;
+    }
+    return this.current.token;
+  }

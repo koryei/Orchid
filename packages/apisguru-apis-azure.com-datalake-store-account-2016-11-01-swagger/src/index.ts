@@ -37,6 +37,14 @@ export {
 } from "./guard";
 
 export {
+  TokenSource,
+  refreshingFetch,
+  type AccessToken,
+  type RefreshingFetchOptions,
+  type TokenSourceOptions,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
