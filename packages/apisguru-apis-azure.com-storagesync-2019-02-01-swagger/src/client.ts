@@ -293,6 +293,7 @@ const DEFAULT_API_VERSION = "2019-02-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_SEGMENT_LENGTH = 512;
 const MAX_JSON_DEPTH = 32;
+const MAX_RETRY_DELAY_MS = 2_000;
 const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const REDACTED = "[REDACTED]";
 
@@ -387,6 +388,26 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/**
+ * Parse a `Retry-After` header, which is either delta-seconds or an HTTP-date.
+ * Returns milliseconds, or 0 when the value is absent or unusable.
+ */
+function parseRetryAfter(header: string | null): number {
+  if (header === null || header.length === 0) {
+    return 0;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : 0;
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+  const delta = date - Date.now();
+  return delta > 0 ? delta : 0;
 }
 
 /**
@@ -496,6 +517,8 @@ export class OrchidClient {
           body: bodyText,
           signal: controller.signal,
         });
+        // Reading the body can fail on a truncated stream: keep it inside the
+        // guarded block so it is retried and never escapes unredacted.
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -583,9 +606,9 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const requested = parseRetryAfter(response.headers.get("Retry-After"));
+    if (requested > 0) {
+      return Math.min(requested, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
