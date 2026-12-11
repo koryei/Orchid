@@ -15,6 +15,9 @@ export interface OAuthTokenSet {
 
 export type RefreshFn = (refreshToken: string) => Promise<OAuthTokenSet>;
 
+/** Upper bound on consecutive refreshes that keep returning an expired token. */
+export const MAX_REFRESH_ATTEMPTS = 3;
+
 export class TokenRefresher {
   private current: OAuthTokenSet;
   private inFlight: Promise<OAuthTokenSet> | null = null;
@@ -35,7 +38,20 @@ export class TokenRefresher {
   }
 
   async getAccessToken(now: number = Date.now()): Promise<string> {
-    if (this.current.expiresAt > now) return this.current.accessToken;
+    for (let attempt = 0; attempt < MAX_REFRESH_ATTEMPTS; attempt += 1) {
+      if (this.current.expiresAt > now) return this.current.accessToken;
+      const pending = this.shared();
+      const next = await pending;
+      if (next.expiresAt > now) return next.accessToken;
+      // Only retire the promise this caller actually awaited: a concurrent
+      // caller may already have started the retry refresh, and clearing it
+      // here would let every waiter start its own round trip.
+      if (this.inFlight === pending) this.inFlight = null;
+    }
+    throw new GuardError("OAuth refresh failed: token endpoint keeps returning an expired token");
+  }
+
+  private shared(): Promise<OAuthTokenSet> {
     if (this.inFlight === null) {
       const pending = this.runRefresh();
       this.inFlight = pending;
@@ -45,8 +61,7 @@ export class TokenRefresher {
           if (this.inFlight === pending) this.inFlight = null;
         });
     }
-    const next = await this.inFlight;
-    return next.accessToken;
+    return this.inFlight;
   }
 
   private async runRefresh(): Promise<OAuthTokenSet> {

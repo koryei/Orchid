@@ -27,6 +27,26 @@ export { TokenRefresher } from "./auth";
 export type { OAuthTokenSet, RefreshFn } from "./auth";
 
 export {
+  DEFAULT_RETRY_POLICY,
+  RETRYABLE_STATUSES,
+  ResilientMastodonClient,
+  backoffDelay,
+  createResilientFetch,
+  createResilientMastodonClient,
+  linkAbortSignals,
+  parseRetryAfter,
+  resolveRetryPolicy,
+} from "./resilience";
+
+export type {
+  LinkedSignal,
+  ResilienceOptions,
+  ResilientMastodonClientConfig,
+  RetryEvent,
+  RetryPolicy,
+} from "./resilience";
+
+export {
   MCP_SERVER_INFO,
   MCP_TOOLS,
   MCP_TOOL_NAMES,
