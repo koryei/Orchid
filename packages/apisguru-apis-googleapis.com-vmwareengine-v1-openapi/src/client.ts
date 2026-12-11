@@ -9,8 +9,10 @@
  * override, path traversal, prototype pollution, CRLF injection and token
  * leakage are rejected at the boundary.
  *
- * Endpoints are declared in {@link SDK_ENDPOINTS} with 100% parity against
- * `specs/valid/apisguru-apis-googleapis.com-vmwareengine-v1-openapi.json`.
+ * The 43 operations are declared once in a compact route table that drives
+ * both the typed method surface and {@link SDK_ENDPOINTS}, giving 100% parity
+ * against `specs/valid/apisguru-apis-googleapis.com-vmwareengine-v1-openapi.json`
+ * with no duplicated path strings in the bundle.
  */
 import type {
   Cluster,
@@ -121,7 +123,7 @@ export interface VmwareEngineClientOptions {
 /** Per-request options accepted by the low-level transport. */
 export interface RequestOptions {
   pathParams?: Record<string, string>;
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Q;
   body?: unknown;
   headers?: Record<string, string>;
 }
@@ -140,9 +142,14 @@ export class VmwareEngineApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+type Q = Record<string, string | number | boolean | undefined>;
+/** `[methodName, httpMethod, pathTemplate, operationIdSuffix]`. */
+type Route = readonly [string, string, string, string];
+
+const RETRYABLE = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://vmwareengine.googleapis.com";
 const PLACEHOLDER = /\{([^}]+)\}/g;
+const SCOPE = "vmwareengine.projects.locations.";
 
 /** Returns the names of every `{placeholder}` used by a path template. */
 export function pathParamNames(pathTemplate: string): string[] {
@@ -158,7 +165,7 @@ export function buildUrl(
   baseUrl: string,
   pathTemplate: string,
   pathParams?: Record<string, string>,
-  query?: Record<string, string | number | boolean | undefined>
+  query?: Q
 ): string {
   const base = resolveBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(PLACEHOLDER, (_match, name: string) => {
@@ -171,11 +178,8 @@ export function buildUrl(
   const basePath = base.pathname.replace(/\/+$/, "");
   const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
   const url = new URL(`${base.origin}${basePath}${relative}`);
-  if (url.origin !== base.origin) {
-    throw new Error("Resolved URL escaped the configured origin");
-  }
-  if (url.username !== "" || url.password !== "") {
-    throw new Error("Resolved URL must not embed credentials");
+  if (url.origin !== base.origin || url.username || url.password) {
+    throw new Error("Unsafe resolved URL");
   }
   if (query) {
     assertSafeInput(query);
@@ -192,21 +196,15 @@ export function buildUrl(
 }
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
   try {
     return JSON.parse(text);
   } catch {
-    return text;
+    return text || undefined;
   }
 }
 
 function isRetryable(err: unknown): boolean {
-  if (err instanceof VmwareEngineApiError) {
-    return RETRYABLE_STATUS.has(err.status);
-  }
-  return err instanceof Error;
+  return err instanceof VmwareEngineApiError ? RETRYABLE.has(err.status) : err instanceof Error;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -244,11 +242,8 @@ export class VmwareEngineClient {
    * in-flight refresh so parallel requests cannot race the token endpoint.
    */
   private async bearerToken(): Promise<string | undefined> {
-    if (this.token !== undefined) {
-      return this.token;
-    }
-    if (!this.getToken) {
-      return this.cachedToken;
+    if (this.token !== undefined || !this.getToken) {
+      return this.token ?? this.cachedToken;
     }
     if (this.inflightToken) {
       return this.inflightToken;
@@ -269,14 +264,14 @@ export class VmwareEngineClient {
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const reserved = new Set(pathParamNames(pathTemplate));
-    const query: Record<string, string | number | boolean | undefined> = {};
+    const query: Q = {};
     for (const [key, value] of Object.entries(opts.query ?? {})) {
       if (!reserved.has(key) && !UNSAFE_KEYS.has(key)) {
         query[key] = value;
       }
     }
-    if (this.apiKey !== undefined && query["key"] === undefined) {
-      query["key"] = this.apiKey;
+    if (this.apiKey !== undefined && query.key === undefined) {
+      query.key = this.apiKey;
     }
     if (opts.body !== undefined) {
       assertSafeInput(opts.body);
@@ -300,13 +295,8 @@ export class VmwareEngineClient {
 
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
+    for (const [key, value] of Object.entries({ ...this.headers, ...opts.headers })) {
       headers.set(guardHeaderName(key), guardHeaderValue(value));
-    }
-    if (opts.headers) {
-      for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(guardHeaderName(key), guardHeaderValue(value));
-      }
     }
     const bearer = await this.bearerToken();
     if (bearer) {
@@ -319,17 +309,19 @@ export class VmwareEngineClient {
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-    const safeUrl = redactUrl(url);
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-      const text = await response.text();
-      const parsed = parseBody(text);
+      const parsed = parseBody(await response.text());
       if (response.ok) {
         return parsed as T;
       }
-      const error = new VmwareEngineApiError(`HTTP ${response.status} for ${method} ${safeUrl}`, response.status, parsed);
+      const error = new VmwareEngineApiError(
+        `HTTP ${response.status} for ${method} ${redactUrl(url)}`,
+        response.status,
+        parsed
+      );
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
-      if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
+      if (RETRYABLE.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
@@ -338,445 +330,276 @@ export class VmwareEngineClient {
     }
   }
 
-  // ---- generic resource endpoints (path /v1/{name}) -----------------------
+  /**
+   * Binds a resource name to the single `{placeholder}` of a path template and
+   * forwards the call to {@link VmwareEngineClient.request}.
+   */
+  call<T>(method: string, path: string, value: string, query?: Q, body?: unknown): Promise<T> {
+    const name = path.slice(path.indexOf("{") + 1, path.indexOf("}"));
+    return this.request<T>(method, path, { pathParams: { [name]: value }, query, body });
+  }
+}
 
+/**
+ * Typed method surface of {@link VmwareEngineClient}. The runtime
+ * implementations are installed from {@link ROUTES}; these declarations are
+ * erased at compile time, so they cost nothing in the bundle.
+ */
+export interface VmwareEngineClient {
   /** `DELETE /v1/{name}` - Deletes a `VmwareEngineNetwork` resource. */
   deleteVmwareEngineNetwork(
     name: string,
     query?: CommonQuery & { etag?: string; requestId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("DELETE", "/v1/{name}", { pathParams: { name }, query });
-  }
-
+  ): Promise<Operation>;
   /** `GET /v1/{name}` - Retrieves a `VmwareEngineNetwork` resource. */
-  getVmwareEngineNetwork(name: string, query?: CommonQuery): Promise<VmwareEngineNetwork> {
-    return this.request<VmwareEngineNetwork>("GET", "/v1/{name}", { pathParams: { name }, query });
-  }
-
+  getVmwareEngineNetwork(name: string, query?: CommonQuery): Promise<VmwareEngineNetwork>;
   /** `PATCH /v1/{name}` - Modifies a `VmwareEngineNetwork` resource. */
   patchVmwareEngineNetwork(
     name: string,
     body: VmwareEngineNetwork,
     query?: MutationQuery & { updateMask?: string; validateOnly?: boolean }
-  ): Promise<Operation> {
-    return this.request<Operation>("PATCH", "/v1/{name}", { pathParams: { name }, body, query });
-  }
-
+  ): Promise<Operation>;
   /** `GET /v1/{name}/locations` - Lists information about the supported locations. */
-  listLocations(name: string, query?: ListQuery): Promise<ListLocationsResponse> {
-    return this.request<ListLocationsResponse>("GET", "/v1/{name}/locations", { pathParams: { name }, query });
-  }
-
+  listLocations(name: string, query?: ListQuery): Promise<ListLocationsResponse>;
   /** `GET /v1/{name}/operations` - Lists operations matching a filter. */
-  listOperations(name: string, query?: PageQuery & { filter?: string }): Promise<ListOperationsResponse> {
-    return this.request<ListOperationsResponse>("GET", "/v1/{name}/operations", { pathParams: { name }, query });
-  }
-
-  // ---- DNS bind permission and management DNS zone bindings --------------
-
+  listOperations(name: string, query?: PageQuery & { filter?: string }): Promise<ListOperationsResponse>;
   /** `POST /v1/{name}:grant` - Grants DNS bind permission to a principal. */
-  grantDnsBindPermission(name: string, body: GrantDnsBindPermissionRequest, query?: CommonQuery): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{name}:grant", { pathParams: { name }, body, query });
-  }
-
+  grantDnsBindPermission(
+    name: string,
+    body: GrantDnsBindPermissionRequest,
+    query?: CommonQuery
+  ): Promise<Operation>;
   /** `POST /v1/{name}:repair` - Retries a failed management DNS zone binding. */
   repairManagementDnsZoneBinding(
     name: string,
     body: RepairManagementDnsZoneBindingRequest,
     query?: CommonQuery
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{name}:repair", { pathParams: { name }, body, query });
-  }
-
+  ): Promise<Operation>;
   /** `POST /v1/{name}:revoke` - Revokes DNS bind permission from a principal. */
-  revokeDnsBindPermission(name: string, body: RevokeDnsBindPermissionRequest, query?: CommonQuery): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{name}:revoke", { pathParams: { name }, body, query });
-  }
-
+  revokeDnsBindPermission(
+    name: string,
+    body: RevokeDnsBindPermissionRequest,
+    query?: CommonQuery
+  ): Promise<Operation>;
   /** `POST /v1/{name}:undelete` - Restores a private cloud scheduled for deletion. */
-  undeletePrivateCloud(name: string, body: UndeletePrivateCloudRequest, query?: CommonQuery): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{name}:undelete", { pathParams: { name }, body, query });
-  }
-
-  // ---- network policies ---------------------------------------------------
-
+  undeletePrivateCloud(
+    name: string,
+    body: UndeletePrivateCloudRequest,
+    query?: CommonQuery
+  ): Promise<Operation>;
   /** `GET /v1/{networkPolicy}:fetchExternalAddresses` - Lists external IPs of a network policy. */
   fetchNetworkPolicyExternalAddresses(
     networkPolicy: string,
     query?: PageQuery
-  ): Promise<FetchNetworkPolicyExternalAddressesResponse> {
-    return this.request<FetchNetworkPolicyExternalAddressesResponse>(
-      "GET",
-      "/v1/{networkPolicy}:fetchExternalAddresses",
-      { pathParams: { networkPolicy }, query }
-    );
-  }
-
-  // ---- clusters -----------------------------------------------------------
-
+  ): Promise<FetchNetworkPolicyExternalAddressesResponse>;
   /** `GET /v1/{parent}/clusters` - Lists clusters in a private cloud. */
-  listClusters(parent: string, query?: ListQuery): Promise<ListClustersResponse> {
-    return this.request<ListClustersResponse>("GET", "/v1/{parent}/clusters", { pathParams: { parent }, query });
-  }
-
+  listClusters(parent: string, query?: ListQuery): Promise<ListClustersResponse>;
   /** `POST /v1/{parent}/clusters` - Creates a cluster in a private cloud. */
   createCluster(
     parent: string,
     body: Cluster,
     query?: MutationQuery & { clusterId?: string; validateOnly?: boolean }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/clusters", { pathParams: { parent }, body, query });
-  }
-
-  // ---- external access rules ---------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/externalAccessRules` - Lists external access rules. */
-  listExternalAccessRules(parent: string, query?: ListQuery): Promise<ListExternalAccessRulesResponse> {
-    return this.request<ListExternalAccessRulesResponse>("GET", "/v1/{parent}/externalAccessRules", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listExternalAccessRules(parent: string, query?: ListQuery): Promise<ListExternalAccessRulesResponse>;
   /** `POST /v1/{parent}/externalAccessRules` - Creates an external access rule. */
   createExternalAccessRule(
     parent: string,
     body: ExternalAccessRule,
     query?: MutationQuery & { externalAccessRuleId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/externalAccessRules", {
-      pathParams: { parent },
-      body,
-      query,
-    });
-  }
-
-  // ---- external addresses -------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/externalAddresses` - Lists external IP addresses. */
-  listExternalAddresses(parent: string, query?: ListQuery): Promise<ListExternalAddressesResponse> {
-    return this.request<ListExternalAddressesResponse>("GET", "/v1/{parent}/externalAddresses", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listExternalAddresses(parent: string, query?: ListQuery): Promise<ListExternalAddressesResponse>;
   /** `POST /v1/{parent}/externalAddresses` - Creates an external IP address. */
   createExternalAddress(
     parent: string,
     body: ExternalAddress,
     query?: MutationQuery & { externalAddressId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/externalAddresses", { pathParams: { parent }, body, query });
-  }
-
-  // ---- HCX activation keys -----------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/hcxActivationKeys` - Lists HCX activation keys. */
-  listHcxActivationKeys(parent: string, query?: PageQuery): Promise<ListHcxActivationKeysResponse> {
-    return this.request<ListHcxActivationKeysResponse>("GET", "/v1/{parent}/hcxActivationKeys", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listHcxActivationKeys(parent: string, query?: PageQuery): Promise<ListHcxActivationKeysResponse>;
   /** `POST /v1/{parent}/hcxActivationKeys` - Creates an HCX activation key. */
   createHcxActivationKey(
     parent: string,
     body: HcxActivationKey,
     query?: MutationQuery & { hcxActivationKeyId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/hcxActivationKeys", {
-      pathParams: { parent },
-      body,
-      query,
-    });
-  }
-
-  // ---- logging servers ----------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/loggingServers` - Lists logging servers of a private cloud. */
-  listLoggingServers(parent: string, query?: ListQuery): Promise<ListLoggingServersResponse> {
-    return this.request<ListLoggingServersResponse>("GET", "/v1/{parent}/loggingServers", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listLoggingServers(parent: string, query?: ListQuery): Promise<ListLoggingServersResponse>;
   /** `POST /v1/{parent}/loggingServers` - Creates a logging server. */
   createLoggingServer(
     parent: string,
     body: LoggingServer,
     query?: MutationQuery & { loggingServerId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/loggingServers", { pathParams: { parent }, body, query });
-  }
-
-  // ---- management DNS zone bindings --------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/managementDnsZoneBindings` - Lists management DNS zone bindings. */
-  listManagementDnsZoneBindings(parent: string, query?: ListQuery): Promise<ListManagementDnsZoneBindingsResponse> {
-    return this.request<ListManagementDnsZoneBindingsResponse>("GET", "/v1/{parent}/managementDnsZoneBindings", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listManagementDnsZoneBindings(
+    parent: string,
+    query?: ListQuery
+  ): Promise<ListManagementDnsZoneBindingsResponse>;
   /** `POST /v1/{parent}/managementDnsZoneBindings` - Creates a management DNS zone binding. */
   createManagementDnsZoneBinding(
     parent: string,
     body: ManagementDnsZoneBinding,
     query?: MutationQuery & { managementDnsZoneBindingId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/managementDnsZoneBindings", {
-      pathParams: { parent },
-      body,
-      query,
-    });
-  }
-
-  // ---- network peerings ---------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/networkPeerings` - Lists network peerings. */
-  listNetworkPeerings(parent: string, query?: ListQuery): Promise<ListNetworkPeeringsResponse> {
-    return this.request<ListNetworkPeeringsResponse>("GET", "/v1/{parent}/networkPeerings", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listNetworkPeerings(parent: string, query?: ListQuery): Promise<ListNetworkPeeringsResponse>;
   /** `POST /v1/{parent}/networkPeerings` - Creates a network peering. */
   createNetworkPeering(
     parent: string,
     body: NetworkPeering,
     query?: MutationQuery & { networkPeeringId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/networkPeerings", { pathParams: { parent }, body, query });
-  }
-
-  // ---- network policies ---------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/networkPolicies` - Lists network policies. */
-  listNetworkPolicies(parent: string, query?: ListQuery): Promise<ListNetworkPoliciesResponse> {
-    return this.request<ListNetworkPoliciesResponse>("GET", "/v1/{parent}/networkPolicies", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listNetworkPolicies(parent: string, query?: ListQuery): Promise<ListNetworkPoliciesResponse>;
   /** `POST /v1/{parent}/networkPolicies` - Creates a network policy. */
   createNetworkPolicy(
     parent: string,
     body: NetworkPolicy,
     query?: MutationQuery & { networkPolicyId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/networkPolicies", { pathParams: { parent }, body, query });
-  }
-
-  // ---- node types and nodes ----------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/nodeTypes` - Lists node types. */
-  listNodeTypes(parent: string, query?: PageQuery & { filter?: string }): Promise<ListNodeTypesResponse> {
-    return this.request<ListNodeTypesResponse>("GET", "/v1/{parent}/nodeTypes", { pathParams: { parent }, query });
-  }
-
+  listNodeTypes(parent: string, query?: PageQuery & { filter?: string }): Promise<ListNodeTypesResponse>;
   /** `GET /v1/{parent}/nodes` - Lists nodes in a cluster. */
-  listNodes(parent: string, query?: PageQuery): Promise<ListNodesResponse> {
-    return this.request<ListNodesResponse>("GET", "/v1/{parent}/nodes", { pathParams: { parent }, query });
-  }
-
-  // ---- private connections ----------------------------------------------
-
+  listNodes(parent: string, query?: PageQuery): Promise<ListNodesResponse>;
   /** `GET /v1/{parent}/peeringRoutes` - Lists peering routes of a private connection. */
-  listPeeringRoutes(parent: string, query?: PageQuery): Promise<ListPrivateConnectionPeeringRoutesResponse> {
-    return this.request<ListPrivateConnectionPeeringRoutesResponse>("GET", "/v1/{parent}/peeringRoutes", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listPeeringRoutes(
+    parent: string,
+    query?: PageQuery
+  ): Promise<ListPrivateConnectionPeeringRoutesResponse>;
   /** `GET /v1/{parent}/privateConnections` - Lists private connections. */
-  listPrivateConnections(parent: string, query?: ListQuery): Promise<ListPrivateConnectionsResponse> {
-    return this.request<ListPrivateConnectionsResponse>("GET", "/v1/{parent}/privateConnections", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listPrivateConnections(parent: string, query?: ListQuery): Promise<ListPrivateConnectionsResponse>;
   /** `POST /v1/{parent}/privateConnections` - Creates a private connection. */
   createPrivateConnection(
     parent: string,
     body: PrivateConnection,
     query?: MutationQuery & { privateConnectionId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/privateConnections", {
-      pathParams: { parent },
-      body,
-      query,
-    });
-  }
-
-  // ---- private clouds ----------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/privateClouds` - Lists private clouds. */
-  listPrivateClouds(parent: string, query?: ListQuery): Promise<ListPrivateCloudsResponse> {
-    return this.request<ListPrivateCloudsResponse>("GET", "/v1/{parent}/privateClouds", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listPrivateClouds(parent: string, query?: ListQuery): Promise<ListPrivateCloudsResponse>;
   /** `POST /v1/{parent}/privateClouds` - Creates a private cloud. */
   createPrivateCloud(
     parent: string,
     body: PrivateCloud,
     query?: MutationQuery & { privateCloudId?: string; validateOnly?: boolean }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/privateClouds", { pathParams: { parent }, body, query });
-  }
-
-  // ---- subnets ------------------------------------------------------------
-
+  ): Promise<Operation>;
   /** `GET /v1/{parent}/subnets` - Lists subnets of a private cloud. */
-  listSubnets(parent: string, query?: PageQuery): Promise<ListSubnetsResponse> {
-    return this.request<ListSubnetsResponse>("GET", "/v1/{parent}/subnets", { pathParams: { parent }, query });
-  }
-
-  // ---- VMware Engine networks -------------------------------------------
-
+  listSubnets(parent: string, query?: PageQuery): Promise<ListSubnetsResponse>;
   /** `GET /v1/{parent}/vmwareEngineNetworks` - Lists VMware Engine networks. */
-  listVmwareEngineNetworks(parent: string, query?: ListQuery): Promise<ListVmwareEngineNetworksResponse> {
-    return this.request<ListVmwareEngineNetworksResponse>("GET", "/v1/{parent}/vmwareEngineNetworks", {
-      pathParams: { parent },
-      query,
-    });
-  }
-
+  listVmwareEngineNetworks(parent: string, query?: ListQuery): Promise<ListVmwareEngineNetworksResponse>;
   /** `POST /v1/{parent}/vmwareEngineNetworks` - Creates a VMware Engine network. */
   createVmwareEngineNetwork(
     parent: string,
     body: VmwareEngineNetwork,
     query?: MutationQuery & { vmwareEngineNetworkId?: string }
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{parent}/vmwareEngineNetworks", {
-      pathParams: { parent },
-      body,
-      query,
-    });
-  }
-
-  // ---- private cloud credentials ----------------------------------------
-
+  ): Promise<Operation>;
   /** `POST /v1/{privateCloud}:resetNsxCredentials` - Resets NSX credentials. */
-  resetNsxCredentials(privateCloud: string, body: ResetNsxCredentialsRequest, query?: CommonQuery): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{privateCloud}:resetNsxCredentials", {
-      pathParams: { privateCloud },
-      body,
-      query,
-    });
-  }
-
+  resetNsxCredentials(
+    privateCloud: string,
+    body: ResetNsxCredentialsRequest,
+    query?: CommonQuery
+  ): Promise<Operation>;
   /** `POST /v1/{privateCloud}:resetVcenterCredentials` - Resets vCenter credentials. */
   resetVcenterCredentials(
     privateCloud: string,
     body: ResetVcenterCredentialsRequest,
     query?: CommonQuery
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{privateCloud}:resetVcenterCredentials", {
-      pathParams: { privateCloud },
-      body,
-      query,
-    });
-  }
-
+  ): Promise<Operation>;
   /** `GET /v1/{privateCloud}:showNsxCredentials` - Shows NSX credentials. */
-  showNsxCredentials(privateCloud: string, query?: CommonQuery): Promise<Credentials> {
-    return this.request<Credentials>("GET", "/v1/{privateCloud}:showNsxCredentials", {
-      pathParams: { privateCloud },
-      query,
-    });
-  }
-
+  showNsxCredentials(privateCloud: string, query?: CommonQuery): Promise<Credentials>;
   /** `GET /v1/{privateCloud}:showVcenterCredentials` - Shows vCenter credentials. */
-  showVcenterCredentials(privateCloud: string, query?: CommonQuery & { username?: string }): Promise<Credentials> {
-    return this.request<Credentials>("GET", "/v1/{privateCloud}:showVcenterCredentials", {
-      pathParams: { privateCloud },
-      query,
-    });
-  }
-
-  // ---- IAM ----------------------------------------------------------------
-
+  showVcenterCredentials(
+    privateCloud: string,
+    query?: CommonQuery & { username?: string }
+  ): Promise<Credentials>;
   /** `GET /v1/{resource}:getIamPolicy` - Gets the IAM policy of a resource. */
-  getIamPolicy(resource: string, query?: CommonQuery & { "options.requestedPolicyVersion"?: number }): Promise<Policy> {
-    return this.request<Policy>("GET", "/v1/{resource}:getIamPolicy", { pathParams: { resource }, query });
-  }
-
+  getIamPolicy(
+    resource: string,
+    query?: CommonQuery & { "options.requestedPolicyVersion"?: number }
+  ): Promise<Policy>;
   /** `POST /v1/{resource}:setIamPolicy` - Replaces the IAM policy of a resource. */
-  setIamPolicy(resource: string, body: SetIamPolicyRequest, query?: CommonQuery): Promise<Policy> {
-    return this.request<Policy>("POST", "/v1/{resource}:setIamPolicy", { pathParams: { resource }, body, query });
-  }
-
+  setIamPolicy(resource: string, body: SetIamPolicyRequest, query?: CommonQuery): Promise<Policy>;
   /** `POST /v1/{resource}:testIamPermissions` - Tests caller permissions on a resource. */
   testIamPermissions(
     resource: string,
     body: TestIamPermissionsRequest,
     query?: CommonQuery
-  ): Promise<TestIamPermissionsResponse> {
-    return this.request<TestIamPermissionsResponse>("POST", "/v1/{resource}:testIamPermissions", {
-      pathParams: { resource },
-      body,
-      query,
-    });
-  }
+  ): Promise<TestIamPermissionsResponse>;
+}
+
+/**
+ * Every operation of the API: `[methodName, httpMethod, pathTemplate,
+ * operationIdSuffix]`. This single table is the source of truth for both the
+ * client methods and {@link SDK_ENDPOINTS}.
+ */
+const ROUTES: readonly Route[] = [
+  ["deleteVmwareEngineNetwork", "DELETE", "/v1/{name}", "vmwareEngineNetworks.delete"],
+  ["getVmwareEngineNetwork", "GET", "/v1/{name}", "vmwareEngineNetworks.get"],
+  ["patchVmwareEngineNetwork", "PATCH", "/v1/{name}", "vmwareEngineNetworks.patch"],
+  ["listLocations", "GET", "/v1/{name}/locations", "list"],
+  ["listOperations", "GET", "/v1/{name}/operations", "operations.list"],
+  ["grantDnsBindPermission", "POST", "/v1/{name}:grant", "dnsBindPermission.grant"],
+  ["repairManagementDnsZoneBinding", "POST", "/v1/{name}:repair", "privateClouds.managementDnsZoneBindings.repair"],
+  ["revokeDnsBindPermission", "POST", "/v1/{name}:revoke", "dnsBindPermission.revoke"],
+  ["undeletePrivateCloud", "POST", "/v1/{name}:undelete", "privateClouds.undelete"],
+  ["fetchNetworkPolicyExternalAddresses", "GET", "/v1/{networkPolicy}:fetchExternalAddresses", "networkPolicies.fetchExternalAddresses"],
+  ["listClusters", "GET", "/v1/{parent}/clusters", "privateClouds.clusters.list"],
+  ["createCluster", "POST", "/v1/{parent}/clusters", "privateClouds.clusters.create"],
+  ["listExternalAccessRules", "GET", "/v1/{parent}/externalAccessRules", "networkPolicies.externalAccessRules.list"],
+  ["createExternalAccessRule", "POST", "/v1/{parent}/externalAccessRules", "networkPolicies.externalAccessRules.create"],
+  ["listExternalAddresses", "GET", "/v1/{parent}/externalAddresses", "privateClouds.externalAddresses.list"],
+  ["createExternalAddress", "POST", "/v1/{parent}/externalAddresses", "privateClouds.externalAddresses.create"],
+  ["listHcxActivationKeys", "GET", "/v1/{parent}/hcxActivationKeys", "privateClouds.hcxActivationKeys.list"],
+  ["createHcxActivationKey", "POST", "/v1/{parent}/hcxActivationKeys", "privateClouds.hcxActivationKeys.create"],
+  ["listLoggingServers", "GET", "/v1/{parent}/loggingServers", "privateClouds.loggingServers.list"],
+  ["createLoggingServer", "POST", "/v1/{parent}/loggingServers", "privateClouds.loggingServers.create"],
+  ["listManagementDnsZoneBindings", "GET", "/v1/{parent}/managementDnsZoneBindings", "privateClouds.managementDnsZoneBindings.list"],
+  ["createManagementDnsZoneBinding", "POST", "/v1/{parent}/managementDnsZoneBindings", "privateClouds.managementDnsZoneBindings.create"],
+  ["listNetworkPeerings", "GET", "/v1/{parent}/networkPeerings", "networkPeerings.list"],
+  ["createNetworkPeering", "POST", "/v1/{parent}/networkPeerings", "networkPeerings.create"],
+  ["listNetworkPolicies", "GET", "/v1/{parent}/networkPolicies", "networkPolicies.list"],
+  ["createNetworkPolicy", "POST", "/v1/{parent}/networkPolicies", "networkPolicies.create"],
+  ["listNodeTypes", "GET", "/v1/{parent}/nodeTypes", "nodeTypes.list"],
+  ["listNodes", "GET", "/v1/{parent}/nodes", "privateClouds.clusters.nodes.list"],
+  ["listPeeringRoutes", "GET", "/v1/{parent}/peeringRoutes", "privateConnections.peeringRoutes.list"],
+  ["listPrivateClouds", "GET", "/v1/{parent}/privateClouds", "privateClouds.list"],
+  ["createPrivateCloud", "POST", "/v1/{parent}/privateClouds", "privateClouds.create"],
+  ["listPrivateConnections", "GET", "/v1/{parent}/privateConnections", "privateConnections.list"],
+  ["createPrivateConnection", "POST", "/v1/{parent}/privateConnections", "privateConnections.create"],
+  ["listSubnets", "GET", "/v1/{parent}/subnets", "privateClouds.subnets.list"],
+  ["listVmwareEngineNetworks", "GET", "/v1/{parent}/vmwareEngineNetworks", "vmwareEngineNetworks.list"],
+  ["createVmwareEngineNetwork", "POST", "/v1/{parent}/vmwareEngineNetworks", "vmwareEngineNetworks.create"],
+  ["resetNsxCredentials", "POST", "/v1/{privateCloud}:resetNsxCredentials", "privateClouds.resetNsxCredentials"],
+  ["resetVcenterCredentials", "POST", "/v1/{privateCloud}:resetVcenterCredentials", "privateClouds.resetVcenterCredentials"],
+  ["showNsxCredentials", "GET", "/v1/{privateCloud}:showNsxCredentials", "privateClouds.showNsxCredentials"],
+  ["showVcenterCredentials", "GET", "/v1/{privateCloud}:showVcenterCredentials", "privateClouds.showVcenterCredentials"],
+  ["getIamPolicy", "GET", "/v1/{resource}:getIamPolicy", "privateClouds.hcxActivationKeys.getIamPolicy"],
+  ["setIamPolicy", "POST", "/v1/{resource}:setIamPolicy", "privateClouds.hcxActivationKeys.setIamPolicy"],
+  ["testIamPermissions", "POST", "/v1/{resource}:testIamPermissions", "privateClouds.hcxActivationKeys.testIamPermissions"],
+];
+
+const proto = VmwareEngineClient.prototype as unknown as Record<string, unknown>;
+for (const [name, method, path] of ROUTES) {
+  const hasBody = method === "POST" || method === "PATCH";
+  proto[name] = function (
+    this: VmwareEngineClient,
+    value: string,
+    first?: unknown,
+    second?: unknown
+  ): Promise<unknown> {
+    return hasBody
+      ? this.call(method, path, value, second as Q | undefined, first)
+      : this.call(method, path, value, first as Q | undefined);
+  };
 }
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
  * One entry per `(METHOD, path)` pair in the OpenAPI document.
  */
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "DELETE", path: "/v1/{name}", operationId: "vmwareengine.projects.locations.vmwareEngineNetworks.delete" },
-  { method: "GET", path: "/v1/{name}", operationId: "vmwareengine.projects.locations.vmwareEngineNetworks.get" },
-  { method: "PATCH", path: "/v1/{name}", operationId: "vmwareengine.projects.locations.vmwareEngineNetworks.patch" },
-  { method: "GET", path: "/v1/{name}/locations", operationId: "vmwareengine.projects.locations.list" },
-  { method: "GET", path: "/v1/{name}/operations", operationId: "vmwareengine.projects.locations.operations.list" },
-  { method: "POST", path: "/v1/{name}:grant", operationId: "vmwareengine.projects.locations.dnsBindPermission.grant" },
-  { method: "POST", path: "/v1/{name}:repair", operationId: "vmwareengine.projects.locations.privateClouds.managementDnsZoneBindings.repair" },
-  { method: "POST", path: "/v1/{name}:revoke", operationId: "vmwareengine.projects.locations.dnsBindPermission.revoke" },
-  { method: "POST", path: "/v1/{name}:undelete", operationId: "vmwareengine.projects.locations.privateClouds.undelete" },
-  { method: "GET", path: "/v1/{networkPolicy}:fetchExternalAddresses", operationId: "vmwareengine.projects.locations.networkPolicies.fetchExternalAddresses" },
-  { method: "GET", path: "/v1/{parent}/clusters", operationId: "vmwareengine.projects.locations.privateClouds.clusters.list" },
-  { method: "POST", path: "/v1/{parent}/clusters", operationId: "vmwareengine.projects.locations.privateClouds.clusters.create" },
-  { method: "GET", path: "/v1/{parent}/externalAccessRules", operationId: "vmwareengine.projects.locations.networkPolicies.externalAccessRules.list" },
-  { method: "POST", path: "/v1/{parent}/externalAccessRules", operationId: "vmwareengine.projects.locations.networkPolicies.externalAccessRules.create" },
-  { method: "GET", path: "/v1/{parent}/externalAddresses", operationId: "vmwareengine.projects.locations.privateClouds.externalAddresses.list" },
-  { method: "POST", path: "/v1/{parent}/externalAddresses", operationId: "vmwareengine.projects.locations.privateClouds.externalAddresses.create" },
-  { method: "GET", path: "/v1/{parent}/hcxActivationKeys", operationId: "vmwareengine.projects.locations.privateClouds.hcxActivationKeys.list" },
-  { method: "POST", path: "/v1/{parent}/hcxActivationKeys", operationId: "vmwareengine.projects.locations.privateClouds.hcxActivationKeys.create" },
-  { method: "GET", path: "/v1/{parent}/loggingServers", operationId: "vmwareengine.projects.locations.privateClouds.loggingServers.list" },
-  { method: "POST", path: "/v1/{parent}/loggingServers", operationId: "vmwareengine.projects.locations.privateClouds.loggingServers.create" },
-  { method: "GET", path: "/v1/{parent}/managementDnsZoneBindings", operationId: "vmwareengine.projects.locations.privateClouds.managementDnsZoneBindings.list" },
-  { method: "POST", path: "/v1/{parent}/managementDnsZoneBindings", operationId: "vmwareengine.projects.locations.privateClouds.managementDnsZoneBindings.create" },
-  { method: "GET", path: "/v1/{parent}/networkPeerings", operationId: "vmwareengine.projects.locations.networkPeerings.list" },
-  { method: "POST", path: "/v1/{parent}/networkPeerings", operationId: "vmwareengine.projects.locations.networkPeerings.create" },
-  { method: "GET", path: "/v1/{parent}/networkPolicies", operationId: "vmwareengine.projects.locations.networkPolicies.list" },
-  { method: "POST", path: "/v1/{parent}/networkPolicies", operationId: "vmwareengine.projects.locations.networkPolicies.create" },
-  { method: "GET", path: "/v1/{parent}/nodeTypes", operationId: "vmwareengine.projects.locations.nodeTypes.list" },
-  { method: "GET", path: "/v1/{parent}/nodes", operationId: "vmwareengine.projects.locations.privateClouds.clusters.nodes.list" },
-  { method: "GET", path: "/v1/{parent}/peeringRoutes", operationId: "vmwareengine.projects.locations.privateConnections.peeringRoutes.list" },
-  { method: "GET", path: "/v1/{parent}/privateClouds", operationId: "vmwareengine.projects.locations.privateClouds.list" },
-  { method: "POST", path: "/v1/{parent}/privateClouds", operationId: "vmwareengine.projects.locations.privateClouds.create" },
-  { method: "GET", path: "/v1/{parent}/privateConnections", operationId: "vmwareengine.projects.locations.privateConnections.list" },
-  { method: "POST", path: "/v1/{parent}/privateConnections", operationId: "vmwareengine.projects.locations.privateConnections.create" },
-  { method: "GET", path: "/v1/{parent}/subnets", operationId: "vmwareengine.projects.locations.privateClouds.subnets.list" },
-  { method: "GET", path: "/v1/{parent}/vmwareEngineNetworks", operationId: "vmwareengine.projects.locations.vmwareEngineNetworks.list" },
-  { method: "POST", path: "/v1/{parent}/vmwareEngineNetworks", operationId: "vmwareengine.projects.locations.vmwareEngineNetworks.create" },
-  { method: "POST", path: "/v1/{privateCloud}:resetNsxCredentials", operationId: "vmwareengine.projects.locations.privateClouds.resetNsxCredentials" },
-  { method: "POST", path: "/v1/{privateCloud}:resetVcenterCredentials", operationId: "vmwareengine.projects.locations.privateClouds.resetVcenterCredentials" },
-  { method: "GET", path: "/v1/{privateCloud}:showNsxCredentials", operationId: "vmwareengine.projects.locations.privateClouds.showNsxCredentials" },
-  { method: "GET", path: "/v1/{privateCloud}:showVcenterCredentials", operationId: "vmwareengine.projects.locations.privateClouds.showVcenterCredentials" },
-  { method: "GET", path: "/v1/{resource}:getIamPolicy", operationId: "vmwareengine.projects.locations.privateClouds.hcxActivationKeys.getIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:setIamPolicy", operationId: "vmwareengine.projects.locations.privateClouds.hcxActivationKeys.setIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:testIamPermissions", operationId: "vmwareengine.projects.locations.privateClouds.hcxActivationKeys.testIamPermissions" },
-];
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ROUTES.map(([, method, path, operationId]) => ({
+  method,
+  path,
+  operationId: SCOPE + operationId,
+}));
