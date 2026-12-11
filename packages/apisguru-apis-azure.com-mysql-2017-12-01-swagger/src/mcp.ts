@@ -64,7 +64,25 @@ const SERVER_VERSION = "0.0.1";
 const SERVERS =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMySQL/servers";
 
-const resourceId = z.string().min(1).describe("Azure resource identifier");
+/** Maximum nesting depth accepted from an MCP caller. */
+const MAX_INPUT_DEPTH = 32;
+/** Maximum number of values walked in an MCP payload. */
+const MAX_INPUT_NODES = 10_000;
+/** Maximum length of any single string accepted from an MCP caller. */
+const MAX_INPUT_STRING = 4_096;
+/** Keys that could mutate a prototype chain if merged downstream. */
+const UNSAFE_KEYS: readonly string[] = ["__proto__", "constructor", "prototype"];
+
+const IDENTIFIER = 512;
+const LONG_TEXT = 4_096;
+const MAX_COLLECTION = 64;
+
+function safeText(max: number, message?: string): z.ZodString {
+  const base = z.string().max(max);
+  return message === undefined ? base : base.describe(message);
+}
+
+const resourceId = safeText(IDENTIFIER, "Azure resource identifier").min(1);
 const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
 
 const serverScope = {
@@ -73,47 +91,55 @@ const serverScope = {
   serverName: resourceId.describe("The name of the server"),
 };
 
+/** Reject a record carrying a prototype-polluting key. */
+function hasUnsafeKey(value: Readonly<Record<string, unknown>>): boolean {
+  return Object.keys(value).some((key) => UNSAFE_KEYS.includes(key));
+}
+
 const storageProfileSchema = z
   .object({
-    backupRetentionDays: z.number().int().min(0).optional(),
+    backupRetentionDays: z.number().int().min(0).max(35).optional(),
     geoRedundantBackup: z.enum(["Enabled", "Disabled"]).optional(),
-    storageMB: z.number().int().min(0).optional(),
+    storageMB: z.number().int().min(0).max(16_777_472).optional(),
     storageAutogrow: z.enum(["Enabled", "Disabled"]).optional(),
   })
   .strict();
 
 const skuSchema = z
   .object({
-    name: z.string().min(1).optional(),
+    name: safeText(IDENTIFIER).min(1).optional(),
     tier: z.enum(["Basic", "GeneralPurpose", "MemoryOptimized"]).optional(),
-    capacity: z.number().int().min(0).optional(),
-    size: z.string().min(1).optional(),
-    family: z.string().min(1).optional(),
+    capacity: z.number().int().min(0).max(1_000).optional(),
+    size: safeText(IDENTIFIER).min(1).optional(),
+    family: safeText(IDENTIFIER).min(1).optional(),
   })
   .strict();
 
-const tagsSchema = z.record(z.string(), z.string());
+const tagsSchema = z
+  .record(safeText(128), safeText(1024))
+  .refine((tags) => Object.keys(tags).length <= MAX_COLLECTION, "Too many tags")
+  .refine((tags) => !hasUnsafeKey(tags), "Unsafe tag key");
 
 const nameAvailabilityRequestSchema = z
   .object({
-    name: z.string().min(1).describe("Resource name to verify"),
-    type: z.string().min(1).optional().describe("Resource type used for verification"),
+    name: safeText(IDENTIFIER).min(1).describe("Resource name to verify"),
+    type: safeText(IDENTIFIER).min(1).optional().describe("Resource type used for verification"),
   })
   .strict();
 
 const serverForCreateSchema = z
   .object({
-    location: z.string().min(1),
+    location: safeText(IDENTIFIER).min(1),
     properties: z
       .object({
         createMode: z.enum(["Default", "PointInTimeRestore", "GeoRestore", "Replica"]),
         version: z.enum(["5.6", "5.7"]).optional(),
         sslEnforcement: z.enum(["Enabled", "Disabled"]).optional(),
         storageProfile: storageProfileSchema.optional(),
-        administratorLogin: z.string().min(1).optional(),
-        administratorLoginPassword: z.string().min(1).optional(),
+        administratorLogin: safeText(IDENTIFIER).min(1).optional(),
+        administratorLoginPassword: safeText(LONG_TEXT).min(1).optional(),
         sourceServerId: resourceId.optional(),
-        restorePointInTime: z.string().min(1).optional(),
+        restorePointInTime: safeText(64).min(1).optional(),
       })
       .strict(),
     sku: skuSchema.optional(),
@@ -125,8 +151,8 @@ const serverUpdateParametersSchema = z
   .object({
     properties: z
       .object({
-        administratorLoginPassword: z.string().min(1).optional(),
-        replicationRole: z.string().min(1).optional(),
+        administratorLoginPassword: safeText(LONG_TEXT).min(1).optional(),
+        replicationRole: safeText(IDENTIFIER).min(1).optional(),
         sslEnforcement: z.enum(["Enabled", "Disabled"]).optional(),
         storageProfile: storageProfileSchema.optional(),
         version: z.enum(["5.6", "5.7"]).optional(),
@@ -143,9 +169,9 @@ const serverAdministratorResourceSchema = z
     properties: z
       .object({
         administratorType: z.literal("ActiveDirectory"),
-        login: z.string().min(1),
-        sid: z.string().min(1),
-        tenantId: z.string().min(1),
+        login: safeText(IDENTIFIER).min(1),
+        sid: safeText(IDENTIFIER).min(1),
+        tenantId: safeText(IDENTIFIER).min(1),
       })
       .strict(),
   })
@@ -155,8 +181,8 @@ const configurationSchema = z
   .object({
     properties: z
       .object({
-        source: z.string().min(1).optional(),
-        value: z.string().optional(),
+        source: safeText(IDENTIFIER).min(1).optional(),
+        value: safeText(LONG_TEXT).optional(),
       })
       .strict()
       .optional(),
@@ -167,8 +193,8 @@ const databaseSchema = z
   .object({
     properties: z
       .object({
-        charset: z.string().min(1).optional(),
-        collation: z.string().min(1).optional(),
+        charset: safeText(64).min(1).optional(),
+        collation: safeText(64).min(1).optional(),
       })
       .strict()
       .optional(),
@@ -179,8 +205,8 @@ const firewallRuleSchema = z
   .object({
     properties: z
       .object({
-        startIpAddress: z.string().regex(ipv4, "Must be an IPv4 address"),
-        endIpAddress: z.string().regex(ipv4, "Must be an IPv4 address"),
+        startIpAddress: z.string().max(15).regex(ipv4, "Must be an IPv4 address"),
+        endIpAddress: z.string().max(15).regex(ipv4, "Must be an IPv4 address"),
       })
       .strict(),
   })
@@ -191,28 +217,33 @@ const securityAlertPolicySchema = z
     properties: z
       .object({
         state: z.enum(["Enabled", "Disabled"]),
-        disabledAlerts: z.array(z.string().min(1)).optional(),
+        disabledAlerts: z.array(safeText(IDENTIFIER).min(1)).max(MAX_COLLECTION).optional(),
         emailAccountAdmins: z.boolean().optional(),
-        emailAddresses: z.array(z.string().min(1)).optional(),
-        retentionDays: z.number().int().min(0).optional(),
-        storageAccountAccessKey: z.string().optional(),
-        storageEndpoint: z.string().optional(),
+        emailAddresses: z.array(safeText(IDENTIFIER).min(1)).max(MAX_COLLECTION).optional(),
+        retentionDays: z.number().int().min(0).max(3650).optional(),
+        storageAccountAccessKey: safeText(LONG_TEXT).optional(),
+        storageEndpoint: safeText(LONG_TEXT).optional(),
       })
       .strict()
       .optional(),
   })
   .strict();
 
+const timestampSchema = z
+  .string()
+  .max(64)
+  .regex(/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/, "Must be an ISO-8601 timestamp");
+
 const topQueryStatisticsInputSchema = z
   .object({
     properties: z
       .object({
-        aggregationFunction: z.string().min(1),
-        aggregationWindow: z.string().min(1),
-        numberOfTopQueries: z.number().int().min(0),
-        observationEndTime: z.string().min(1),
-        observationStartTime: z.string().min(1),
-        observedMetric: z.string().min(1),
+        aggregationFunction: safeText(128).min(1),
+        aggregationWindow: safeText(64).min(1),
+        numberOfTopQueries: z.number().int().min(0).max(100).finite(),
+        observationEndTime: timestampSchema,
+        observationStartTime: timestampSchema,
+        observedMetric: safeText(128).min(1),
       })
       .strict(),
   })
@@ -222,9 +253,9 @@ const waitStatisticsInputSchema = z
   .object({
     properties: z
       .object({
-        aggregationWindow: z.string().min(1),
-        observationEndTime: z.string().min(1),
-        observationStartTime: z.string().min(1),
+        aggregationWindow: safeText(64).min(1),
+        observationEndTime: timestampSchema,
+        observationStartTime: timestampSchema,
       })
       .strict(),
   })
@@ -241,7 +272,56 @@ const virtualNetworkRuleSchema = z
   })
   .strict();
 
-const sessionIdSchema = z.string().min(1).optional().describe("The recommendation action session identifier");
+const sessionIdSchema = z.string().max(IDENTIFIER).min(1).optional().describe("The recommendation action session identifier");
+
+/**
+ * Bound an untrusted MCP payload before Zod walks it: reject excessive
+ * nesting, oversized strings and unbounded node counts so a hostile caller
+ * cannot exhaust the event loop or the stack.
+ */
+function boundedInput(input: unknown): string | null {
+  const stack: { readonly value: unknown; readonly depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return "payload has too many values";
+    }
+    if (item.depth > MAX_INPUT_DEPTH) {
+      return "payload is nested too deeply";
+    }
+    const current = item.value;
+    if (typeof current === "string") {
+      if (current.length > MAX_INPUT_STRING) {
+        return "payload contains an oversized string";
+      }
+      continue;
+    }
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      if (current.length > MAX_INPUT_NODES) {
+        return "payload has too many values";
+      }
+      for (const entry of current) {
+        stack.push({ value: entry, depth: item.depth + 1 });
+      }
+      continue;
+    }
+    for (const [key, entry] of Object.entries(current)) {
+      if (UNSAFE_KEYS.includes(key)) {
+        return `payload contains an unsafe key: ${key}`;
+      }
+      stack.push({ value: entry, depth: item.depth + 1 });
+    }
+  }
+  return null;
+}
 
 const TOOL_DEFS: readonly ToolDef<z.ZodTypeAny>[] = [
   {
@@ -260,8 +340,10 @@ const TOOL_DEFS: readonly ToolDef<z.ZodTypeAny>[] = [
     path: "/subscriptions/{subscriptionId}/providers/Microsoft.DBforMySQL/checkNameAvailability",
     operationId: "CheckNameAvailability_Execute",
     schema: z.object({ subscriptionId: resourceId, body: nameAvailabilityRequestSchema }).strict(),
-    run: (client, input) =>
-      client.checkNameAvailability((input as { subscriptionId: string }).subscriptionId, (input as { body: { name: string; type?: string } }).body),
+    run: (client, input) => {
+      const parsed = input as { subscriptionId: string; body: { name: string; type?: string } };
+      return client.checkNameAvailability(parsed.subscriptionId, parsed.body);
+    },
   },
   {
     name: "list_performance_tiers",
@@ -845,7 +927,10 @@ const TOOL_DEFS: readonly ToolDef<z.ZodTypeAny>[] = [
     path: `${SERVERS}/{serverName}/queryTexts`,
     operationId: "QueryTexts_ListByServer",
     schema: z
-      .object({ ...serverScope, queryIds: z.array(z.string().min(1)).min(1).describe("The query identifiers") })
+      .object({
+        ...serverScope,
+        queryIds: z.array(safeText(IDENTIFIER).min(1)).min(1).max(MAX_COLLECTION).describe("The query identifiers"),
+      })
       .strict(),
     run: (client, input) => {
       const parsed = input as {
@@ -1149,11 +1234,12 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, client?: MySqlClient): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
+  const safe = client === undefined ? message : client.redact(message);
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -1167,14 +1253,18 @@ function bindTool<Schema extends z.ZodTypeAny>(client: MySqlClient, def: ToolDef
     operationId: def.operationId,
     inputSchema: def.schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      const rejection = boundedInput(input);
+      if (rejection !== null) {
+        return errorResult(new Error(`Invalid input: ${rejection}`), client);
+      }
       const parsed = def.schema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(new Error(`Invalid input: ${parsed.error.issues.map((i) => i.message).join("; ")}`));
+        return errorResult(new Error(`Invalid input: ${parsed.error.issues.map((i) => i.message).join("; ")}`), client);
       }
       try {
         return textResult(await def.run(client, parsed.data));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, client);
       }
     },
   };

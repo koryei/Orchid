@@ -539,6 +539,15 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-12-01";
 const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 
+/** Object keys that can mutate a prototype chain when merged or parsed. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Maximum nesting depth accepted for a request payload. */
+const MAX_PAYLOAD_DEPTH = 64;
+
+/** Maximum number of values walked in a request payload. */
+const MAX_PAYLOAD_NODES = 100_000;
+
 interface SendOptions {
   readonly query?: Record<string, QueryValue>;
   readonly body?: unknown;
@@ -550,11 +559,24 @@ function scope(subscriptionId: string, resourceGroupName: string, serverName: st
   return { subscriptionId, resourceGroupName, serverName };
 }
 
+/** Header names allowed by RFC 7230 `token`. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** Control characters that would split a header line. */
+const HEADER_BREAK = /[\r\n\0]/;
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (HEADER_BREAK.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -563,17 +585,71 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Percent-decode repeatedly so double/triple encoding cannot smuggle a segment. */
+function fullyDecode(key: string, value: string): string {
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error(`Malformed path parameter encoding: ${key}`);
+    }
+    if (next === decoded) {
+      return decoded;
+    }
+    decoded = next;
+  }
+  return decoded;
+}
+
 function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === ".." || value.includes("/")) {
+    const decoded = fullyDecode(key, value);
+    if (decoded === "." || decoded === ".." || /[\/\\\0\r\n]/.test(decoded)) {
       throw new Error("Path traversal segment rejected");
     }
     return encodeURIComponent(value);
   });
+}
+
+/** Reject prototype-polluting keys, cycles and unbounded nesting in a payload. */
+function assertSafePayload(value: unknown): void {
+  const stack: { readonly value: unknown; readonly depth: number }[] = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_PAYLOAD_NODES) {
+      throw new Error("Request payload too large");
+    }
+    if (item.depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error("Request payload nested too deeply");
+    }
+    const current = item.value;
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      for (const entry of current) {
+        stack.push({ value: entry, depth: item.depth + 1 });
+      }
+      continue;
+    }
+    for (const [key, entry] of Object.entries(current)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Forbidden payload key: ${key}`);
+      }
+      stack.push({ value: entry, depth: item.depth + 1 });
+    }
+  }
 }
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
@@ -581,7 +657,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(text, (key, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", status, text);
@@ -647,17 +723,39 @@ export class MySqlClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Remove any known secret from text that may reach a log or an error message. */
+  redact(text: string): string {
+    const secret = this.token;
+    if (secret === undefined || secret.length < 4) {
+      return text;
+    }
+    return text.split(secret).join("[REDACTED]");
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const parsedBase = new URL(base);
+    if (parsedBase.username !== "" || parsedBase.password !== "") {
+      throw new Error("Credentials in the base URL are not allowed");
+    }
+    if (parsedBase.search !== "" || parsedBase.hash !== "") {
+      throw new Error("Base URL must not contain a query string or fragment");
+    }
+    if (path.includes("\\") || path.includes("://")) {
+      throw new Error("Absolute or backslash path rejected (SSRF blocked)");
+    }
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== parsedBase.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Forbidden query parameter: ${key}`);
+      }
       if (value === undefined || value === null || value === "") {
         continue;
       }
@@ -1287,6 +1385,9 @@ export class MySqlClient {
 
   private async request<T>(method: string, path: string, options: SendOptions): Promise<T> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      assertSafePayload(options.body);
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
 
     for (let attempt = 0; ; attempt += 1) {
@@ -1305,7 +1406,7 @@ export class MySqlClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -1330,7 +1431,7 @@ export class MySqlClient {
           await sleep(this.backoff(attempt, parseRetryAfter(response.headers.get("Retry-After"))));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
