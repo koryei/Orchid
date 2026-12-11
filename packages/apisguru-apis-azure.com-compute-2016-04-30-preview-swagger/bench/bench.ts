@@ -1,11 +1,4 @@
-/**
- * Deterministic micro-benchmark for the Compute SDK + MCP dispatch path.
- *
- * Every iteration performs a real dispatch: MCP tool lookup, strict Zod
- * schema validation, SDK path/query building and transport handling against a
- * zero-latency in-memory fetch. Prints `{"opsPerSec": N, "iterations": M}`.
- */
-import { ComputeClient, OPERATIONS, type FetchLike, type OperationMeta } from "../src/client";
+import { ComputeClient, OPERATIONS, toolName, type FetchLike, type OperationMeta } from "../src/client";
 import { createMcpServer } from "../src/mcp";
 
 const ITERATIONS = 20_000;
@@ -42,7 +35,7 @@ function inputFor(operation: OperationMeta): Record<string, unknown> {
 
 const server = createMcpServer(new ComputeClient({ fetch: fetchImpl, token: "bench-token" }));
 const cases = OPERATIONS.map((operation) => ({
-  name: operation.name,
+  name: toolName(operation.operationId),
   input: inputFor(operation),
 }));
 

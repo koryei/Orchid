@@ -3,6 +3,8 @@ import {
   ApiError,
   ComputeClient,
   OPERATIONS,
+  pathParamNames,
+  toolName,
   type ApiResponse,
   type OperationMeta,
 } from "./client";
@@ -42,30 +44,18 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-compute-2016-04-30-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-/** Extract the `{placeholder}` names of a path template, in order. */
-export function pathParamNames(template: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
-    const name = match[1];
-    if (name !== undefined) {
-      names.push(name);
-    }
-  }
-  return names;
-}
-
 const queryValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 
-/** Build the strict Zod input schema of one operation. */
-export function buildInputSchema(operation: OperationMeta): z.ZodObject<Record<string, z.ZodTypeAny>, "strict"> {
+/** Build the strict Zod input schema of one operation from its path template. */
+export function buildInputSchema(
+  operation: OperationMeta
+): z.ZodObject<Record<string, z.ZodTypeAny>, "strict"> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParamNames(operation.path)) {
     shape[name] = z.string().min(1).describe(`Path parameter \`${name}\`.`);
   }
   for (const name of operation.query ?? []) {
-    shape[name] = queryValueSchema
-      .optional()
-      .describe(`Optional query parameter \`${name}\`.`);
+    shape[name] = queryValueSchema.optional().describe(`Optional query parameter \`${name}\`.`);
   }
   if (operation.body !== undefined) {
     const bodySchema = z.unknown().describe("JSON request body.");
@@ -88,30 +78,12 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-function splitInput(
-  operation: OperationMeta,
-  parsed: Readonly<Record<string, unknown>>
-): { path: Record<string, string>; query: Record<string, string | number | boolean>; body: unknown } {
-  const path: Record<string, string> = {};
-  for (const name of pathParamNames(operation.path)) {
-    const value = parsed[name];
-    path[name] = typeof value === "string" ? value : "";
-  }
-  const query: Record<string, string | number | boolean> = {};
-  for (const name of operation.query ?? []) {
-    const value = parsed[name];
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      query[name] = value;
-    }
-  }
-  return { path, query, body: parsed.body };
-}
-
 function buildTool(client: ComputeClient, operation: OperationMeta): McpTool {
   const inputSchema = buildInputSchema(operation);
+  const pathNames = pathParamNames(operation.path);
   return {
-    name: operation.name,
-    description: `${operation.summary} (${operation.method} ${operation.path})`,
+    name: toolName(operation.operationId),
+    description: `${operation.operationId} (${operation.method} ${operation.path})`,
     method: operation.method,
     path: operation.path,
     operationId: operation.operationId,
@@ -121,21 +93,26 @@ function buildTool(client: ComputeClient, operation: OperationMeta): McpTool {
       if (!parsed.success) {
         return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
       }
-      const request = splitInput(operation, parsed.data);
+      const values = parsed.data as Record<string, unknown>;
+      const path: Record<string, string> = {};
+      for (const name of pathNames) {
+        const value = values[name];
+        path[name] = typeof value === "string" ? value : "";
+      }
+      const query: Record<string, string | number | boolean> = {};
+      for (const name of operation.query ?? []) {
+        const value = values[name];
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+          query[name] = value;
+        }
+      }
       try {
-        const response: ApiResponse = await client.request(
-          operation.operationId as Parameters<ComputeClient["request"]>[0],
-          {
-            path: request.path,
-            query: request.query,
-            body: request.body,
-          } as Parameters<ComputeClient["request"]>[1]
-        );
-        const payload =
-          response.data === undefined
-            ? { status: response.status }
-            : response.data;
-        return textResult(payload);
+        const response: ApiResponse = await client.request(operation.operationId, {
+          path,
+          query,
+          body: values.body,
+        });
+        return textResult(response.data === undefined ? { status: response.status } : response.data);
       } catch (error) {
         return errorResult(error);
       }
@@ -151,6 +128,7 @@ export function createMcpTools(client: ComputeClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: ComputeClient): McpServer {
   const tools = createMcpTools(client);
+  const index = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -162,7 +140,7 @@ export function createMcpServer(client: ComputeClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = index.get(name);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
       }
