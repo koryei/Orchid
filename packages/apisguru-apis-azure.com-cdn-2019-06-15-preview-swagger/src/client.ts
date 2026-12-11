@@ -4,6 +4,16 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  MAX_JSON_BYTES,
+  encodePathParam,
+  isBoundedJson,
+  redact,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizeQuery,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -244,6 +254,8 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-15-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
+const ABSOLUTE_URL = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 /** CDN error payload. */
 export interface ErrorResponse {
@@ -411,13 +423,6 @@ export interface OriginPath extends EndpointPath {
   originName: string;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -444,8 +449,37 @@ function fillPath(template: string, params: Record<string, string>): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    if (typeof value !== "string") {
+      throw new Error(`Invalid path parameter ${key}: expected a string`);
+    }
+    return encodePathParam(key, value);
   });
+}
+
+function serializeBody(body: unknown): string | undefined {
+  if (body === undefined) {
+    return undefined;
+  }
+  if (!isBoundedJson(body)) {
+    throw new Error("Invalid request body: payload is too large or nested too deeply");
+  }
+  const text = JSON.stringify(sanitizeJson(body));
+  if (Buffer.byteLength(text, "utf8") > MAX_JSON_BYTES) {
+    throw new Error(`Invalid request body: payload exceeds ${MAX_JSON_BYTES} bytes`);
+  }
+  return text;
+}
+
+function assertSafeUrl(url: URL, expectedOrigin: string): void {
+  if (url.origin !== expectedOrigin) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+  if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+    throw new Error(`Unsupported protocol: ${url.protocol}`);
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw new Error("URL credentials are not allowed (SSRF blocked)");
+  }
 }
 
 /**
@@ -474,24 +508,35 @@ export class CdnClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.headers)) {
+      sanitizeHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
+    if (this.token !== undefined) {
+      sanitizeHeaderValue(this.token);
+    }
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Endpoint paths are always treated as relative segments of the configured
+   * origin: absolute URLs, protocol-relative paths and backslash tricks are
+   * rejected instead of being resolved (SSRF / origin override).
+   */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    const trimmed = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(trimmed);
+    assertSafeUrl(baseUrl, baseUrl.origin);
+    const relative = path.startsWith("/") ? path.slice(1) : path;
+    if (ABSOLUTE_URL.test(relative) || relative.startsWith("/") || relative.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    const url = new URL(relative, `${baseUrl.origin}${baseUrl.pathname.replace(/\/$/, "")}/`);
+    assertSafeUrl(url, baseUrl.origin);
+    const safeQuery = sanitizeQuery(query as Record<string, unknown>);
+    for (const [key, value] of Object.entries(safeQuery)) {
+      url.searchParams.set(key, String(value));
     }
     return url;
   }
@@ -506,7 +551,7 @@ export class CdnClient {
     const path = fillPath(template, pathParams);
     const query: Record<string, QueryValue> = { "api-version": this.apiVersion, ...options.query };
     const url = this.buildUrl(path, query);
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const bodyText = serializeBody(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -517,7 +562,7 @@ export class CdnClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
@@ -543,7 +588,11 @@ export class CdnClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, this.token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -563,7 +612,7 @@ export class CdnClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redact(`Request failed: ${method} ${path}`, this.token));
   }
 
   private retryDelay(response: Response, attempt: number): number {

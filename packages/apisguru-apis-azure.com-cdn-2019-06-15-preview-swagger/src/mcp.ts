@@ -8,6 +8,7 @@ import {
   type OpDef,
   type QueryValue,
 } from "./client";
+import { MAX_PATH_PARAM_LENGTH, encodePathParam, isBoundedJson, isForbiddenKey } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -41,23 +42,76 @@ export interface McpServer {
   callTool(name: string, input: unknown): Promise<McpToolResult>;
 }
 
+/** Flat map of extra query-string parameters. */
+export type McpQueryParams = Record<string, string | number | boolean>;
+
 const SERVER_NAME = "apisguru-apis-azure.com-cdn-2019-06-15-preview-swagger";
 const SERVER_VERSION = "2019-06-15-preview";
+const MAX_ERROR_TEXT = 500;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+const SAFE_PATH_PARAM = z
+  .string()
+  .min(1)
+  .max(MAX_PATH_PARAM_LENGTH)
+  .refine(
+    (value) => {
+      try {
+        encodePathParam("value", value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "path parameter must not contain control characters, path separators or dot segments" }
+  );
 
 const pathParamsSchema = z
   .object({
-    subscriptionId: z.string().min(1).optional().describe("Azure subscription ID"),
-    resourceGroupName: z.string().min(1).optional().describe("Azure resource group name"),
-    profileName: z.string().min(1).optional().describe("CDN profile name"),
-    endpointName: z.string().min(1).optional().describe("CDN endpoint name"),
-    customDomainName: z.string().min(1).optional().describe("Custom domain name within the endpoint"),
-    originName: z.string().min(1).optional().describe("Origin name within the endpoint"),
+    subscriptionId: SAFE_PATH_PARAM.optional().describe("Azure subscription ID"),
+    resourceGroupName: SAFE_PATH_PARAM.optional().describe("Azure resource group name"),
+    profileName: SAFE_PATH_PARAM.optional().describe("CDN profile name"),
+    endpointName: SAFE_PATH_PARAM.optional().describe("CDN endpoint name"),
+    customDomainName: SAFE_PATH_PARAM.optional().describe("Custom domain name within the endpoint"),
+    originName: SAFE_PATH_PARAM.optional().describe("Origin name within the endpoint"),
   })
   .strict()
   .describe("Path parameters required by the operation's URL template");
 
+/**
+ * Validate the raw query bag. Inspecting the raw object keeps
+ * prototype-polluting own keys (`__proto__`, `constructor`, `prototype`)
+ * observable: `z.record` would silently drop them by assignment.
+ */
+function isSafeQueryBag(value: unknown): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (isForbiddenKey(key) || key.length === 0) {
+      return false;
+    }
+    const entry = (value as Record<string, unknown>)[key];
+    if (typeof entry === "string") {
+      if (CONTROL_CHARACTERS.test(entry)) {
+        return false;
+      }
+    } else if (typeof entry === "number") {
+      if (!Number.isFinite(entry)) {
+        return false;
+      }
+    } else if (typeof entry !== "boolean") {
+      return false;
+    }
+  }
+  return true;
+}
+
 const querySchema = z
-  .record(z.union([z.string(), z.number(), z.boolean()]))
+  .custom<McpQueryParams>(isSafeQueryBag, {
+    message:
+      "query must be a flat map of string/number/boolean values without control characters or forbidden keys",
+  })
   .optional()
   .describe("Extra query-string parameters merged over the default api-version");
 
@@ -65,7 +119,11 @@ const inputSchema = z
   .object({
     pathParams: pathParamsSchema.optional(),
     query: querySchema,
-    body: z.unknown().optional().describe("JSON request body for operations that accept one"),
+    body: z
+      .unknown()
+      .optional()
+      .refine(isBoundedJson, { message: "body must be bounded JSON (depth, size and entry limits)" })
+      .describe("JSON request body for operations that accept one"),
   })
   .strict();
 
@@ -145,11 +203,17 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function safeErrorText(message: string): string {
+  const stripped = message.replace(CONTROL_CHARACTERS, " ");
+  return stripped.length > MAX_ERROR_TEXT ? `${stripped.slice(0, MAX_ERROR_TEXT)}...` : stripped;
+}
+
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const text = safeErrorText(status > 0 ? `${status}: ${message}` : message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text }],
     isError: true,
   };
 }
@@ -172,13 +236,11 @@ function buildTool(client: CdnClient, key: keyof typeof API_OPS): McpTool {
     operationId,
     inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      let parsed: McpToolInput;
-      try {
-        parsed = inputSchema.parse(input ?? {});
-      } catch (error) {
-        return errorResult(error);
+      const parsed = inputSchema.safeParse(input ?? {});
+      if (!parsed.success) {
+        return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
       }
-      const rawPath = parsed.pathParams ?? {};
+      const rawPath = parsed.data.pathParams ?? {};
       const pathParams: Record<string, string> = {};
       for (const param of required) {
         const value = rawPath[param as keyof typeof rawPath];
@@ -187,9 +249,9 @@ function buildTool(client: CdnClient, key: keyof typeof API_OPS): McpTool {
         }
         pathParams[param] = value;
       }
-      const options: CallOptions = { query: parsed.query as Record<string, QueryValue> | undefined };
-      if (parsed.body !== undefined) {
-        options.body = parsed.body;
+      const options: CallOptions = { query: parsed.data.query as Record<string, QueryValue> | undefined };
+      if (parsed.data.body !== undefined) {
+        options.body = parsed.data.body;
       }
       try {
         const result: JsonObject | void = await client.request(op, pathParams, options);

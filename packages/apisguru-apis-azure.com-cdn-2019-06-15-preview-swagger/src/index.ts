@@ -46,6 +46,22 @@ export type {
 } from "./client";
 export { ENDPOINTS_BY_OPERATION_ID, endpointFor } from "./endpoints.part";
 export {
+  MAX_JSON_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  encodePathParam,
+  hasControlCharacters,
+  isBoundedJson,
+  isForbiddenKey,
+  redact,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  sanitizeQuery,
+} from "./security";
+export type { QueryPrimitive } from "./security";
+export {
   MCP_INPUT_SCHEMA,
   MCP_SERVER,
   MCP_TOOLS,
