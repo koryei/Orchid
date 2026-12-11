@@ -3,9 +3,12 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link NumbersClient}.
+ * Untrusted arguments are depth/size limited before validation so hostile
+ * payloads cannot exhaust the process.
  */
 import { z } from "zod";
 import { NumbersClient } from "./client";
+import { assertSafePayload, MAX_PAYLOAD_DEPTH } from "./security";
 
 /** A single MCP tool exposing one Twilio Numbers operation. */
 export interface McpTool {
@@ -37,10 +40,68 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: NumbersClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: NumbersClient): Promise<unknown> => {
+      assertSafePayload(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
+
+// ---- bounded JSON helpers -------------------------------------------------
+
+/** Deep-nesting ceiling for free-form `Attributes` documents. */
+const MAX_ATTRIBUTES_DEPTH = MAX_PAYLOAD_DEPTH;
+/** Leaf-value ceiling for free-form `Attributes` documents. */
+const MAX_ATTRIBUTES_NODES = 1000;
+
+/**
+ * Counts the JSON depth and node count of a value, refusing anything deeper
+ * than the supported nesting so a hostile payload cannot blow the stack.
+ */
+function inspectBounded(value: unknown): { depth: number; nodes: number } {
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): number => {
+    nodes += 1;
+    if (nodes > MAX_ATTRIBUTES_NODES) {
+      throw new Error(`Attributes must not contain more than ${MAX_ATTRIBUTES_NODES} values`);
+    }
+    if (depth > MAX_ATTRIBUTES_DEPTH) {
+      throw new Error(`Attributes must not be nested deeper than ${MAX_ATTRIBUTES_DEPTH} levels`);
+    }
+    if (typeof node === "string" && node.length > 4096) {
+      throw new Error("Attributes string values must be at most 4096 characters");
+    }
+    if (node === null || typeof node !== "object") {
+      return depth;
+    }
+    let deepest = depth;
+    const children: unknown[] = Array.isArray(node)
+      ? (node as unknown[])
+      : Object.values(node as Record<string, unknown>);
+    for (const child of children) {
+      deepest = Math.max(deepest, walk(child, depth + 1));
+    }
+    return deepest;
+  };
+  const depth = walk(value, 0);
+  return { depth, nodes };
+}
+
+/** Zod schema for a bounded, flat-ish JSON attribute bag. */
+const jsonValue = z.unknown();
+const attributes = z
+  .record(z.string(), jsonValue)
+  .superRefine((value, ctx) => {
+    try {
+      inspectBounded(value);
+    } catch (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err instanceof Error ? err.message : "Attributes payload rejected",
+      });
+    }
+  })
+  .describe("End-user or document attributes derived from its type");
 
 // ---- shared parameter schemas ---------------------------------------------
 
@@ -52,7 +113,7 @@ const bulkHostingSid = sid.describe("Bulk hosted number order SID (BH...)");
 const pagination = {
   PageSize: z.number().int().min(1).max(1000).optional().describe("How many resources to return per page (default 50, max 1000)"),
   Page: z.number().int().min(0).optional().describe("Page index, used for client state"),
-  PageToken: z.string().optional().describe("Page token provided by the API"),
+  PageToken: z.string().max(1024).optional().describe("Page token provided by the API"),
 };
 
 const bundleStatus = z
@@ -65,56 +126,54 @@ const hostedNumberOrderStatus = z
 
 const endUserType = z.enum(["individual", "business"]).describe("Type of end user");
 
-const attributes = z.record(z.string(), z.unknown()).describe("End-user or document attributes derived from its type");
-
 const httpMethod = z.enum(["HEAD", "GET", "POST", "PATCH", "PUT", "DELETE"]).describe("HTTP method for webhook callbacks");
 
 const createAuthorizationDocumentSchema = z
   .object({
     AddressSid: z.string().min(1).max(34).describe("Address SID (AD...) associated with the AuthorizationDocument"),
-    Email: z.string().min(1).describe("Email the AuthorizationDocument will be sent to for signing"),
-    ContactPhoneNumber: z.string().min(1).describe("Contact phone number of the person authorized to sign"),
-    HostedNumberOrderSids: z.array(z.string()).min(1).describe("HostedNumberOrder SIDs to authorize"),
-    CcEmails: z.array(z.string()).optional().describe("Email recipients informed when the document is sent and signed"),
-    ContactTitle: z.string().optional().describe("Title of the person authorized to sign"),
+    Email: z.string().min(1).max(320).describe("Email the AuthorizationDocument will be sent to for signing"),
+    ContactPhoneNumber: z.string().min(1).max(32).describe("Contact phone number of the person authorized to sign"),
+    HostedNumberOrderSids: z.array(z.string().max(64)).min(1).max(100).describe("HostedNumberOrder SIDs to authorize"),
+    CcEmails: z.array(z.string().max(320)).max(100).optional().describe("Email recipients informed when the document is sent and signed"),
+    ContactTitle: z.string().max(128).optional().describe("Title of the person authorized to sign"),
   })
   .strict();
 
 const createHostedNumberOrderSchema = z
   .object({
-    PhoneNumber: z.string().min(1).describe("Number to host in E.164 format"),
-    ContactPhoneNumber: z.string().min(1).describe("Contact phone number of the person authorized to sign"),
+    PhoneNumber: z.string().min(1).max(32).describe("Number to host in E.164 format"),
+    ContactPhoneNumber: z.string().min(1).max(32).describe("Contact phone number of the person authorized to sign"),
     AddressSid: z.string().min(1).max(34).describe("Address SID of the owner of the phone number"),
-    Email: z.string().min(1).describe("Email of the owner of the phone number"),
+    Email: z.string().min(1).max(320).describe("Email of the owner of the phone number"),
     AccountSid: z.string().min(1).max(34).optional().describe("Subaccount to add the HostedNumberOrder to"),
-    CcEmails: z.array(z.string()).optional().describe("Emails carbon copied on the LOA document"),
-    ContactTitle: z.string().optional().describe("Title of the person authorized to sign"),
+    CcEmails: z.array(z.string().max(320)).max(100).optional().describe("Emails carbon copied on the LOA document"),
+    ContactTitle: z.string().max(128).optional().describe("Title of the person authorized to sign"),
     FriendlyName: z.string().max(128).optional().describe("Human readable description of the resource"),
     SmsApplicationSid: z.string().min(1).max(34).optional().describe("Application SID handling inbound SMS"),
     SmsCapability: z.boolean().optional().describe("Host the SMS capability on Twilio's platform"),
     SmsFallbackMethod: httpMethod.optional().describe("HTTP method used to request SmsFallbackUrl"),
-    SmsFallbackUrl: z.string().optional().describe("URL requested when the SmsUrl request fails"),
+    SmsFallbackUrl: z.string().max(2048).optional().describe("URL requested when the SmsUrl request fails"),
     SmsMethod: httpMethod.optional().describe("HTTP method used to request SmsUrl"),
-    SmsUrl: z.string().optional().describe("URL requested when an SMS is received"),
+    SmsUrl: z.string().max(2048).optional().describe("URL requested when an SMS is received"),
     StatusCallbackMethod: httpMethod.optional().describe("Status callback HTTP method"),
-    StatusCallbackUrl: z.string().optional().describe("Status callback URL"),
+    StatusCallbackUrl: z.string().max(2048).optional().describe("Status callback URL"),
   })
   .strict();
 
 const createBundleSchema = z
   .object({
-    FriendlyName: z.string().min(1).describe("String assigned to describe the resource"),
-    Email: z.string().min(1).describe("Email address receiving updates when the Bundle changes status"),
+    FriendlyName: z.string().min(1).max(128).describe("String assigned to describe the resource"),
+    Email: z.string().min(1).max(320).describe("Email address receiving updates when the Bundle changes status"),
     EndUserType: endUserType.optional().describe("Type of end user of the Bundle resource"),
-    IsoCountry: z.string().optional().describe("ISO country code of the Bundle's phone number"),
-    NumberType: z.string().optional().describe("Type of phone number of the Bundle's ownership request"),
+    IsoCountry: z.string().max(2).optional().describe("ISO country code of the Bundle's phone number"),
+    NumberType: z.string().max(64).optional().describe("Type of phone number of the Bundle's ownership request"),
     RegulationSid: z.string().min(1).max(34).optional().describe("Regulation SID associated with the Bundle"),
-    StatusCallback: z.string().optional().describe("URL called to inform your application of status changes"),
+    StatusCallback: z.string().max(2048).optional().describe("URL called to inform your application of status changes"),
   })
   .strict();
 
 const createBundleCopySchema = z
-  .object({ FriendlyName: z.string().optional().describe("String assigned to describe the copied bundle") })
+  .object({ FriendlyName: z.string().max(128).optional().describe("String assigned to describe the copied bundle") })
   .strict();
 
 const createItemAssignmentSchema = z
@@ -127,7 +186,7 @@ const createReplaceItemsSchema = z
 
 const createEndUserSchema = z
   .object({
-    FriendlyName: z.string().min(1).describe("String assigned to describe the resource"),
+    FriendlyName: z.string().min(1).max(128).describe("String assigned to describe the resource"),
     Type: endUserType,
     Attributes: attributes.optional(),
   })
@@ -135,27 +194,27 @@ const createEndUserSchema = z
 
 const createSupportingDocumentSchema = z
   .object({
-    FriendlyName: z.string().min(1).describe("String assigned to describe the resource"),
-    Type: z.string().min(1).describe("Type of the Supporting Document"),
+    FriendlyName: z.string().min(1).max(128).describe("String assigned to describe the resource"),
+    Type: z.string().min(1).max(64).describe("Type of the Supporting Document"),
     Attributes: attributes.optional(),
   })
   .strict();
 
 const updateBundleSchema = z
   .object({
-    Email: z.string().optional().describe("Email address receiving updates when the Bundle changes status"),
-    FriendlyName: z.string().optional().describe("String assigned to describe the resource"),
+    Email: z.string().max(320).optional().describe("Email address receiving updates when the Bundle changes status"),
+    FriendlyName: z.string().max(128).optional().describe("String assigned to describe the resource"),
     Status: bundleStatus.optional(),
-    StatusCallback: z.string().optional().describe("URL called to inform your application of status changes"),
+    StatusCallback: z.string().max(2048).optional().describe("URL called to inform your application of status changes"),
   })
   .strict();
 
 const updateEndUserSchema = z
-  .object({ Attributes: attributes.optional(), FriendlyName: z.string().optional().describe("Describes the resource") })
+  .object({ Attributes: attributes.optional(), FriendlyName: z.string().max(128).optional().describe("Describes the resource") })
   .strict();
 
 const updateSupportingDocumentSchema = z
-  .object({ Attributes: attributes.optional(), FriendlyName: z.string().optional().describe("Describes the resource") })
+  .object({ Attributes: attributes.optional(), FriendlyName: z.string().max(128).optional().describe("Describes the resource") })
   .strict();
 
 // ---- tools ---------------------------------------------------------------
@@ -171,7 +230,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/v2/HostedNumber/AuthorizationDocuments",
     inputSchema: z
       .object({
-        Email: z.string().optional().describe("Email the AuthorizationDocument will be sent to"),
+        Email: z.string().max(320).optional().describe("Email the AuthorizationDocument will be sent to"),
         Status: z.enum(["opened", "signing", "signed", "canceled", "failed"]).optional().describe("Document status"),
         ...pagination,
       })
@@ -211,9 +270,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         SigningDocumentSid: signingDocumentSid,
         Status: hostedNumberOrderStatus.optional(),
-        PhoneNumber: z.string().optional().describe("E.164 formatted phone number hosted by the order"),
+        PhoneNumber: z.string().max(32).optional().describe("E.164 formatted phone number hosted by the order"),
         IncomingPhoneNumberSid: z.string().min(1).max(34).optional().describe("IncomingPhoneNumber SID (PN...)"),
-        FriendlyName: z.string().optional().describe("Human readable description of this resource"),
+        FriendlyName: z.string().max(128).optional().describe("Human readable description of this resource"),
         ...pagination,
       })
       .strict(),
@@ -231,9 +290,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         Status: hostedNumberOrderStatus.optional(),
         SmsCapability: z.boolean().optional().describe("Whether the SMS capability will be hosted"),
-        PhoneNumber: z.string().optional().describe("E.164 formatted hosted phone number"),
+        PhoneNumber: z.string().max(32).optional().describe("E.164 formatted hosted phone number"),
         IncomingPhoneNumberSid: z.string().min(1).max(34).optional().describe("IncomingPhoneNumber SID (PN...)"),
-        FriendlyName: z.string().optional().describe("Human readable description of this resource"),
+        FriendlyName: z.string().max(128).optional().describe("Human readable description of this resource"),
         ...pagination,
       })
       .strict(),
@@ -253,7 +312,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v2/HostedNumber/Orders/Bulk/{BulkHostingSid}",
     inputSchema: z
-      .object({ BulkHostingSid: bulkHostingSid, OrderStatus: z.string().optional().describe("Order status filter") })
+      .object({
+        BulkHostingSid: bulkHostingSid,
+        OrderStatus: z.string().max(64).optional().describe("Order status filter"),
+      })
       .strict(),
     handler: (input, client) => client.fetchBulkHostedNumberOrder(input.BulkHostingSid, { OrderStatus: input.OrderStatus }),
   }),
@@ -281,16 +343,16 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         Status: bundleStatus.optional(),
-        FriendlyName: z.string().optional().describe("String assigned to describe the resource"),
+        FriendlyName: z.string().max(128).optional().describe("String assigned to describe the resource"),
         RegulationSid: z.string().min(1).max(34).optional().describe("Regulation SID associated with the Bundle"),
-        IsoCountry: z.string().optional().describe("2-digit ISO country code"),
-        NumberType: z.string().optional().describe("Type of phone number: local, mobile, national or tollfree"),
+        IsoCountry: z.string().max(2).optional().describe("2-digit ISO country code"),
+        NumberType: z.string().max(64).optional().describe("Type of phone number: local, mobile, national or tollfree"),
         HasValidUntilDate: z.boolean().optional().describe("Bundle is valid until a specified expiration date"),
         SortBy: z.enum(["valid-until", "date-updated"]).optional().describe("Sort key"),
         SortDirection: z.enum(["ASC", "DESC"]).optional().describe("Sort direction, defaults to DESC"),
-        ValidUntilDate: z.string().optional().describe("ISO 8601 filter on valid_until_date"),
-        "ValidUntilDate<": z.string().optional().describe("ISO 8601 upper bound filter on valid_until_date"),
-        "ValidUntilDate>": z.string().optional().describe("ISO 8601 lower bound filter on valid_until_date"),
+        ValidUntilDate: z.string().max(64).optional().describe("ISO 8601 filter on valid_until_date"),
+        "ValidUntilDate<": z.string().max(64).optional().describe("ISO 8601 upper bound filter on valid_until_date"),
+        "ValidUntilDate>": z.string().max(64).optional().describe("ISO 8601 lower bound filter on valid_until_date"),
         ...pagination,
       })
       .strict(),
@@ -472,8 +534,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         EndUserType: endUserType.optional().describe("Type of End User the regulation requires"),
-        IsoCountry: z.string().optional().describe("ISO country code of the phone number's country"),
-        NumberType: z.string().optional().describe("Type of phone number restricted by the regulation"),
+        IsoCountry: z.string().max(2).optional().describe("ISO country code of the phone number's country"),
+        NumberType: z.string().max(64).optional().describe("Type of phone number restricted by the regulation"),
         ...pagination,
       })
       .strict(),
@@ -547,6 +609,27 @@ export const MCP_TOOLS: readonly McpTool[] = [
 
 /** Convenience map of tool name to tool definition. */
 export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS.map((tool) => [tool.name, tool]));
+
+/** In-flight authorization refresh shared by concurrent callers. */
+let refreshInFlight: Promise<string | undefined> | null = null;
+
+/**
+ * Single-flight Authorization refresh: concurrent callers await the same
+ * promise instead of each minting a new token, so a token can neither race nor
+ * be replayed after it was rotated.
+ */
+export function refreshAuthorizationOnce(
+  supplier: () => Promise<string | undefined> | string | undefined
+): Promise<string | undefined> {
+  if (refreshInFlight === null) {
+    refreshInFlight = Promise.resolve()
+      .then(() => supplier())
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
 
 /**
  * Invokes an MCP tool by name with untrusted arguments.

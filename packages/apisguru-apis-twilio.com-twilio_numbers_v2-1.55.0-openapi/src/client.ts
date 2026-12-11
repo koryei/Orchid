@@ -8,6 +8,14 @@
  * `specs/valid/apisguru-apis-twilio.com-twilio_numbers_v2-1.55.0-openapi.json`
  * is implemented by {@link NumbersClient} and declared in {@link SDK_ENDPOINTS}.
  */
+import {
+  assertHeaderValue,
+  assertSafeKey,
+  assertSafePayload,
+  encodePathValue,
+  parseBaseUrl,
+  redactUrl,
+} from "./security";
 import type {
   AuthorizationDocument,
   BulkHostedNumberOrder,
@@ -105,29 +113,10 @@ function entriesOf(value: object): [string, unknown][] {
   return Object.entries(value) as [string, unknown][];
 }
 
-function rejectHeaderInjection(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 /**
  * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the origin (SSRF / path traversal).
+ * input that could escape the origin (SSRF / path traversal) and any query or
+ * path value that could pollute an object prototype.
  */
 export function buildUrl(
   baseUrl: string,
@@ -135,9 +124,9 @@ export function buildUrl(
   pathParams?: Record<string, string | number | boolean>,
   query?: object
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
+  const base = parseBaseUrl(baseUrl);
+  if (pathParams !== undefined) {
+    assertSafePayload(pathParams);
   }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
@@ -152,10 +141,11 @@ export function buildUrl(
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
-  if (query) {
+  if (query !== undefined) {
+    assertSafePayload(query);
     for (const [key, value] of entriesOf(query)) {
       if (value === undefined || value === null) continue;
-      url.searchParams.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+      url.searchParams.set(assertSafeKey(key), typeof value === "object" ? JSON.stringify(value) : String(value));
     }
   }
   return url.toString();
@@ -166,15 +156,17 @@ export function buildUrl(
  * `key=value` pairs joined with `&`, and every component URL-encoded.
  */
 export function encodeForm(form: object): string {
+  assertSafePayload(form);
   const params = new URLSearchParams();
   for (const [key, value] of entriesOf(form)) {
     if (value === undefined || value === null) continue;
+    const safeKey = assertSafeKey(key);
     if (Array.isArray(value)) {
       for (const item of value) {
-        params.append(key, String(item));
+        params.append(safeKey, String(item));
       }
     } else {
-      params.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+      params.append(safeKey, typeof value === "object" ? JSON.stringify(value) : String(value));
     }
   }
   return params.toString();
@@ -231,6 +223,7 @@ export class NumbersClient {
 
   constructor(options: NumbersClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    parseBaseUrl(this.baseUrl);
     if (options.authorization) {
       this.authorization = options.authorization;
     } else if (options.accountSid !== undefined && options.authToken !== undefined) {
@@ -238,6 +231,9 @@ export class NumbersClient {
     }
     this.getAuthorization = options.getAuthorization;
     this.headers = options.headers ?? {};
+    for (const [name, value] of Object.entries(this.headers)) {
+      assertHeaderValue(name, value);
+    }
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -266,17 +262,17 @@ export class NumbersClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     headers.set("Accept", "application/json");
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, rejectHeaderInjection(value));
+    for (const [name, value] of Object.entries(this.headers)) {
+      headers.set(assertHeaderValue(name, value), value);
     }
     if (opts.headers) {
-      for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, rejectHeaderInjection(value));
+      for (const [name, value] of Object.entries(opts.headers)) {
+        headers.set(assertHeaderValue(name, value), value);
       }
     }
     const auth = this.authorization ?? (this.getAuthorization ? await this.getAuthorization() : undefined);
     if (auth) {
-      headers.set("Authorization", rejectHeaderInjection(auth));
+      headers.set("Authorization", assertHeaderValue("Authorization", auth));
     }
     let payload: string | undefined;
     if (opts.form !== undefined) {
@@ -296,7 +292,8 @@ export class NumbersClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new NumbersApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const safeUrl = redactUrl(url);
+      const error = new NumbersApiError(`HTTP ${response.status} for ${method} ${safeUrl}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
