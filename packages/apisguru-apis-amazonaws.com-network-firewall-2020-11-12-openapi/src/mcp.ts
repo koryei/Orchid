@@ -3,9 +3,20 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Hostile input is bounded before it can reach a regex or a merge: free-form
+ * payloads must pass the same depth, node, key and string limits as the SDK
+ * transport, rule text is capped by bytes and lines, and validation errors are
+ * summarised without echoing the offending value.
  */
 import { z } from "zod";
 import { NetworkFirewallClient, SDK_ENDPOINTS, type JsonObject } from "./client";
+import { redactSecrets, sanitizePayload } from "./security";
+
+/** Maximum number of rules accepted in one rule group text. */
+const MAX_RULE_LINES = 20_000;
+/** Maximum length of one rule line. */
+const MAX_RULE_LINE = 4_000;
 
 const arnSchema = z
   .string()
@@ -45,6 +56,7 @@ const subnetMappingsSchema = z
     })
   )
   .min(1)
+  .max(64)
   .describe("Subnets that Network Firewall uses for firewall endpoints, one per Availability Zone.");
 
 const vpcIdSchema = z
@@ -72,6 +84,7 @@ const tagListSchema = z
 const tagKeyListSchema = z
   .array(z.string().min(1).max(128))
   .min(1)
+  .max(200)
   .describe("Tag keys to remove from the resource.");
 
 const ruleGroupTypeSchema = z
@@ -84,22 +97,55 @@ const capacitySchema = z
   .min(0)
   .describe("Maximum operating resources the rule group can use; fixed at creation.");
 
-const ruleBodySchema = z
-  .record(z.unknown())
-  .describe("Rule group rules: RuleVariables, ReferenceSets, RulesSource and StatefulRuleOptions.");
+/**
+ * Bounded free-form payload schema.
+ *
+ * The predicate runs on the raw input, before any copy is made, so a hostile
+ * `__proto__` / `constructor` key, an over-deep structure or an oversized
+ * string is refused instead of being merged into a parsed object.
+ */
+const payloadSchema = z
+  .custom<Record<string, unknown>>(
+    (value) => {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return false;
+      }
+      try {
+        sanitizePayload(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Unsafe payload: refused key, nesting depth, size or value type." }
+  )
+  .describe("Free-form JSON object, bounded in depth, key count and string length.");
+
+const ruleBodySchema = payloadSchema.describe(
+  "Rule group rules: RuleVariables, ReferenceSets, RulesSource and StatefulRuleOptions."
+);
 
 const rulesStringSchema = z
   .string()
   .max(2_000_000)
+  .refine((value) => !value.includes("\u0000"), {
+    message: "Rule text must not contain NUL characters.",
+  })
+  .refine((value) => value.split("\n").length <= MAX_RULE_LINES, {
+    message: `Rule text must contain at most ${MAX_RULE_LINES} lines.`,
+  })
+  .refine((value) => value.split("\n").every((line) => line.length <= MAX_RULE_LINE), {
+    message: `Every rule line must be at most ${MAX_RULE_LINE} characters.`,
+  })
   .describe("Suricata flat-format rules, one rule per line.");
 
-const policyBodySchema = z
-  .record(z.unknown())
-  .describe("Firewall policy definition: rule group references, default actions and options.");
+const policyBodySchema = payloadSchema.describe(
+  "Firewall policy definition: rule group references, default actions and options."
+);
 
-const tlsConfigurationSchema = z
-  .record(z.unknown())
-  .describe("TLS inspection configuration: server certificate configurations and scopes.");
+const tlsConfigurationSchema = payloadSchema.describe(
+  "TLS inspection configuration: server certificate configurations and scopes."
+);
 
 const encryptionSchema = z
   .object({
@@ -120,10 +166,11 @@ const loggingConfigurationSchema = z
             .enum(["S3", "CloudWatchLogs", "KinesisDataFirehose"])
             .describe("Storage service that receives the logs."),
           LogDestination: z
-            .record(z.string())
+            .record(z.string().max(2048))
             .describe("Destination location, e.g. { logGroup: \"alert-log-group\" }."),
         })
       )
+      .max(16)
       .describe("Logging destinations of the firewall."),
   })
   .describe("Logging configuration for a firewall.");
@@ -132,8 +179,7 @@ const dryRunSchema = booleanSchema
   .optional()
   .describe("When true, validates the request without changing any resource.");
 
-const sourceMetadataSchema = z
-  .record(z.unknown())
+const sourceMetadataSchema = payloadSchema
   .optional()
   .describe("Metadata about the managed rule group this rule group is copied from.");
 
@@ -261,7 +307,11 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   DisassociateSubnets: z.object({
     UpdateToken: updateTokenSchema.optional(),
     ...firewallIdentity,
-    SubnetIds: z.array(subnetIdSchema).min(1).describe("Subnet identifiers to disassociate."),
+    SubnetIds: z
+      .array(subnetIdSchema)
+      .min(1)
+      .max(64)
+      .describe("Subnet identifiers to disassociate."),
   }),
   ListFirewallPolicies: z.object({
     NextToken: nextTokenSchema,
@@ -269,7 +319,11 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   ListFirewalls: z.object({
     NextToken: nextTokenSchema,
-    VpcIds: z.array(vpcIdSchema).optional().describe("Only list firewalls for these VPCs."),
+    VpcIds: z
+      .array(vpcIdSchema)
+      .max(64)
+      .optional()
+      .describe("Only list firewalls for these VPCs."),
     MaxResults: maxResultsSchema,
   }),
   ListRuleGroups: z.object({
@@ -290,7 +344,11 @@ const SCHEMAS: Record<string, z.ZodTypeAny> = {
   }),
   PutResourcePolicy: z.object({
     ResourceArn: arnSchema,
-    Policy: z.string().min(1).max(395_000).describe("IAM policy document to attach to the resource."),
+    Policy: z
+      .string()
+      .min(1)
+      .max(395_000)
+      .describe("IAM policy document to attach to the resource."),
   }),
   TagResource: z.object({
     ResourceArn: arnSchema,
@@ -406,6 +464,22 @@ function invokeOn(client: NetworkFirewallClient, operationId: string): Invoke {
   return (body: JsonObject): Promise<JsonObject> => call.call(client, body);
 }
 
+/**
+ * Parses `input` with `schema`, throwing a credential-free message that lists
+ * only the failing paths and codes, never the offending values.
+ */
+function parseStrict(schema: z.ZodTypeAny, input: unknown): JsonObject {
+  const result = schema.safeParse(input);
+  if (result.success) {
+    return result.data as JsonObject;
+  }
+  const details = result.error.issues
+    .slice(0, 5)
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.code}`)
+    .join("; ");
+  throw new Error(`Invalid input: ${redactSecrets(details)}`);
+}
+
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
   const schema = SCHEMAS[endpoint.operationId];
@@ -419,7 +493,7 @@ export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((endpoint) => {
     path: endpoint.path,
     inputSchema: schema,
     handler: (input: unknown, client?: NetworkFirewallClient): Promise<unknown> => {
-      const parsed = schema.parse(input) as JsonObject;
+      const parsed = parseStrict(schema, input);
       return invokeOn(client ?? getSharedClient(), endpoint.operationId)(parsed);
     },
   };
@@ -438,7 +512,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${redactSecrets(name)}`);
   }
   return tool.handler(input, client);
 }

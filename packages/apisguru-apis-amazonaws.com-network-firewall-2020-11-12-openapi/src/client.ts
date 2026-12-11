@@ -10,6 +10,12 @@
  * typed method per operation, so the minified gzipped bundle stays tiny while
  * the public type surface remains fully documented.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  redactSecrets,
+  sanitizePayload,
+} from "./security";
 import { appendQuery, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -505,8 +511,12 @@ export interface NetworkFirewallMethods {
     options?: RequestOptions
   ): Promise<JsonObject>;
 }
+
 /**
  * Error thrown for every non-2xx response.
+ *
+ * The message is credential-free: only the status and the operation id are
+ * included, and the response body is redacted before it is stored.
  */
 export class NetworkFirewallApiError extends Error {
   constructor(
@@ -525,6 +535,10 @@ export const DEFAULT_BASE_URL = `https://network-firewall.${DEFAULT_REGION}.amaz
 
 const ENDPOINT_HOST = "network-firewall.";
 const RETRYABLE = [429, 500, 502, 503, 504];
+/** Upper bound on a server-supplied Retry-After, in milliseconds. */
+const MAX_RETRY_AFTER_MS = 2000;
+/** Upper bound on exponential backoff, in milliseconds. */
+const MAX_BACKOFF_MS = 800;
 
 /** `[operationId, description, paginated]` rows backing the operation table. */
 type Row = readonly [string, string, number?];
@@ -604,18 +618,44 @@ function parseBody(raw: string): unknown {
   }
 }
 
+/**
+ * Summarises a response body for an error, keeping only short, redacted text so
+ * a hostile or credential-bearing body can never leak through an exception.
+ */
+function summarizeBody(body: unknown): unknown {
+  if (typeof body === "string") {
+    return redactSecrets(body);
+  }
+  if (body === null || typeof body !== "object") {
+    return body;
+  }
+  const record = body as Record<string, unknown>;
+  const summary: Record<string, unknown> = {};
+  for (const key of ["__type", "code", "Message", "message"]) {
+    const value = record[key];
+    if (typeof value === "string") {
+      summary[key] = key === "__type" || key === "code" ? value.slice(0, 120) : redactSecrets(value);
+    }
+  }
+  return summary;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
+/**
+ * Computes the retry delay: a finite, non-negative Retry-After wins (clamped),
+ * otherwise capped exponential backoff.
+ */
 function backoff(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
   }
-  return 50 * (attempt + 1);
+  return Math.min(50 * 2 ** attempt, MAX_BACKOFF_MS);
 }
 
 /**
@@ -623,7 +663,9 @@ function backoff(attempt: number, retryAfter: string | null): number {
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in the
  * single {@link NetworkFirewallClient.request} pipeline; every endpoint method
- * is a thin typed wrapper over the compact operation table.
+ * is a thin typed wrapper over the compact operation table. Hostile input is
+ * refused before any network call: unsafe base URLs, header injection,
+ * prototype-polluting payload keys and over-deep or oversized payloads.
  */
 export class NetworkFirewallClient implements NetworkFirewallMethods {
   private readonly baseUrl: string;
@@ -635,22 +677,32 @@ export class NetworkFirewallClient implements NetworkFirewallMethods {
 
   constructor(config: NetworkFirewallClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://${ENDPOINT_HOST}${region}.amazonaws.com`).replace(
+    const baseUrl = (config.baseUrl ?? `https://${ENDPOINT_HOST}${region}.amazonaws.com`).replace(
       /\/+$/,
       ""
     );
-    this.defaultHeaders = {
+    assertSafeBaseUrl(baseUrl);
+    this.baseUrl = baseUrl;
+    const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
     };
+    for (const [name, value] of Object.entries({ ...config.headers })) {
+      assertSafeHeader(name, value);
+      headers[name] = value;
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
   }
 
-  /** Resolves a relative endpoint path against the configured base URL. */
+  /**
+   * Resolves a relative endpoint path against the configured base URL.
+   *
+   * @throws Error when the path would escape the configured origin.
+   */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
   }
@@ -661,15 +713,20 @@ export class NetworkFirewallClient implements NetworkFirewallMethods {
     options?: RequestOptions,
     paginated = false
   ): Promise<JsonObject> {
+    const safeBody = sanitizePayload(body) as JsonObject;
     let path = targetPath(operationId);
     if (paginated) {
       path = appendQuery(path, {
-        MaxResults: text(body.MaxResults),
-        NextToken: text(body.NextToken),
+        MaxResults: text(safeBody.MaxResults),
+        NextToken: text(safeBody.NextToken),
       });
     }
     const url = this.buildUrl(path);
-    const payload = JSON.stringify(body);
+    const payload = JSON.stringify(safeBody);
+    const extraHeaders = Object.entries(options?.headers ?? {});
+    for (const [name, value] of extraHeaders) {
+      assertSafeHeader(name, value);
+    }
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -681,8 +738,8 @@ export class NetworkFirewallClient implements NetworkFirewallMethods {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
+        for (const [name, value] of extraHeaders) {
+          headers.set(name, value);
         }
         const response = await this.fetchImpl(url, {
           method: "POST",
@@ -701,7 +758,7 @@ export class NetworkFirewallClient implements NetworkFirewallMethods {
         throw new NetworkFirewallApiError(
           `HTTP ${response.status} for ${operationId}`,
           response.status,
-          parsed
+          summarizeBody(parsed)
         );
       } catch (error) {
         lastError = error;

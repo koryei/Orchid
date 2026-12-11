@@ -4,19 +4,44 @@
  * Every request URL is derived from a configured base origin so a hostile path
  * can never redirect a request to a foreign host (SSRF guard).
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeQueryValue,
+  assertSafeRelativePath,
+  hasControlCharacters,
+} from "./security";
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Refuses parent-directory segments, including percent-encoded ones such as
+ * `%2e%2e` and `%2e%2e%2f`.
+ *
+ * @throws Error when the path contains a traversal sequence.
+ */
+function assertNoTraversal(path: string): void {
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    throw new Error("Refusing malformed percent-encoding in path");
+  }
+  if (decoded.includes("..")) {
+    throw new Error("Refusing path traversal sequence in path");
+  }
+}
+
+/**
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled, traversal or control-character paths that would escape
+ * the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
-  const base = new URL(baseUrl);
+  const origin = assertSafeBaseUrl(baseUrl);
+  const base = new URL(origin);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
+  assertSafeRelativePath(relative);
+  assertNoTraversal(relative);
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -26,7 +51,9 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined`
- * and empty values are dropped.
+ * and empty values are dropped; every value is validated and percent-encoded.
+ *
+ * @throws Error when a parameter name or value carries an injection payload.
  */
 export function appendQuery(
   path: string,
@@ -37,7 +64,10 @@ export function appendQuery(
     if (value === undefined || value === "") {
       continue;
     }
-    entries.push([key, String(value)]);
+    if (hasControlCharacters(key)) {
+      throw new Error("Refusing query parameter name containing control characters");
+    }
+    entries.push([key, assertSafeQueryValue(key, String(value))]);
   }
   if (entries.length === 0) {
     return path;
