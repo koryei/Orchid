@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   ConsumptionClient,
+  isUnsafeKey,
+  redactSecrets,
   type Balance,
   type Budget,
   type BudgetsListResult,
@@ -51,6 +53,17 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-consumption-2018-03-31-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest accepted identifier (subscription, budget, reservation, ...). */
+const ID_MAX = 256;
+/** Longest accepted free-form OData expression. */
+const TEXT_MAX = 2_048;
+/** Deepest accepted input nesting. */
+const INPUT_DEPTH_MAX = 16;
+/** Most accepted values inside a single MCP input document. */
+const INPUT_NODES_MAX = 5_000;
+/** Longest accepted single string inside an MCP input document. */
+const INPUT_STRING_MAX = 16_384;
+
 const BILLING_ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
 const BILLING_PERIODS = "/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}";
 const CONSUMPTION = "/providers/Microsoft.Consumption";
@@ -60,27 +73,89 @@ const RESERVATION_ORDERS = "/providers/Microsoft.Capacity/reservationorders/{res
 const RESERVATIONS = "/reservations/{reservationId}";
 const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
 const RESOURCE_GROUPS = "/resourceGroups/{resourceGroupName}";
-const BUDGETS = "/providers/Microsoft.Consumption/budgets";
-const BUDGET_ITEM = "/providers/Microsoft.Consumption/budgets/{budgetName}";
+
+interface WalkState {
+  nodes: number;
+}
+
+/**
+ * Refuse hostile MCP input documents before Zod ever walks them: bounded depth,
+ * bounded node count, bounded strings, and no prototype-pollution keys.
+ */
+export function inspectInput(value: unknown, depth = 0, state: WalkState = { nodes: 0 }): string | undefined {
+  if (depth > INPUT_DEPTH_MAX) {
+    return "input nested too deeply";
+  }
+  state.nodes += 1;
+  if (state.nodes > INPUT_NODES_MAX) {
+    return "input too large";
+  }
+  if (typeof value === "string") {
+    return value.length > INPUT_STRING_MAX ? "string value too long" : undefined;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const reason = inspectInput(entry, depth + 1, state);
+      if (reason !== undefined) {
+        return reason;
+      }
+    }
+    return undefined;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (isUnsafeKey(key)) {
+        return `unsafe key: ${key}`;
+      }
+      const reason = inspectInput(record[key], depth + 1, state);
+      if (reason !== undefined) {
+        return reason;
+      }
+    }
+  }
+  return undefined;
+}
+
+const NO_CONTROL = /^[^\u0000-\u001f\u007f]*$/;
+
+const identifierSchema = (label: string): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(ID_MAX)
+    .regex(NO_CONTROL, "must not contain control characters")
+    .describe(label);
+
+const mapKeySchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(NO_CONTROL, "must not contain control characters")
+  .refine((key) => !isUnsafeKey(key), "unsafe key");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(-preview)?$/, "must be a YYYY-MM-DD API version")
   .optional()
   .describe("Version of the API to be used with the client request. The current version is 2018-03-31.");
 
-const billingAccountIdSchema = z.string().min(1).describe("BillingAccount ID");
-const billingPeriodNameSchema = z.string().min(1).describe("Billing Period Name");
-const departmentIdSchema = z.string().min(1).describe("Department ID");
-const enrollmentAccountIdSchema = z.string().min(1).describe("EnrollmentAccount ID");
-const reservationOrderIdSchema = z.string().min(1).describe("Order Id of the reservation");
-const reservationIdSchema = z.string().min(1).describe("Id of the reservation");
-const subscriptionIdSchema = z.string().min(1).describe("Azure Subscription ID");
-const resourceGroupNameSchema = z.string().min(1).describe("Azure Resource Group Name");
-const budgetNameSchema = z.string().min(1).describe("Budget Name");
+const billingAccountIdSchema = identifierSchema("BillingAccount ID");
+const billingPeriodNameSchema = identifierSchema("Billing Period Name");
+const departmentIdSchema = identifierSchema("Department ID");
+const enrollmentAccountIdSchema = identifierSchema("EnrollmentAccount ID");
+const reservationOrderIdSchema = identifierSchema("Order Id of the reservation");
+const reservationIdSchema = identifierSchema("Id of the reservation");
+const subscriptionIdSchema = identifierSchema("Azure Subscription ID");
+const resourceGroupNameSchema = identifierSchema("Azure Resource Group Name");
+const budgetNameSchema = identifierSchema("Budget Name");
 
 const filterSchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe(
     "May be used to filter results by properties such as usageEnd, usageStart, resourceGroup or instanceName. Supports 'eq', 'lt', 'gt', 'le', 'ge' and 'and'."
@@ -88,6 +163,7 @@ const filterSchema = z
 
 const topSchema = z
   .number()
+  .finite()
   .int()
   .min(1)
   .max(1000)
@@ -96,29 +172,37 @@ const topSchema = z
 
 const skiptokenSchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe("Continuation token taken from the nextLink of a previous partial result.");
 
 const expandSchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe("May be used to expand the properties/additionalProperties or properties/meterDetails fields.");
 
 const applySchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe("OData apply expression to aggregate usageDetails by tags or (tags and properties/usageStart).");
 
-const grainSchema = z
-  .enum(["daily", "monthly"])
-  .describe("Can be daily or monthly");
+const grainSchema = z.enum(["daily", "monthly"]).describe("Can be daily or monthly");
 
 const reservationFilterSchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .describe("Filter reservation records by usage date range using 'ge' and 'le' on properties/usageDate.");
 
 const dateFilterSchema = z
   .string()
+  .max(TEXT_MAX)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe("Required only for daily grain. Filter on properties/usageDate using 'ge' and 'le'.");
 
@@ -146,17 +230,19 @@ const priceSheetShape = {
 };
 
 const costTagItemSchema = z
-  .object({ key: z.string().optional().describe("Cost tag key.") })
+  .object({ key: z.string().max(ID_MAX).optional().describe("Cost tag key.") })
   .strict();
 
 const costTagsBodySchema = z
   .object({
-    eTag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    eTag: z.string().max(ID_MAX).optional(),
+    id: z.string().max(TEXT_MAX).optional(),
+    name: z.string().max(ID_MAX).optional(),
+    type: z.string().max(ID_MAX).optional(),
     properties: z
-      .object({ costTags: z.array(costTagItemSchema).optional().describe("Cost tags.") })
+      .object({
+        costTags: z.array(costTagItemSchema).max(100).optional().describe("Cost tags."),
+      })
       .strict()
       .optional(),
   })
@@ -165,42 +251,50 @@ const costTagsBodySchema = z
 
 const notificationSchema = z
   .object({
-    contactEmails: z.array(z.string()).min(1).max(50),
-    contactGroups: z.array(z.string()).max(50).optional(),
-    contactRoles: z.array(z.string()).optional(),
+    contactEmails: z.array(z.string().max(ID_MAX)).min(1).max(50),
+    contactGroups: z.array(z.string().max(TEXT_MAX)).max(50).optional(),
+    contactRoles: z.array(z.string().max(ID_MAX)).max(50).optional(),
     enabled: z.boolean(),
     operator: z.enum(["EqualTo", "GreaterThan", "GreaterThanOrEqualTo"]),
-    threshold: z.number().min(0).max(1000),
+    threshold: z.number().finite().min(0).max(1000),
   })
   .strict();
 
+const notificationsSchema = z
+  .record(mapKeySchema, notificationSchema)
+  .refine((record) => Object.keys(record).length <= 50, "at most 50 notifications");
+
+const tagFilterSchema = z
+  .record(mapKeySchema, z.array(z.string().max(ID_MAX)).max(100))
+  .refine((record) => Object.keys(record).length <= 20, "at most 20 tag filters");
+
 const budgetBodySchema = z
   .object({
-    eTag: z.string().optional(),
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    eTag: z.string().max(ID_MAX).optional(),
+    id: z.string().max(TEXT_MAX).optional(),
+    name: z.string().max(ID_MAX).optional(),
+    type: z.string().max(ID_MAX).optional(),
     properties: z
       .object({
-        amount: z.number().describe("The total amount of cost to track with the budget."),
+        amount: z.number().finite().describe("The total amount of cost to track with the budget."),
         category: z.enum(["Cost", "Usage"]),
         currentSpend: z
-          .object({ amount: z.number().optional(), unit: z.string().optional() })
+          .object({ amount: z.number().finite().optional(), unit: z.string().max(ID_MAX).optional() })
           .strict()
           .optional(),
         filters: z
           .object({
-            meters: z.array(z.string()).max(10).optional(),
-            resourceGroups: z.array(z.string()).max(10).optional(),
-            resources: z.array(z.string()).max(10).optional(),
-            tags: z.record(z.array(z.string())).optional(),
+            meters: z.array(z.string().max(ID_MAX)).max(10).optional(),
+            resourceGroups: z.array(z.string().max(ID_MAX)).max(10).optional(),
+            resources: z.array(z.string().max(TEXT_MAX)).max(10).optional(),
+            tags: tagFilterSchema.optional(),
           })
           .strict()
           .optional(),
-        notifications: z.record(notificationSchema).optional(),
+        notifications: notificationsSchema.optional(),
         timeGrain: z.enum(["Monthly", "Quarterly", "Annually"]),
         timePeriod: z
-          .object({ startDate: z.string(), endDate: z.string().optional() })
+          .object({ startDate: z.string().max(64), endDate: z.string().max(64).optional() })
           .strict(),
       })
       .strict(),
@@ -362,6 +456,8 @@ const subscriptionRecommendationsSchema = objectSchema({
   subscriptionId: subscriptionIdSchema,
   filter: z
     .string()
+    .max(TEXT_MAX)
+    .regex(NO_CONTROL, "must not contain control characters")
     .optional()
     .describe("May be used to filter reservationRecommendations by properties/scope and properties/lookBackPeriod."),
   apiVersion: apiVersionSchema,
@@ -410,7 +506,7 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -423,6 +519,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const unsafe = inspectInput(input);
+  if (unsafe !== undefined) {
+    return { content: [{ type: "text", text: `Invalid input: input: ${unsafe}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -837,7 +937,7 @@ export function createMcpServer(client: ConsumptionClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

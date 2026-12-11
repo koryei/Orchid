@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-consumption-2018-03-31-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Caller-controlled values are validated and encoded before they reach a URL,
+ * a header, or a JSON body, so hostile input cannot escape its slot.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -469,7 +471,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -481,7 +483,7 @@ export class TokenRefreshError extends Error {
   readonly cause: unknown;
 
   constructor(message: string, cause: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "TokenRefreshError";
     this.cause = cause;
   }
@@ -491,6 +493,17 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-03-31";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const DIAGNOSTIC_HEADERS = new Set(["x-ms-retry-after-ms", "x-ms-error-occurred", "retry-after-ms"]);
+
+/** Longest accepted single request parameter value. */
+const MAX_PARAM_LENGTH = 4096;
+/** Longest accepted response body (10 MiB) before parsing is refused. */
+const MAX_BODY_LENGTH = 10 * 1024 * 1024;
+/** Deepest accepted nesting inside a JSON request body. */
+const MAX_BODY_DEPTH = 32;
+/** Longest accepted header value. */
+const MAX_HEADER_LENGTH = 8192;
+
+const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
 
 // Shared path fragments: every endpoint is composed from these once, keeping the
 // bundle small while still producing the exact OpenAPI path strings.
@@ -559,11 +572,59 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   ep("PUT", `${SU}${RG}${CU}/budgets${BN}`, "Budgets_CreateOrUpdateByResourceGroupName"),
 ];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Object keys that can rewrite a prototype when merged into a plain object. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** True when a key name is a prototype-pollution vector. */
+export function isUnsafeKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key);
+}
+
+/** Mask anything that looks like a credential before it reaches a message. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g, "[redacted-token]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b(access_token|refresh_token|id_token|client_secret|sig)\s*[=:]\s*[^\s&,;"']+/gi, "$1=[redacted]");
+}
+
+/**
+ * Deep-copy a value while dropping prototype-pollution keys and refusing
+ * hostile shapes (excessive depth or node counts).
+ */
+export function sanitizeValue(value: unknown, depth = 0, budget = { nodes: 0 }): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Payload nested too deeply");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > 100_000) {
+    throw new Error("Payload too large");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeValue(entry, depth + 1, budget));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const target: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isUnsafeKey(key)) {
+        continue;
+      }
+      target[key] = sanitizeValue(source[key], depth + 1, budget);
+    }
+    return target;
   }
   return value;
+}
+
+/** Reject a path parameter that is oversized or carries control bytes. */
+function checkPathValue(key: string, value: string): void {
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Control character in path parameter: ${key}`);
+  }
 }
 
 /** Substitute `{name}` placeholders with required, percent-encoded path values. */
@@ -574,6 +635,7 @@ function fill(template: string, params: CommonParams): string {
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
+    checkPathValue(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -627,9 +689,39 @@ function decode<T>(text: string): T {
   }
 }
 
+/** Read a response body, refusing oversized payloads before they are parsed. */
+async function readBody(response: Response): Promise<string> {
+  const text = await response.text();
+  if (text.length > MAX_BODY_LENGTH) {
+    throw new ApiError("Response body too large", response.status, undefined);
+  }
+  return text;
+}
+
 /** Strip CRLF and control characters so a header value can never inject headers. */
 function scrubHeaderValue(value: string): string {
   return value.replace(/[\r\n\u0000]+/g, " ").trim();
+}
+
+function sanitizeHeaderValue(value: string): string {
+  if (/[\r\n]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
+  }
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
+  return value;
+}
+
+/** Validate a header name so it cannot smuggle separators or CRLF. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
 }
 
 /**
@@ -638,6 +730,7 @@ function scrubHeaderValue(value: string): string {
  * Concurrent callers that observe an expired token share one in-flight
  * refresh promise, so a burst of parallel requests performs exactly one
  * refresh call. A rejected refresh is not cached: the next caller retries.
+ * Tokens are scrubbed of CRLF before they are ever stored or reused.
  */
 export class OAuthTokenManager {
   private token: string | undefined;
@@ -663,7 +756,7 @@ export class OAuthTokenManager {
 
   /** Seed a token without calling the refresh callback. */
   seed(token: string, expiresInMs: number): void {
-    this.token = token;
+    this.token = scrubHeaderValue(token);
     this.expiresAt = this.now() + expiresInMs;
   }
 
@@ -688,10 +781,15 @@ export class OAuthTokenManager {
     this.refreshCount += 1;
     return this.refreshFn().then(
       (token) => {
-        this.token = token;
+        const clean = scrubHeaderValue(token);
+        if (clean.length === 0) {
+          this.pending = undefined;
+          throw new TokenRefreshError("OAuth token refresh returned an empty token", undefined);
+        }
+        this.token = clean;
         this.expiresAt = this.now() + this.ttlMs;
         this.pending = undefined;
-        return token;
+        return clean;
       },
       (error: unknown) => {
         this.pending = undefined;
@@ -753,6 +851,7 @@ const NO_QUERY: Record<string, QueryValue> = {};
  */
 export class ConsumptionClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly tokenManager: OAuthTokenManager | undefined;
@@ -765,6 +864,7 @@ export class ConsumptionClient {
 
   constructor(options: ClientConfig = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.origin = new URL(this.baseUrl).origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.tokenManager = options.tokenManager;
@@ -780,16 +880,37 @@ export class ConsumptionClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (/[\u0000-\u001f\u007f]/.test(relative)) {
+      throw new Error("Control character in request path");
+    }
+    let url: URL;
+    try {
+      url = new URL(`${base}${relative}`);
+    } catch {
+      throw new Error("Invalid request path");
+    }
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("Credentials in URL are not allowed");
+    }
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (!url.pathname.startsWith(new URL(base).pathname)) {
+      throw new Error("URL path escaped the base path");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isUnsafeKey(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (text.length > MAX_PARAM_LENGTH) {
+          throw new Error(`Query parameter too long: ${key}`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -1046,7 +1167,7 @@ export class ConsumptionClient {
     if (response.status === 204) {
       return undefined as T;
     }
-    return decode<T>(await response.text());
+    return decode<T>(await readBody(response));
   }
 
   private async none(
@@ -1069,6 +1190,7 @@ export class ConsumptionClient {
       "api-version": params.apiVersion ?? this.apiVersion,
       ...query,
     });
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeValue(body));
     const callerSignal = params.signal;
 
     for (let attempt = 0; ; attempt += 1) {
@@ -1083,23 +1205,23 @@ export class ConsumptionClient {
         const token = await this.authorization();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
         if (response.ok) {
           return response;
         }
-        const text = await response.text();
+        const text = await readBody(response);
         let parsed: unknown = text;
         if (text.length > 0) {
           try {
@@ -1144,11 +1266,11 @@ export class ConsumptionClient {
     const suffix: string[] = [];
     response.headers.forEach((value, key) => {
       if (DIAGNOSTIC_HEADERS.has(key.toLowerCase())) {
-        suffix.push(`${key.toLowerCase()}=${value}`);
+        suffix.push(`${key.toLowerCase()}=${scrubHeaderValue(value)}`);
       }
     });
     const base = `HTTP ${response.status} for ${method} ${path}`;
-    return suffix.length > 0 ? `${base} (${suffix.join(", ")})` : base;
+    return redactSecrets(suffix.length > 0 ? `${base} (${suffix.join(", ")})` : base);
   }
 
   private retryDelay(response: Response, attempt: number): number {
