@@ -28,13 +28,14 @@ describe("red team: hostile input is refused", () => {
 
   test("blocks path traversal, encoded slashes and oversized path parameters", async () => {
     const client = new OrchidClient({ fetch: okFetch(), maxRetries: 0 });
-    await expect(client.getNetworkWatcher(SUB, RG, "../../admin")).rejects.toThrow("path traversal");
-    await expect(client.getNetworkWatcher(SUB, RG, "%2e%2e%2fadmin")).rejects.toThrow("path traversal");
-    await expect(client.getNetworkWatcher(SUB, RG, "a%2Fb")).rejects.toThrow("path traversal");
-    await expect(client.getNetworkWatcher(SUB, RG, "a%5Cb")).rejects.toThrow("path traversal");
-    await expect(client.getNetworkWatcher(SUB, RG, "bad%zz")).rejects.toThrow("Malformed percent-encoding");
-    await expect(client.getNetworkWatcher(SUB, RG, "x".repeat(600))).rejects.toThrow("too long");
-    await expect(client.getNetworkWatcher(SUB, RG, "nw\r\n1")).rejects.toThrow("control character");
+    const get = (value: string): Promise<unknown> => client.call("NetworkWatchers_Get", [SUB, RG, value]);
+    await expect(get("../../admin")).rejects.toThrow("path traversal");
+    await expect(get("%2e%2e%2fadmin")).rejects.toThrow("path traversal");
+    await expect(get("a%2Fb")).rejects.toThrow("path traversal");
+    await expect(get("a%5Cb")).rejects.toThrow("path traversal");
+    await expect(get("bad%zz")).rejects.toThrow("Malformed percent-encoding");
+    await expect(get("x".repeat(600))).rejects.toThrow("too long");
+    await expect(get("nw\r\n1")).rejects.toThrow("control character");
   });
 
   test("strips prototype-polluting body keys and refuses them in query parameters", () => {
@@ -57,13 +58,13 @@ describe("red team: hostile input is refused", () => {
     expect(() => sanitizeHeaderName("X-Bad\r\nName")).toThrow("Illegal header name");
 
     const injectedToken = new OrchidClient({ fetch: okFetch(), maxRetries: 0, token: "abc\r\nX-Injected: 1" });
-    await expect(injectedToken.listAllNetworkWatchers(SUB)).rejects.toThrow("CRLF");
+    await expect(injectedToken.call("NetworkWatchers_ListAll", [SUB])).rejects.toThrow("CRLF");
 
     const injectedHeader = new OrchidClient({ fetch: okFetch(), maxRetries: 0, headers: { "X-Test": "a\nb" } });
-    await expect(injectedHeader.listAllNetworkWatchers(SUB)).rejects.toThrow("CRLF");
+    await expect(injectedHeader.call("NetworkWatchers_ListAll", [SUB])).rejects.toThrow("CRLF");
 
     const injectedName = new OrchidClient({ fetch: okFetch(), maxRetries: 0, headers: { "X Bad": "v" } });
-    await expect(injectedName.listAllNetworkWatchers(SUB)).rejects.toThrow("Illegal header name");
+    await expect(injectedName.call("NetworkWatchers_ListAll", [SUB])).rejects.toThrow("Illegal header name");
   });
 
   test("bounds Zod schemas against deep nesting, oversized payloads and ReDoS input", () => {
@@ -95,7 +96,7 @@ describe("red team: hostile input is refused", () => {
         throw new Error(`upstream rejected ${TOKEN}`);
       },
     });
-    const error = await client.listAllNetworkWatchers(SUB).catch((err: unknown) => err);
+    const error = await client.call("NetworkWatchers_ListAll", [SUB]).catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message).not.toContain(TOKEN);
@@ -150,9 +151,9 @@ describe("red team: hostile input is refused", () => {
     const client = new OrchidClient({ fetch: okFetch(), maxRetries: 0 });
     const cyclic: Record<string, unknown> = { name: NW };
     cyclic.self = cyclic;
-    await expect(client.createOrUpdateNetworkWatcher(SUB, RG, NW, cyclic)).rejects.toThrow("cycle");
+    await expect(client.call("NetworkWatchers_CreateOrUpdate", [SUB, RG, NW, cyclic])).rejects.toThrow("cycle");
     await expect(
-      client.createOrUpdateNetworkWatcher(SUB, RG, NW, { blob: "x".repeat(1_100_000) })
+      client.call("NetworkWatchers_CreateOrUpdate", [SUB, RG, NW, { blob: "x".repeat(1_100_000) }])
     ).rejects.toThrow("maximum size");
   });
 });

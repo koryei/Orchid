@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, createClient, type FetchLike } from "../src/client";
-import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
+import { ENDPOINTS, ROUTES, pathParams, splitRoute } from "../src/endpoints";
+import { MCP_TOOLS, createMcpServer, createMcpTools, toolName } from "../src/mcp";
 
 interface Recorded {
   url: string;
@@ -37,6 +38,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 const SUB = "subid";
 const RG = "rg1";
 const NW = "nw1";
+const WATCHERS = `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/networkWatchers/${NW}`;
 
 describe("SDK endpoint manifest", () => {
   test("covers all 31 OpenAPI operations with unique operation ids", () => {
@@ -44,6 +46,7 @@ describe("SDK endpoint manifest", () => {
     const keys = new Set(SDK_ENDPOINTS.map((e) => `${e.method} ${e.path}`));
     expect(keys.size).toBe(31);
     expect(SDK_ENDPOINTS.every((e) => e.operationId.length > 0)).toBe(true);
+    expect(new Set(SDK_ENDPOINTS.map((e) => e.operationId)).size).toBe(31);
     expect(keys.has("GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/networkWatchers")).toBe(true);
     expect(
       keys.has(
@@ -51,13 +54,20 @@ describe("SDK endpoint manifest", () => {
       )
     ).toBe(true);
   });
+
+  test("route table rows are the single source of the manifest", () => {
+    expect(ROUTES).toHaveLength(ENDPOINTS.length);
+    expect(splitRoute(ROUTES[0] ?? "")).toEqual({ method: "GET", path: ENDPOINTS[0]?.path ?? "" });
+    expect(pathParams("{a}/x/{b}/{a}")).toEqual(["a", "b"]);
+    expect(toolName("NetworkWatchers_GetVMSecurityRules")).toBe("network_watchers_get_vm_security_rules");
+  });
 });
 
 describe("OrchidClient", () => {
   test("listAllNetworkWatchers builds the subscription URL with api-version", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [{ id: "x", name: NW }] }));
     const client = new OrchidClient({ fetch, token: "secret-token" });
-    const result = await client.listAllNetworkWatchers(SUB);
+    const result = await client.call<{ value?: { name?: string }[] }>("NetworkWatchers_ListAll", [SUB]);
     expect(result.value?.[0]?.name).toBe(NW);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.origin).toBe("https://management.azure.com");
@@ -71,7 +81,11 @@ describe("OrchidClient", () => {
   test("getNetworkWatcher encodes path parameters and honours apiVersion override", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: NW, properties: { provisioningState: "Succeeded" } }));
     const client = createClient({ fetch, baseUrl: "https://example.test/azure/" });
-    const watcher = await client.getNetworkWatcher(SUB, "rg 1", NW, { apiVersion: "2019-01-01" });
+    const watcher = await client.call<{ properties?: { provisioningState?: string } }>(
+      "NetworkWatchers_Get",
+      [SUB, "rg 1", NW],
+      { apiVersion: "2019-01-01" }
+    );
     expect(watcher.properties?.provisioningState).toBe("Succeeded");
     const url = new URL(calls[0]?.url ?? "");
     expect(url.pathname).toBe(
@@ -83,7 +97,7 @@ describe("OrchidClient", () => {
   test("createOrUpdateNetworkWatcher sends a JSON PUT body", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: NW }, 201));
     const client = new OrchidClient({ fetch });
-    const created = await client.createOrUpdateNetworkWatcher(SUB, RG, NW, { location: "eastus" });
+    const created = await client.call<{ name?: string }>("NetworkWatchers_CreateOrUpdate", [SUB, RG, NW, { location: "eastus" }]);
     expect(created.name).toBe(NW);
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -93,7 +107,12 @@ describe("OrchidClient", () => {
   test("updateNetworkWatcherTags uses PATCH and returns the tags payload", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: NW, tags: { tag1: "value1" } }));
     const client = new OrchidClient({ fetch });
-    const updated = await client.updateNetworkWatcherTags(SUB, RG, NW, { tags: { tag1: "value1" } });
+    const updated = await client.call<{ tags?: Record<string, string> }>("NetworkWatchers_UpdateTags", [
+      SUB,
+      RG,
+      NW,
+      { tags: { tag1: "value1" } },
+    ]);
     expect(updated.tags).toEqual({ tag1: "value1" });
     expect(calls[0]?.method).toBe("PATCH");
     expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ tags: { tag1: "value1" } });
@@ -102,17 +121,19 @@ describe("OrchidClient", () => {
   test("deleteNetworkWatcher resolves with no content on 204", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch });
-    await expect(client.deleteNetworkWatcher(SUB, RG, NW)).resolves.toBeUndefined();
+    await expect(client.call("NetworkWatchers_Delete", [SUB, RG, NW])).resolves.toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
   });
 
   test("checkConnectivity posts the body to the connectivityCheck action", async () => {
     const { fetch, calls } = mockFetch(() => json({ connectionStatus: "Connected", probesSent: 100 }));
     const client = new OrchidClient({ fetch });
-    const info = await client.checkConnectivity(SUB, RG, NW, {
-      source: { resourceId: "a" },
-      destination: { address: "b" },
-    });
+    const info = await client.call<{ connectionStatus?: string }>("NetworkWatchers_CheckConnectivity", [
+      SUB,
+      RG,
+      NW,
+      { source: { resourceId: "a" }, destination: { address: "b" } },
+    ]);
     expect(info.connectionStatus).toBe("Connected");
     expect(new URL(calls[0]?.url ?? "").pathname.endsWith("/connectivityCheck")).toBe(true);
     expect(calls[0]?.method).toBe("POST");
@@ -123,10 +144,10 @@ describe("OrchidClient", () => {
       url.pathname.endsWith("/query") ? json({ sourceStatus: "Active", states: [] }) : new Response(null, { status: 200 })
     );
     const client = new OrchidClient({ fetch });
-    const queried = await client.queryConnectionMonitor(SUB, RG, NW, "cm1");
+    const queried = await client.call<{ sourceStatus?: string }>("ConnectionMonitors_Query", [SUB, RG, NW, "cm1"]);
     expect(queried.sourceStatus).toBe("Active");
-    await client.startConnectionMonitor(SUB, RG, NW, "cm1");
-    await client.stopConnectionMonitor(SUB, RG, NW, "cm1");
+    await client.call("ConnectionMonitors_Start", [SUB, RG, NW, "cm1"]);
+    await client.call("ConnectionMonitors_Stop", [SUB, RG, NW, "cm1"]);
     expect(calls.map((c) => new URL(c.url).pathname.split("/").pop())).toEqual(["query", "start", "stop"]);
   });
 
@@ -137,11 +158,35 @@ describe("OrchidClient", () => {
         : json({ name: "pc1" }, 201)
     );
     const client = new OrchidClient({ fetch });
-    const created = await client.createPacketCapture(SUB, RG, NW, "pc1", { properties: { target: "vm1" } });
+    const created = await client.call<{ name?: string }>("PacketCaptures_Create", [
+      SUB,
+      RG,
+      NW,
+      "pc1",
+      { properties: { target: "vm1" } },
+    ]);
     expect(created.name).toBe("pc1");
-    const status = await client.getPacketCaptureStatus(SUB, RG, NW, "pc1");
+    const status = await client.call<{ packetCaptureStatus?: string }>("PacketCaptures_GetStatus", [SUB, RG, NW, "pc1"]);
     expect(status.packetCaptureStatus).toBe("Stopped");
     expect(calls).toHaveLength(2);
+  });
+
+  test("invoke dispatches by route row", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const client = new OrchidClient({ fetch });
+    await client.invoke("GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/networkWatchers", [
+      SUB,
+      RG,
+    ]);
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0]?.url ?? "").pathname).toBe(
+      `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.Network/networkWatchers`
+    );
+  });
+
+  test("unknown operation ids are rejected", async () => {
+    const client = new OrchidClient({ fetch: mockFetch(() => json({})).fetch });
+    await expect(client.call("Nope_Missing", [])).rejects.toThrow("Unknown operation");
   });
 
   test("retries 429 responses honouring Retry-After before succeeding", async () => {
@@ -149,14 +194,14 @@ describe("OrchidClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ value: [] })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listNetworkWatchers(SUB, RG)).resolves.toEqual({ value: [] });
+    await expect(client.call("NetworkWatchers_List", [SUB, RG])).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 and then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ error: { code: "Unavailable" } }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.listPacketCaptures(SUB, RG, NW).catch((err: unknown) => err);
+    const error = await client.call("PacketCaptures_List", [SUB, RG, NW]).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -168,14 +213,14 @@ describe("OrchidClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ error: { code: "Unauthorized" } }, 401));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.getTopology(SUB, RG, NW, {})).rejects.toThrow("HTTP 401");
+    await expect(client.call("NetworkWatchers_GetTopology", [SUB, RG, NW, {}])).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.listAllNetworkWatchers(SUB)).rejects.toThrow("Malformed JSON response");
+    await expect(client.call("NetworkWatchers_ListAll", [SUB])).rejects.toThrow("Malformed JSON response");
   });
 
   test("aborts via caller signal", async () => {
@@ -186,7 +231,7 @@ describe("OrchidClient", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.listAllNetworkWatchers(SUB, { signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.call("NetworkWatchers_ListAll", [SUB], { signal: controller.signal })).rejects.toThrow("aborted");
   });
 
   test("rejects unsupported protocols and missing path parameters", async () => {
@@ -194,7 +239,15 @@ describe("OrchidClient", () => {
     expect(() => client.buildUrl("/subscriptions")).toThrow("Unsupported protocol");
     const { fetch } = mockFetch(() => json({}));
     const scoped = new OrchidClient({ fetch });
-    await expect(scoped.getNetworkWatcher(SUB, RG, "")).rejects.toThrow("Missing path parameter");
+    await expect(scoped.call("NetworkWatchers_Get", [SUB, RG, ""])).rejects.toThrow("Missing path parameter");
+  });
+
+  test("path values are percent-encoded and typed as strings", async () => {
+    const { fetch, calls } = mockFetch(() => json({ name: NW }));
+    const client = new OrchidClient({ fetch });
+    await client.call("NetworkWatchers_Get", [SUB, RG, "a b/c".replace("/", "")]);
+    expect(new URL(calls[0]?.url ?? "").pathname.endsWith("/a%20bc")).toBe(true);
+    expect(WATCHERS).toContain("/networkWatchers/nw1");
   });
 });
 
@@ -209,6 +262,16 @@ describe("MCP server", () => {
       expect(tool.description.length).toBeGreaterThan(0);
       expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
     }
+  });
+
+  test("schemas are generated from the path template", () => {
+    const single = MCP_TOOLS.find((tool) => tool.operationId === "NetworkWatchers_ListAll");
+    expect(single?.inputSchema.safeParse({ subscriptionId: SUB }).success).toBe(true);
+    const watcher = MCP_TOOLS.find((tool) => tool.operationId === "NetworkWatchers_Get");
+    expect(watcher?.inputSchema.safeParse({ subscriptionId: SUB, resourceGroupName: RG }).success).toBe(false);
+    expect(watcher?.inputSchema.safeParse({ subscriptionId: SUB, resourceGroupName: RG, networkWatcherName: NW }).success).toBe(
+      true
+    );
   });
 
   test("network_watchers_get handler executes the SDK call", async () => {

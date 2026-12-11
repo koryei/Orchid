@@ -69,10 +69,10 @@ export function assertSafeBaseUrl(raw: string): URL {
     throw new Error("Invalid base URL");
   }
   if (url.username !== "" || url.password !== "") {
-    throw new Error("Credentials in URL are not allowed (SSRF blocked)");
+    throw new Error("Credentials in URL are not allowed");
   }
   if (url.search !== "" || url.hash !== "") {
-    throw new Error("Base URL must not contain a query or fragment");
+    throw new Error("Base URL has a query or fragment");
   }
   return url;
 }
@@ -125,13 +125,13 @@ export function sanitizeHeaderValue(value: string): string {
 
 function scrub(value: unknown, depth: number, seen: Set<object>): unknown {
   if (depth > MAX_BODY_DEPTH) {
-    throw new Error("Request body exceeds the maximum nesting depth");
+    throw new Error("Body nesting too deep");
   }
   if (value === null || typeof value !== "object") {
     return value;
   }
   if (seen.has(value)) {
-    throw new Error("Request body contains a cycle");
+    throw new Error("Body contains a cycle");
   }
   seen.add(value);
   try {
@@ -161,10 +161,10 @@ export function serializeBody(body: unknown): string | undefined {
   }
   const text = JSON.stringify(scrub(body, 0, new Set<object>()));
   if (typeof text !== "string") {
-    throw new Error("Request body is not serialisable");
+    throw new Error("Body is not serialisable");
   }
   if (text.length > MAX_BODY_LENGTH) {
-    throw new Error("Request body exceeds the maximum size");
+    throw new Error("Body exceeds the maximum size");
   }
   return text;
 }

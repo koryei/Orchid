@@ -6,6 +6,7 @@ export {
   type AvailableProvidersList,
   type AzureReachabilityReport,
   type AzureResource,
+  type CallArgs,
   type ClientOptions,
   type ConnectionMonitorListResult,
   type ConnectionMonitorQueryResult,
@@ -34,13 +35,17 @@ export {
   type VerificationIPFlowResult,
 } from "./client";
 
+export { ENDPOINTS, OPERATION_IDS, ROUTES, pathParams, splitRoute } from "./endpoints";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
   SERVER_NAME,
   SERVER_VERSION,
+  buildInputSchema,
   createMcpServer,
   createMcpTools,
+  toolName,
   type McpServer,
   type McpTextContent,
   type McpTool,
