@@ -1,13 +1,5 @@
-/**
- * Zero-dependency TypeScript SDK for the OpenAQ API 2.0.0
- * (`apisguru-apis-openaq.local-2.0.0-openapi`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `Blob` and
- * `AbortController`. Every operation is one compact row of `ROUTES`; the
- * endpoint manifest, the typed client methods and the MCP catalogue all
- * derive from that table, which keeps the gzipped bundle under 5 KB.
- */
 import { readCapped } from "./blob.part";
+import { redactSecrets } from "./redact";
 import type {
   ArrayBufferResult,
   AveragesParams,
@@ -36,7 +28,6 @@ import type {
   ProjectParams,
   ProjectsParams,
   RequestOptions,
-  ResponseKind,
   Route,
   SourcesV1Params,
   SourcesV2Params,
@@ -44,75 +35,77 @@ import type {
   TileParams,
 } from "./types";
 
-const ROUTES = [
-  "GET /favicon.ico",
-  "GET /ping",
-  "GET /v1/cities",
-  "GET /v1/countries",
-  "GET /v1/countries/{country_id}",
-  "GET /v1/latest",
-  "GET /v1/latest/{location_id}",
-  "GET /v1/locations",
-  "GET /v1/locations/{location_id}",
-  "GET /v1/measurements",
-  "GET /v1/parameters",
-  "GET /v1/sources",
-  "GET /v2/averages",
-  "GET /v2/cities",
-  "GET /v2/countries",
-  "GET /v2/countries/{country_id}",
-  "GET /v2/latest",
-  "GET /v2/latest/{location_id}",
-  "GET /v2/locations",
-  "GET /v2/locations/tiles/mobile-generalized/tiles.json",
-  "GET /v2/locations/tiles/mobile-generalized/{z}/{x}/{y}.pbf",
-  "GET /v2/locations/tiles/mobile/tiles.json",
-  "GET /v2/locations/tiles/mobile/{z}/{x}/{y}.pbf",
-  "GET /v2/locations/tiles/tiles.json",
-  "GET /v2/locations/tiles/viewer",
-  "GET /v2/locations/tiles/{z}/{x}/{y}.pbf",
-  "GET /v2/locations/{location_id}",
-  "GET /v2/manufacturers",
-  "GET /v2/measurements",
-  "GET /v2/models",
-  "GET /v2/parameters",
-  "GET /v2/projects",
-  "GET /v2/projects/{project_id}",
-  "GET /v2/sources",
-  "GET /v2/sources/readme/{slug}",
-  "GET /v2/summary",
-];
+export { redactSecrets };
 
-/** Named method → route row index; implementations are generated below. */
-const NAMED =
-  "favicon:0 ping:1 citiesV1:2 countriesV1:3 countryV1:4 latestV1:5 latestByLocationV1:6 " +
-  "locationsV1:7 locationV1:8 measurementsV1:9 parametersV1:10 sourcesV1:11 averagesV2:12 " +
-  "citiesV2:13 countriesV2:14 countryV2:15 latestV2:16 latestByLocationV2:17 locationsV2:18 " +
-  "mobileGeneralizedTileJson:19 mobileGeneralizedTile:20 mobileTileJson:21 mobileTile:22 " +
-  "tileJson:23 tileViewer:24 tile:25 locationV2:26 manufacturers:27 measurementsV2:28 " +
-  "models:29 parametersV2:30 projects:31 project:32 sourcesV2:33 sourceReadme:34 summary:35";
+/** HTTP method shared by every operation of this API. */
+const M = "GET";
 
-function toRoute(row: string): Route {
-  const at = row.indexOf(" ");
-  const method = row.slice(0, at);
-  const path = row.slice(at + 1);
-  const params = (path.match(/\{[^}]+/g) ?? []).map((part) => part.slice(1));
-  const operationId = `${method}_${path.replace(/[^A-Za-z0-9]+/g, "_").toLowerCase()}`.replace(
-    /_+$/,
-    ""
-  );
-  return { route: row, method, path, params, operationId };
+/** `name path` word pairs, one operation per line, in document order. */
+const WORDS = `favicon /favicon.ico
+ping /ping
+citiesV1 /v1/cities
+countriesV1 /v1/countries
+countryV1 /v1/countries/{country_id}
+latestV1 /v1/latest
+latestByLocationV1 /v1/latest/{location_id}
+locationsV1 /v1/locations
+locationV1 /v1/locations/{location_id}
+measurementsV1 /v1/measurements
+parametersV1 /v1/parameters
+sourcesV1 /v1/sources
+averagesV2 /v2/averages
+citiesV2 /v2/cities
+countriesV2 /v2/countries
+countryV2 /v2/countries/{country_id}
+latestV2 /v2/latest
+latestByLocationV2 /v2/latest/{location_id}
+locationsV2 /v2/locations
+mobileGeneralizedTileJson /v2/locations/tiles/mobile-generalized/tiles.json
+mobileGeneralizedTile /v2/locations/tiles/mobile-generalized/{z}/{x}/{y}.pbf
+mobileTileJson /v2/locations/tiles/mobile/tiles.json
+mobileTile /v2/locations/tiles/mobile/{z}/{x}/{y}.pbf
+tileJson /v2/locations/tiles/tiles.json
+tileViewer /v2/locations/tiles/viewer
+tile /v2/locations/tiles/{z}/{x}/{y}.pbf
+locationV2 /v2/locations/{location_id}
+manufacturers /v2/manufacturers
+measurementsV2 /v2/measurements
+models /v2/models
+parametersV2 /v2/parameters
+projects /v2/projects
+project /v2/projects/{project_id}
+sourcesV2 /v2/sources
+sourceReadme /v2/sources/readme/{slug}
+summary /v2/summary`.split(/\s+/);
+
+/** A route row plus the client method name bound to it. */
+interface Row extends Route {
+  readonly name: string;
+}
+
+function parse(path: string, name: string): Row {
+  return {
+    name,
+    method: M,
+    path,
+    params: (path.match(/\{[^}]+/g) ?? []).map((part) => part.slice(1)),
+    operationId: path
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .toLowerCase()
+      .replace(/_+$/, ""),
+  };
+}
+
+const ROWS: Row[] = [];
+for (let i = 1; i < WORDS.length; i += 2) {
+  ROWS.push(parse(WORDS[i]!, WORDS[i - 1]!));
 }
 
 /** Every operation of the OpenAPI document, in document order. */
-export const ROUTE_TABLE: readonly Route[] = ROUTES.map(toRoute);
+export const ROUTE_TABLE: readonly Row[] = ROWS;
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.map((entry) => ({
-  method: entry.method,
-  path: entry.path,
-  operationId: entry.operationId,
-}));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE;
 
 const BASE_URL = "http://openaq.local";
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -125,37 +118,9 @@ const UNSAFE_PATH = /[./\\%@\u0000-\u001f\u007f]|%2e|%2f|%5c|%25/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const PROTO_KEY = /__proto__|constructor|prototype/i;
 
-/** Accept header per response kind. */
-const ACCEPT: Record<ResponseKind, string> = {
-  json: "application/json",
-  binary: "application/x-protobuf",
-  text: "text/html",
-};
-
-/** Decoding strategy per path suffix: vector tiles are protobuf, viewer is HTML. */
-function kindFor(path: string): ResponseKind {
-  return path.endsWith(".pbf") ? "binary" : path.endsWith("/viewer") ? "text" : "json";
-}
-
-/** Redact credential-looking material so errors never leak auth tokens. */
-export function redactSecrets(message: string): string {
-  return message
-    .replace(/(authorization\s*[:=]\s*)(?:bearer|basic|token)?\s*[^\s,;]+/gi, "$1[REDACTED]")
-    .replace(/\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "[REDACTED]")
-    .replace(/\b(?:sk|pk|ak|ghp|gho|xox[bap])[_-]?[A-Za-z0-9]{8,}\b/gi, "[REDACTED]")
-    .replace(/([?&](?:api[_-]?key|token|access_token|secret|password|sig)=)[^&\s]+/gi, "$1[REDACTED]");
-}
-
 /** True when a header name/value could split the header block (CRLF injection). */
 export function isUnsafeHeader(name: string, value: string): boolean {
   return !HEADER_NAME.test(name) || CONTROL.test(value) || PROTO_KEY.test(name);
-}
-
-function checkHeader(value: string): string {
-  if (CONTROL.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
 }
 
 /** Drop prototype-polluting keys and optionally redact credential values. */
@@ -388,10 +353,10 @@ export class OpenAQClient {
   }
 
   /** Execute any row of {@link ROUTE_TABLE}. */
-  async call<T>(route: Route | string, options: CallOptions = {}): Promise<T> {
-    const entry = typeof route === "string" ? toRoute(route) : route;
-    const kind = options.kind ?? kindFor(entry.path);
-    const url = this.buildUrl(entry.path, options.pathParams ?? {}, options.query);
+  async call<T>(route: Route, options: CallOptions = {}): Promise<T> {
+    const { method, path } = route;
+    const kind = options.kind ?? (path.endsWith(".pbf") ? "binary" : path.endsWith("/viewer") ? "text" : "json");
+    const url = this.buildUrl(path, options.pathParams ?? {}, options.query);
     let last: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -405,15 +370,15 @@ export class OpenAQClient {
           if (isUnsafeHeader(key, value)) {
             throw new Error("Invalid CRLF sequence in header value");
           }
-          headers.set(key, checkHeader(value));
+          headers.set(key, value);
         }
         if (this.tokenProvider) {
-          headers.set("Authorization", `Bearer ${checkHeader(await this.getToken())}`);
+          headers.set("Authorization", `Bearer ${await this.getToken()}`);
         }
-        headers.set("Accept", ACCEPT[kind]);
+        headers.set("Accept", kind === "binary" ? "application/x-protobuf" : kind === "text" ? "text/html" : "application/json");
 
         const response = await this.fetchFn(url, {
-          method: entry.method,
+          method,
           headers,
           signal: controller.signal,
         });
@@ -428,7 +393,7 @@ export class OpenAQClient {
             continue;
           }
           throw new ApiError(
-            redactSecrets(`HTTP ${response.status} for ${entry.method} ${entry.path}`),
+            redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
             response.status,
             body
           );
@@ -472,7 +437,7 @@ export class OpenAQClient {
     throw new Error(
       last instanceof Error
         ? redactSecrets(last.message)
-        : `Request failed: ${entry.method} ${entry.path}`
+        : `Request failed: ${method} ${path}`
     );
   }
 }
@@ -481,13 +446,8 @@ type Method = (this: OpenAQClient, ...args: unknown[]) => Promise<unknown>;
 
 const prototype = OpenAQClient.prototype as unknown as Record<string, Method>;
 
-for (const entry of NAMED.split(" ")) {
-  const at = entry.indexOf(":");
-  const route = ROUTE_TABLE[Number(entry.slice(at + 1))];
-  if (!route) {
-    continue;
-  }
-  prototype[entry.slice(0, at)] = function (this: OpenAQClient, ...args: unknown[]): Promise<unknown> {
+for (const route of ROUTE_TABLE) {
+  prototype[route.name] = function (this: OpenAQClient, ...args: unknown[]): Promise<unknown> {
     const pathParams: Record<string, PathValue> = {};
     route.params.forEach((param, index) => {
       pathParams[param] = args[index] as PathValue;

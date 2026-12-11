@@ -398,12 +398,11 @@ export interface MobileTileParams extends TileParams {
   dateFrom: string;
   dateTo: string;
 }
+
 /** Extra runtime-adjacent types shared by the client and the MCP server. */
 
 /** One row of the route table. */
 export interface Route extends EndpointSpec {
-  /** The original `METHOD /path` row. */
-  readonly route: string;
   /** Path parameter names in declaration order. */
   readonly params: readonly string[];
 }

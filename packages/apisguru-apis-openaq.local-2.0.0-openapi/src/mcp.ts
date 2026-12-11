@@ -399,7 +399,7 @@ export function createMcpTools(client: OpenAQClient): readonly McpTool[] {
           }
         }
         try {
-          return textResult(await client.call(route.route, { pathParams, query }));
+          return textResult(await client.call(route, { pathParams, query }));
         } catch (error) {
           return errorResult(error);
         }
