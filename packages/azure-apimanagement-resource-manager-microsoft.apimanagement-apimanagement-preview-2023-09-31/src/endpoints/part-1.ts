@@ -1,0 +1,62 @@
+import type { EndpointTuple } from "./types";
+
+/** Workspace, policy, named value, schema, notification, fragment and group operations. */
+export const ENDPOINTS_PART_1: readonly EndpointTuple[] = [
+  ["GET", "", "Workspace_ListByService"],
+  ["HEAD", "/{workspaceId}", "Workspace_GetEntityTag"],
+  ["GET", "/{workspaceId}", "Workspace_Get"],
+  ["PUT", "/{workspaceId}", "Workspace_CreateOrUpdate"],
+  ["PATCH", "/{workspaceId}", "Workspace_Update"],
+  ["DELETE", "/{workspaceId}", "Workspace_Delete"],
+
+  ["GET", "/{workspaceId}/policies", "WorkspacePolicy_ListByApi"],
+  ["HEAD", "/{workspaceId}/policies/{policyId}", "WorkspacePolicy_GetEntityTag"],
+  ["GET", "/{workspaceId}/policies/{policyId}", "WorkspacePolicy_Get"],
+  ["PUT", "/{workspaceId}/policies/{policyId}", "WorkspacePolicy_CreateOrUpdate"],
+  ["DELETE", "/{workspaceId}/policies/{policyId}", "WorkspacePolicy_Delete"],
+
+  ["GET", "/{workspaceId}/namedValues", "WorkspaceNamedValue_ListByService"],
+  ["HEAD", "/{workspaceId}/namedValues/{namedValueId}", "WorkspaceNamedValue_GetEntityTag"],
+  ["GET", "/{workspaceId}/namedValues/{namedValueId}", "WorkspaceNamedValue_Get"],
+  ["PUT", "/{workspaceId}/namedValues/{namedValueId}", "WorkspaceNamedValue_CreateOrUpdate"],
+  ["PATCH", "/{workspaceId}/namedValues/{namedValueId}", "WorkspaceNamedValue_Update"],
+  ["DELETE", "/{workspaceId}/namedValues/{namedValueId}", "WorkspaceNamedValue_Delete"],
+  ["POST", "/{workspaceId}/namedValues/{namedValueId}/listValue", "WorkspaceNamedValue_ListValue"],
+  ["POST", "/{workspaceId}/namedValues/{namedValueId}/refreshSecret", "WorkspaceNamedValue_RefreshSecret"],
+
+  ["GET", "/{workspaceId}/schemas", "WorkspaceGlobalSchema_ListByService"],
+  ["HEAD", "/{workspaceId}/schemas/{schemaId}", "WorkspaceGlobalSchema_GetEntityTag"],
+  ["GET", "/{workspaceId}/schemas/{schemaId}", "WorkspaceGlobalSchema_Get"],
+  ["PUT", "/{workspaceId}/schemas/{schemaId}", "WorkspaceGlobalSchema_CreateOrUpdate"],
+  ["DELETE", "/{workspaceId}/schemas/{schemaId}", "WorkspaceGlobalSchema_Delete"],
+
+  ["GET", "/{workspaceId}/notifications", "WorkspaceNotification_ListByService"],
+  ["GET", "/{workspaceId}/notifications/{notificationName}", "WorkspaceNotification_Get"],
+  ["PUT", "/{workspaceId}/notifications/{notificationName}", "WorkspaceNotification_CreateOrUpdate"],
+  ["GET", "/{workspaceId}/notifications/{notificationName}/recipientUsers", "WorkspaceNotificationRecipientUser_ListByNotification"],
+  ["HEAD", "/{workspaceId}/notifications/{notificationName}/recipientUsers/{userId}", "WorkspaceNotificationRecipientUser_CheckEntityExists"],
+  ["PUT", "/{workspaceId}/notifications/{notificationName}/recipientUsers/{userId}", "WorkspaceNotificationRecipientUser_CreateOrUpdate"],
+  ["DELETE", "/{workspaceId}/notifications/{notificationName}/recipientUsers/{userId}", "WorkspaceNotificationRecipientUser_Delete"],
+  ["GET", "/{workspaceId}/notifications/{notificationName}/recipientEmails", "WorkspaceNotificationRecipientEmail_ListByNotification"],
+  ["HEAD", "/{workspaceId}/notifications/{notificationName}/recipientEmails/{email}", "WorkspaceNotificationRecipientEmail_CheckEntityExists"],
+  ["PUT", "/{workspaceId}/notifications/{notificationName}/recipientEmails/{email}", "WorkspaceNotificationRecipientEmail_CreateOrUpdate"],
+  ["DELETE", "/{workspaceId}/notifications/{notificationName}/recipientEmails/{email}", "WorkspaceNotificationRecipientEmail_Delete"],
+
+  ["GET", "/{workspaceId}/policyFragments", "WorkspacePolicyFragment_ListByService"],
+  ["HEAD", "/{workspaceId}/policyFragments/{id}", "WorkspacePolicyFragment_GetEntityTag"],
+  ["GET", "/{workspaceId}/policyFragments/{id}", "WorkspacePolicyFragment_Get"],
+  ["PUT", "/{workspaceId}/policyFragments/{id}", "WorkspacePolicyFragment_CreateOrUpdate"],
+  ["DELETE", "/{workspaceId}/policyFragments/{id}", "WorkspacePolicyFragment_Delete"],
+  ["POST", "/{workspaceId}/policyFragments/{id}/listReferences", "WorkspacePolicyFragment_ListReferences"],
+
+  ["GET", "/{workspaceId}/groups", "WorkspaceGroup_ListByService"],
+  ["HEAD", "/{workspaceId}/groups/{groupId}", "WorkspaceGroup_GetEntityTag"],
+  ["GET", "/{workspaceId}/groups/{groupId}", "WorkspaceGroup_Get"],
+  ["PUT", "/{workspaceId}/groups/{groupId}", "WorkspaceGroup_CreateOrUpdate"],
+  ["PATCH", "/{workspaceId}/groups/{groupId}", "WorkspaceGroup_Update"],
+  ["DELETE", "/{workspaceId}/groups/{groupId}", "WorkspaceGroup_Delete"],
+  ["GET", "/{workspaceId}/groups/{groupId}/users", "WorkspaceGroupUser_List"],
+  ["HEAD", "/{workspaceId}/groups/{groupId}/users/{userId}", "WorkspaceGroupUser_CheckEntityExists"],
+  ["PUT", "/{workspaceId}/groups/{groupId}/users/{userId}", "WorkspaceGroupUser_Create"],
+  ["DELETE", "/{workspaceId}/groups/{groupId}/users/{userId}", "WorkspaceGroupUser_Delete"],
+];
