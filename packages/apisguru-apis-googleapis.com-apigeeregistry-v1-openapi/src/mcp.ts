@@ -14,6 +14,7 @@ import {
   type TagApiSpecRevisionRequest,
   type TestIamPermissionsRequest,
 } from "./client";
+import { DEFAULT_INPUT_LIMITS, assertBoundedInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -209,7 +210,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -224,6 +226,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input, DEFAULT_INPUT_LIMITS);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);

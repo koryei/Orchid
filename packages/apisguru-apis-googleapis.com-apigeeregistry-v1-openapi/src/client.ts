@@ -3,7 +3,12 @@
  * (`apisguru-apis-googleapis.com-apigeeregistry-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every path parameter, header and body is validated by `./security` before
+ * it can reach the network.
  */
+import { assertSafeHeaders, encodeResourceName, redactSecrets, sanitizeJson } from "./security";
+
+export { encodeResourceName } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -512,34 +517,10 @@ function updateQuery(params: UpdateParams | undefined): Record<string, QueryValu
   };
 }
 
-function assertSafeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-/**
- * Encode a resource name for use in a URL path.
- * Every segment is percent-encoded, `/` separators are preserved, and
- * `.`/`..` segments are rejected so a caller cannot escape the base path.
- */
-export function encodeResourceName(value: string): string {
-  return value
-    .split("/")
-    .map((segment) => {
-      if (segment === "." || segment === "..") {
-        throw new Error("Path traversal segment rejected");
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
 }
 
 function fillPath(template: string, params: Record<string, string> | undefined): string {
@@ -577,6 +558,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly secrets: readonly string[];
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -588,6 +570,7 @@ export class OrchidClient {
       headers["X-Goog-Api-Key"] = options.apiKey;
     }
     this.headers = headers;
+    this.secrets = [options.token, options.apiKey].filter((value): value is string => typeof value === "string");
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -1029,8 +1012,14 @@ export class OrchidClient {
     });
   }
 
+  private safeMessage(message: string): string {
+    return redactSecrets(message, this.secrets);
+  }
+
   private async send<T>(cfg: RequestConfig): Promise<T> {
     const url = this.buildUrl(cfg.path, cfg.pathParams, cfg.query);
+    const headerEntries = assertSafeHeaders({ ...this.headers });
+    const sanitizedBody = cfg.body === undefined ? undefined : sanitizeJson(cfg.body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1039,14 +1028,14 @@ export class OrchidClient {
       cfg.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, assertSafeHeaderValue(value));
+        for (const [key, value] of Object.entries(headerEntries)) {
+          headers.set(key, value);
         }
         headers.set("Accept", "application/json");
 
         let payload: string | undefined;
-        if (cfg.body !== undefined) {
-          payload = JSON.stringify(cfg.body);
+        if (sanitizedBody !== undefined) {
+          payload = JSON.stringify(sanitizedBody);
           headers.set("Content-Type", "application/json");
         }
 
@@ -1065,7 +1054,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`, response.status, parsed);
+        throw new ApiError(
+          this.safeMessage(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1073,6 +1066,9 @@ export class OrchidClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          throw new Error(this.safeMessage(error.message));
         }
         throw error;
       } finally {
