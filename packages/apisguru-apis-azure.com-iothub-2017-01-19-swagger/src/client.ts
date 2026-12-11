@@ -12,104 +12,44 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs",
-    operationId: "IotHubResource_ListBySubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability",
-    operationId: "IotHubResource_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs",
-    operationId: "IotHubResource_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys",
-    operationId: "IotHubResource_GetKeysForKeyName",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubStats",
-    operationId: "IotHubResource_GetStats",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups",
-    operationId: "IotHubResource_ListEventHubConsumerGroups",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_DeleteEventHubConsumerGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_GetEventHubConsumerGroup",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_CreateEventHubConsumerGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/exportDevices",
-    operationId: "IotHubResource_ExportDevices",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/importDevices",
-    operationId: "IotHubResource_ImportDevices",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs",
-    operationId: "IotHubResource_ListJobs",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs/{jobId}",
-    operationId: "IotHubResource_GetJob",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/listkeys",
-    operationId: "IotHubResource_ListKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/quotaMetrics",
-    operationId: "IotHubResource_GetQuotaMetrics",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/skus",
-    operationId: "IotHubResource_GetValidSkus",
-  },
+const SUBSCRIPTION = "/subscriptions/{subscriptionId}";
+const DEVICES = "/providers/Microsoft.Devices";
+const SUBSCRIPTION_HUBS = `${SUBSCRIPTION}${DEVICES}/IotHubs`;
+const GROUP_HUBS = `${SUBSCRIPTION}/resourceGroups/{resourceGroupName}${DEVICES}/IotHubs`;
+const HUB = `${GROUP_HUBS}/{resourceName}`;
+const CONSUMER_GROUPS = `${HUB}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups`;
+const CONSUMER_GROUP = `${CONSUMER_GROUPS}/{name}`;
+const OPERATION_PREFIX = "IotHubResource_";
+
+/** Compact `[method, path, operationId suffix]` route table. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", SUBSCRIPTION_HUBS, "ListBySubscription"],
+  ["POST", `${SUBSCRIPTION}${DEVICES}/checkNameAvailability`, "CheckNameAvailability"],
+  ["GET", GROUP_HUBS, "ListByResourceGroup"],
+  ["DELETE", HUB, "Delete"],
+  ["GET", HUB, "Get"],
+  ["PUT", HUB, "CreateOrUpdate"],
+  ["POST", `${HUB}/IotHubKeys/{keyName}/listkeys`, "GetKeysForKeyName"],
+  ["GET", `${HUB}/IotHubStats`, "GetStats"],
+  ["GET", CONSUMER_GROUPS, "ListEventHubConsumerGroups"],
+  ["DELETE", CONSUMER_GROUP, "DeleteEventHubConsumerGroup"],
+  ["GET", CONSUMER_GROUP, "GetEventHubConsumerGroup"],
+  ["PUT", CONSUMER_GROUP, "CreateEventHubConsumerGroup"],
+  ["POST", `${HUB}/exportDevices`, "ExportDevices"],
+  ["POST", `${HUB}/importDevices`, "ImportDevices"],
+  ["GET", `${HUB}/jobs`, "ListJobs"],
+  ["GET", `${HUB}/jobs/{jobId}`, "GetJob"],
+  ["POST", `${HUB}/listkeys`, "ListKeys"],
+  ["GET", `${HUB}/quotaMetrics`, "GetQuotaMetrics"],
+  ["GET", `${HUB}/skus`, "GetValidSkus"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId: OPERATION_PREFIX + operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -509,21 +449,25 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-01-19";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const DEVICES_PREFIX = "/providers/Microsoft.Devices";
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
+function segment(value: string | undefined, label: string): string {
+  if (value === undefined || value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
   return encodeURIComponent(value);
+}
+
+function expand(template: string, params: object): string {
+  const values = params as Record<string, string | undefined>;
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => segment(values[key], key));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -532,7 +476,7 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function decode(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
@@ -555,37 +499,36 @@ function parseBody(text: string, ok: boolean): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly version: string;
+  private readonly token: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.version = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.token = options.accessToken;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -594,289 +537,174 @@ export class OrchidClient {
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs` — all IoT hubs in a subscription. */
-  async iotHubResourceListBySubscription(
+  iotHubResourceListBySubscription(
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${DEVICES_PREFIX}/IotHubs`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<IotHubDescriptionListResult>("GET", SUBSCRIPTION_HUBS, params, undefined, options);
   }
 
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability` — name availability. */
-  async iotHubResourceCheckNameAvailability(
+  /** `POST .../checkNameAvailability` — whether an IoT hub name is available. */
+  iotHubResourceCheckNameAvailability(
     params: SubscriptionParams & { body: OperationInputs },
     options: RequestOptions = {}
   ): Promise<IotHubNameAvailabilityInfo> {
-    return this.request<IotHubNameAvailabilityInfo>(
+    return this.call<IotHubNameAvailabilityInfo>(
       "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${DEVICES_PREFIX}/checkNameAvailability`,
-      this.versionQuery(params),
+      `${SUBSCRIPTION}${DEVICES}/checkNameAvailability`,
+      params,
       params.body,
       options
     );
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs` — hubs in a resource group. */
-  async iotHubResourceListByResourceGroup(
+  iotHubResourceListByResourceGroup(
     params: SubscriptionParams & { resourceGroupName: string },
     options: RequestOptions = {}
   ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>(
-      "GET",
-      this.groupPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<IotHubDescriptionListResult>("GET", GROUP_HUBS, params, undefined, options);
   }
 
   /** `GET .../IotHubs/{resourceName}` — non-security metadata of an IoT hub. */
-  async iotHubResourceGet(params: HubParams, options: RequestOptions = {}): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>(
-      "GET",
-      this.hubPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  iotHubResourceGet(params: HubParams, options: RequestOptions = {}): Promise<IotHubDescription> {
+    return this.call<IotHubDescription>("GET", HUB, params, undefined, options);
   }
 
   /** `PUT .../IotHubs/{resourceName}` — create or update the metadata of an IoT hub. */
-  async iotHubResourceCreateOrUpdate(
+  iotHubResourceCreateOrUpdate(
     params: HubParams & { body: IotHubDescription },
     options: RequestOptions = {}
   ): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>(
-      "PUT",
-      this.hubPath(params),
-      this.versionQuery(params),
-      params.body,
-      options
-    );
+    return this.call<IotHubDescription>("PUT", HUB, params, params.body, options);
   }
 
   /** `DELETE .../IotHubs/{resourceName}` — delete an IoT hub. */
-  async iotHubResourceDelete(
-    params: HubParams,
-    options: RequestOptions = {}
-  ): Promise<IotHubDescription | undefined> {
-    return this.request<IotHubDescription | undefined>(
-      "DELETE",
-      this.hubPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  iotHubResourceDelete(params: HubParams, options: RequestOptions = {}): Promise<IotHubDescription | undefined> {
+    return this.call<IotHubDescription | undefined>("DELETE", HUB, params, undefined, options);
   }
 
-  /** `POST .../IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys` — shared access policy by name. */
-  async iotHubResourceGetKeysForKeyName(
+  /** `POST .../IotHubKeys/{keyName}/listkeys` — shared access policy by name. */
+  iotHubResourceGetKeysForKeyName(
     params: HubParams & { keyName: string },
     options: RequestOptions = {}
   ): Promise<SharedAccessSignatureAuthorizationRule> {
-    return this.request<SharedAccessSignatureAuthorizationRule>(
+    return this.call<SharedAccessSignatureAuthorizationRule>(
       "POST",
-      `${this.hubPath(params)}/IotHubKeys/${encodeSegment(params.keyName, "keyName")}/listkeys`,
-      this.versionQuery(params),
+      `${HUB}/IotHubKeys/{keyName}/listkeys`,
+      params,
       undefined,
       options
     );
   }
 
-  /** `GET .../IotHubs/{resourceName}/IotHubStats` — identity registry statistics. */
-  async iotHubResourceGetStats(params: HubParams, options: RequestOptions = {}): Promise<RegistryStatistics> {
-    return this.request<RegistryStatistics>(
-      "GET",
-      `${this.hubPath(params)}/IotHubStats`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  /** `GET .../IotHubStats` — identity registry statistics. */
+  iotHubResourceGetStats(params: HubParams, options: RequestOptions = {}): Promise<RegistryStatistics> {
+    return this.call<RegistryStatistics>("GET", `${HUB}/IotHubStats`, params, undefined, options);
   }
 
   /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups` — consumer groups of an endpoint. */
-  async iotHubResourceListEventHubConsumerGroups(
+  iotHubResourceListEventHubConsumerGroups(
     params: HubParams & { eventHubEndpointName: string },
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupsListResult> {
-    return this.request<EventHubConsumerGroupsListResult>(
-      "GET",
-      this.consumerGroupsPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<EventHubConsumerGroupsListResult>("GET", CONSUMER_GROUPS, params, undefined, options);
   }
 
   /** `GET .../ConsumerGroups/{name}` — one consumer group of an endpoint. */
-  async iotHubResourceGetEventHubConsumerGroup(
+  iotHubResourceGetEventHubConsumerGroup(
     params: HubParams & { eventHubEndpointName: string; name: string },
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>(
-      "GET",
-      this.consumerGroupPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<EventHubConsumerGroupInfo>("GET", CONSUMER_GROUP, params, undefined, options);
   }
 
   /** `PUT .../ConsumerGroups/{name}` — add a consumer group to an endpoint. */
-  async iotHubResourceCreateEventHubConsumerGroup(
+  iotHubResourceCreateEventHubConsumerGroup(
     params: HubParams & { eventHubEndpointName: string; name: string },
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>(
-      "PUT",
-      this.consumerGroupPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<EventHubConsumerGroupInfo>("PUT", CONSUMER_GROUP, params, undefined, options);
   }
 
   /** `DELETE .../ConsumerGroups/{name}` — delete a consumer group from an endpoint. */
-  async iotHubResourceDeleteEventHubConsumerGroup(
+  iotHubResourceDeleteEventHubConsumerGroup(
     params: HubParams & { eventHubEndpointName: string; name: string },
     options: RequestOptions = {}
   ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.consumerGroupPath(params),
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<undefined>("DELETE", CONSUMER_GROUP, params, undefined, options);
   }
 
-  /** `POST .../IotHubs/{resourceName}/exportDevices` — export device identities to a blob container. */
-  async iotHubResourceExportDevices(
+  /** `POST .../exportDevices` — export device identities to a blob container. */
+  iotHubResourceExportDevices(
     params: HubParams & { body: ExportDevicesRequest },
     options: RequestOptions = {}
   ): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "POST",
-      `${this.hubPath(params)}/exportDevices`,
-      this.versionQuery(params),
-      params.body,
-      options
-    );
+    return this.call<JobResponse>("POST", `${HUB}/exportDevices`, params, params.body, options);
   }
 
-  /** `POST .../IotHubs/{resourceName}/importDevices` — import device identities from a blob. */
-  async iotHubResourceImportDevices(
+  /** `POST .../importDevices` — import device identities from a blob. */
+  iotHubResourceImportDevices(
     params: HubParams & { body: ImportDevicesRequest },
     options: RequestOptions = {}
   ): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "POST",
-      `${this.hubPath(params)}/importDevices`,
-      this.versionQuery(params),
-      params.body,
-      options
-    );
+    return this.call<JobResponse>("POST", `${HUB}/importDevices`, params, params.body, options);
   }
 
-  /** `GET .../IotHubs/{resourceName}/jobs` — every job of an IoT hub. */
-  async iotHubResourceListJobs(params: HubParams, options: RequestOptions = {}): Promise<JobResponseListResult> {
-    return this.request<JobResponseListResult>(
-      "GET",
-      `${this.hubPath(params)}/jobs`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+  /** `GET .../jobs` — every job of an IoT hub. */
+  iotHubResourceListJobs(params: HubParams, options: RequestOptions = {}): Promise<JobResponseListResult> {
+    return this.call<JobResponseListResult>("GET", `${HUB}/jobs`, params, undefined, options);
   }
 
-  /** `GET .../IotHubs/{resourceName}/jobs/{jobId}` — details of a single job. */
-  async iotHubResourceGetJob(
+  /** `GET .../jobs/{jobId}` — details of a single job. */
+  iotHubResourceGetJob(
     params: HubParams & { jobId: string },
     options: RequestOptions = {}
   ): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "GET",
-      `${this.hubPath(params)}/jobs/${encodeSegment(params.jobId, "jobId")}`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<JobResponse>("GET", `${HUB}/jobs/{jobId}`, params, undefined, options);
   }
 
-  /** `POST .../IotHubs/{resourceName}/listkeys` — security metadata of an IoT hub. */
-  async iotHubResourceListKeys(
+  /** `POST .../listkeys` — security metadata of an IoT hub. */
+  iotHubResourceListKeys(
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<SharedAccessSignatureAuthorizationRuleListResult> {
-    return this.request<SharedAccessSignatureAuthorizationRuleListResult>(
+    return this.call<SharedAccessSignatureAuthorizationRuleListResult>(
       "POST",
-      `${this.hubPath(params)}/listkeys`,
-      this.versionQuery(params),
+      `${HUB}/listkeys`,
+      params,
       undefined,
       options
     );
   }
 
-  /** `GET .../IotHubs/{resourceName}/quotaMetrics` — quota metrics of an IoT hub. */
-  async iotHubResourceGetQuotaMetrics(
+  /** `GET .../quotaMetrics` — quota metrics of an IoT hub. */
+  iotHubResourceGetQuotaMetrics(
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<IotHubQuotaMetricInfoListResult> {
-    return this.request<IotHubQuotaMetricInfoListResult>(
-      "GET",
-      `${this.hubPath(params)}/quotaMetrics`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<IotHubQuotaMetricInfoListResult>("GET", `${HUB}/quotaMetrics`, params, undefined, options);
   }
 
-  /** `GET .../IotHubs/{resourceName}/skus` — valid SKUs of an IoT hub. */
-  async iotHubResourceGetValidSkus(
+  /** `GET .../skus` — valid SKUs of an IoT hub. */
+  iotHubResourceGetValidSkus(
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<IotHubSkuDescriptionListResult> {
-    return this.request<IotHubSkuDescriptionListResult>(
-      "GET",
-      `${this.hubPath(params)}/skus`,
-      this.versionQuery(params),
-      undefined,
-      options
-    );
+    return this.call<IotHubSkuDescriptionListResult>("GET", `${HUB}/skus`, params, undefined, options);
   }
 
-  private versionQuery(params: ApiVersionParams): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
+  private call<T>(
+    method: string,
+    template: string,
+    params: ApiVersionParams,
+    body: unknown,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.send<T>(method, expand(template, params), { "api-version": params.apiVersion ?? this.version }, body, options);
   }
 
-  private groupPath(params: SubscriptionParams & { resourceGroupName: string }): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}${DEVICES_PREFIX}/IotHubs`
-    );
-  }
-
-  private hubPath(params: HubParams): string {
-    return `${this.groupPath(params)}/${encodeSegment(params.resourceName, "resourceName")}`;
-  }
-
-  private consumerGroupsPath(params: HubParams & { eventHubEndpointName: string }): string {
-    return (
-      `${this.hubPath(params)}/eventHubEndpoints/` +
-      `${encodeSegment(params.eventHubEndpointName, "eventHubEndpointName")}/ConsumerGroups`
-    );
-  }
-
-  private consumerGroupPath(params: HubParams & { eventHubEndpointName: string; name: string }): string {
-    return `${this.consumerGroupsPath(params)}/${encodeSegment(params.name, "name")}`;
-  }
-
-  private async request<T>(
+  private async send<T>(
     method: string,
     path: string,
     query: Record<string, QueryValue>,
@@ -884,68 +712,53 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const abort = (): void => controller.abort();
+      options.signal?.addEventListener("abort", abort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers.set(key, header(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.token !== undefined) {
+          headers.set("Authorization", `Bearer ${header(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
-
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const payload = decode(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return payload as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.has(response.status) && attempt < this.retries) {
+          await sleep(this.backoff(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, payload);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.retries) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await sleep(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", abort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private backoff(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.delay * (attempt + 1);
   }
 }
 
