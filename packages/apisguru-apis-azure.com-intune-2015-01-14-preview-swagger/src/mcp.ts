@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, IntuneClient, type ClientOptions } from "./client";
+import { MAX_JSON_DEPTH, MAX_PATH_PARAM_LENGTH, redactSecrets, safeErrorMessage } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,6 +37,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-intune-2015-01-14-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Maximum accepted length of free-form string inputs (ReDoS / payload guard). */
+const MAX_STRING_LENGTH = 1024;
+
 const ROOT = "/providers/Microsoft.Intune/locations";
 const TENANT = `${ROOT}/{hostName}`;
 const ANDROID = `${TENANT}/androidPolicies`;
@@ -46,26 +50,45 @@ const APP = "{appName}";
 const GROUP = "{groupId}";
 const DEVICES = `${TENANT}/users/{userName}/devices`;
 
-const hostName = z.string().min(1).describe("Location hostName for the tenant");
-const policyName = z.string().min(1).describe("Unique name for the policy");
-const appName = z.string().min(1).describe("Application unique name");
-const groupId = z.string().min(1).describe("Group id targeted by the policy");
-const userName = z.string().min(1).describe("User name for the tenant");
-const deviceName = z.string().min(1).describe("Device name");
-const apiVersion = z.string().min(1).optional().describe("Service API version override");
-const filter = z.string().min(1).optional().describe("The filter to apply on the operation");
-const top = z.number().int().min(0).optional().describe("Maximum number of results to return");
-const select = z.string().min(1).optional().describe("Select specific fields in the entity");
+/**
+ * Bounded, separator-free identifier: blocks path traversal, encoded slashes,
+ * CRLF header injection, oversized payloads and ReDoS-prone backtracking.
+ */
+const identifier = (label: string): z.ZodType<string, z.ZodTypeDef, string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine(
+      (value) => !/[\\/\u0000-\u001f\u007f]/.test(value),
+      `${label} must not contain separators or control characters`
+    )
+    .refine(
+      (value) => !/\.\.|%2e|%2f|%5c/i.test(value.replace(/%25/gi, "")),
+      `${label} must not contain path traversal sequences`
+    )
+    .describe(label);
+
+const hostName = identifier("Location hostName for the tenant");
+const policyName = identifier("Unique name for the policy");
+const appName = identifier("Application unique name");
+const groupId = identifier("Group id targeted by the policy");
+const userName = identifier("User name for the tenant");
+const deviceName = identifier("Device name");
+const apiVersion = z.string().min(1).max(MAX_STRING_LENGTH).optional().describe("Service API version override");
+const filter = z.string().min(1).max(MAX_STRING_LENGTH).optional().describe("The filter to apply on the operation");
+const top = z.number().int().min(0).max(10_000).optional().describe("Maximum number of results to return");
+const select = z.string().min(1).max(MAX_STRING_LENGTH).optional().describe("Select specific fields in the entity");
 
 const listQueryShape = { apiVersion, filter, top, select };
 const selectQueryShape = { apiVersion, select };
 const versionQueryShape = { apiVersion };
 
 const mamPolicyPropertiesShape = {
-  friendlyName: z.string().optional().describe("Policy friendly name"),
-  description: z.string().optional().describe("Policy description"),
+  friendlyName: z.string().max(MAX_STRING_LENGTH).optional().describe("Policy friendly name"),
+  description: z.string().max(MAX_STRING_LENGTH).optional().describe("Policy description"),
   pin: z.enum(["required", "notRequired"]).optional().describe("PIN requirement"),
-  pinNumRetry: z.number().int().min(0).optional().describe("Number of PIN retries"),
+  pinNumRetry: z.number().int().min(0).max(100).optional().describe("Number of PIN retries"),
   appSharingFromLevel: z.enum(["none", "policyManagedApps", "allApps"]).optional(),
   appSharingToLevel: z.enum(["none", "policyManagedApps", "allApps"]).optional(),
   authentication: z.enum(["required", "notRequired"]).optional(),
@@ -76,17 +99,21 @@ const mamPolicyPropertiesShape = {
   deviceCompliance: z.enum(["enable", "disable"]).optional(),
   fileSharingSaveAs: z.enum(["allow", "block"]).optional(),
   managedBrowser: z.enum(["required", "notRequired"]).optional(),
-  offlineWipeTimeout: z.string().optional().describe("ISO 8601 duration"),
-  accessRecheckOnlineTimeout: z.string().optional().describe("ISO 8601 duration"),
-  accessRecheckOfflineTimeout: z.string().optional().describe("ISO 8601 duration"),
+  offlineWipeTimeout: z.string().max(64).optional().describe("ISO 8601 duration"),
+  accessRecheckOnlineTimeout: z.string().max(64).optional().describe("ISO 8601 duration"),
+  accessRecheckOfflineTimeout: z.string().max(64).optional().describe("ISO 8601 duration"),
 };
 
 const resourceShape = {
-  id: z.string().optional().describe("Resource Id"),
-  location: z.string().optional().describe("Resource Location"),
-  name: z.string().optional().describe("Resource name"),
-  tags: z.record(z.string(), z.string()).optional().describe("Resource Tags"),
-  type: z.string().optional().describe("Resource type"),
+  id: z.string().max(MAX_STRING_LENGTH).optional().describe("Resource Id"),
+  location: z.string().max(MAX_STRING_LENGTH).optional().describe("Resource Location"),
+  name: z.string().max(MAX_STRING_LENGTH).optional().describe("Resource name"),
+  tags: z
+    .record(z.string().max(128), z.string().max(MAX_STRING_LENGTH))
+    .refine((tags) => Object.keys(tags).length <= 50, "too many resource tags")
+    .optional()
+    .describe("Resource Tags"),
+  type: z.string().max(MAX_STRING_LENGTH).optional().describe("Resource type"),
 };
 
 const androidPolicyProperties = z
@@ -120,12 +147,38 @@ const iosPolicyBody = z
 const appOrGroupPayload = z
   .object({
     properties: z
-      .object({ url: z.string().min(1).describe("Application or group identifier url") })
+      .object({ url: z.string().min(1).max(MAX_STRING_LENGTH).describe("Application or group identifier url") })
       .strict()
       .optional(),
   })
   .strict()
   .describe("MAM policy app or group id payload");
+
+/** Deepest observed nesting of a JSON-like value (iterative, no recursion). */
+function nestingDepth(value: unknown): number {
+  let depth = 0;
+  let level: unknown[] = [value];
+  while (level.length > 0) {
+    const next: unknown[] = [];
+    for (const item of level) {
+      if (item !== null && typeof item === "object") {
+        if (Array.isArray(item)) {
+          next.push(...item);
+        } else {
+          next.push(...Object.values(item as Record<string, unknown>));
+        }
+      }
+    }
+    if (next.length > 0) {
+      depth += 1;
+      if (depth > MAX_JSON_DEPTH) {
+        return depth;
+      }
+    }
+    level = next;
+  }
+  return depth;
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = data === undefined ? "ok" : typeof data === "string" ? data : JSON.stringify(data);
@@ -133,7 +186,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = safeErrorMessage(error);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -146,6 +199,9 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (input !== null && typeof input === "object" && nestingDepth(input) > MAX_JSON_DEPTH) {
+    return errorResult(new Error(`Invalid input: exceeds nesting depth ${MAX_JSON_DEPTH}`));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -498,7 +554,7 @@ export function createMcpServer(client: IntuneClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

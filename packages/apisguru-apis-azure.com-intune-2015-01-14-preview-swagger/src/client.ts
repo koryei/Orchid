@@ -1,3 +1,11 @@
+import {
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafeJson,
+  assertSafePathParam,
+  redactSecrets,
+} from "./security";
+
 /**
  * Zero-dependency TypeScript SDK for the Microsoft Intune Resource Management API
  * (`apisguru-apis-azure.com-intune-2015-01-14-preview-swagger`).
@@ -257,7 +265,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -267,13 +275,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-01-14-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -297,7 +299,7 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function fill(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_match: string, key: string): string =>
-    encodeURIComponent(params[key] ?? "")
+    encodeURIComponent(assertSafePathParam(key, params[key] ?? ""))
   );
 }
 
@@ -330,13 +332,31 @@ export class IntuneClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    let baseUrl: URL;
+    try {
+      baseUrl = new URL(base);
+    } catch {
+      throw new Error("Invalid base URL");
+    }
+    if (!ALLOWED_PROTOCOLS.has(baseUrl.protocol)) {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (/[\\\u0000-\u001f\u007f]/.test(path)) {
+      throw new Error("Invalid request path: control or separator characters are not allowed");
+    }
+    const segments = path.split("/");
+    for (const segment of segments) {
+      const normalized = segment.replace(/%[0-9a-f]{2}/gi, "").toLowerCase();
+      if (normalized === "." || normalized === ".." || normalized === "%2e") {
+        throw new Error("Path traversal blocked");
+      }
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== baseUrl.origin || url.hostname !== baseUrl.hostname) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -866,6 +886,9 @@ export class IntuneClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
+    if (body !== undefined) {
+      assertSafeJson(body, "request body");
+    }
     const url = this.buildUrl(path, query);
     let lastError: unknown = null;
 
@@ -877,7 +900,7 @@ export class IntuneClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
@@ -903,7 +926,7 @@ export class IntuneClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
+        if (!RETRYABLE_STATUS.has(0) && attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
