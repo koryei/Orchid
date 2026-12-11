@@ -2,13 +2,10 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
-  type Backup,
-  type BackupPlan,
+  SDK_ENDPOINTS,
+  callEndpoint,
   type ClientOptions,
-  type CommonQuery,
-  type Policy,
-  type Restore,
-  type RestorePlan,
+  type QueryValue,
 } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
@@ -46,172 +43,134 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-googleapis.com-gkebackup-v1-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const commonShape = {
+const jsonObject = z.record(z.unknown());
+
+/** Google common query parameters accepted by every operation. */
+const COMMON: Record<string, z.ZodTypeAny> = {
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format."),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for response."),
   callback: z.string().optional().describe("JSONP callback name."),
-  fields: z.string().optional().describe("Selector specifying which fields to include in a partial response."),
+  fields: z.string().optional().describe("Fields to include in a partial response."),
   key: z.string().optional().describe("API key that identifies your project."),
   oauthToken: z.string().optional().describe("OAuth 2.0 token for the current user."),
-  prettyPrint: z.boolean().optional().describe("Return the response with indentation and line breaks."),
+  prettyPrint: z.boolean().optional().describe("Pretty-print the response."),
   quotaUser: z.string().optional().describe("Opaque string used for quota purposes."),
-  uploadProtocol: z.string().optional().describe("Upload protocol for media (e.g. raw, multipart)."),
+  uploadProtocol: z.string().optional().describe("Upload protocol for media."),
   uploadType: z.string().optional().describe("Legacy upload protocol for media."),
 };
+const COMMON_KEYS = Object.keys(COMMON);
 
-const pageShape = {
+const PAGE = {
   pageSize: z.number().int().optional().describe("Maximum number of results to return."),
-  pageToken: z.string().optional().describe("Token received from a previous list call."),
+  pageToken: z.string().optional().describe("Token from a previous list call."),
 };
 
-const listShape = {
+const LIST = {
   filter: z.string().optional().describe("Field match expression used to filter results."),
   orderBy: z.string().optional().describe("Field by which to sort results."),
 };
 
-const jsonObject = z.record(z.unknown());
+const QUERY_KEYS = [
+  "pageSize",
+  "pageToken",
+  "filter",
+  "orderBy",
+  "etag",
+  "force",
+  "updateMask",
+  "backupId",
+  "backupPlanId",
+  "restoreId",
+  "restorePlanId",
+];
 
-const namePath = {
-  name: z.string().min(1).describe("Full resource name, e.g. projects/p/locations/l/restorePlans/r/restores/s."),
-};
-const parentPath = { parent: z.string().min(1).describe("Full parent resource name.") };
-const resourcePath = { resource: z.string().min(1).describe("Resource whose IAM policy is addressed.") };
-
-const deleteRestoreSchema = z
-  .object({
-    ...namePath,
-    etag: z.string().optional().describe("Optimistic concurrency etag."),
-    force: z.boolean().optional().describe("Delete child VolumeRestores too."),
-    ...commonShape,
-  })
-  .strict();
-
-const getVolumeRestoreSchema = z.object({ ...namePath, ...commonShape }).strict();
-
-const patchRestoreSchema = z
-  .object({
-    ...namePath,
-    updateMask: z.string().optional().describe("Fields of the Restore to overwrite."),
-    restore: jsonObject.describe("Restore resource body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listLocationsSchema = z.object({ ...namePath, ...listShape, ...pageShape, ...commonShape }).strict();
-const listOperationsSchema = z.object({ ...namePath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const cancelOperationSchema = z
-  .object({
-    ...namePath,
-    body: jsonObject.optional().describe("CancelOperation request body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listBackupPlansSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const createBackupPlanSchema = z
-  .object({
-    ...parentPath,
-    backupPlanId: z.string().optional().describe("Client-provided short name for the BackupPlan."),
-    backupPlan: jsonObject.describe("BackupPlan resource body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listBackupsSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const createBackupSchema = z
-  .object({
-    ...parentPath,
-    backupId: z.string().optional().describe("Client-provided short name for the Backup."),
-    backup: jsonObject.describe("Backup resource body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listRestorePlansSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const createRestorePlanSchema = z
-  .object({
-    ...parentPath,
-    restorePlanId: z.string().optional().describe("Client-provided short name for the RestorePlan."),
-    restorePlan: jsonObject.describe("RestorePlan resource body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listRestoresSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const createRestoreSchema = z
-  .object({
-    ...parentPath,
-    restoreId: z.string().optional().describe("Client-provided short name for the Restore."),
-    restore: jsonObject.describe("Restore resource body."),
-    ...commonShape,
-  })
-  .strict();
-
-const listVolumeBackupsSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-const listVolumeRestoresSchema = z.object({ ...parentPath, ...listShape, ...pageShape, ...commonShape }).strict();
-
-const getIamPolicySchema = z
-  .object({
-    ...resourcePath,
-    requestedPolicyVersion: z.number().int().optional().describe("Maximum policy version used to format the policy."),
-    ...commonShape,
-  })
-  .strict();
-
-const setIamPolicySchema = z
-  .object({
-    ...resourcePath,
-    policy: jsonObject.describe("Policy to apply (SetIamPolicyRequest body)."),
-    updateMask: z.string().optional().describe("Field mask of the policy fields to modify."),
-    ...commonShape,
-  })
-  .strict();
-
-const testIamPermissionsSchema = z
-  .object({
-    ...resourcePath,
-    permissions: z.array(z.string()).describe("Permissions to check (TestIamPermissionsRequest body)."),
-    ...commonShape,
-  })
-  .strict();
-
-type CommonInput = {
-  xgafv?: "1" | "2";
-  alt?: "json" | "media" | "proto";
-  callback?: string;
-  fields?: string;
-  key?: string;
-  oauthToken?: string;
-  prettyPrint?: boolean;
-  quotaUser?: string;
-  uploadProtocol?: string;
-  uploadType?: string;
-};
-
-/** Map the parsed Google common parameters onto their wire names. */
-function common(input: CommonInput): CommonQuery {
-  return {
-    xgafv: input.xgafv,
-    alt: input.alt,
-    callback: input.callback,
-    fields: input.fields,
-    key: input.key,
-    oauthToken: input.oauthToken,
-    prettyPrint: input.prettyPrint,
-    quotaUser: input.quotaUser,
-    uploadProtocol: input.uploadProtocol,
-    uploadType: input.uploadType,
-  };
+/** Split a camelCase identifier into snake_case. */
+function snake(value: string): string {
+  return value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 }
 
-/** Re-type a validated JSON object as the SDK resource type it represents. */
-function body<T>(value: Record<string, unknown>): T {
-  return value as unknown as T;
+/** Placeholder names used by a path template. */
+function paramsOf(path: string): string[] {
+  const out: string[] = [];
+  for (const match of path.matchAll(/\{(\w+)\}/g)) {
+    out.push(match[1] ?? "");
+  }
+  return out.filter((name) => name.length > 0);
+}
+
+/** Last path segment of a template. */
+function tailOf(path: string): string {
+  const parts = path.split("/");
+  return parts[parts.length - 1] ?? "";
+}
+
+/** Singular resource name of a collection segment. */
+function resourceOf(tail: string): string {
+  return tail.replace(/s$/, "");
+}
+
+/** Semantic tool name derived from the operation, e.g. `list_backup_plans`. */
+function toolName(path: string, operationId: string): string {
+  const tail = tailOf(path);
+  if (tail.includes(":")) {
+    return snake(tail.slice(tail.indexOf(":") + 1));
+  }
+  const segments = operationId.split(".");
+  const verb = (segments[segments.length - 1] ?? "").replace(/[A-Z].*$/, "");
+  const resource = tail.startsWith("{") ? segments[segments.length - 2] ?? "" : tail;
+  return `${verb}_${snake(verb === "list" ? resource : resourceOf(resource))}`;
+}
+
+/** Zod shape generated from the path parameters and the operation semantics. */
+function shapeFor(method: string, path: string): Record<string, z.ZodTypeAny> {
+  const shape: Record<string, z.ZodTypeAny> = { ...COMMON };
+  for (const key of paramsOf(path)) {
+    shape[key] = z.string().min(1).describe(`Full resource name bound to {${key}}.`);
+  }
+  const tail = tailOf(path);
+  if (path.endsWith(":getIamPolicy")) {
+    shape.requestedPolicyVersion = z.number().int().optional().describe("Maximum policy version to format.");
+  } else if (path.endsWith(":setIamPolicy")) {
+    shape.policy = jsonObject.describe("Policy to apply.");
+    shape.updateMask = z.string().optional().describe("Policy field mask.");
+  } else if (path.endsWith(":testIamPermissions")) {
+    shape.permissions = z.array(z.string()).describe("Permissions to check.");
+  } else if (path.endsWith(":cancel")) {
+    shape.body = jsonObject.optional().describe("CancelOperation request body.");
+  } else if (method === "GET" && !tail.startsWith("{")) {
+    Object.assign(shape, PAGE, LIST);
+  } else if (method === "DELETE") {
+    shape.etag = z.string().optional().describe("Optimistic concurrency etag.");
+    shape.force = z.boolean().optional().describe("Delete child resources too.");
+  } else if (method === "PATCH") {
+    shape.updateMask = z.string().optional().describe("Fields to overwrite.");
+    shape.restore = jsonObject.describe("Restore resource body.");
+  } else if (method === "POST") {
+    const key = resourceOf(tail);
+    shape[key] = jsonObject.describe(`${key} resource body.`);
+    shape[`${key}Id`] = z.string().optional().describe(`Client-provided short name for the ${key}.`);
+  }
+  return shape;
+}
+
+/** Request body assembled from the validated tool input. */
+function bodyFor(method: string, path: string, input: Record<string, unknown>): unknown {
+  if (path.endsWith(":setIamPolicy")) {
+    return { policy: input.policy, updateMask: input.updateMask };
+  }
+  if (path.endsWith(":testIamPermissions")) {
+    return { permissions: input.permissions };
+  }
+  if (path.endsWith(":cancel")) {
+    return input.body ?? {};
+  }
+  if (method === "PATCH") {
+    return input.restore;
+  }
+  if (method === "POST") {
+    return input[resourceOf(tailOf(path))];
+  }
+  return undefined;
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -228,322 +187,57 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
-  }
-  try {
-    return textResult(await execute(parsed));
-  } catch (error) {
-    return errorResult(error);
-  }
+/** Build one MCP tool from an endpoint-table row. */
+function makeTool(client: OrchidClient, entry: { method: string; path: string; operationId: string }): McpTool {
+  const schema = z.object(shapeFor(entry.method, entry.path)).strict();
+  const params = paramsOf(entry.path);
+  return {
+    name: toolName(entry.path, entry.operationId),
+    description: `${entry.operationId}: ${entry.method} ${entry.path}.`,
+    method: entry.method,
+    path: entry.path,
+    operationId: entry.operationId,
+    inputSchema: schema,
+    handler: async (input) => {
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        return errorResult(parsed.error);
+      }
+      const data = parsed.data as Record<string, unknown>;
+      const pathParams: Record<string, string> = {};
+      for (const key of params) {
+        pathParams[key] = String(data[key]);
+      }
+      const query: Record<string, QueryValue> = {};
+      for (const key of [...COMMON_KEYS, ...QUERY_KEYS]) {
+        const value = data[key];
+        if (value !== undefined) {
+          query[key] = value as QueryValue;
+        }
+      }
+      if (data.requestedPolicyVersion !== undefined) {
+        query["options.requestedPolicyVersion"] = data.requestedPolicyVersion as number;
+      }
+      try {
+        const result = await callEndpoint(
+          client,
+          entry.method,
+          entry.path,
+          pathParams,
+          query,
+          bodyFor(entry.method, entry.path, data)
+        );
+        return textResult(result);
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
+  };
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "delete_restore",
-      description: "Deletes an existing Restore (DELETE /v1/{name}).",
-      method: "DELETE",
-      path: "/v1/{name}",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.delete",
-      inputSchema: deleteRestoreSchema,
-      handler: (input) =>
-        run(deleteRestoreSchema, input, async (parsed) =>
-          client.deleteRestore(parsed.name, { etag: parsed.etag, force: parsed.force, ...common(parsed) })
-        ),
-    },
-    {
-      name: "get_volume_restore",
-      description: "Retrieves the details of a single VolumeRestore (GET /v1/{name}).",
-      method: "GET",
-      path: "/v1/{name}",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.volumeRestores.get",
-      inputSchema: getVolumeRestoreSchema,
-      handler: (input) =>
-        run(getVolumeRestoreSchema, input, async (parsed) => client.getVolumeRestore(parsed.name, common(parsed))),
-    },
-    {
-      name: "patch_restore",
-      description: "Updates a Restore (PATCH /v1/{name}).",
-      method: "PATCH",
-      path: "/v1/{name}",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.patch",
-      inputSchema: patchRestoreSchema,
-      handler: (input) =>
-        run(patchRestoreSchema, input, async (parsed) =>
-          client.patchRestore(parsed.name, body<Restore>(parsed.restore), {
-            updateMask: parsed.updateMask,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_locations",
-      description: "Lists information about the supported locations for this service (GET /v1/{name}/locations).",
-      method: "GET",
-      path: "/v1/{name}/locations",
-      operationId: "gkebackup.projects.locations.list",
-      inputSchema: listLocationsSchema,
-      handler: (input) =>
-        run(listLocationsSchema, input, async (parsed) =>
-          client.listLocations(parsed.name, {
-            filter: parsed.filter,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_operations",
-      description: "Lists operations that match the specified filter (GET /v1/{name}/operations).",
-      method: "GET",
-      path: "/v1/{name}/operations",
-      operationId: "gkebackup.projects.locations.operations.list",
-      inputSchema: listOperationsSchema,
-      handler: (input) =>
-        run(listOperationsSchema, input, async (parsed) =>
-          client.listOperations(parsed.name, {
-            filter: parsed.filter,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "cancel_operation",
-      description: "Starts asynchronous cancellation of a long-running operation (POST /v1/{name}:cancel).",
-      method: "POST",
-      path: "/v1/{name}:cancel",
-      operationId: "gkebackup.projects.locations.operations.cancel",
-      inputSchema: cancelOperationSchema,
-      handler: (input) =>
-        run(cancelOperationSchema, input, async (parsed) =>
-          client.cancelOperation(parsed.name, parsed.body ?? {}, common(parsed))
-        ),
-    },
-    {
-      name: "list_backup_plans",
-      description: "Lists BackupPlans in a given location (GET /v1/{parent}/backupPlans).",
-      method: "GET",
-      path: "/v1/{parent}/backupPlans",
-      operationId: "gkebackup.projects.locations.backupPlans.list",
-      inputSchema: listBackupPlansSchema,
-      handler: (input) =>
-        run(listBackupPlansSchema, input, async (parsed) =>
-          client.listBackupPlans(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "create_backup_plan",
-      description: "Creates a new BackupPlan in a given location (POST /v1/{parent}/backupPlans).",
-      method: "POST",
-      path: "/v1/{parent}/backupPlans",
-      operationId: "gkebackup.projects.locations.backupPlans.create",
-      inputSchema: createBackupPlanSchema,
-      handler: (input) =>
-        run(createBackupPlanSchema, input, async (parsed) =>
-          client.createBackupPlan(parsed.parent, body<BackupPlan>(parsed.backupPlan), {
-            backupPlanId: parsed.backupPlanId,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_backups",
-      description: "Lists the Backups for a given BackupPlan (GET /v1/{parent}/backups).",
-      method: "GET",
-      path: "/v1/{parent}/backups",
-      operationId: "gkebackup.projects.locations.backupPlans.backups.list",
-      inputSchema: listBackupsSchema,
-      handler: (input) =>
-        run(listBackupsSchema, input, async (parsed) =>
-          client.listBackups(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "create_backup",
-      description: "Creates a Backup for the given BackupPlan (POST /v1/{parent}/backups).",
-      method: "POST",
-      path: "/v1/{parent}/backups",
-      operationId: "gkebackup.projects.locations.backupPlans.backups.create",
-      inputSchema: createBackupSchema,
-      handler: (input) =>
-        run(createBackupSchema, input, async (parsed) =>
-          client.createBackup(parsed.parent, body<Backup>(parsed.backup), {
-            backupId: parsed.backupId,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_restore_plans",
-      description: "Lists RestorePlans in a given location (GET /v1/{parent}/restorePlans).",
-      method: "GET",
-      path: "/v1/{parent}/restorePlans",
-      operationId: "gkebackup.projects.locations.restorePlans.list",
-      inputSchema: listRestorePlansSchema,
-      handler: (input) =>
-        run(listRestorePlansSchema, input, async (parsed) =>
-          client.listRestorePlans(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "create_restore_plan",
-      description: "Creates a new RestorePlan in a given location (POST /v1/{parent}/restorePlans).",
-      method: "POST",
-      path: "/v1/{parent}/restorePlans",
-      operationId: "gkebackup.projects.locations.restorePlans.create",
-      inputSchema: createRestorePlanSchema,
-      handler: (input) =>
-        run(createRestorePlanSchema, input, async (parsed) =>
-          client.createRestorePlan(parsed.parent, body<RestorePlan>(parsed.restorePlan), {
-            restorePlanId: parsed.restorePlanId,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_restores",
-      description: "Lists the Restores for a given RestorePlan (GET /v1/{parent}/restores).",
-      method: "GET",
-      path: "/v1/{parent}/restores",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.list",
-      inputSchema: listRestoresSchema,
-      handler: (input) =>
-        run(listRestoresSchema, input, async (parsed) =>
-          client.listRestores(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "create_restore",
-      description: "Creates a new Restore for the given RestorePlan (POST /v1/{parent}/restores).",
-      method: "POST",
-      path: "/v1/{parent}/restores",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.create",
-      inputSchema: createRestoreSchema,
-      handler: (input) =>
-        run(createRestoreSchema, input, async (parsed) =>
-          client.createRestore(parsed.parent, body<Restore>(parsed.restore), {
-            restoreId: parsed.restoreId,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_volume_backups",
-      description: "Lists the VolumeBackups for a given Backup (GET /v1/{parent}/volumeBackups).",
-      method: "GET",
-      path: "/v1/{parent}/volumeBackups",
-      operationId: "gkebackup.projects.locations.backupPlans.backups.volumeBackups.list",
-      inputSchema: listVolumeBackupsSchema,
-      handler: (input) =>
-        run(listVolumeBackupsSchema, input, async (parsed) =>
-          client.listVolumeBackups(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "list_volume_restores",
-      description: "Lists the VolumeRestores for a given Restore (GET /v1/{parent}/volumeRestores).",
-      method: "GET",
-      path: "/v1/{parent}/volumeRestores",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.volumeRestores.list",
-      inputSchema: listVolumeRestoresSchema,
-      handler: (input) =>
-        run(listVolumeRestoresSchema, input, async (parsed) =>
-          client.listVolumeRestores(parsed.parent, {
-            filter: parsed.filter,
-            orderBy: parsed.orderBy,
-            pageSize: parsed.pageSize,
-            pageToken: parsed.pageToken,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "get_iam_policy",
-      description: "Gets the access control policy for a resource (GET /v1/{resource}:getIamPolicy).",
-      method: "GET",
-      path: "/v1/{resource}:getIamPolicy",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.volumeRestores.getIamPolicy",
-      inputSchema: getIamPolicySchema,
-      handler: (input) =>
-        run(getIamPolicySchema, input, async (parsed) =>
-          client.getIamPolicy(parsed.resource, {
-            requestedPolicyVersion: parsed.requestedPolicyVersion,
-            ...common(parsed),
-          })
-        ),
-    },
-    {
-      name: "set_iam_policy",
-      description: "Sets the access control policy on a resource (POST /v1/{resource}:setIamPolicy).",
-      method: "POST",
-      path: "/v1/{resource}:setIamPolicy",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.volumeRestores.setIamPolicy",
-      inputSchema: setIamPolicySchema,
-      handler: (input) =>
-        run(setIamPolicySchema, input, async (parsed) =>
-          client.setIamPolicy(
-            parsed.resource,
-            { policy: body<Policy>(parsed.policy), updateMask: parsed.updateMask },
-            common(parsed)
-          )
-        ),
-    },
-    {
-      name: "test_iam_permissions",
-      description: "Returns permissions the caller has on a resource (POST /v1/{resource}:testIamPermissions).",
-      method: "POST",
-      path: "/v1/{resource}:testIamPermissions",
-      operationId: "gkebackup.projects.locations.restorePlans.restores.volumeRestores.testIamPermissions",
-      inputSchema: testIamPermissionsSchema,
-      handler: (input) =>
-        run(testIamPermissionsSchema, input, async (parsed) =>
-          client.testIamPermissions(parsed.resource, { permissions: parsed.permissions }, common(parsed))
-        ),
-    },
-  ];
+  return SDK_ENDPOINTS.map((entry) => makeTool(client, entry));
 }
 
 /** Build a semantic MCP server over an SDK client. */
