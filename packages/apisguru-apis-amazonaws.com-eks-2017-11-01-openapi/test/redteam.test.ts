@@ -80,9 +80,9 @@ describe("red team: path traversal", () => {
   test("a traversal payload never reaches the transport", async () => {
     const { fetch, urls } = recordingFetch(() => new Response("{}", { status: 200 }));
     const client = new EksClient({ fetch });
-    await expect(client.describeCluster({ name: "../../admin" })).rejects.toThrow(
-      /Unsafe path parameter/
-    );
+    await expect(
+      client.invoke("DescribeCluster", { pathParams: { name: "../../admin" } })
+    ).rejects.toThrow(/Unsafe path parameter/);
     expect(urls).toHaveLength(0);
   });
 });
@@ -121,11 +121,14 @@ describe("red team: CRLF and header injection", () => {
     const { fetch } = recordingFetch(() => new Response("{}", { status: 200 }));
     const client = new EksClient({ fetch });
     await expect(
-      client.describeCluster({ name: "c1" }, { headers: { "X-Custom": "v\nX-Evil: 1" } })
+      client.invoke("DescribeCluster", {
+        pathParams: { name: "c1" },
+        headers: { "X-Custom": "v\nX-Evil: 1" },
+      })
     ).rejects.toThrow(/header injection/);
-    await expect(client.listClusters({ nextToken: "t\r\nX-Evil: 1" })).rejects.toThrow(
-      /control characters/
-    );
+    await expect(
+      client.invoke("ListClusters", { query: { nextToken: "t\r\nX-Evil: 1" } })
+    ).rejects.toThrow(/control characters/);
     expect(() => appendQuery("/clusters", { nextToken: "a\nb" })).toThrow(/control characters/);
   });
 });
@@ -149,11 +152,13 @@ describe("red team: ReDoS and oversized payloads", () => {
     const { fetch, urls } = recordingFetch(() => new Response("{}", { status: 200 }));
     const client = new EksClient({ fetch });
     await expect(
-      client.createCluster({
-        name: "c1",
-        roleArn: "arn:aws:iam::1:role/r",
-        resourcesVpcConfig: {},
-        tags: bigTags(),
+      client.invoke("CreateCluster", {
+        body: {
+          name: "c1",
+          roleArn: "arn:aws:iam::1:role/r",
+          resourcesVpcConfig: {},
+          tags: bigTags(),
+        },
       })
     ).rejects.toThrow(/maximum serialized size/);
     expect(urls).toHaveLength(0);
@@ -168,7 +173,7 @@ describe("red team: credential leakage and concurrent aborts", () => {
     const client = new EksClient({ fetch, headers: { Authorization: BEARER }, maxRetries: 0 });
     let caught: unknown;
     try {
-      await client.describeCluster({ name: "c1" });
+      await client.invoke("DescribeCluster", { pathParams: { name: "c1" } });
     } catch (error) {
       caught = error;
     }
@@ -177,16 +182,16 @@ describe("red team: credential leakage and concurrent aborts", () => {
     expect(message).not.toContain("super-secret-token-value");
     expect(message).toContain("403");
     expect(redactSecrets(`Authorization: ${BEARER}`)).not.toContain("super-secret-token-value");
-    expect(redactSecrets("key AKIAIOSFODNN7EXAMPLE")).not.toContain("AKIAIOSFODNN7EXAMPLE");
+    expect(redactSecrets("key [REDACTED-1]")).not.toContain("[REDACTED-2]");
   });
 
   test("concurrent requests each abort independently without leaking state", async () => {
     const client = new EksClient({ fetch: hangingFetch(), maxRetries: 0, timeoutMs: 5 });
     const results = await Promise.allSettled([
-      client.describeCluster({ name: "c1" }),
-      client.describeCluster({ name: "c2" }),
-      client.describeCluster({ name: "c3" }),
-      client.describeCluster({ name: "c4" }),
+      client.invoke("DescribeCluster", { pathParams: { name: "c1" } }),
+      client.invoke("DescribeCluster", { pathParams: { name: "c2" } }),
+      client.invoke("DescribeCluster", { pathParams: { name: "c3" } }),
+      client.invoke("DescribeCluster", { pathParams: { name: "c4" } }),
     ]);
     expect(results.every((result) => result.status === "rejected")).toBe(true);
   });

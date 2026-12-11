@@ -28,25 +28,14 @@ export {
 export { callToolGuarded, hardenedSchema, hardenedSchemaFor, requireToolNamed } from "./guard";
 
 export type {
-  Addon,
-  AddonInfo,
-  Cluster,
   ClusterName,
   EksClientConfig,
-  EncryptionConfig,
   EndpointSpec,
-  FargateProfile,
+  InvokeOptions,
   JsonObject,
-  LaunchTemplateSpecification,
-  LogSetup,
-  Nodegroup,
-  NodegroupScalingConfig,
   RequestOptions,
   SdkEndpoint,
   TagMap,
-  Taint,
-  Update,
-  VpcConfigRequest,
 } from "./client";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";

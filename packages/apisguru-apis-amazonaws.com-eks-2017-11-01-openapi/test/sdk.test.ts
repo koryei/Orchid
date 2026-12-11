@@ -108,13 +108,15 @@ describe("EksClient", () => {
     );
   });
 
-  test("describeCluster GETs the templated path and returns the cluster", async () => {
+  test("DescribeCluster GETs the templated path and returns the cluster", async () => {
     const { fetch, calls } = mockFetch(() =>
       json({ cluster: { name: "my-cluster", arn: CLUSTER_ARN, status: "ACTIVE" } })
     );
     const client = new EksClient({ fetch, headers: { "X-Amz-Security-Token": "s" } });
 
-    const res = await client.describeCluster({ name: "my-cluster" });
+    const res = (await client.invoke("DescribeCluster", {
+      pathParams: { name: "my-cluster" },
+    })) as { cluster?: { name?: string } };
 
     expect(res.cluster?.name).toBe("my-cluster");
     const call = callAt(calls, 0);
@@ -124,14 +126,16 @@ describe("EksClient", () => {
     expect(call.headers.get("X-Amz-Security-Token")).toBe("s");
   });
 
-  test("createCluster POSTs the JSON body to /clusters", async () => {
+  test("CreateCluster POSTs the JSON body to /clusters", async () => {
     const { fetch, calls } = mockFetch(() => json({ cluster: { name: "my-cluster" } }));
     const client = new EksClient({ fetch });
 
-    await client.createCluster({
-      name: "my-cluster",
-      roleArn: "arn:aws:iam::123456789012:role/eks",
-      resourcesVpcConfig: { subnetIds: ["subnet-1"], endpointPublicAccess: true },
+    await client.invoke("CreateCluster", {
+      body: {
+        name: "my-cluster",
+        roleArn: "arn:aws:iam::123456789012:role/eks",
+        resourcesVpcConfig: { subnetIds: ["subnet-1"], endpointPublicAccess: true },
+      },
     });
 
     const call = callAt(calls, 0);
@@ -143,22 +147,31 @@ describe("EksClient", () => {
     expect((sent.resourcesVpcConfig as JsonObject).subnetIds).toEqual(["subnet-1"]);
   });
 
-  test("deleteAddon sends preserve as a query parameter", async () => {
+  test("DeleteAddon sends preserve as a query parameter", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new EksClient({ fetch });
 
-    await client.deleteAddon({ name: "c1", addonName: "vpc-cni", preserve: true });
+    await client.invoke("DeleteAddon", {
+      pathParams: { name: "c1", addonName: "vpc-cni" },
+      query: { preserve: true },
+    });
 
     const call = callAt(calls, 0);
     expect(call.method).toBe("DELETE");
     expect(call.url).toBe(`${BASE}/clusters/c1/addons/vpc-cni?preserve=true`);
   });
 
-  test("describeAddonConfiguration requires both fragment query parameters", async () => {
+  test("DescribeAddonConfiguration requires both fragment query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ addonName: "vpc-cni" }));
     const client = new EksClient({ fetch });
 
-    await client.describeAddonConfiguration({ addonName: "vpc-cni", addonVersion: "v1" });
+    await expect(client.invoke("DescribeAddonConfiguration", { query: {} })).rejects.toThrow(
+      /Missing required query parameter/
+    );
+
+    await client.invoke("DescribeAddonConfiguration", {
+      query: { addonName: "vpc-cni", addonVersion: "v1" },
+    });
 
     const call = callAt(calls, 0);
     const url = new URL(call.url);
@@ -167,11 +180,14 @@ describe("EksClient", () => {
     expect(url.searchParams.get("addonVersion")).toBe("v1");
   });
 
-  test("untagResource expands tagKeys into repeated query parameters", async () => {
+  test("UntagResource expands tagKeys into repeated query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new EksClient({ fetch });
 
-    await client.untagResource({ resourceArn: CLUSTER_ARN, tagKeys: ["k1", "k2"] });
+    await client.invoke("UntagResource", {
+      pathParams: { resourceArn: CLUSTER_ARN },
+      query: { tagKeys: ["k1", "k2"] },
+    });
 
     const call = callAt(calls, 0);
     expect(call.method).toBe("DELETE");
@@ -182,11 +198,13 @@ describe("EksClient", () => {
     expect(url.searchParams.getAll("tagKeys")).toEqual(["k1", "k2"]);
   });
 
-  test("listClusters keeps pagination in the query and no body", async () => {
+  test("ListClusters keeps pagination in the query and no body", async () => {
     const { fetch, calls } = mockFetch(() => json({ clusters: ["a"], nextToken: "t2" }));
     const client = new EksClient({ fetch });
 
-    const res = await client.listClusters({ maxResults: 10, nextToken: "t1", include: ["all"] });
+    const res = (await client.invoke("ListClusters", {
+      query: { maxResults: 10, nextToken: "t1", include: ["all"] },
+    })) as { nextToken?: string };
 
     expect(res.nextToken).toBe("t2");
     const call = callAt(calls, 0);
@@ -199,19 +217,23 @@ describe("EksClient", () => {
     expect(call.body).toBeUndefined();
   });
 
-  test("describeUpdate forwards nodegroup filters as query", async () => {
+  test("DescribeUpdate forwards nodegroup filters as query", async () => {
     const { fetch, calls } = mockFetch(() => json({ update: { id: "u1" } }));
     const client = new EksClient({ fetch });
 
-    const res = await client.describeUpdate({
-      name: "c1",
-      updateId: "u1",
-      nodegroupName: "ng1",
-    });
+    const res = (await client.invoke("DescribeUpdate", {
+      pathParams: { name: "c1", updateId: "u1" },
+      query: { nodegroupName: "ng1" },
+    })) as { update?: { id?: string } };
 
     expect(res.update?.id).toBe("u1");
     const call = callAt(calls, 0);
     expect(call.url).toBe(`${BASE}/clusters/c1/updates/u1?nodegroupName=ng1`);
+  });
+
+  test("invoke rejects an operation that is not in the endpoint table", () => {
+    const client = new EksClient({ fetch: mockFetch(() => json({})).fetch });
+    expect(() => client.invoke("NoSuchOperation")).toThrow(/Unknown operation/);
   });
 
   test("retries on 429 with Retry-After and then succeeds", async () => {
@@ -225,7 +247,7 @@ describe("EksClient", () => {
     });
     const client = new EksClient({ fetch, maxRetries: 2 });
 
-    const res = await client.listClusters();
+    const res = (await client.invoke("ListClusters")) as { clusters?: string[] };
 
     expect(res.clusters).toEqual([]);
     expect(calls).toHaveLength(2);
@@ -239,7 +261,7 @@ describe("EksClient", () => {
 
     let caught: unknown;
     try {
-      await client.deleteCluster({ name: "c1" });
+      await client.invoke("DeleteCluster", { pathParams: { name: "c1" } });
     } catch (err) {
       caught = err;
     }
@@ -255,7 +277,9 @@ describe("EksClient", () => {
     const { fetch, calls } = mockFetch(() => new Response("unavailable", { status: 503 }));
     const client = new EksClient({ fetch, maxRetries: 1 });
 
-    await expect(client.describeCluster({ name: "c1" })).rejects.toBeInstanceOf(EksApiError);
+    await expect(
+      client.invoke("DescribeCluster", { pathParams: { name: "c1" } })
+    ).rejects.toBeInstanceOf(EksApiError);
     expect(calls).toHaveLength(2);
   });
 
@@ -268,7 +292,7 @@ describe("EksClient", () => {
     );
     const client = new EksClient({ fetch, timeoutMs: 1, maxRetries: 0 });
 
-    await expect(client.listClusters()).rejects.toThrow();
+    await expect(client.invoke("ListClusters")).rejects.toThrow();
   });
 
   test("respects an external abort signal", async () => {
@@ -282,7 +306,7 @@ describe("EksClient", () => {
     const client = new EksClient({ fetch, maxRetries: 0, signal: controller.signal });
     controller.abort();
 
-    await expect(client.describeCluster({ name: "c1" })).rejects.toThrow();
+    await expect(client.invoke("DescribeCluster", { pathParams: { name: "c1" } })).rejects.toThrow();
   });
 
   test("every endpoint path resolves onto the service origin", () => {
@@ -328,6 +352,21 @@ describe("MCP_TOOLS", () => {
     }
   });
 
+  test("generated schemas require every path placeholder", () => {
+    expect(findTool("DescribeCluster")?.inputSchema.safeParse({}).success).toBe(false);
+    expect(findTool("DescribeCluster")?.inputSchema.safeParse({ name: "c1" }).success).toBe(true);
+    expect(findTool("DescribeCluster")?.inputSchema.safeParse({ name: "1bad name" }).success).toBe(
+      false
+    );
+    expect(findTool("DescribeAddon")?.inputSchema.safeParse({ name: "c1" }).success).toBe(false);
+    expect(
+      findTool("DescribeAddon")?.inputSchema.safeParse({ name: "c1", addonName: "vpc-cni" }).success
+    ).toBe(true);
+    expect(
+      findTool("UntagResource")?.inputSchema.safeParse({ resourceArn: CLUSTER_ARN }).success
+    ).toBe(false);
+  });
+
   test("listTools exposes name, description and input schema", () => {
     const listed = listTools();
     expect(listed).toHaveLength(MCP_TOOLS.length);
@@ -339,11 +378,6 @@ describe("MCP_TOOLS", () => {
   });
 
   test("input schemas reject invalid payloads", () => {
-    expect(findTool("DescribeCluster")?.inputSchema.safeParse({}).success).toBe(false);
-    expect(findTool("DescribeCluster")?.inputSchema.safeParse({ name: "c1" }).success).toBe(true);
-    expect(findTool("DescribeCluster")?.inputSchema.safeParse({ name: "1bad name" }).success).toBe(
-      false
-    );
     expect(findTool("ListClusters")?.inputSchema.safeParse({}).success).toBe(true);
     expect(findTool("ListClusters")?.inputSchema.safeParse({ maxResults: 1000 }).success).toBe(
       false
@@ -363,6 +397,18 @@ describe("MCP_TOOLS", () => {
     expect(new URL(call.url).pathname).toBe(
       "/tags/arn%3Aaws%3Aeks%3Aus-east-1%3A123456789012%3Acluster%2Fmy-cluster"
     );
+  });
+
+  test("handler turns body fields into a JSON body for POST operations", async () => {
+    const { fetch, calls } = mockFetch(() => json({ update: { id: "u1" } }));
+    const client = new EksClient({ fetch });
+
+    await callTool("UpdateClusterVersion", { name: "c1", version: "1.30" }, client);
+
+    const call = callAt(calls, 0);
+    expect(call.method).toBe("POST");
+    expect(call.url).toBe(`${BASE}/clusters/c1/updates`);
+    expect(JSON.parse(call.body ?? "{}")).toEqual({ version: "1.30" });
   });
 
   test("handler validates input before hitting the network", async () => {
