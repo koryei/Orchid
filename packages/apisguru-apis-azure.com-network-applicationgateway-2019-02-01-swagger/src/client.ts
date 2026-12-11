@@ -540,7 +540,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -553,6 +553,25 @@ const SUB = "/subscriptions/{subscriptionId}";
 const NET = `${SUB}/providers/Microsoft.Network`;
 const GW = `${SUB}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/applicationGateways`;
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+
+/** Maximum accepted length of one path parameter. */
+const MAX_SEGMENT = 512;
+/** Maximum accepted length of one query value. */
+const MAX_QUERY = 2048;
+/** Maximum accepted nesting depth of a JSON request body. */
+const MAX_DEPTH = 32;
+/** Maximum accepted node count of a JSON request body. */
+const MAX_NODES = 20000;
+
+/** Keys that would rewrite an object's prototype chain. */
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+const BEARER = /\bBearer\s+[^\s"',;]+/gi;
+
+/** Strip bearer credentials from a message before it can reach a log. */
+export function redact(message: string): string {
+  return message.replace(BEARER, "Bearer [redacted]");
+}
 
 type Route = readonly [method: string, path: string, operationId: string];
 
@@ -588,21 +607,127 @@ export const OPERATION_PATHS: Readonly<Record<string, string>> = Object.fromEntr
   ROUTES.map(([, path, operationId]) => [operationId, path])
 );
 
-function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Reject header values that could split the request into two messages. */
+function clean(value: string, label: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header value: ${label}`);
   }
   return value;
 }
 
+/** Reject header names that are not RFC 7230 tokens. */
+function headerName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  return name;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** True when a path segment tries to escape its position or smuggle a URL. */
+function hostile(probe: string): boolean {
+  return (
+    probe.includes("..") ||
+    probe.includes("/") ||
+    probe.includes("\\") ||
+    probe.includes("\u0000") ||
+    /[\r\n]/.test(probe) ||
+    FORBIDDEN_KEYS.has(probe.toLowerCase()) ||
+    /^[a-z][a-z0-9+.-]*:/i.test(probe)
+  );
+}
+
+/** Validate and percent-encode one path parameter. */
 function seg(value: string, label: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
-  if (value.includes("..") || value.includes("/") || value.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${label}`);
+  if (value.length > MAX_SEGMENT) {
+    throw new Error(`Path parameter too long: ${label}`);
+  }
+  let probe = value;
+  for (let round = 0; round < 3; round += 1) {
+    if (hostile(probe)) {
+      throw new Error(`Unsafe path parameter: ${label}`);
+    }
+    const decoded = safeDecode(probe);
+    if (decoded === probe) {
+      break;
+    }
+    probe = decoded;
   }
   return encodeURIComponent(value);
+}
+
+/** Validate the `api-version` query parameter. */
+function version(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}(-preview)?$/.test(value)) {
+    throw new Error("Invalid api-version parameter");
+  }
+  return value;
+}
+
+/** Validate one query value before it reaches the URL. */
+function queryValue(key: string, value: QueryValue): string | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  const text = String(value);
+  if (text.length > MAX_QUERY) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (/[\r\n\u0000]/.test(text)) {
+    throw new Error(`Invalid CRLF sequence in query parameter: ${key}`);
+  }
+  return text;
+}
+
+function walk(value: unknown, depth: number, budget: { nodes: number }): unknown {
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new Error("Request body exceeds the node limit");
+  }
+  if (depth > MAX_DEPTH) {
+    throw new Error("Request body exceeds the nesting limit");
+  }
+  if (value === null || typeof value === "boolean" || typeof value === "number") {
+    return value;
+  }
+  if (typeof value === "string") {
+    if (value.includes("\u0000")) {
+      throw new Error("Request body contains a NUL byte");
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => walk(entry, depth + 1, budget));
+  }
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Request body contains a forbidden key: ${key}`);
+      }
+      out[key] = walk(entry, depth + 1, budget);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+/**
+ * Deep-copy a request body, rejecting prototype-polluting keys and
+ * pathological nesting so a hostile payload can never reach `JSON.stringify`.
+ */
+export function sanitizeBody(value: unknown): unknown {
+  return walk(value, 0, { nodes: 0 });
 }
 
 function sub(p: SubscriptionParams): string {
@@ -653,6 +778,10 @@ function parse(text: string, ok: boolean): unknown {
   }
 }
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed";
+}
+
 /**
  * Typed client for the Azure Application Gateway management plane.
  *
@@ -684,16 +813,27 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    const root = new URL(base);
+    if (root.protocol !== "https:" && root.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${root.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (root.username !== "" || root.password !== "") {
+      throw new Error("Credentials in the base URL are not allowed");
+    }
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("..") || /^[a-z][a-z0-9+.-]*:/i.test(path)) {
+      throw new Error("Invalid endpoint path");
+    }
+    if (/[\r\n\u0000]/.test(path)) {
+      throw new Error("Invalid CRLF sequence in endpoint path");
+    }
+    const url = new URL(`${base}${path}`);
+    if (url.origin !== root.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      const text = queryValue(key, value);
+      if (text !== undefined) {
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -821,7 +961,25 @@ export class OrchidClient {
   }
 
   private q(p: CommonParams): Record<string, QueryValue> {
-    return { "api-version": p.apiVersion ?? this.apiVersion };
+    return { "api-version": version(p.apiVersion ?? this.apiVersion) };
+  }
+
+  private headersFor(body: unknown): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (key.toLowerCase() === "authorization") {
+        continue;
+      }
+      headers.set(headerName(key), clean(value, key));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${clean(this.accessToken, "accessToken")}`);
+    }
+    if (body !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
   }
 
   private async call<T>(
@@ -832,6 +990,7 @@ export class OrchidClient {
     options: RequestOptions = {}
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeBody(body));
     for (let attempt = 0; ; attempt += 1) {
       if (options.signal?.aborted === true) {
         throw new Error("Request aborted by caller");
@@ -841,18 +1000,10 @@ export class OrchidClient {
       const relay = (): void => controller.abort();
       options.signal?.addEventListener("abort", relay, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, clean(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${clean(this.accessToken)}`);
-        }
+        const headers = this.headersFor(payload);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
         const response = await this.fetchFn(url, init);
         const parsed = parse(await response.text(), response.ok);
