@@ -2,10 +2,35 @@
  * Zero-dependency TypeScript SDK for the Azure Network Load Balancer
  * management plane (`apisguru-apis-azure.com-network-loadbalancer-2019-02-01-swagger`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every caller supplied value is validated before it reaches the wire:
- * path parameters, query keys, JSON bodies, header names and header values.
+ * Every OpenAPI operation is one row of {@link SDK_ENDPOINTS}. A single
+ * dispatcher fills the `{param}` placeholders of that row, validates every
+ * caller supplied value and sends the request with Web Standards only:
+ * `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  ApiError,
+  decode,
+  encodeBody,
+  fillPath,
+  normalizePath,
+  redactSecrets,
+  safeHeaderName,
+  safeHeaderValue,
+  safeQueryKey,
+  sleep,
+} from "./http";
+
+export {
+  ApiError,
+  TokenCache,
+  encodeBody,
+  encodeSegment,
+  redactSecrets,
+  safeHeaderName,
+  safeHeaderValue,
+  safeQueryKey,
+  sanitizePayload,
+} from "./http";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -14,114 +39,40 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers",
-    operationId: "LoadBalancers_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
-    operationId: "LoadBalancers_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
-    operationId: "LoadBalancers_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools",
-    operationId: "LoadBalancerBackendAddressPools_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/backendAddressPools/{backendAddressPoolName}",
-    operationId: "LoadBalancerBackendAddressPools_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations",
-    operationId: "LoadBalancerFrontendIPConfigurations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/frontendIPConfigurations/{frontendIPConfigurationName}",
-    operationId: "LoadBalancerFrontendIPConfigurations_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules",
-    operationId: "InboundNatRules_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/inboundNatRules/{inboundNatRuleName}",
-    operationId: "InboundNatRules_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules",
-    operationId: "LoadBalancerLoadBalancingRules_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/loadBalancingRules/{loadBalancingRuleName}",
-    operationId: "LoadBalancerLoadBalancingRules_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/networkInterfaces",
-    operationId: "LoadBalancerNetworkInterfaces_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules",
-    operationId: "LoadBalancerOutboundRules_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/outboundRules/{outboundRuleName}",
-    operationId: "LoadBalancerOutboundRules_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes",
-    operationId: "LoadBalancerProbes_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}/probes/{probeName}",
-    operationId: "LoadBalancerProbes_Get",
-  },
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers";
+const RG =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers";
+const LB = `${RG}/{loadBalancerName}`;
+
+/** `[method, path template, operationId]` for 100% of the OpenAPI document. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["GET", SUB, "LoadBalancers_ListAll"],
+  ["GET", RG, "LoadBalancers_List"],
+  ["DELETE", LB, "LoadBalancers_Delete"],
+  ["GET", LB, "LoadBalancers_Get"],
+  ["PATCH", LB, "LoadBalancers_UpdateTags"],
+  ["PUT", LB, "LoadBalancers_CreateOrUpdate"],
+  ["GET", `${LB}/backendAddressPools`, "LoadBalancerBackendAddressPools_List"],
+  ["GET", `${LB}/backendAddressPools/{backendAddressPoolName}`, "LoadBalancerBackendAddressPools_Get"],
+  ["GET", `${LB}/frontendIPConfigurations`, "LoadBalancerFrontendIPConfigurations_List"],
+  ["GET", `${LB}/frontendIPConfigurations/{frontendIPConfigurationName}`, "LoadBalancerFrontendIPConfigurations_Get"],
+  ["GET", `${LB}/inboundNatRules`, "InboundNatRules_List"],
+  ["DELETE", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Delete"],
+  ["GET", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Get"],
+  ["PUT", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_CreateOrUpdate"],
+  ["GET", `${LB}/loadBalancingRules`, "LoadBalancerLoadBalancingRules_List"],
+  ["GET", `${LB}/loadBalancingRules/{loadBalancingRuleName}`, "LoadBalancerLoadBalancingRules_Get"],
+  ["GET", `${LB}/networkInterfaces`, "LoadBalancerNetworkInterfaces_List"],
+  ["GET", `${LB}/outboundRules`, "LoadBalancerOutboundRules_List"],
+  ["GET", `${LB}/outboundRules/{outboundRuleName}`, "LoadBalancerOutboundRules_Get"],
+  ["GET", `${LB}/probes`, "LoadBalancerProbes_List"],
+  ["GET", `${LB}/probes/{probeName}`, "LoadBalancerProbes_Get"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -436,234 +387,19 @@ export interface ProbeParams extends LoadBalancerParams {
   probeName: string;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
+/** Every parameter bag accepted by the generic dispatcher. */
+type Params = CommonParams & { readonly expand?: string; readonly body?: unknown };
 
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-02-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const PROVIDERS_PREFIX = "/providers/Microsoft.Network/loadBalancers";
-const MAX_DEPTH = 16;
-const MAX_NODES = 5_000;
-const MAX_BODY_BYTES = 1_048_576;
-const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-const TOKEN_PATTERN = /\b(?:bearer|basic)\s+[a-z0-9._~+/=-]+/gi;
-
-/** Remove credentials from a string before it is logged or thrown. */
-export function redactSecrets(text: string): string {
-  return text.replace(TOKEN_PATTERN, (match) => `${match.split(/\s+/)[0]} [redacted]`);
-}
-
-/** Deep-redact every string inside a parsed error payload. */
-function redactDeep(value: unknown): unknown {
-  if (typeof value === "string") {
-    return redactSecrets(value);
-  }
-  if (Array.isArray(value)) {
-    return value.map((entry) => redactDeep(entry));
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      out[redactSecrets(key)] = redactDeep(entry);
-    }
-    return out;
-  }
-  return value;
-}
-
-/**
- * Recursively neutralise prototype pollution payloads and reject
- * dangerous keys, cycles, deep nesting and oversized values.
- */
-export function sanitizePayload(value: unknown, depth = 0, budget = { nodes: 0 }): unknown {
-  budget.nodes += 1;
-  if (budget.nodes > MAX_NODES) {
-    throw new Error("Payload rejected: too many values");
-  }
-  if (depth > MAX_DEPTH) {
-    throw new Error("Payload rejected: nesting too deep");
-  }
-  if (typeof value === "string") {
-    if (value.length > MAX_BODY_BYTES) {
-      throw new Error("Payload rejected: string too large");
-    }
-    return value;
-  }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((entry) => sanitizePayload(entry, depth + 1, budget));
-  }
-  const source = value as Record<string, unknown>;
-  const target: Record<string, unknown> = {};
-  for (const key of Object.keys(source)) {
-    if (FORBIDDEN_KEYS.has(key)) {
-      throw new Error("Payload rejected: dangerous key");
-    }
-    target[key] = sanitizePayload(source[key], depth + 1, budget);
-  }
-  return target;
-}
-
-/** Serialise a request body after sanitising it. */
-export function encodeBody(body: unknown): string {
-  const text = JSON.stringify(sanitizePayload(body)) ?? "null";
-  if (text.length > MAX_BODY_BYTES) {
-    throw new Error("Payload rejected: body too large");
-  }
-  return text;
-}
-
-/** Validate a header name (no CRLF, no separators, RFC 7230 token only). */
-export function safeHeaderName(name: string): string {
-  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
-}
-
-/** Validate a header value (no CRLF injection, bounded length). */
-export function safeHeaderValue(name: string, value: string): string {
-  if (/[\r\n\0]/.test(value)) {
-    throw new Error(`Invalid CRLF sequence in header value: ${safeHeaderName(name)}`);
-  }
-  if (value.length > 8_192) {
-    throw new Error(`Header value too long: ${safeHeaderName(name)}`);
-  }
-  return value;
-}
-
-/** Validate a query-string key. */
-export function safeQueryKey(key: string): string {
-  if (!/^[A-Za-z0-9_$.-]+$/.test(key) || FORBIDDEN_KEYS.has(key)) {
-    throw new Error("Invalid query parameter name");
-  }
-  return key;
-}
-
-/** Validate a path segment and percent-encode it. */
-export function encodeSegment(value: PathValue, label: string): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  if (/[\u0000-\u001f\u007f]/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${label}`);
-  }
-  let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    throw new Error(`Unsafe path parameter: ${label}`);
-  }
-  const candidate = decoded === raw ? raw : decoded;
-  if (/\.\.|[\/\\]/.test(candidate) || candidate === "." || candidate === "..") {
-    throw new Error(`Unsafe path parameter: ${label}`);
-  }
-  if (/%2e|%2f|%5c/i.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${label}`);
-  }
-  return encodeURIComponent(raw);
-}
-
-/** Reject traversal, encoded separators and non-API paths. */
-function normalizePath(path: string): string {
-  const raw = path.startsWith("/") ? path : `/${path}`;
-  if (/%2e|%2f|%5c|\.\.|\\/i.test(raw)) {
-    throw new Error("Unsafe request path");
-  }
-  const normalized = raw.replace(/\/{2,}/g, "/");
-  if (!normalized.startsWith("/subscriptions/")) {
-    throw new Error("Unsafe request path: not an API path");
-  }
-  return normalized;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function decode<T>(text: string): T {
-  if (text.length === 0) {
-    return undefined as T;
-  }
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    throw new ApiError("Malformed JSON response", 200, undefined);
-  }
-}
-
-function headerRecord(headers: Headers): Record<string, string> {
-  const out: Record<string, string> = {};
-  headers.forEach((value, key) => {
-    out[key.toLowerCase()] = value;
-  });
-  return out;
-}
-
-function redactError(error: unknown): Error {
-  if (error instanceof ApiError) {
-    return error;
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(redactSecrets(message));
-}
-
-/**
- * Single-flight cache for OAuth access tokens.
- *
- * Concurrent callers share one in-flight refresh, so a token rotation can
- * never race itself into issuing several refreshes (or handing a half
- * rotated token to a request). A rejected refresh is dropped instead of
- * being memoised, so the next caller retries, and rejection messages are
- * redacted before they leave the cache.
- */
-export class TokenCache {
-  private readonly refreshToken: () => Promise<string>;
-  private inFlight: Promise<string> | undefined;
-
-  constructor(refreshToken: () => Promise<string>) {
-    this.refreshToken = refreshToken;
-  }
-
-  /** Resolve the current token, refreshing at most once per concurrent burst. */
-  get(): Promise<string> {
-    if (this.inFlight === undefined) {
-      this.inFlight = Promise.resolve()
-        .then(() => this.refreshToken())
-        .then(
-          (token) => {
-            this.inFlight = undefined;
-            return token;
-          },
-          (error: unknown) => {
-            this.inFlight = undefined;
-            const message = error instanceof Error ? error.message : String(error);
-            throw new Error(redactSecrets(message));
-          }
-        );
-    }
-    return this.inFlight;
-  }
-}
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-02-01";
+const RETRY_STATUS = new Set<number>([429, 502, 503, 504]);
 
 /**
  * Typed client for the Azure Network Load Balancer management plane.
+ *
+ * Every operation is served by the same `call` dispatcher: the table row
+ * supplies the method and path template, the parameter bag supplies the
+ * values, and one shared `send` handles auth, retries and timeouts.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -680,8 +416,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -692,15 +428,12 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/$/, "");
     const baseUrl = new URL(base);
     if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
     }
     const url = new URL(`${base}${normalizePath(path)}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
     if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -715,236 +448,92 @@ export class OrchidClient {
 
   /** Operations of the `LoadBalancers` tag. */
   readonly loadBalancers = {
-    listAll: (params: SubscriptionParams): Promise<LoadBalancerListResult> =>
-      this.json<LoadBalancerListResult>(
-        "GET",
-        `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}${PROVIDERS_PREFIX}`,
-        this.query(params),
-        params.signal
-      ),
-
-    list: (params: ResourceGroupParams): Promise<LoadBalancerListResult> =>
-      this.json<LoadBalancerListResult>(
-        "GET",
-        `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}${PROVIDERS_PREFIX}`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: GetLoadBalancerParams): Promise<LoadBalancer> =>
-      this.json<LoadBalancer>(
-        "GET",
-        this.loadBalancerPath(params),
-        this.query(params, { $expand: params.expand }),
-        params.signal
-      ),
-
+    listAll: (params: SubscriptionParams): Promise<LoadBalancerListResult> => this.call(0, params),
+    list: (params: ResourceGroupParams): Promise<LoadBalancerListResult> => this.call(1, params),
+    get: (params: GetLoadBalancerParams): Promise<LoadBalancer> => this.call(3, params),
     createOrUpdate: (params: CreateOrUpdateParams): Promise<LoadBalancer> =>
-      this.json<LoadBalancer>(
-        "PUT",
-        this.loadBalancerPath(params),
-        this.query(params),
-        params.signal,
-        params.body
-      ),
-
-    updateTags: (params: UpdateTagsParams): Promise<LoadBalancer> =>
-      this.json<LoadBalancer>(
-        "PATCH",
-        this.loadBalancerPath(params),
-        this.query(params),
-        params.signal,
-        params.body
-      ),
-
-    delete: (params: LoadBalancerParams): Promise<OperationResult> =>
-      this.operation("DELETE", this.loadBalancerPath(params), this.query(params), params.signal),
+      this.call(5, params),
+    updateTags: (params: UpdateTagsParams): Promise<LoadBalancer> => this.call(4, params),
+    delete: (params: LoadBalancerParams): Promise<OperationResult> => this.call(2, params),
   };
 
   /** Operations of the `LoadBalancerBackendAddressPools` tag. */
   readonly backendAddressPools = {
     list: (params: LoadBalancerParams): Promise<LoadBalancerBackendAddressPoolListResult> =>
-      this.json<LoadBalancerBackendAddressPoolListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/backendAddressPools`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: BackendAddressPoolParams): Promise<BackendAddressPool> =>
-      this.json<BackendAddressPool>(
-        "GET",
-        `${this.loadBalancerPath(params)}/backendAddressPools/${encodeSegment(params.backendAddressPoolName, "backendAddressPoolName")}`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(6, params),
+    get: (params: BackendAddressPoolParams): Promise<BackendAddressPool> => this.call(7, params),
   };
 
   /** Operations of the `LoadBalancerFrontendIPConfigurations` tag. */
   readonly frontendIPConfigurations = {
     list: (params: LoadBalancerParams): Promise<LoadBalancerFrontendIPConfigurationListResult> =>
-      this.json<LoadBalancerFrontendIPConfigurationListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/frontendIPConfigurations`,
-        this.query(params),
-        params.signal
-      ),
-
+      this.call(8, params),
     get: (params: FrontendIPConfigurationParams): Promise<FrontendIPConfiguration> =>
-      this.json<FrontendIPConfiguration>(
-        "GET",
-        `${this.loadBalancerPath(params)}/frontendIPConfigurations/${encodeSegment(params.frontendIPConfigurationName, "frontendIPConfigurationName")}`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(9, params),
   };
 
   /** Operations of the `InboundNatRules` tag. */
   readonly inboundNatRules = {
-    list: (params: LoadBalancerParams): Promise<InboundNatRuleListResult> =>
-      this.json<InboundNatRuleListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/inboundNatRules`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: GetInboundNatRuleParams): Promise<InboundNatRule> =>
-      this.json<InboundNatRule>(
-        "GET",
-        this.inboundNatRulePath(params),
-        this.query(params, { $expand: params.expand }),
-        params.signal
-      ),
-
+    list: (params: LoadBalancerParams): Promise<InboundNatRuleListResult> => this.call(10, params),
+    get: (params: GetInboundNatRuleParams): Promise<InboundNatRule> => this.call(12, params),
     createOrUpdate: (params: CreateInboundNatRuleParams): Promise<InboundNatRule> =>
-      this.json<InboundNatRule>(
-        "PUT",
-        this.inboundNatRulePath(params),
-        this.query(params),
-        params.signal,
-        params.body
-      ),
-
-    delete: (params: GetInboundNatRuleParams): Promise<OperationResult> =>
-      this.operation(
-        "DELETE",
-        this.inboundNatRulePath(params),
-        this.query(params),
-        params.signal
-      ),
+      this.call(13, params),
+    delete: (params: GetInboundNatRuleParams): Promise<OperationResult> => this.call(11, params),
   };
 
   /** Operations of the `LoadBalancerLoadBalancingRules` tag. */
   readonly loadBalancingRules = {
     list: (params: LoadBalancerParams): Promise<LoadBalancerLoadBalancingRuleListResult> =>
-      this.json<LoadBalancerLoadBalancingRuleListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/loadBalancingRules`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: LoadBalancingRuleParams): Promise<LoadBalancingRule> =>
-      this.json<LoadBalancingRule>(
-        "GET",
-        `${this.loadBalancerPath(params)}/loadBalancingRules/${encodeSegment(params.loadBalancingRuleName, "loadBalancingRuleName")}`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(14, params),
+    get: (params: LoadBalancingRuleParams): Promise<LoadBalancingRule> => this.call(15, params),
   };
 
   /** Operations of the `LoadBalancerNetworkInterfaces` tag. */
   readonly networkInterfaces = {
     list: (params: LoadBalancerParams): Promise<NetworkInterfaceListResult> =>
-      this.json<NetworkInterfaceListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/networkInterfaces`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(16, params),
   };
 
   /** Operations of the `LoadBalancerOutboundRules` tag. */
   readonly outboundRules = {
     list: (params: LoadBalancerParams): Promise<LoadBalancerOutboundRuleListResult> =>
-      this.json<LoadBalancerOutboundRuleListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/outboundRules`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: OutboundRuleParams): Promise<OutboundRule> =>
-      this.json<OutboundRule>(
-        "GET",
-        `${this.loadBalancerPath(params)}/outboundRules/${encodeSegment(params.outboundRuleName, "outboundRuleName")}`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(17, params),
+    get: (params: OutboundRuleParams): Promise<OutboundRule> => this.call(18, params),
   };
 
   /** Operations of the `LoadBalancerProbes` tag. */
   readonly probes = {
     list: (params: LoadBalancerParams): Promise<LoadBalancerProbeListResult> =>
-      this.json<LoadBalancerProbeListResult>(
-        "GET",
-        `${this.loadBalancerPath(params)}/probes`,
-        this.query(params),
-        params.signal
-      ),
-
-    get: (params: ProbeParams): Promise<Probe> =>
-      this.json<Probe>(
-        "GET",
-        `${this.loadBalancerPath(params)}/probes/${encodeSegment(params.probeName, "probeName")}`,
-        this.query(params),
-        params.signal
-      ),
+      this.call(19, params),
+    get: (params: ProbeParams): Promise<Probe> => this.call(20, params),
   };
 
-  private loadBalancerPath(params: LoadBalancerParams): string {
-    return `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}${PROVIDERS_PREFIX}/${encodeSegment(params.loadBalancerName, "loadBalancerName")}`;
-  }
-
-  private inboundNatRulePath(params: GetInboundNatRuleParams): string {
-    return `${this.loadBalancerPath(params)}/inboundNatRules/${encodeSegment(params.inboundNatRuleName, "inboundNatRuleName")}`;
-  }
-
-  private query(
-    params: CommonParams,
-    extra?: Record<string, QueryValue>
-  ): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion, ...extra };
-  }
-
-  private async json<T>(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    signal: AbortSignal | undefined,
-    body?: unknown
-  ): Promise<T> {
-    const response = await this.send(method, path, query, signal, body);
-    return decode<T>(await response.text());
-  }
-
-  private async operation(
-    method: string,
-    path: string,
-    query: Record<string, QueryValue>,
-    signal: AbortSignal | undefined
-  ): Promise<OperationResult> {
-    const response = await this.send(method, path, query, signal, undefined);
-    const text = await response.text();
-    const result: OperationResult = {
-      status: response.status,
-      headers: headerRecord(response.headers),
+  /** Dispatch one table row: build path, query and body, then send. */
+  private async call<T>(name: number, params: Params): Promise<T> {
+    const [method = "GET", template = ""] = ROWS[name] ?? [];
+    const query: Record<string, QueryValue> = {
+      "api-version": params.apiVersion ?? this.apiVersion,
     };
-    if (text.length === 0) {
-      return result;
+    if (params.expand !== undefined) {
+      query.$expand = params.expand;
     }
-    return { ...result, body: decode<unknown>(text) };
+    const response = await this.send(
+      method,
+      fillPath(template, params),
+      query,
+      params.signal,
+      params.body
+    );
+    const text = await response.text();
+    if (method !== "DELETE") {
+      return decode<T>(text);
+    }
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, key) => {
+      headers[key.toLowerCase()] = value;
+    });
+    const result: OperationResult = { status: response.status, headers };
+    return (text.length === 0 ? result : { ...result, body: decode<unknown>(text) }) as T;
   }
 
   private async send(
@@ -969,10 +558,8 @@ export class OrchidClient {
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set(
-            "Authorization",
-            `Bearer ${safeHeaderValue("Authorization", this.accessToken)}`
-          );
+          const token = safeHeaderValue("Authorization", this.accessToken);
+          headers.set("Authorization", `Bearer ${token}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -988,20 +575,22 @@ export class OrchidClient {
         let parsed: unknown = redactSecrets(text);
         if (text.length > 0) {
           try {
-            parsed = redactDeep(JSON.parse(text) as unknown);
+            parsed = JSON.parse(redactSecrets(text)) as unknown;
           } catch {
             parsed = redactSecrets(text);
           }
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const retriesLeft = attempt < this.maxRetries;
+        if (RETRY_STATUS.has(response.status) && retriesLeft) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          const delay = after > 0 ? Math.min(after * 1_000, 2_000) : this.baseDelayMs * (attempt + 1);
+          await sleep(delay);
           continue;
         }
-        const reason =
-          typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? "");
+        const reason = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? "");
+        const detail = reason ? `: ${reason}` : "";
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`) +
-            (reason ? `: ${reason}` : ""),
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`) + detail,
           response.status,
           parsed
         );
@@ -1013,20 +602,13 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw redactError(error);
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(redactSecrets(message));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
       }
     }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
