@@ -8,6 +8,14 @@
  * `AbortController`.
  */
 
+import {
+  assertHeaderName,
+  assertHeaderValue,
+  assertPathParam,
+  assertSafeInput,
+  redact,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -601,25 +609,14 @@ export class ApiError extends Error {
 /** Path template parameters keyed by template placeholder name. */
 type PathParams = Readonly<Record<string, string | undefined>>;
 
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
-    if (value === "." || value === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
-    const encoded = value === undefined ? "" : encodeURIComponent(value);
-    if (encoded.length === 0) {
+    if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encoded;
+    return encodeURIComponent(assertPathParam(key, value));
   });
 }
 
@@ -731,7 +728,7 @@ export class ConsumptionClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        throw new ApiError(error instanceof Error ? error.message : "OAuth refresh failed", 0, undefined);
+        throw new ApiError(error instanceof Error ? redact(error.message) : "OAuth refresh failed", 0, undefined);
       } finally {
         this.rf = null;
       }
@@ -1162,6 +1159,9 @@ export class ConsumptionClient {
     signal: AbortSignal | undefined
   ): Promise<unknown> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
+    if (body !== undefined) {
+      assertSafeInput(body);
+    }
     const bodyText = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
     let reauthenticated = false;
@@ -1181,14 +1181,14 @@ export class ConsumptionClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.h)) {
-          headers.set(key, headerValue(value));
+          headers.set(assertHeaderName(key), assertHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.t !== undefined) {
-          headers.set("Authorization", `Bearer ${headerValue(this.t)}`);
+          headers.set("Authorization", `Bearer ${assertHeaderValue(this.t)}`);
         }
 
         const response = await this.f(url, { method, headers, body: bodyText, signal: controller.signal });
@@ -1210,7 +1210,7 @@ export class ConsumptionClient {
           await this.sl(Math.min(backoff, this.md));
           continue;
         }
-        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
+        throw new ApiError(redact(`HTTP ${status} for ${method} ${path}`), status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1226,7 +1226,9 @@ export class ConsumptionClient {
           await this.sl(this.bd * (attempt + 1));
           continue;
         }
-        throw error;
+        throw error instanceof Error && error.message.length > 0
+          ? new Error(redact(error.message))
+          : new Error(`Request failed: ${method} ${path}`);
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
@@ -1234,7 +1236,7 @@ export class ConsumptionClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
