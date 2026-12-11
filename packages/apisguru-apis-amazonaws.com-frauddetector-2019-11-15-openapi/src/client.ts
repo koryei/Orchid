@@ -8,6 +8,9 @@
  *   POST /#X-Amz-Target=AWSHawksNestServiceFacade.<OperationId>
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Dispatch is table-driven: {@link OPERATION_IDS} drives both
+ * {@link SDK_ENDPOINTS} and the typed per-operation methods, so adding an
+ * operation costs one array entry and no boilerplate.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -673,7 +676,7 @@ export class FraudDetectorApiError extends Error {
   }
 }
 
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
 /** Reject CR/LF sequences so header values cannot be injected. */
 function sanitizeHeaderValue(value: string): string {
@@ -711,10 +714,19 @@ function errorCode(body: unknown, status: number): string {
   return `HTTP_${status}`;
 }
 
-/** Narrow a decoded response body to the shape declared for an operation. */
-function asResponse<T>(raw: unknown): T {
-  const value: unknown = raw === undefined || raw === null ? {} : raw;
-  return value as T;
+/**
+ * Picks the pagination fields the OpenAPI document declares as query
+ * parameters (`maxResults`, `nextToken`) out of a request payload.
+ */
+function toQueryParams(input: Record<string, unknown>): QueryParams | undefined {
+  const query: Record<string, string | number> = {};
+  for (const name of ["maxResults", "nextToken"]) {
+    const value = input[name];
+    if (typeof value === "string" || typeof value === "number") {
+      query[name] = value;
+    }
+  }
+  return Object.keys(query).length > 0 ? query : undefined;
 }
 
 /** Arguments for the internal request helper. */
@@ -725,6 +737,38 @@ interface CallArgs {
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
+
+/** Response body shapes of the operations that return a typed payload. */
+export interface OperationResults {
+  GetDetectors: { readonly detectors?: DetectorList; readonly nextToken?: string };
+  GetKMSEncryptionKey: { readonly kmsKey?: KMSKey };
+  GetEventPrediction: {
+    readonly modelScores?: ListOfModelScores;
+    readonly ruleResults?: ListOfRuleResults;
+    readonly externalModelOutputs?: ListOfExternalModelOutputs;
+  };
+  GetOutcomes: { readonly outcomes?: OutcomeList; readonly nextToken?: string };
+}
+
+/** Decoded result of one operation, `ApiResult` when untyped. */
+export type OperationResult<K extends OperationId> = K extends keyof OperationResults
+  ? OperationResults[K]
+  : ApiResult;
+
+/** Signature of one generated operation method. */
+export type OperationMethod<K extends OperationId> = (
+  input?: Record<string, unknown>,
+  options?: RequestOptions
+) => Promise<OperationResult<K>>;
+
+/** Typed operation methods keyed by the lower-cased operation identifier. */
+export type FraudDetectorOperations = { [K in OperationId as Uncapitalize<K>]: OperationMethod<K> };
+
+type OperationImpl = (
+  this: FraudDetectorClient,
+  input?: Record<string, unknown>,
+  options?: RequestOptions
+) => Promise<unknown>;
 
 /**
  * Typed client for the Amazon Fraud Detector API.
@@ -763,15 +807,16 @@ export class FraudDetectorClient {
    */
   buildUrl(path: string, query?: QueryParams): URL {
     const origin = new URL(this.baseUrl);
-    if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
+    const protocol = origin.protocol;
+    if (protocol !== "https:" && protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${protocol}`);
     }
     const rawPath = path.split("#")[0] ?? path;
     const relative = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
     if (relative.startsWith("//") || relative.includes("\\")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const url = new URL(`${origin.origin}${relative}`);
+    const url = new URL(origin.origin + relative);
     if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -790,835 +835,8 @@ export class FraudDetectorClient {
     options: RequestOptions = {},
     query?: QueryParams
   ): Promise<TOut> {
-    return asResponse<TOut>(await this.call({ operationId, body, query, ...options }));
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.BatchCreateVariable`. */
-  async batchCreateVariable(
-    input: { readonly variableEntries: VariableEntryList; readonly tags?: Tags },
-    options: RequestOptions = {}
-  ): Promise<{ readonly errors?: BatchErrors }> {
-    return this.request("BatchCreateVariable", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.BatchGetVariable`. */
-  async batchGetVariable(
-    input: { readonly names: StringList },
-    options: RequestOptions = {}
-  ): Promise<{ readonly variables?: VariableList; readonly errors?: BatchErrors }> {
-    return this.request("BatchGetVariable", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CancelBatchImportJob`. */
-  async cancelBatchImportJob(
-    input: { readonly jobId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CancelBatchImportJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CancelBatchPredictionJob`. */
-  async cancelBatchPredictionJob(
-    input: { readonly jobId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CancelBatchPredictionJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateBatchImportJob`. */
-  async createBatchImportJob(
-    input: {
-      readonly jobId: string;
-      readonly inputPath: string;
-      readonly outputPath: string;
-      readonly eventTypeName: string;
-      readonly iamRoleArn: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CreateBatchImportJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateBatchPredictionJob`. */
-  async createBatchPredictionJob(
-    input: {
-      readonly jobId: string;
-      readonly inputPath: string;
-      readonly outputPath: string;
-      readonly eventTypeName: string;
-      readonly detectorName: string;
-      readonly detectorVersion?: string;
-      readonly iamRoleArn: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CreateBatchPredictionJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateDetectorVersion`. */
-  async createDetectorVersion(
-    input: {
-      readonly detectorId: string;
-      readonly description?: string;
-      readonly externalModelEndpoints?: StringList;
-      readonly rules: RuleList;
-      readonly modelVersions?: ListOfModelVersions;
-      readonly ruleExecutionMode?: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly detectorId?: string;
-    readonly detectorVersionId?: string;
-    readonly status?: string;
-  }> {
-    return this.request("CreateDetectorVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateList`. */
-  async createList(
-    input: {
-      readonly name: string;
-      readonly elements?: ElementsList;
-      readonly variableType?: string;
-      readonly description?: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CreateList", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateModel`. */
-  async createModel(
-    input: {
-      readonly modelId: string;
-      readonly modelType: string;
-      readonly description?: string;
-      readonly eventTypeName: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CreateModel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateModelVersion`. */
-  async createModelVersion(
-    input: {
-      readonly modelId: string;
-      readonly modelType: string;
-      readonly trainingDataSource: string;
-      readonly trainingDataSchema: TrainingDataSchema;
-      readonly externalEventsDetail?: ExternalEventsDetail;
-      readonly ingestedEventsDetail?: IngestedEventsDetail;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly modelId?: string;
-    readonly modelType?: string;
-    readonly modelVersionNumber?: string;
-    readonly status?: string;
-  }> {
-    return this.request("CreateModelVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateRule`. */
-  async createRule(
-    input: {
-      readonly ruleId: string;
-      readonly detectorId: string;
-      readonly description?: string;
-      readonly expression: string;
-      readonly language: string;
-      readonly outcomes: StringList;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly rule?: RuleDetail }> {
-    return this.request("CreateRule", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.CreateVariable`. */
-  async createVariable(
-    input: {
-      readonly name: string;
-      readonly dataType: string;
-      readonly dataSource: string;
-      readonly defaultValue: string;
-      readonly description?: string;
-      readonly variableType?: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("CreateVariable", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteBatchImportJob`. */
-  async deleteBatchImportJob(
-    input: { readonly jobId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteBatchImportJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteBatchPredictionJob`. */
-  async deleteBatchPredictionJob(
-    input: { readonly jobId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteBatchPredictionJob", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteDetector`. */
-  async deleteDetector(
-    input: { readonly detectorId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteDetector", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteDetectorVersion`. */
-  async deleteDetectorVersion(
-    input: { readonly detectorId: string; readonly detectorVersionId: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteDetectorVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteEntityType`. */
-  async deleteEntityType(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteEntityType", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteEvent`. */
-  async deleteEvent(
-    input: { readonly eventId: string; readonly eventTypeName: string; readonly deleteAuditHistory?: boolean },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteEvent", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteEventType`. */
-  async deleteEventType(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteEventType", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteEventsByEventType`. */
-  async deleteEventsByEventType(
-    input: { readonly eventTypeName: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly eventTypeName?: string; readonly eventsDeletionStatus?: string }> {
-    return this.request("DeleteEventsByEventType", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteExternalModel`. */
-  async deleteExternalModel(
-    input: { readonly modelEndpoint: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteExternalModel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteLabel`. */
-  async deleteLabel(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteLabel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteList`. */
-  async deleteList(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteList", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteModel`. */
-  async deleteModel(
-    input: { readonly modelId: string; readonly modelType: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteModel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteModelVersion`. */
-  async deleteModelVersion(
-    input: { readonly modelId: string; readonly modelType: string; readonly modelVersionNumber: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteModelVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteOutcome`. */
-  async deleteOutcome(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteOutcome", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteRule`. */
-  async deleteRule(input: { readonly rule: Rule }, options: RequestOptions = {}): Promise<ApiResult> {
-    return this.request("DeleteRule", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DeleteVariable`. */
-  async deleteVariable(
-    input: { readonly name: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("DeleteVariable", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DescribeDetector`. */
-  async describeDetector(
-    input: { readonly detectorId: string; readonly nextToken?: string; readonly maxResults?: number },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly detectorId?: string;
-    readonly detectorVersionSummaries?: DetectorVersionSummaryList;
-    readonly nextToken?: string;
-    readonly arn?: string;
-  }> {
-    return this.request("DescribeDetector", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.DescribeModelVersions`. */
-  async describeModelVersions(
-    input: {
-      readonly modelId?: string;
-      readonly modelVersionNumber?: string;
-      readonly modelType?: string;
-      readonly nextToken?: string;
-      readonly maxResults?: number;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly modelVersionDetails?: ModelVersionDetailList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("DescribeModelVersions", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetBatchImportJobs`. */
-  async getBatchImportJobs(
-    input: { readonly jobId?: string; readonly maxResults?: number; readonly nextToken?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly batchImports?: BatchImportList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetBatchImportJobs", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetBatchPredictionJobs`. */
-  async getBatchPredictionJobs(
-    input: { readonly jobId?: string; readonly maxResults?: number; readonly nextToken?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly batchPredictions?: BatchPredictionList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetBatchPredictionJobs", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetDeleteEventsByEventTypeStatus`. */
-  async getDeleteEventsByEventTypeStatus(
-    input: { readonly eventTypeName: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly eventTypeName?: string; readonly eventsDeletionStatus?: string }> {
-    return this.request("GetDeleteEventsByEventTypeStatus", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetDetectorVersion`. */
-  async getDetectorVersion(
-    input: { readonly detectorId: string; readonly detectorVersionId: string },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly detectorId?: string;
-    readonly detectorVersionId?: string;
-    readonly description?: string;
-    readonly externalModelEndpoints?: StringList;
-    readonly modelVersions?: ListOfModelVersions;
-    readonly rules?: RuleList;
-    readonly status?: string;
-    readonly lastUpdatedTime?: string;
-    readonly createdTime?: string;
-    readonly ruleExecutionMode?: string;
-    readonly arn?: string;
-  }> {
-    return this.request("GetDetectorVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetDetectors`. */
-  async getDetectors(
-    input: { readonly detectorId?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly detectors?: DetectorList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetDetectors", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetEntityTypes`. */
-  async getEntityTypes(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly entityTypes?: EntityTypeList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetEntityTypes", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetEvent`. */
-  async getEvent(
-    input: { readonly eventId: string; readonly eventTypeName: string },
-    options: RequestOptions = {}
-  ): Promise<{ readonly event?: Event }> {
-    return this.request("GetEvent", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetEventPrediction`. */
-  async getEventPrediction(
-    input: {
-      readonly detectorId: string;
-      readonly detectorVersionId?: string;
-      readonly eventId: string;
-      readonly eventTypeName: string;
-      readonly entities: Entities;
-      readonly eventTimestamp: string;
-      readonly eventVariables: EventVariableMap;
-      readonly externalModelEndpointDataBlobs?: ExternalModelEndpointDataBlobMap;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly modelScores?: ListOfModelScores;
-    readonly ruleResults?: ListOfRuleResults;
-    readonly externalModelOutputs?: ListOfExternalModelOutputs;
-  }> {
-    return this.request("GetEventPrediction", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetEventPredictionMetadata`. */
-  async getEventPredictionMetadata(
-    input: {
-      readonly eventId: string;
-      readonly eventTypeName: string;
-      readonly detectorId: string;
-      readonly detectorVersionId: string;
-      readonly predictionTimestamp: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly eventId?: string;
-    readonly eventTypeName?: string;
-    readonly entityId?: string;
-    readonly entityType?: string;
-    readonly eventTimestamp?: string;
-    readonly detectorId?: string;
-    readonly detectorVersionId?: string;
-    readonly detectorVersionStatus?: string;
-    readonly eventVariables?: ListOfEventVariableSummaries;
-    readonly rules?: EvaluatedRuleList;
-    readonly ruleExecutionMode?: string;
-    readonly outcomes?: StringList;
-    readonly evaluatedModelVersions?: ListOfEvaluatedModelVersions;
-    readonly evaluatedExternalModels?: ListOfEvaluatedExternalModels;
-    readonly predictionTimestamp?: string;
-  }> {
-    return this.request("GetEventPredictionMetadata", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetEventTypes`. */
-  async getEventTypes(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly eventTypes?: EventTypeList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetEventTypes", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetExternalModels`. */
-  async getExternalModels(
-    input: { readonly modelEndpoint?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly externalModels?: ExternalModelList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetExternalModels", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetKMSEncryptionKey`. */
-  async getKMSEncryptionKey(options: RequestOptions = {}): Promise<{ readonly kmsKey?: KMSKey }> {
-    return this.request("GetKMSEncryptionKey", {}, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetLabels`. */
-  async getLabels(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly labels?: LabelList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetLabels", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetListElements`. */
-  async getListElements(
-    input: { readonly name: string; readonly nextToken?: string; readonly maxResults?: number },
-    options: RequestOptions = {}
-  ): Promise<{ readonly elements?: ElementsList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetListElements", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetListsMetadata`. */
-  async getListsMetadata(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly lists?: AllowDenyLists; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetListsMetadata", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetModelVersion`. */
-  async getModelVersion(
-    input: { readonly modelId: string; readonly modelType: string; readonly modelVersionNumber: string },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly modelId?: string;
-    readonly modelType?: string;
-    readonly modelVersionNumber?: string;
-    readonly trainingDataSource?: string;
-    readonly trainingDataSchema?: TrainingDataSchema;
-    readonly externalEventsDetail?: ExternalEventsDetail;
-    readonly ingestedEventsDetail?: IngestedEventsDetail;
-    readonly status?: string;
-    readonly arn?: string;
-  }> {
-    return this.request("GetModelVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetModels`. */
-  async getModels(
-    input: {
-      readonly modelId?: string;
-      readonly modelType?: string;
-      readonly nextToken?: string;
-      readonly maxResults?: number;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly nextToken?: string; readonly models?: ModelList }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetModels", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetOutcomes`. */
-  async getOutcomes(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly outcomes?: OutcomeList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetOutcomes", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetRules`. */
-  async getRules(
-    input: {
-      readonly ruleId?: string;
-      readonly detectorId: string;
-      readonly ruleVersion?: string;
-      readonly nextToken?: string;
-      readonly maxResults?: number;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly ruleDetails?: RuleDetailList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetRules", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.GetVariables`. */
-  async getVariables(
-    input: { readonly name?: string; readonly nextToken?: string; readonly maxResults?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly variables?: VariableList; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("GetVariables", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.ListEventPredictions`. */
-  async listEventPredictions(
-    input: {
-      readonly eventId?: FilterCondition;
-      readonly eventType?: FilterCondition;
-      readonly detectorId?: FilterCondition;
-      readonly detectorVersionId?: FilterCondition;
-      readonly predictionTimeRange?: PredictionTimeRange;
-      readonly nextToken?: string;
-      readonly maxResults?: number;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<{ readonly eventPredictionSummaries?: ListOfEventPredictionSummaries; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("ListEventPredictions", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.ListTagsForResource`. */
-  async listTagsForResource(
-    input: { readonly resourceARN: string; readonly nextToken?: string; readonly maxResults?: number },
-    options: RequestOptions = {}
-  ): Promise<{ readonly tags?: Tags; readonly nextToken?: string }> {
-    const query: QueryParams = { maxResults: input.maxResults, nextToken: input.nextToken };
-    return this.request("ListTagsForResource", input, options, query);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutDetector`. */
-  async putDetector(
-    input: {
-      readonly detectorId: string;
-      readonly description?: string;
-      readonly eventTypeName: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutDetector", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutEntityType`. */
-  async putEntityType(
-    input: { readonly name: string; readonly description?: string; readonly tags?: Tags },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutEntityType", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutEventType`. */
-  async putEventType(
-    input: {
-      readonly name: string;
-      readonly description?: string;
-      readonly eventVariables: StringList;
-      readonly labels?: StringList;
-      readonly entityTypes: StringList;
-      readonly eventIngestion?: string;
-      readonly tags?: Tags;
-      readonly eventOrchestration?: EventOrchestration;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutEventType", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutExternalModel`. */
-  async putExternalModel(
-    input: {
-      readonly modelEndpoint: string;
-      readonly modelSource: string;
-      readonly invokeModelEndpointRoleArn: string;
-      readonly inputConfiguration: ModelInputConfiguration;
-      readonly outputConfiguration: ModelOutputConfiguration;
-      readonly modelEndpointStatus: string;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutExternalModel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutKMSEncryptionKey`. */
-  async putKMSEncryptionKey(
-    input: { readonly kmsEncryptionKeyArn: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutKMSEncryptionKey", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutLabel`. */
-  async putLabel(
-    input: { readonly name: string; readonly description?: string; readonly tags?: Tags },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutLabel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.PutOutcome`. */
-  async putOutcome(
-    input: { readonly name: string; readonly description?: string; readonly tags?: Tags },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("PutOutcome", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.SendEvent`. */
-  async sendEvent(
-    input: {
-      readonly eventId: string;
-      readonly eventTypeName: string;
-      readonly eventTimestamp: string;
-      readonly eventVariables: EventVariableMap;
-      readonly assignedLabel?: string;
-      readonly labelTimestamp?: string;
-      readonly entities: Entities;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("SendEvent", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.TagResource`. */
-  async tagResource(
-    input: { readonly resourceARN: string; readonly tags: Tags },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("TagResource", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UntagResource`. */
-  async untagResource(
-    input: { readonly resourceARN: string; readonly tagKeys: StringList },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UntagResource", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateDetectorVersion`. */
-  async updateDetectorVersion(
-    input: {
-      readonly detectorId: string;
-      readonly detectorVersionId: string;
-      readonly externalModelEndpoints: StringList;
-      readonly rules: RuleList;
-      readonly description?: string;
-      readonly modelVersions?: ListOfModelVersions;
-      readonly ruleExecutionMode?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateDetectorVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateDetectorVersionMetadata`. */
-  async updateDetectorVersionMetadata(
-    input: { readonly detectorId: string; readonly detectorVersionId: string; readonly description: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateDetectorVersionMetadata", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateDetectorVersionStatus`. */
-  async updateDetectorVersionStatus(
-    input: { readonly detectorId: string; readonly detectorVersionId: string; readonly status: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateDetectorVersionStatus", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateEventLabel`. */
-  async updateEventLabel(
-    input: {
-      readonly eventId: string;
-      readonly eventTypeName: string;
-      readonly assignedLabel: string;
-      readonly labelTimestamp: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateEventLabel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateList`. */
-  async updateList(
-    input: {
-      readonly name: string;
-      readonly elements?: ElementsList;
-      readonly description?: string;
-      readonly updateMode?: string;
-      readonly variableType?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateList", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateModel`. */
-  async updateModel(
-    input: { readonly modelId: string; readonly modelType: string; readonly description?: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateModel", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateModelVersion`. */
-  async updateModelVersion(
-    input: {
-      readonly modelId: string;
-      readonly modelType: string;
-      readonly majorVersionNumber: string;
-      readonly externalEventsDetail?: ExternalEventsDetail;
-      readonly ingestedEventsDetail?: IngestedEventsDetail;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{
-    readonly modelId?: string;
-    readonly modelType?: string;
-    readonly modelVersionNumber?: string;
-    readonly status?: string;
-  }> {
-    return this.request("UpdateModelVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateModelVersionStatus`. */
-  async updateModelVersionStatus(
-    input: {
-      readonly modelId: string;
-      readonly modelType: string;
-      readonly modelVersionNumber: string;
-      readonly status: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateModelVersionStatus", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateRuleMetadata`. */
-  async updateRuleMetadata(
-    input: { readonly rule: Rule; readonly description: string },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateRuleMetadata", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateRuleVersion`. */
-  async updateRuleVersion(
-    input: {
-      readonly rule: Rule;
-      readonly description?: string;
-      readonly expression: string;
-      readonly language: string;
-      readonly outcomes: StringList;
-      readonly tags?: Tags;
-    },
-    options: RequestOptions = {}
-  ): Promise<{ readonly rule?: RuleDetail }> {
-    return this.request("UpdateRuleVersion", input, options);
-  }
-
-  /** `POST /#X-Amz-Target=AWSHawksNestServiceFacade.UpdateVariable`. */
-  async updateVariable(
-    input: {
-      readonly name: string;
-      readonly defaultValue?: string;
-      readonly description?: string;
-      readonly variableType?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<ApiResult> {
-    return this.request("UpdateVariable", input, options);
+    const raw = await this.call({ operationId, body, query, ...options });
+    return (raw === undefined || raw === null ? {} : raw) as TOut;
   }
 
   private async call(args: CallArgs): Promise<unknown> {
@@ -1626,7 +844,6 @@ export class FraudDetectorClient {
     const payload = JSON.stringify(args.body ?? {});
     const extraHeaders = args.headers ?? {};
     const external = args.signal ?? this.signal;
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -1653,7 +870,7 @@ export class FraudDetectorClient {
         if (response.ok) {
           return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (attempt < this.maxRetries && RETRYABLE_STATUS.includes(response.status)) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -1667,7 +884,6 @@ export class FraudDetectorClient {
         if (error instanceof FraudDetectorApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1677,10 +893,6 @@ export class FraudDetectorClient {
         clearTimeout(timer);
         external?.removeEventListener("abort", forwardAbort);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(`Request failed: POST ${TARGET_PREFIX}.${args.operationId}`);
   }
@@ -1692,6 +904,20 @@ export class FraudDetectorClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed per-operation methods, generated from {@link OPERATION_IDS}. */
+export interface FraudDetectorClient extends FraudDetectorOperations {}
+
+const operationPrototype = FraudDetectorClient.prototype as unknown as Record<string, OperationImpl>;
+
+for (const operationId of OPERATION_IDS) {
+  operationPrototype[`${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`] = function (
+    input = {},
+    options = {}
+  ) {
+    return this.request(operationId, input, options, toQueryParams(input));
+  };
 }
 
 /** Convenience factory mirroring `new FraudDetectorClient(options)`. */
