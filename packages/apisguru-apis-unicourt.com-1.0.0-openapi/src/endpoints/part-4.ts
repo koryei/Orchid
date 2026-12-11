@@ -1,0 +1,27 @@
+import type { EndpointRow } from "./types";
+
+export const part4: readonly EndpointRow[] = [
+  ["GET", "/masterData/court", "getCourts"],
+  ["GET", "/masterData/court/{courtId}", "getCourt"],
+  ["GET", "/masterData/court/{courtId}/appealCourts", "getAppealCourtsForCourt"],
+  ["GET", "/masterData/court/{courtId}/courtLocations", "getCourtLocationsForCourt"],
+  ["GET", "/masterData/court/{courtId}/jurisdictionGeo", "getJurisdictionGeoForCourt"],
+  ["GET", "/masterData/courtLocation", "getCourtLocations"],
+  ["GET", "/masterData/courtLocation/{courtLocationId}", "getCourtLocation"],
+  ["GET", "/masterData/courtLocation/{courtLocationId}/courts", "getCourtsForCourtLocation"],
+  ["GET", "/masterData/courtServiceStatus", "getCourtsServiceStatus"],
+  ["GET", "/masterData/courtServiceStatus/{courtServiceStatusId}", "getCourtServiceStatus"],
+  ["GET", "/masterData/courtSystem", "getCourtSystems"],
+  ["GET", "/masterData/courtSystem/{courtSystemId}", "getCourtSystem"],
+  ["GET", "/masterData/courtType", "getCourtTypes"],
+  ["GET", "/masterData/courtType/{courtTypeId}", "getCourtType"],
+  ["GET", "/masterData/judgeType", "getJudgeTypes"],
+  ["GET", "/masterData/judgeType/{judgeTypeId}", "getJudgeType"],
+  ["GET", "/masterData/jurisdictionGeo", "getJurisdictionsGeo"],
+  ["GET", "/masterData/jurisdictionGeo/{jurisdictionGeoId}", "getJurisdictionGeo"],
+  ["GET", "/masterData/jurisdictionGeo/{jurisdictionGeoId}/courts", "getCourtsForJurisdictionGeo"],
+  ["GET", "/masterData/partyRole", "getPartyRoles"],
+  ["GET", "/masterData/partyRole/{partyRoleId}", "getPartyRole"],
+  ["GET", "/masterData/partyRoleGroup", "getPartyRoleGroups"],
+  ["GET", "/masterData/partyRoleGroup/{partyRoleGroupId}", "getPartyRoleGroup"],
+];

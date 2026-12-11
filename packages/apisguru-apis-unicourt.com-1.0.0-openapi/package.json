@@ -1,0 +1,23 @@
+{
+  "name": "@factory/apisguru-apis-unicourt.com-1.0.0-openapi",
+  "version": "1.0.0",
+  "description": "Zero-dependency TypeScript SDK and semantic MCP server for the UniCourt Enterprise API",
+  "type": "module",
+  "main": "./src/index.ts",
+  "module": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./mcp": "./src/mcp.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  }
+}

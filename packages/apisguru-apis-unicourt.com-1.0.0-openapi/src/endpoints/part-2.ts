@@ -1,0 +1,28 @@
+import type { EndpointRow } from "./types";
+
+export const part2: readonly EndpointRow[] = [
+  ["GET", "/caseDocument/{caseDocumentId}", "getDocumentById"],
+  ["GET", "/caseDocumentDownload/{caseDocumentId}", "getCaseDocumentDownloadById"],
+  ["PUT", "/caseDocumentOrder", "orderCaseDocument"],
+  ["GET", "/caseDocumentOrder/callbacks", "getCaseDocumentOrderCallbacks"],
+  ["GET", "/caseDocumentOrder/callbacks/{caseDocumentOrderCallbackId}", "getCaseDocumentOrderCallbackById"],
+  ["GET", "/caseExport/callbacks", "getCaseExportCallbacks"],
+  ["GET", "/caseExport/callbacks/{caseExportCallbackId}", "getCaseExportCallbackById"],
+  ["GET", "/caseExport/{caseId}", "exportCase"],
+  ["GET", "/caseSearch", "searchCases"],
+  ["GET", "/caseSearch/{caseSearchId}", "searchCasesById"],
+  ["PUT", "/caseTrack", "trackCase"],
+  ["DELETE", "/caseTrack/{caseId}", "removeCaseTrackById"],
+  ["GET", "/caseTrack/{caseId}", "getCaseTrackById"],
+  ["GET", "/caseTracks", "getCaseTracks"],
+  ["PUT", "/caseUpdate", "updateCase"],
+  ["GET", "/caseUpdate/{caseId}", "getCaseUpdateByCaseId"],
+  ["GET", "/caseUpdates", "getCaseUpdates"],
+  ["GET", "/courtCoverage/{courtId}", "getCourtCoverage"],
+  ["GET", "/dailyUsage/{date}", "getDailyUsageByDate"],
+  ["POST", "/generateNewToken", "generateNewToken"],
+  ["PUT", "/invalidateAllTokens", "invalidateAllTokens"],
+  ["PUT", "/invalidateToken", "invalidateToken"],
+  ["GET", "/judge/{judgeId}", "getJudgeById"],
+  ["PUT", "/listAllTokenIds", "listAllTokenIds"],
+];
