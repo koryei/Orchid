@@ -8,11 +8,14 @@
 import {
   DEFAULT_BASE_URL,
   RETRYABLE_STATUS,
+  assertSafeHeaders,
+  assertSafePath,
   backoffDelay,
   buildQuery,
   fillPath,
   parseBody,
   parseRetryAfter,
+  sanitizeJson,
   sleep,
 } from "./transport";
 import type {
@@ -188,6 +191,7 @@ export class BalancePlatformClient {
       Accept: "application/json",
       ...config.headers,
     };
+    assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -196,10 +200,12 @@ export class BalancePlatformClient {
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
+    assertSafePath(path);
     const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
-    if (url.origin !== base.origin) {
+    const prefix = base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${base.origin}${prefix}${relative}`);
+    if (url.origin !== base.origin || url.pathname !== `${prefix}${relative}`) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
     url.search = buildQuery(query).replace(/^\?/, "");
@@ -209,8 +215,11 @@ export class BalancePlatformClient {
   private async request<T>(method: HttpMethod, path: string, options: CallOptions = {}): Promise<T> {
     const target = fillPath(path, options.pathParams ?? {});
     const url = this.buildUrl(target, options.query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload =
+      options.body === undefined ? undefined : JSON.stringify(sanitizeJson(options.body));
     const external = options.request?.signal ?? this.signal;
+    const extraHeaders = options.request?.headers ?? {};
+    assertSafeHeaders(extraHeaders);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -222,7 +231,7 @@ export class BalancePlatformClient {
       }
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options.request?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };

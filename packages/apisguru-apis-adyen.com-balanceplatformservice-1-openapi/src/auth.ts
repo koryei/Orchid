@@ -8,6 +8,7 @@
  * Only Web Standards are used (fetch, Headers, URLSearchParams, AbortController).
  */
 import { BalancePlatformClient, type BalancePlatformClientConfig } from "./client";
+import { assertSafeHeader, sanitizeJson } from "./transport";
 
 /** Configuration of the OAuth2 client-credentials flow. */
 export interface OAuthConfig {
@@ -31,6 +32,48 @@ export interface CachedToken {
   readonly expiresAt: number;
 }
 
+/** Keys whose values must never reach an error message or a log line. */
+const SECRET_KEYS: ReadonlySet<string> = new Set([
+  "access_token",
+  "refresh_token",
+  "id_token",
+  "client_secret",
+  "authorization",
+  "token",
+  "password",
+  "secret",
+]);
+
+/** Placeholder written instead of a secret value. */
+export const REDACTED = "[redacted]";
+
+/**
+ * Deep-copies a payload with every secret-looking value replaced by
+ * {@link REDACTED}, so an error can be inspected without leaking credentials.
+ */
+export function redactSecrets(value: unknown): unknown {
+  let safe: unknown;
+  try {
+    safe = sanitizeJson(value);
+  } catch {
+    return REDACTED;
+  }
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) {
+      return node.map(walk);
+    }
+    if (node !== null && typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(node as Record<string, unknown>)) {
+        out[key] = SECRET_KEYS.has(key.toLowerCase()) ? REDACTED : walk(item);
+      }
+      return out;
+    }
+    return node;
+  };
+  return walk(safe);
+}
+
 /** Error raised when the token endpoint fails or answers with garbage. */
 export class OAuthTokenError extends Error {
   readonly status: number;
@@ -40,11 +83,14 @@ export class OAuthTokenError extends Error {
     super(message);
     this.name = "OAuthTokenError";
     this.status = status;
-    this.body = body;
+    this.body = redactSecrets(body);
   }
 }
 
 const DEFAULT_EXPIRES_IN_SECONDS = 3600;
+
+/** RFC 6750 `b64token` shape: visible ASCII only, no whitespace or controls. */
+const TOKEN_SHAPE = /^[A-Za-z0-9\-._~+/]+=*$/;
 
 function parseTokenPayload(payload: unknown): {
   accessToken: string;
@@ -52,12 +98,15 @@ function parseTokenPayload(payload: unknown): {
   tokenType: string;
 } {
   if (typeof payload !== "object" || payload === null) {
-    throw new OAuthTokenError("Malformed token response", 0, payload);
+    throw new OAuthTokenError("Malformed token response", 0, REDACTED);
   }
   const record = payload as Record<string, unknown>;
   const accessToken = record.access_token;
   if (typeof accessToken !== "string" || accessToken.length === 0) {
-    throw new OAuthTokenError("Token response is missing access_token", 0, payload);
+    throw new OAuthTokenError("Token response is missing access_token", 0, REDACTED);
+  }
+  if (!TOKEN_SHAPE.test(accessToken)) {
+    throw new OAuthTokenError("Token response contains an unsafe access_token", 0, REDACTED);
   }
   const rawExpires = record.expires_in;
   const expiresIn =
@@ -65,6 +114,9 @@ function parseTokenPayload(payload: unknown): {
       ? rawExpires
       : DEFAULT_EXPIRES_IN_SECONDS;
   const tokenType = typeof record.token_type === "string" ? record.token_type : "Bearer";
+  if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(tokenType)) {
+    throw new OAuthTokenError("Token response contains an unsafe token_type", 0, REDACTED);
+  }
   return { accessToken, expiresIn, tokenType };
 }
 
@@ -132,7 +184,9 @@ export class OAuthTokenManager {
   /** Authorization header value for the cached token. */
   async authorizationHeader(): Promise<string> {
     const token = await this.getCachedToken();
-    return `${token.tokenType} ${token.accessToken}`;
+    const value = `${token.tokenType} ${token.accessToken}`;
+    assertSafeHeader("Authorization", value);
+    return value;
   }
 
   private async requestToken(): Promise<CachedToken> {
@@ -143,6 +197,7 @@ export class OAuthTokenManager {
     if (this.config.scope !== undefined) {
       form.set("scope", this.config.scope);
     }
+    const credentials = btoa(`${this.config.clientId}:${this.config.clientSecret}`);
     try {
       this.refreshes += 1;
       const response = await fetchImpl(this.config.tokenUrl, {
@@ -150,7 +205,7 @@ export class OAuthTokenManager {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json",
-          Authorization: `Basic ${btoa(`${this.config.clientId}:${this.config.clientSecret}`)}`,
+          Authorization: `Basic ${credentials}`,
         },
         body: form.toString(),
         signal: controller.signal,
@@ -161,7 +216,7 @@ export class OAuthTokenManager {
         try {
           payload = JSON.parse(text) as unknown;
         } catch {
-          throw new OAuthTokenError("Token endpoint returned malformed JSON", response.status, text);
+          throw new OAuthTokenError("Token endpoint returned malformed JSON", response.status, REDACTED);
         }
       }
       if (!response.ok) {

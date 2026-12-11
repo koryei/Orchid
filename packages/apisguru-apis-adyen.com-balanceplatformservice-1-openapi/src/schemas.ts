@@ -3,13 +3,108 @@
  *
  * Keeping them in their own module means the tool definitions in `mcp.ts` stay
  * readable and each schema can be unit tested in isolation.
+ *
+ * Every string field is bounded and free of control characters, every free-form
+ * JSON field rejects prototype-polluting keys and deep nesting, and every list
+ * has a hard length cap: the schemas are the first line of defence against
+ * hostile MCP input.
  */
 import { z } from "zod";
+import { decodeRepeatedly } from "./transport";
 
-const jsonObjectSchema = z.record(z.unknown());
+/** Keys that would let an attacker reach the prototype chain. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Maximum nesting accepted inside a free-form JSON field. */
+const MAX_JSON_DEPTH = 16;
+
+/** Maximum number of entries accepted in a free-form map field. */
+const MAX_MAP_ENTRIES = 100;
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+function noControlChars(value: string): boolean {
+  return !CONTROL_CHARS.test(value);
+}
+
+/** A bounded, control-character-free string. */
+const safeString = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(noControlChars, { message: "control characters are not allowed" });
+
+type SafeText = z.ZodType<string, z.ZodTypeDef, string>;
+
+/** A bounded optional string used for descriptions and references. */
+const safeText = (max: number): SafeText =>
+  z
+    .string()
+    .max(max)
+    .refine(noControlChars, { message: "control characters are not allowed" });
+
+/** An identifier that cannot carry a path traversal sequence at any encoding. */
+const safeId: SafeText = safeString.refine(
+  (value) => {
+    const decoded = decodeRepeatedly(value);
+    return !decoded.includes("..") && !decoded.includes("\\") && !decoded.includes("/");
+  },
+  { message: "identifier must not contain path traversal sequences" }
+);
+
+/** Returns the first structural problem of a free-form JSON value, if any. */
+function jsonSafetyIssue(value: unknown, depth = 0): string | null {
+  if (depth > MAX_JSON_DEPTH) {
+    return `payload is nested deeper than ${MAX_JSON_DEPTH} levels`;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const issue = jsonSafetyIssue(item, depth + 1);
+      if (issue !== null) {
+        return issue;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length > MAX_MAP_ENTRIES) {
+      return `payload object has more than ${MAX_MAP_ENTRIES} keys`;
+    }
+    for (const [key, item] of entries) {
+      if (UNSAFE_KEYS.has(key)) {
+        return `key "${key}" is not allowed`;
+      }
+      if (key.length > 256) {
+        return "payload object key is too long";
+      }
+      const issue = jsonSafetyIssue(item, depth + 1);
+      if (issue !== null) {
+        return issue;
+      }
+    }
+  }
+  return null;
+}
+
+/** A free-form JSON object that cannot smuggle prototype-polluting keys. */
+const jsonObjectSchema = z.custom<Record<string, unknown>>(
+  (value) =>
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    jsonSafetyIssue(value) === null,
+  { message: "payload contains unsafe keys or is nested too deeply" }
+);
 
 const paginationSchema = {
-  offset: z.number().int().min(0).optional().describe("The number of items that you want to skip."),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .max(1_000_000)
+    .optional()
+    .describe("The number of items that you want to skip."),
   limit: z
     .number()
     .int()
@@ -25,34 +120,36 @@ const amountSchema = z.object({
 });
 
 const idSchema = z.object({
-  id: z.string().min(1).describe("The unique identifier of the resource."),
+  id: safeId.describe("The unique identifier of the resource."),
 });
 
 const idWithPaginationSchema = z.object({
-  id: z.string().min(1).describe("The unique identifier of the resource."),
+  id: safeId.describe("The unique identifier of the resource."),
   ...paginationSchema,
 });
 
 const phoneSchema = z.object({
-  number: z.string().min(1),
+  number: safeString,
   type: z.enum(["Landline", "Mobile"]),
 });
 
 const addressSchema = z.object({
-  country: z.string().min(2).max(2).describe("Two-character ISO-3166-1 alpha-2 country code."),
-  city: z.string().optional(),
-  houseNumberOrName: z.string().optional(),
-  postalCode: z.string().optional(),
-  stateOrProvince: z.string().optional(),
-  street: z.string().optional(),
-  street2: z.string().optional(),
+  country: z.string().length(2).describe("Two-character ISO-3166-1 alpha-2 country code."),
+  city: safeText(100).optional(),
+  houseNumberOrName: safeText(100).optional(),
+  postalCode: safeText(20).optional(),
+  stateOrProvince: safeText(100).optional(),
+  street: safeText(200).optional(),
+  street2: safeText(200).optional(),
 });
 
 const contactDetailsSchema = z.object({
-  email: z.string().min(3),
+  email: safeText(320).refine((value) => value.includes("@"), {
+    message: "email must contain @",
+  }),
   phone: phoneSchema,
   address: addressSchema,
-  webAddress: z.string().optional(),
+  webAddress: safeText(2048).optional(),
 });
 
 const capabilitySchema = z.object({
@@ -67,26 +164,26 @@ const capabilitySchema = z.object({
 const accountHolderStatusSchema = z.enum(["Active", "Closed", "Inactive", "Suspended"]);
 
 const accountHolderInfoSchema = z.object({
-  legalEntityId: z.string().min(1).describe("The unique identifier of the legal entity."),
-  balancePlatform: z.string().optional(),
+  legalEntityId: safeString.describe("The unique identifier of the legal entity."),
+  balancePlatform: safeString.optional(),
   capabilities: z.record(capabilitySchema).optional(),
   contactDetails: contactDetailsSchema.optional(),
-  description: z.string().max(300).optional(),
-  reference: z.string().max(150).optional(),
-  timeZone: z.string().optional(),
+  description: safeText(300).optional(),
+  reference: safeText(150).optional(),
+  timeZone: safeText(64).optional(),
 });
 
 const accountHolderUpdateBodySchema = accountHolderInfoSchema.partial().extend({
   status: accountHolderStatusSchema.optional(),
-  primaryBalanceAccount: z.string().optional(),
+  primaryBalanceAccount: safeString.optional(),
 });
 
 const balanceAccountInfoSchema = z.object({
-  accountHolderId: z.string().min(1).describe("The unique identifier of the account holder."),
+  accountHolderId: safeString.describe("The unique identifier of the account holder."),
   defaultCurrencyCode: z.string().length(3).optional(),
-  description: z.string().max(300).optional(),
-  reference: z.string().max(150).optional(),
-  timeZone: z.string().optional(),
+  description: safeText(300).optional(),
+  reference: safeText(150).optional(),
+  timeZone: safeText(64).optional(),
 });
 
 const balanceAccountUpdateSchema = balanceAccountInfoSchema.partial().extend({
@@ -94,21 +191,21 @@ const balanceAccountUpdateSchema = balanceAccountInfoSchema.partial().extend({
 });
 
 const documentSchema = z.object({
-  type: z.string().min(1).describe("Type of the document, for example registrationDocument."),
-  description: z.string().min(1),
-  attachments: z.array(jsonObjectSchema).optional(),
-  fileName: z.string().optional(),
-  number: z.string().optional(),
+  type: safeString.describe("Type of the document, for example registrationDocument."),
+  description: safeString,
+  attachments: z.array(jsonObjectSchema).max(50).optional(),
+  fileName: safeText(256).optional(),
+  number: safeText(64).optional(),
   owner: jsonObjectSchema.optional(),
 });
 
 const legalEntityInfoSchema = z.object({
   type: z.enum(["individual", "organization"]),
   capabilities: z.record(jsonObjectSchema).optional(),
-  entityAssociations: z.array(jsonObjectSchema).optional(),
+  entityAssociations: z.array(jsonObjectSchema).max(50).optional(),
   individual: jsonObjectSchema.optional(),
   organization: jsonObjectSchema.optional(),
-  reference: z.string().max(150).optional(),
+  reference: safeText(150).optional(),
 });
 
 const legalEntityInfoRequiredTypeSchema = legalEntityInfoSchema.extend({
@@ -116,29 +213,29 @@ const legalEntityInfoRequiredTypeSchema = legalEntityInfoSchema.extend({
 });
 
 const paymentInstrumentGroupSchema = z.object({
-  balancePlatform: z.string().min(1),
-  txVariant: z.string().min(1),
-  description: z.string().max(300).optional(),
-  properties: z.record(z.string()).optional(),
-  reference: z.string().max(150).optional(),
+  balancePlatform: safeString,
+  txVariant: safeString,
+  description: safeText(300).optional(),
+  properties: z.record(safeText(256)).optional(),
+  reference: safeText(150).optional(),
 });
 
 const paymentInstrumentBaseSchema = z.object({
-  balanceAccountId: z.string().min(1),
+  balanceAccountId: safeString,
   issuingCountryCode: z.string().length(2),
   type: z.enum(["bankAccount", "card"]),
   card: jsonObjectSchema.optional(),
-  description: z.string().max(300).optional(),
-  paymentInstrumentGroupId: z.string().optional(),
-  reference: z.string().max(150).optional(),
-  status: z.string().optional(),
+  description: safeText(300).optional(),
+  paymentInstrumentGroupId: safeString.optional(),
+  reference: safeText(150).optional(),
+  status: safeText(64).optional(),
 });
 
 const paymentInstrumentUpdateSchema = z.object({
-  balanceAccountId: z.string().optional(),
+  balanceAccountId: safeString.optional(),
   card: jsonObjectSchema.optional(),
-  status: z.string().optional(),
-  statusComment: z.string().optional(),
+  status: safeText(64).optional(),
+  statusComment: safeText(300).optional(),
 });
 
 const intervalSchema = z.object({
@@ -147,35 +244,35 @@ const intervalSchema = z.object({
 
 const transactionRuleBaseSchema = z.object({
   type: z.enum(["allowList", "blockList", "maxUsage", "velocity"]),
-  description: z.string().max(300),
-  reference: z.string().max(150),
+  description: safeText(300),
+  reference: safeText(150),
   amount: amountSchema.optional(),
-  countries: z.array(z.string()).optional(),
+  countries: z.array(z.string().length(2)).max(250).optional(),
   interval: intervalSchema,
   status: z.enum(["active", "inactive"]).optional(),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
+  startDate: safeText(40).optional(),
+  endDate: safeText(40).optional(),
   maxTransactions: z.number().int().min(0).optional(),
-  paymentInstrumentGroupId: z.string().optional(),
-  paymentInstrumentId: z.string().optional(),
+  paymentInstrumentGroupId: safeString.optional(),
+  paymentInstrumentId: safeString.optional(),
 });
 
 const bankAccountInfoSchema = z.object({
   currencyCode: z.string().length(3),
-  accountNumber: z.string().optional(),
-  accountType: z.string().optional(),
-  bankBicSwift: z.string().optional(),
-  bankCity: z.string().optional(),
-  bankCode: z.string().optional(),
-  bankName: z.string().optional(),
-  branchCode: z.string().optional(),
-  checkCode: z.string().optional(),
-  countryCode: z.string().optional(),
-  iban: z.string().optional(),
+  accountNumber: safeText(64).optional(),
+  accountType: safeText(64).optional(),
+  bankBicSwift: safeText(32).optional(),
+  bankCity: safeText(100).optional(),
+  bankCode: safeText(32).optional(),
+  bankName: safeText(100).optional(),
+  branchCode: safeText(32).optional(),
+  checkCode: safeText(32).optional(),
+  countryCode: z.string().length(2).optional(),
+  iban: safeText(34).optional(),
 });
 
 const transferInstrumentInfoSchema = z.object({
-  legalEntityId: z.string().min(1),
+  legalEntityId: safeString,
   type: z.enum(["bankAccount", "recurringDetail"]),
   bankAccount: bankAccountInfoSchema,
 });
@@ -208,6 +305,9 @@ export {
   paymentInstrumentGroupSchema,
   paymentInstrumentUpdateSchema,
   phoneSchema,
+  safeId,
+  safeString,
+  safeText,
   transactionRuleBaseSchema,
   transferInstrumentInfoSchema,
 };
