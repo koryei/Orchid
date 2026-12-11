@@ -278,6 +278,11 @@ export interface ClientOptions {
   readonly baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
+  /**
+   * Extra hostnames trusted in addition to the AWS Recovery Readiness
+   * endpoints, for private gateways or test doubles.
+   */
+  readonly allowedHosts?: readonly string[];
 }
 
 /** Shared per-call fields for every operation. */
@@ -428,6 +433,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when a request target, header or payload fails a security check. */
+export class SecurityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SecurityError";
+  }
+}
+
 interface SendOptions extends CallOptions {
   readonly path?: Readonly<Record<string, PathParam>>;
   readonly query?: Readonly<Record<string, QueryValue>>;
@@ -441,6 +454,118 @@ const SETS = "/resourcesets";
 const TAGS = "/tags/{resource-arn}";
 const RETRYABLE = [429, 500, 502, 503, 504];
 
+const DEFAULT_HOST_SUFFIX = ".amazonaws.com";
+const DEFAULT_HOST_SUFFIX_CN = ".amazonaws.com.cn";
+const READINESS_HOST_PREFIX = "route53-recovery-readiness.";
+const REGION_PATTERN = /^[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]+-\d$/;
+const CRLF_PATTERN = /[\r\n\0]/;
+const ENCODED_TRAVERSAL_PATTERN = /(?:%2e|%2f|%5c|\.\.)/i;
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const MAX_NESTING = 16;
+const MAX_BODY_BYTES = 1_048_576;
+const MAX_TEXT_PREVIEW = 512;
+const MAX_QUERY_VALUE = 2_048;
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const SENSITIVE_KEY_PATTERN =
+  /(token|secret|password|passwd|credential|authorization|signature|api[-_]?key|cookie)/i;
+const REDACTED = "[REDACTED]";
+
+function isDefaultHost(host: string): boolean {
+  const name = host.toLowerCase();
+  if (!name.endsWith(DEFAULT_HOST_SUFFIX) && !name.endsWith(DEFAULT_HOST_SUFFIX_CN)) {
+    return false;
+  }
+  const suffix = name.endsWith(DEFAULT_HOST_SUFFIX_CN) ? DEFAULT_HOST_SUFFIX_CN : DEFAULT_HOST_SUFFIX;
+  const label = name.slice(0, name.length - suffix.length);
+  if (!label.startsWith(READINESS_HOST_PREFIX)) {
+    return false;
+  }
+  const region = label.slice(READINESS_HOST_PREFIX.length);
+  return region.length > 0 && REGION_PATTERN.test(region);
+}
+
+function hostAllowed(host: string, extra: readonly string[]): boolean {
+  const name = host.toLowerCase();
+  if (isDefaultHost(name)) {
+    return true;
+  }
+  return extra.some((entry) => entry.toLowerCase() === name);
+}
+
+function regionCheck(region: string): string {
+  if (!REGION_PATTERN.test(region)) {
+    throw new SecurityError(`Invalid AWS region: ${region}`);
+  }
+  return region;
+}
+
+function keySafe(key: string): void {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new SecurityError(`Prototype pollution attempt blocked: ${key}`);
+  }
+}
+
+/** Replace credential-bearing fields of a parsed response with a marker. */
+function redact(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth > 4) {
+    return REDACTED;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 32).map((item) => redact(item, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SENSITIVE_KEY_PATTERN.test(key) ? REDACTED : redact(item, depth + 1);
+  }
+  return out;
+}
+
+/** Scrub credentials from free-form text, then truncate what is left. */
+function redactText(text: string): string {
+  const scrubbed = text
+    .replace(/(X-Amz-(?:Security-Token|Credential|Signature)=?)[^\s&,;"']+/gi, `$1${REDACTED}`)
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, `$1${REDACTED}`)
+    .replace(/(AKIA[0-9A-Z]{12})[0-9A-Z]{4}/g, `$1${REDACTED}`)
+    .replace(
+      /("\w*(?:token|secret|password|credential|authorization|signature)\w*"\s*:\s*)"?[^",}]*/gi,
+      `$1"${REDACTED}"`
+    );
+  return scrubbed.length > MAX_TEXT_PREVIEW
+    ? `${scrubbed.slice(0, MAX_TEXT_PREVIEW)}[TRUNCATED ${scrubbed.length - MAX_TEXT_PREVIEW}]`
+    : scrubbed;
+}
+
+function deepKeys(value: unknown, depth = 0): void {
+  if (depth > MAX_NESTING) {
+    throw new SecurityError(`Payload nesting exceeds ${MAX_NESTING} levels`);
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const entries: readonly (readonly [string, unknown])[] = Array.isArray(value)
+    ? value.map((item, index) => [String(index), item] as const)
+    : Object.entries(value);
+  for (const [key, item] of entries) {
+    keySafe(key);
+    deepKeys(item, depth + 1);
+  }
+}
+
+function bodyOf(body: unknown): string | undefined {
+  if (body === undefined) {
+    return undefined;
+  }
+  deepKeys(body);
+  const text = JSON.stringify(body);
+  if (text.length > MAX_BODY_BYTES) {
+    throw new RangeError(`Request payload exceeds ${MAX_BODY_BYTES} bytes`);
+  }
+  return text;
+}
+
 function segment(key: string, value: PathParam): string {
   const raw = String(value);
   if (raw.length === 0) {
@@ -449,13 +574,23 @@ function segment(key: string, value: PathParam): string {
   if (key.endsWith("Name") && raw.length > 64) {
     throw new RangeError(`${key} must be at most 64 characters`);
   }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
+  if (CRLF_PATTERN.test(raw)) {
+    throw new SecurityError("Invalid CRLF sequence in path parameter");
   }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.includes("\\") || ENCODED_TRAVERSAL_PATTERN.test(raw)) {
+    throw new SecurityError(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+function queryValue(key: string, value: string): string {
+  if (CRLF_PATTERN.test(value)) {
+    throw new SecurityError(`Invalid CRLF sequence in query parameter: ${key}`);
+  }
+  if (value.length > MAX_QUERY_VALUE) {
+    throw new RangeError(`Query parameter ${key} is too long`);
+  }
+  return value;
 }
 
 function required(label: string, value: string, max = 0): void {
@@ -494,17 +629,14 @@ function payload(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, redactText(text));
     }
-    return text;
+    return redactText(text);
   }
 }
 
 /** Per-call options: paging query (validated), path parameters, headers and signal. */
-function opts(
-  p: PagedParams,
-  path?: Readonly<Record<string, PathParam>>
-): SendOptions {
+function opts(p: PagedParams, path?: Readonly<Record<string, PathParam>>): SendOptions {
   if (p.maxResults !== undefined && (!Number.isInteger(p.maxResults) || p.maxResults < 1 || p.maxResults > 1e3)) {
     throw new RangeError("maxResults must be an integer between 1 and 1000");
   }
@@ -536,15 +668,17 @@ export class RecoveryReadinessClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly allowedHosts: readonly string[];
 
   constructor(options: ClientOptions = {}) {
-    this.region = options.region ?? "us-east-1";
+    this.region = regionCheck(options.region ?? "us-east-1");
     this.baseUrl = options.baseUrl ?? `https://route53-recovery-readiness.${this.region}.amazonaws.com`;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.allowedHosts = options.allowedHosts ?? [];
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -556,7 +690,13 @@ export class RecoveryReadinessClient {
     const base = this.baseUrl.replace(/\/+$/, "");
     const origin = new URL(base);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${origin.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${origin.protocol}`);
+    }
+    if (origin.username || origin.password) {
+      throw new SecurityError("Userinfo in base URL is not allowed");
+    }
+    if (!hostAllowed(origin.hostname, this.allowedHosts)) {
+      throw new SecurityError(`Untrusted host blocked (SSRF): ${origin.hostname}`);
     }
     const rel = (pathTemplate.split("#")[0] ?? "").replace(/\{([^}]+)\}/g, (_m, key: string) => {
       const value = path[key];
@@ -566,19 +706,20 @@ export class RecoveryReadinessClient {
       return segment(key, value);
     });
     const url = new URL(`${base}${rel.startsWith("/") ? rel : `/${rel}`}`);
-    if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== origin.origin || url.hostname !== origin.hostname) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null || value === "") {
         continue;
       }
+      keySafe(key);
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          url.searchParams.append(key, queryValue(key, String(item)));
         }
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, queryValue(key, String(value)));
       }
     }
     return url;
@@ -872,7 +1013,7 @@ export class RecoveryReadinessClient {
 
   private async send<T>(method: string, path: string, o: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, o.path, o.query);
-    const body = o.body === undefined ? undefined : JSON.stringify(o.body);
+    const body = bodyOf(o.body);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -882,8 +1023,11 @@ export class RecoveryReadinessClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...o.headers })) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error("Invalid CRLF sequence in header value");
+          if (CRLF_PATTERN.test(key) || CRLF_PATTERN.test(value)) {
+            throw new SecurityError("Invalid CRLF sequence in header value");
+          }
+          if (!HEADER_NAME_PATTERN.test(key)) {
+            throw new SecurityError(`Invalid header name: ${key}`);
           }
           headers.set(key, value);
         }
@@ -910,9 +1054,13 @@ export class RecoveryReadinessClient {
           );
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        throw new ApiError(
+          redactText(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          redact(data)
+        );
       } catch (error) {
-        if (error instanceof ApiError || attempt >= this.maxRetries) {
+        if (error instanceof ApiError || error instanceof SecurityError || attempt >= this.maxRetries) {
           throw error;
         }
         await sleep(this.baseDelayMs * (attempt + 1));

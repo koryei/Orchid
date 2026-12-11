@@ -143,7 +143,10 @@ describe("RecoveryReadinessClient", () => {
   });
 
   test("honours a custom baseUrl and keeps requests same-origin", () => {
-    const client = new RecoveryReadinessClient({ baseUrl: "https://example.test/api/" });
+    const client = new RecoveryReadinessClient({
+      baseUrl: "https://example.test/api/",
+      allowedHosts: ["example.test"],
+    });
     const url = client.buildUrl("/cells/{cellName}", { cellName: "cell-a" }, { maxResults: 5 });
     expect(url.origin).toBe("https://example.test");
     expect(url.pathname).toBe("/api/cells/cell-a");
@@ -151,9 +154,15 @@ describe("RecoveryReadinessClient", () => {
   });
 
   test("rejects unsupported protocols and unsafe path parameters", () => {
-    const ftpClient = new RecoveryReadinessClient({ baseUrl: "ftp://example.test" });
+    const ftpClient = new RecoveryReadinessClient({
+      baseUrl: "ftp://example.test",
+      allowedHosts: ["example.test"],
+    });
     expect(() => ftpClient.buildUrl("/cells")).toThrow("Unsupported protocol");
-    const httpsClient = new RecoveryReadinessClient({ baseUrl: "https://example.test" });
+    const httpsClient = new RecoveryReadinessClient({
+      baseUrl: "https://example.test",
+      allowedHosts: ["example.test"],
+    });
     expect(() => httpsClient.buildUrl("/cells/{cellName}", { cellName: "../../etc/passwd" })).toThrow(
       "Unsafe path parameter"
     );

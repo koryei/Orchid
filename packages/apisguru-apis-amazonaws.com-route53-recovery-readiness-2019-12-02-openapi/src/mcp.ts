@@ -55,15 +55,71 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-amazonaws.com-route53-recovery-readiness-2019-12-02-openapi";
 const SERVER_VERSION = "2019-12-02";
 
+const CRLF_PATTERN = /[\r\n\0]/;
+const FORBIDDEN_KEY_PATTERN = /^(?:__proto__|constructor|prototype)$/;
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const MAX_NAME = 64;
+const MAX_ARN = 2048;
+const MAX_TOKEN = 2048;
+const MAX_TAG_COUNT = 50;
+const MAX_TAG_KEY = 128;
+const MAX_TAG_VALUE = 256;
+const MAX_LIST_ITEMS = 600;
+const MAX_HEADERS = 32;
+const MAX_HEADER_VALUE = 1024;
+const MAX_RESOURCES = 200;
+const MAX_MESSAGE_PREVIEW = 300;
+const MAX_INPUT_DEPTH = 16;
+const REDACTED = "[REDACTED]";
+const SENSITIVE_KEY_PATTERN =
+  /(token|secret|password|passwd|credential|authorization|signature|api[-_]?key|cookie)/i;
+
+function hasForbiddenKeys(value: unknown, depth = 0): boolean {
+  if (depth > 8 || value === null || typeof value !== "object") {
+    return false;
+  }
+  const entries: readonly (readonly [string, unknown])[] = Array.isArray(value)
+    ? value.map((item, index) => [String(index), item] as const)
+    : Object.entries(value);
+  for (const [key, item] of entries) {
+    if (FORBIDDEN_KEY_PATTERN.test(key)) {
+      return true;
+    }
+    if (hasForbiddenKeys(item, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function depthOf(value: unknown, depth = 0): number {
+  if (depth > 64 || value === null || typeof value !== "object") {
+    return depth;
+  }
+  const entries: readonly unknown[] = Array.isArray(value) ? value : Object.values(value);
+  let deepest = depth;
+  for (const item of entries) {
+    deepest = Math.max(deepest, depthOf(item, depth + 1));
+  }
+  return deepest;
+}
+
+function cleanLabel(label: string): string {
+  return label.replace(CRLF_PATTERN, "");
+}
+
 const nameSchema = z
   .string()
   .min(1)
-  .max(64)
-  .describe("Name of the resource, at most 64 characters of [a-zA-Z0-9_]");
+  .max(MAX_NAME)
+  .regex(/^[A-Za-z0-9_-]+$/, { message: "must match [a-zA-Z0-9_-]+" })
+  .describe("Name of the resource, at most 64 characters of [a-zA-Z0-9_-]");
 
 const arnSchema = z
   .string()
   .min(1)
+  .max(MAX_ARN)
+  .refine((value) => !CRLF_PATTERN.test(value), { message: "must not contain CR, LF or NUL" })
   .describe("Amazon Resource Name (ARN) identifying the resource");
 
 const maxResultsSchema = z
@@ -76,35 +132,49 @@ const maxResultsSchema = z
 const nextTokenSchema = z
   .string()
   .min(1)
+  .max(MAX_TOKEN)
+  .refine((value) => !CRLF_PATTERN.test(value), { message: "must not contain CR, LF or NUL" })
   .describe("Pagination token from a previous NextToken response");
 
 const tagsSchema = z
-  .record(z.string())
+  .record(z.string().max(MAX_TAG_VALUE))
+  .refine((value) => Object.keys(value).length <= MAX_TAG_COUNT, {
+    message: `at most ${MAX_TAG_COUNT} tags`,
+  })
+  .refine((value) => Object.keys(value).every((key) => key.length <= MAX_TAG_KEY), {
+    message: `tag keys must be at most ${MAX_TAG_KEY} characters`,
+  })
+  .refine((value) => !hasForbiddenKeys(value), { message: "forbidden tag key" })
   .describe("A collection of tags associated with a resource");
 
 const resourceSetTypeSchema = z
   .string()
-  .regex(/^AWS::[A-Za-z0-9]+::[A-Za-z0-9]+/)
+  .min(8)
+  .max(128)
+  .regex(/^AWS::[A-Za-z0-9]+::[A-Za-z0-9]+$/, { message: "must match AWS::<service>::<type>" })
   .describe("Resource type of the resources in the set, e.g. AWS::EC2::Volume");
 
-const stringListSchema = z.array(z.string()).describe("A list of string values");
+const stringListSchema = z
+  .array(z.string().max(MAX_ARN))
+  .max(MAX_LIST_ITEMS)
+  .describe("A list of string values");
 
 const resourceSchema = z
   .object({
-    ComponentId: z.string().optional(),
+    ComponentId: z.string().max(MAX_ARN).optional(),
     DnsTargetResource: z
       .object({
-        DomainName: z.string().optional(),
-        HostedZoneArn: z.string().optional(),
-        RecordSetId: z.string().optional(),
-        RecordType: z.string().optional(),
+        DomainName: z.string().max(MAX_ARN).optional(),
+        HostedZoneArn: z.string().max(MAX_ARN).optional(),
+        RecordSetId: z.string().max(MAX_ARN).optional(),
+        RecordType: z.string().max(64).optional(),
         TargetResource: z
           .object({
-            NLBResource: z.object({ Arn: z.string().optional() }).strict().optional(),
+            NLBResource: z.object({ Arn: z.string().max(MAX_ARN).optional() }).strict().optional(),
             R53Resource: z
               .object({
-                DomainName: z.string().optional(),
-                RecordSetId: z.string().optional(),
+                DomainName: z.string().max(MAX_ARN).optional(),
+                RecordSetId: z.string().max(MAX_ARN).optional(),
               })
               .strict()
               .optional(),
@@ -114,26 +184,40 @@ const resourceSchema = z
       })
       .strict()
       .optional(),
-    ReadinessScopes: stringListSchema.optional(),
-    ResourceArn: z.string().optional(),
+    ReadinessScopes: z.array(z.string().max(MAX_ARN)).max(MAX_LIST_ITEMS).optional(),
+    ResourceArn: z.string().max(MAX_ARN).optional(),
   })
   .strict()
+  .refine((value) => !hasForbiddenKeys(value), { message: "forbidden key" })
   .describe("A resource element of a resource set");
 
-const resourcesSchema = z.array(resourceSchema).describe("A list of resource objects");
+const resourcesSchema = z
+  .array(resourceSchema)
+  .max(MAX_RESOURCES)
+  .describe("A list of resource objects");
 
 const pagingShape = {
   maxResults: maxResultsSchema.optional(),
   nextToken: nextTokenSchema.optional(),
-  MaxResults: z.string().optional().describe("Pagination limit (header-style alias)"),
-  NextToken: z.string().optional().describe("Pagination token (header-style alias)"),
+  MaxResults: z.string().max(32).optional().describe("Pagination limit (header-style alias)"),
+  NextToken: nextTokenSchema.optional().describe("Pagination token (header-style alias)"),
 };
 
+const headerSchema = z
+  .record(z.string().max(MAX_HEADER_VALUE))
+  .refine((value) => Object.keys(value).length <= MAX_HEADERS, {
+    message: `at most ${MAX_HEADERS} headers`,
+  })
+  .refine((value) => Object.keys(value).every((key) => HEADER_NAME_PATTERN.test(key)), {
+    message: "invalid header name",
+  })
+  .refine((value) => Object.values(value).every((item) => !CRLF_PATTERN.test(item)), {
+    message: "must not contain CR, LF or NUL",
+  })
+  .refine((value) => !hasForbiddenKeys(value), { message: "forbidden header name" });
+
 const callHeaders = {
-  headers: z
-    .record(z.string())
-    .optional()
-    .describe("Extra request headers, typically X-Amz-* SigV4 values"),
+  headers: headerSchema.optional().describe("Extra request headers, typically X-Amz-* SigV4 values"),
 };
 
 const pagedSchema = z.object({ ...pagingShape, ...callHeaders }).strict();
@@ -179,9 +263,7 @@ const createResourceSetSchema = z
   })
   .strict();
 
-const cellNameSchema = z
-  .object({ cellName: nameSchema, ...callHeaders })
-  .strict();
+const cellNameSchema = z.object({ cellName: nameSchema, ...callHeaders }).strict();
 
 const cellNamePagedSchema = z
   .object({ cellName: nameSchema, ...pagingShape, ...callHeaders })
@@ -251,7 +333,15 @@ const readinessCheckResourceStatusSchema = z
   .strict();
 
 const listRulesSchema = z
-  .object({ resourceType: z.string().optional(), ...pagingShape, ...callHeaders })
+  .object({
+    resourceType: z
+      .string()
+      .max(MAX_NAME)
+      .regex(/^[A-Za-z0-9_:.-]+$/, { message: "must match [a-zA-Z0-9_:.-]+" })
+      .optional(),
+    ...pagingShape,
+    ...callHeaders,
+  })
   .strict();
 
 const resourceArnSchema = z.object({ resourceArn: arnSchema, ...callHeaders }).strict();
@@ -272,13 +362,48 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function sanitize(text: string): string {
+  const scrubbed = text
+    .replace(/(X-Amz-(?:Security-Token|Credential|Signature)=?)[^\s&,;"']+/gi, `$1${REDACTED}`)
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, `$1${REDACTED}`)
+    .replace(/(AKIA[0-9A-Z]{12})[0-9A-Z]{4}/g, `$1${REDACTED}`)
+    .replace(
+      /("\w*(?:token|secret|password|credential|authorization|signature)\w*"\s*:\s*)"?[^",}]*/gi,
+      `$1"${REDACTED}"`
+    );
+  return scrubbed.length > MAX_MESSAGE_PREVIEW
+    ? `${scrubbed.slice(0, MAX_MESSAGE_PREVIEW)}[TRUNCATED]`
+    : scrubbed;
+}
+
+function redactBody(value: unknown, depth = 0): unknown {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth > 4) {
+    return REDACTED;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 32).map((item) => redactBody(item, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SENSITIVE_KEY_PATTERN.test(key) ? REDACTED : redactBody(item, depth + 1);
+  }
+  return out;
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const message = sanitize(error instanceof Error ? cleanLabel(error.message) : "Unknown error");
+  if (error instanceof ApiError) {
+    const detail =
+      error.body === undefined ? "" : ` ${sanitize(JSON.stringify(redactBody(error.body)))}`;
+    return {
+      content: [{ type: "text", text: `${error.status}: ${message}${detail}` }],
+      isError: true,
+    };
+  }
+  return { content: [{ type: "text", text: message }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -286,6 +411,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (hasForbiddenKeys(input) || depthOf(input) > MAX_INPUT_DEPTH) {
+    return {
+      content: [{ type: "text", text: "Invalid input: unsafe object shape" }],
+      isError: true,
+    };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -844,12 +975,15 @@ export function createMcpTools(client: RecoveryReadinessClient): readonly McpToo
       operationId: "TagResource",
       inputSchema: tagResourceSchema,
       handler: (input) =>
-        run(tagResourceSchema, input, async (parsed): Promise<{ readonly [key: string]: unknown }> =>
-          client.tagResource({
-            resourceArn: parsed.resourceArn,
-            tags: parsed.tags,
-            headers: parsed.headers,
-          })
+        run(
+          tagResourceSchema,
+          input,
+          async (parsed): Promise<{ readonly [key: string]: unknown }> =>
+            client.tagResource({
+              resourceArn: parsed.resourceArn,
+              tags: parsed.tags,
+              headers: parsed.headers,
+            })
         ),
     },
     {
@@ -887,7 +1021,10 @@ export function createMcpServer(client: RecoveryReadinessClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${sanitize(name)}` }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },

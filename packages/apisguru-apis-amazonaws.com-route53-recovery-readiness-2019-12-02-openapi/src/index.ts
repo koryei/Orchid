@@ -2,6 +2,7 @@ export {
   ApiError,
   RecoveryReadinessClient,
   SDK_ENDPOINTS,
+  SecurityError,
   createClient,
   type CallOptions,
   type Cell,
