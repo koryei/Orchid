@@ -352,3 +352,7 @@ export * from "./azure-rp-client";
 export * from "./azure-rp-dispatch";
 
 export * from "./azure-rp-mcp";
+
+export * from "./aws-json-hardening";
+export * from "./aws-sigv4";
+export * from "./aws-json-signed";
