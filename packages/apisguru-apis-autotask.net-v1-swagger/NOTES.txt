@@ -1,0 +1,7 @@
+Autotask PSA REST SDK notes
+
+- API root: https://webservices5.autotask.net/ATServicesRest (from the OpenAPI origin)
+- Required headers: ApiIntegrationCode, UserName, Secret; optional ImpersonationResourceId.
+- src/endpoint-data.ts holds the compact operation table generated from
+  specs/valid/apisguru-apis-autotask.net-v1-swagger.json (2031 paths, 2958 operations).
+- SDK_ENDPOINTS and MCP_TOOLS are both derived from that table, guaranteeing 100% parity.
