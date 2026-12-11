@@ -7,8 +7,11 @@ export {
   ThingsGraphApiError,
   ThingsGraphClient,
   appendQuery,
+  backoffMs,
   createClient,
+  errorCode,
   operationPath,
+  parseBody,
   resolveSameOrigin,
 } from "./client";
 
@@ -119,3 +122,7 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool } from "./mcp";
+
+export { OAuthTokenManager, createOAuthFetch } from "./oauth";
+
+export type { OAuthFetchOptions, OAuthTokenManagerOptions } from "./oauth";

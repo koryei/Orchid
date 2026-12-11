@@ -33,6 +33,13 @@ export interface ThingsGraphClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
+  /** Upper bound applied to any single backoff delay, in milliseconds. */
+  maxRetryDelayMs?: number;
+  /**
+   * Called once after a 401 to obtain a fresh credential. When omitted a 401
+   * is reported to the caller like any other non-retryable error.
+   */
+  refreshAuthorization?: () => Promise<string | undefined>;
   signal?: AbortSignal;
 }
 
@@ -56,6 +63,7 @@ export const DEFAULT_BASE_URL = `https://iotthingsgraph.${DEFAULT_REGION}.amazon
 export const SERVICE_TARGET_PREFIX = "IotThingsGraphFrontEndService";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const DEFAULT_MAX_RETRY_DELAY_MS = 2000;
 
 /** Amazon Resource Name of a Things Graph resource. */
 export type Arn = string;
@@ -634,15 +642,20 @@ export function appendQuery(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing anything that could escape the
+ * base origin: absolute URLs, protocol-relative paths and backslash-smuggled
+ * paths (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
+  const relative = path.startsWith("/") ? path : `/${path}`;
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
     throw new Error("Refusing to send a request to a foreign origin");
@@ -650,7 +663,12 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return url.toString();
 }
 
-function parseBody(text: string): unknown {
+/**
+ * Parses a body defensively: an empty body (204, or a bare 200) becomes `{}`,
+ * valid JSON is decoded, and anything else is returned as the raw text so the
+ * caller can still surface the server's message.
+ */
+export function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
     return {};
   }
@@ -661,7 +679,8 @@ function parseBody(text: string): unknown {
   }
 }
 
-function errorCode(body: unknown): string | undefined {
+/** Extracts the AWS error code (`__type`) from a parsed error body. */
+export function errorCode(body: unknown): string | undefined {
   if (body !== null && typeof body === "object" && "__type" in body) {
     const raw = (body as JsonObject)["__type"];
     if (typeof raw === "string") {
@@ -672,25 +691,65 @@ function errorCode(body: unknown): string | undefined {
   return undefined;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("The operation was aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    if (signal?.aborted === true) {
+      onAbort();
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/**
+ * Computes the delay before the next attempt.
+ *
+ * `Retry-After` may be a number of seconds or an HTTP date; both forms are
+ * honoured, negative or unparseable values fall back to linear backoff, and
+ * every delay is capped so a hostile header cannot stall the client.
+ */
+export function backoffMs(
+  attempt: number,
+  baseDelayMs: number,
+  retryAfter: string | null,
+  maxDelayMs: number = DEFAULT_MAX_RETRY_DELAY_MS,
+  now: number = Date.now()
+): number {
+  let delay: number | null = null;
+  if (retryAfter !== null) {
+    const trimmed = retryAfter.trim();
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+      delay = Number(trimmed) * 1000;
+    } else {
+      const at = Date.parse(trimmed);
+      if (Number.isFinite(at)) {
+        delay = at - now;
+      }
+    }
   }
-  return baseDelayMs * (attempt + 1);
+  if (delay === null || !Number.isFinite(delay) || delay < 0) {
+    return baseDelayMs * (attempt + 1);
+  }
+  return Math.min(delay, maxDelayMs);
 }
 
 /**
  * Client for AWS IoT Things Graph.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, one-shot
+ * credential refresh) live in one place so each endpoint method stays a thin,
+ * typed wrapper.
  */
 export class ThingsGraphClient {
   private readonly baseUrl: string;
@@ -698,6 +757,8 @@ export class ThingsGraphClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly refreshAuthorization: (() => Promise<string | undefined>) | undefined;
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: ThingsGraphClientConfig = {}) {
@@ -714,6 +775,8 @@ export class ThingsGraphClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
+    this.refreshAuthorization = config.refreshAuthorization;
     this.signal = config.signal;
   }
 
@@ -738,6 +801,7 @@ export class ThingsGraphClient {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
+    let authRetried = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -761,16 +825,34 @@ export class ThingsGraphClient {
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
+        const text = await response.text();
         if (response.ok) {
-          return parsed as T;
+          return parseBody(text) as T;
+        }
+        const parsed = parseBody(text);
+        if (
+          response.status === 401 &&
+          !authRetried &&
+          this.refreshAuthorization !== undefined &&
+          external?.aborted !== true
+        ) {
+          authRetried = true;
+          const credential = await this.refreshAuthorization();
+          if (credential !== undefined) {
+            this.defaultHeaders["Authorization"] = credential;
+            attempt -= 1;
+            continue;
+          }
         }
         if (
           external?.aborted !== true &&
           RETRYABLE_STATUS.has(response.status) &&
           attempt < this.maxRetries
         ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(
+            backoffMs(attempt, 50, response.headers.get("Retry-After"), this.maxRetryDelayMs),
+            external
+          );
           continue;
         }
         throw new ThingsGraphApiError(
@@ -785,7 +867,7 @@ export class ThingsGraphClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, 50, null, this.maxRetryDelayMs), external);
           continue;
         }
         throw error;
