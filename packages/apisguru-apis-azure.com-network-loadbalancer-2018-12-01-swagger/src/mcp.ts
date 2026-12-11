@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type Params } from "./client";
+import {
+  ApiError,
+  MAX_PARAM_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  OrchidClient,
+  type Params,
+} from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +41,13 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-loadbalancer-2018-12-01-swagger";
 const SERVER_VERSION = "0.0.1";
+
+/** Maximum accepted length of a free-form MCP string argument. */
+export const MAX_ARG_LENGTH = 1024;
+/** Maximum accepted number of tags on a resource payload. */
+export const MAX_TAGS = 128;
+/** Maximum accepted entries of a zones array. */
+export const MAX_ZONES = 16;
 
 const S = "/subscriptions/{subscriptionId}";
 const R = `${S}/resourceGroups/{resourceGroupName}`;
@@ -99,6 +112,8 @@ type ClientMethod = (params: Params, body?: unknown) => Promise<unknown>;
 
 type CallData = Params & { readonly body?: unknown };
 
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function snake(value: string): string {
   return value
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
@@ -120,28 +135,61 @@ function methodName(operationId: string): string {
   return `${group.charAt(0).toLowerCase()}${group.slice(1)}${action}`;
 }
 
+/**
+ * Bounded JSON schema: recursion stops at {@link MAX_PAYLOAD_DEPTH} so a
+ * deeply nested input can never drive unbounded schema evaluation, and
+ * object keys are restricted to identifier-like names.
+ */
+function jsonValue(depth = 0): z.ZodTypeAny {
+  if (depth >= MAX_PAYLOAD_DEPTH) {
+    return z.union([z.string().max(MAX_ARG_LENGTH), z.number(), z.boolean(), z.null()]);
+  }
+  const leaf = z.string().max(MAX_ARG_LENGTH);
+  return z.lazy(() =>
+    z.union([
+      leaf,
+      z.number(),
+      z.boolean(),
+      z.null(),
+      z.array(jsonValue(depth + 1)).max(MAX_ZONES),
+      z.record(z.string().max(128), jsonValue(depth + 1)),
+    ])
+  );
+}
+
 function schemaFor(path: string, method: string) {
   const shape: z.ZodRawShape = {};
   for (const match of path.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
     const name = match[1] ?? "";
-    shape[name] = z.string().min(1).describe(PARAM_DOCS[name] ?? `The ${name} path parameter.`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(MAX_PARAM_LENGTH)
+      .refine((value) => !/[\r\n\u0000]/.test(value), "Path parameter contains control characters")
+      .describe(PARAM_DOCS[name] ?? `The ${name} path parameter.`);
   }
-  shape.apiVersion = z.string().min(1).optional().describe("Client API version, defaults to 2018-12-01.");
+  shape.apiVersion = z
+    .string()
+    .min(1)
+    .max(32)
+    .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
+    .optional()
+    .describe("Client API version, defaults to 2018-12-01.");
   if (method === "GET") {
-    shape.expand = z.string().optional().describe("Expands referenced resources ($expand).");
+    shape.expand = z.string().max(MAX_ARG_LENGTH).optional().describe("Expands referenced resources ($expand).");
   }
   if (method === "PUT" || method === "PATCH") {
     shape.body = z
       .object({
-        id: z.string().optional(),
-        name: z.string().optional(),
-        type: z.string().optional(),
-        location: z.string().optional(),
-        etag: z.string().optional(),
-        tags: z.record(z.string()).optional(),
-        sku: z.record(z.unknown()).optional(),
-        zones: z.array(z.string()).optional(),
-        properties: z.record(z.unknown()).optional(),
+        id: z.string().max(MAX_ARG_LENGTH).optional(),
+        name: z.string().max(MAX_ARG_LENGTH).optional(),
+        type: z.string().max(MAX_ARG_LENGTH).optional(),
+        location: z.string().max(MAX_ARG_LENGTH).optional(),
+        etag: z.string().max(MAX_ARG_LENGTH).optional(),
+        tags: z.record(z.string().max(128), z.string().max(MAX_ARG_LENGTH)).optional(),
+        sku: z.record(z.string().max(128), jsonValue()).optional(),
+        zones: z.array(z.string().max(64)).max(MAX_ZONES).optional(),
+        properties: z.record(z.string().max(128), jsonValue()).optional(),
       })
       .describe("Azure resource payload.");
   }
@@ -153,14 +201,34 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(error: unknown, redact: (text: string) => string): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: redact(`Invalid input: ${detail.join("; ")}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
+  const safe = redact(message);
+  return { content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }], isError: true };
+}
+
+function assertSafeInput(input: unknown): void {
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  const stack: unknown[] = [input];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    for (const key of Object.keys(current)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Invalid input: illegal key "${key}" (prototype pollution)`);
+      }
+      stack.push((current as Record<string, unknown>)[key]);
+    }
+  }
 }
 
 function build(client: OrchidClient, operationId: string, method: string, path: string): McpTool {
@@ -174,9 +242,14 @@ function build(client: OrchidClient, operationId: string, method: string, path: 
     operationId,
     inputSchema: schema,
     handler: async (input) => {
+      try {
+        assertSafeInput(input);
+      } catch (error) {
+        return errorResult(error, (text) => client.redact(text));
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(parsed.error);
+        return errorResult(parsed.error, (text) => client.redact(text));
       }
       const data = parsed.data as CallData;
       const call = (client as unknown as Record<string, ClientMethod>)[fn];
@@ -186,7 +259,7 @@ function build(client: OrchidClient, operationId: string, method: string, path: 
       try {
         return textResult(await call.call(client, data, data.body));
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, (text) => client.redact(text));
       }
     },
   };

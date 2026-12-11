@@ -1,8 +1,14 @@
 export {
   ApiError,
+  MAX_BODY_BYTES,
+  MAX_PARAM_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_NODES,
   OrchidClient,
   SDK_ENDPOINTS,
+  assertSafeJson,
   createClient,
+  encodePathParam,
   type AzureResource,
   type ClientOptions,
   type EndpointSpec,
@@ -16,6 +22,9 @@ export {
 } from "./client";
 
 export {
+  MAX_ARG_LENGTH,
+  MAX_TAGS,
+  MAX_ZONES,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
