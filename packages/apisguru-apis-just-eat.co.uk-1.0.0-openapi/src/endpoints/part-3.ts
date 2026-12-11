@@ -1,0 +1,31 @@
+import type { EndpointRow } from "../types";
+
+/** Endpoint table, part 3: restaurant catalogue, fees, menus, order times and search. */
+export const ENDPOINTS_PART_3: readonly EndpointRow[] = [
+  ["GET", "/restaurants/bylatlong"],
+  ["GET", "/restaurants/bypostcode/{postcode}"],
+  ["PUT", "/restaurants/driver/eta"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/availabilities"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/categories"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/categories/{categoryId}/items"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/items"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/items/{itemId}/dealgroups"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/items/{itemId}/dealgroups/{dealGroupId}/dealitemvariations"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/items/{itemId}/modifiergroups"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/catalogue/items/{itemId}/variations"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/customerclaims"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/customerclaims/{id}"],
+  ["POST", "/restaurants/{tenant}/{restaurantId}/customerclaims/{id}/restaurantresponse"],
+  ["PUT", "/restaurants/{tenant}/{restaurantId}/customerclaims/{id}/restaurantresponse/justification"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/fees"],
+  ["PUT", "/restaurants/{tenant}/{restaurantId}/fees"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/menu"],
+  ["PUT", "/restaurants/{tenant}/{restaurantId}/menu"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/ordertimes"],
+  ["PUT", "/restaurants/{tenant}/{restaurantId}/ordertimes/{dayOfWeek}/{serviceType}"],
+  ["GET", "/restaurants/{tenant}/{restaurantId}/servicetimes"],
+  ["PUT", "/restaurants/{tenant}/{restaurantId}/servicetimes"],
+  ["GET", "/search/autocomplete/{tenant}"],
+  ["GET", "/search/restaurants/{tenant}"],
+];
