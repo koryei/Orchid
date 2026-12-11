@@ -8,7 +8,23 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, resolveSameOrigin } from "./url";
+export { appendQuery, assertSafePath, resolveSameOrigin, sanitizePathSegment } from "./url";
+
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PAYLOAD_CHARS,
+  assertPayloadSize,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeJson,
+  isSafeJson,
+} from "./safety";
+
+export { TokenProvider, redactSecrets } from "./auth";
+export type { TokenProviderOptions } from "./auth";
+
+export { assertSafeToolInput, createSecureClient, secureFetch } from "./secure";
 
 export type {
   ActionCategory,
@@ -80,3 +96,5 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export { MAX_TOOL_INPUT_CHARS, safeArnSchema, safeCallTool, safeJsonObjectSchema } from "./mcp-guard";
