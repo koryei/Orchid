@@ -3,7 +3,18 @@
  * (`apisguru-apis-watchful.li-1.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Hostile-input handling (SSRF, traversal, prototype pollution, CRLF, secret
+ * leakage, payload DoS) is delegated to `./security.js`.
  */
+import {
+  assertSafeHeader,
+  assertSafePayload,
+  redactSecrets,
+  sanitizeJson,
+  sanitizePathParam,
+  sanitizeQuery,
+  scrubSecrets,
+} from "./security.js";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -220,6 +231,11 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /**
+   * Single-flight credential refresh invoked once for concurrent 401s.
+   * Resolves with the new access token.
+   */
+  refreshAccessToken?: () => Promise<string> | string;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -362,19 +378,11 @@ export type GetSitesByTagsParams = {
 
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+/** Absolute URLs, authority-relative paths and backslashes are SSRF vectors. */
+const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
 
-function sanitizePathParam(value: string | number): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
+function stripTrailingSlash(value: string): string {
+  return value.endsWith("/") ? value.slice(0, -1) : value;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -419,30 +427,49 @@ interface CallOptions {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly refreshFn: (() => Promise<string> | string) | undefined;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<void> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = stripTrailingSlash(options.baseUrl ?? DEFAULT_BASE_URL);
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.refreshFn = options.refreshAccessToken;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects absolute URLs, protocol-relative paths, embedded credentials,
+   * non-HTTP(S) schemes and any path parameter carrying traversal sequences.
+   */
   buildUrl(
     pathTemplate: string,
     pathParams?: Record<string, string | number>,
     query?: Record<string, QueryValue>
   ): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    let base: URL;
+    try {
+      base = new URL(this.baseUrl);
+    } catch {
+      throw new Error("Invalid base URL");
+    }
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Base URL must not contain credentials");
+    }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
@@ -450,15 +477,21 @@ export class OrchidClient {
       }
       return sanitizePathParam(value);
     });
+    if (resolved.startsWith("//") || ABSOLUTE_URL.test(resolved) || resolved.includes("\\")) {
+      throw new Error("Absolute URL not allowed in path (SSRF blocked)");
+    }
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base.origin}${base.pathname}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not contain credentials");
+    }
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(sanitizeQuery(query ?? {}))) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -874,9 +907,38 @@ export class OrchidClient {
     });
   }
 
+  /** Mask every credential this client knows about inside a message. */
+  private redact(message: string): string {
+    const secrets: (string | undefined)[] = [this.accessToken, ...Object.values(this.headers)];
+    return scrubSecrets(redactSecrets(message, secrets));
+  }
+
+  /**
+   * Single-flight credential refresh: concurrent 401s share one refresh call
+   * and every waiter observes the new token.
+   */
+  private async refreshAccessToken(): Promise<void> {
+    const refresh = this.refreshFn;
+    if (refresh === undefined) {
+      return;
+    }
+    if (this.refreshPromise === null) {
+      this.refreshPromise = (async (): Promise<void> => {
+        try {
+          const next = await refresh();
+          this.accessToken = next;
+        } finally {
+          this.refreshPromise = null;
+        }
+      })();
+    }
+    await this.refreshPromise;
+  }
+
   private async call<T>(method: string, pathTemplate: string, options: CallOptions = {}): Promise<T> {
     const url = this.buildUrl(pathTemplate, options.pathParams, options.query);
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -886,18 +948,24 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          assertSafeHeader(key, value);
+          headers.set(key, value);
         }
         if (this.accessToken !== undefined && !headers.has("Authorization")) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.accessToken}`));
+          assertSafeHeader("Authorization", `Bearer ${this.accessToken}`);
+          headers.set("Authorization", `Bearer ${this.accessToken}`);
         }
-        headers.set("Accept", options.accept ?? "application/json");
+        const accept = options.accept ?? "application/json";
+        assertSafeHeader("Accept", accept);
+        headers.set("Accept", accept);
 
         let bodyText: string | undefined;
         if (options.body !== undefined) {
-          headers.set("Content-Type", options.contentType ?? "application/json");
-          bodyText =
-            typeof options.body === "string" ? options.body : JSON.stringify(options.body);
+          const contentType = options.contentType ?? "application/json";
+          assertSafeHeader("Content-Type", contentType);
+          headers.set("Content-Type", contentType);
+          assertSafePayload(options.body);
+          bodyText = typeof options.body === "string" ? options.body : JSON.stringify(sanitizeJson(options.body));
         }
 
         const response = await this.fetchFn(url, {
@@ -912,21 +980,32 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.refreshFn !== undefined && !refreshed) {
+          refreshed = true;
+          await this.refreshAccessToken();
+          attempt -= 1;
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          this.redact(`HTTP ${response.status} for ${method} ${pathTemplate}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        const message = this.redact(error instanceof Error ? error.message : String(error));
+        lastError = new Error(message);
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

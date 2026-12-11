@@ -17,6 +17,7 @@ import {
   type SsoUsers,
   type Tag,
 } from "./client.js";
+import { assertSafePayload, scrubSecrets } from "./security.js";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -194,7 +195,7 @@ function textResult(data: unknown): McpToolResult {
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
-  return { content: [{ type: "text", text: message }], isError: true };
+  return { content: [{ type: "text", text: scrubSecrets(message) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -202,6 +203,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafePayload(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
