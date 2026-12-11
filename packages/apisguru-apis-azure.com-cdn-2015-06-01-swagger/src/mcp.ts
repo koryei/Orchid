@@ -440,7 +440,13 @@ function defineTool<Schema extends z.ZodType>(def: ToolDefinition<Schema>): McpT
     operationId: def.operationId,
     inputSchema: def.inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
-      if (serializedSize(input) > MAX_INPUT_BYTES) {
+      let size: number;
+      try {
+        size = serializedSize(input);
+      } catch (error) {
+        return errorResult(error);
+      }
+      if (size > MAX_INPUT_BYTES) {
         return {
           content: [{ type: "text", text: "Invalid input: payload too large" }],
           isError: true,

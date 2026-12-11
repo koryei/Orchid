@@ -215,6 +215,41 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function isAborted(signal?: AbortSignal): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Sleep that rejects as soon as the caller's signal aborts. */
+function sleepOrAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) {
+    return sleep(ms);
+  }
+  if (signal.aborted) {
+    return Promise.reject(abortReason(signal));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -650,10 +685,18 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const callerSignal = options.signal;
+      if (isAborted(callerSignal) && callerSignal !== undefined) {
+        throw abortReason(callerSignal);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(new Error("Request timed out")), this.timeoutMs);
+      const forwardAbort = (): void => {
+        if (callerSignal !== undefined) {
+          controller.abort(abortReason(callerSignal));
+        }
+      };
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       let token: string | undefined;
       try {
         token = await this.resolveToken();
@@ -680,7 +723,9 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const delay = this.retryDelay(response, attempt);
+          clearTimeout(timer);
+          await sleepOrAbort(delay, callerSignal);
           continue;
         }
         throw new ApiError(
@@ -692,15 +737,24 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(callerSignal) && callerSignal !== undefined) {
+          throw abortReason(callerSignal);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          clearTimeout(timer);
+          await sleepOrAbort(this.baseDelayMs * (attempt + 1), callerSignal);
           continue;
+        }
+        if (controller.signal.aborted && !(error instanceof Error && error.name === "AbortError")) {
+          const timeoutError = new Error(`Request timed out after ${this.timeoutMs}ms`);
+          timeoutError.name = "TimeoutError";
+          throw redactError(timeoutError, token);
         }
         throw redactError(error, token);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -732,9 +786,19 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    if (header !== null) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.min(seconds * 1000, 2_000);
+      }
+      const date = Date.parse(header);
+      if (!Number.isNaN(date)) {
+        const wait = date - Date.now();
+        if (wait > 0) {
+          return Math.min(wait, 2_000);
+        }
+      }
     }
     return this.baseDelayMs * (attempt + 1);
   }
