@@ -7,6 +7,9 @@
  * documented in
  * `specs/valid/apisguru-apis-amazonaws.com-comprehend-2017-11-27-openapi.json`.
  *
+ * Endpoint methods are generated from one compact operation table, so the
+ * endpoint manifest and the client surface can never drift apart.
+ *
  * The transport is hardened against hostile input: origin overrides, path
  * traversal, prototype pollution, CRLF header injection, oversized or deeply
  * nested payloads, unbounded `Retry-After` backoff and credential leakage in
@@ -83,6 +86,10 @@ const SECRET_KEY_PATTERN =
   /(?:authorization|credential|token|secret|password|passwd|api[-_]?key|access[-_]?key|signature|session)/i;
 
 const REDACTED = "[REDACTED]";
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_PATH_CHARS = /[\u0000-\u001f\u007f-\u009f\\]/;
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
+const TOO_DEEP = "Payload nesting is too deep";
 
 /** Free-form string returned by the service. */
 export type TextString = string;
@@ -737,8 +744,6 @@ export interface ListDatasetsRequest {
   MaxResults?: MaxResultsInteger;
 }
 
-const UNSAFE_PATH_CHARS = /[\u0000-\u001f\u007f-\u009f\\]/;
-
 const hasTraversal = (value: string): boolean => {
   let decoded = value;
   for (let round = 0; round < 3; round += 1) {
@@ -822,7 +827,7 @@ export function fillPath(
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   if (base.username.length > 0 || base.password.length > 0) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (
@@ -831,14 +836,14 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
     UNSAFE_PATH_CHARS.test(relative) ||
     hasTraversal(relative.split(/[?#]/)[0] ?? "")
   ) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   if (url.username.length > 0 || url.password.length > 0) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }
@@ -902,55 +907,42 @@ export function jsonDepth(value: unknown, limit = MAX_SAFE_DEPTH): number {
   return max;
 }
 
+function scrub(node: unknown, depth: number, limit: number, redact: boolean): unknown {
+  if (depth > limit) {
+    return "[TRUNCATED]";
+  }
+  if (Array.isArray(node)) {
+    return node.map((entry) => scrub(entry, depth + 1, limit, redact));
+  }
+  if (node === null || typeof node !== "object") {
+    return node;
+  }
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const [key, entry] of Object.entries(node)) {
+    if (!POLLUTION_KEYS.has(key)) {
+      out[key] =
+        redact && SECRET_KEY_PATTERN.test(key) ? REDACTED : scrub(entry, depth + 1, limit, redact);
+    }
+  }
+  return out;
+}
+
 /**
  * Returns a prototype-free copy of `value`, dropping `__proto__`,
  * `constructor` and `prototype` keys at every level.
+ *
+ * @throws Error when `value` is nested deeper than `limit`.
  */
 export function sanitizeJson<T>(value: T, limit = MAX_SAFE_DEPTH): T {
-  const copy = (node: unknown, depth: number): unknown => {
-    if (depth > limit) {
-      throw new Error("Payload nesting is too deep");
-    }
-    if (Array.isArray(node)) {
-      return node.map((entry) => copy(entry, depth + 1));
-    }
-    if (node === null || typeof node !== "object") {
-      return node;
-    }
-    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-    for (const [key, entry] of Object.entries(node)) {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        continue;
-      }
-      out[key] = copy(entry, depth + 1);
-    }
-    return out;
-  };
-  return copy(value, 1) as T;
+  if (jsonDepth(value, limit) > limit) {
+    throw new Error(TOO_DEEP);
+  }
+  return scrub(value, 1, limit, false) as T;
 }
 
 /** Redacts credential-looking keys from an error body before it is exposed. */
 export function sanitizeErrorBody(body: unknown, limit = MAX_SAFE_DEPTH): unknown {
-  const walk = (node: unknown, depth: number): unknown => {
-    if (depth > limit) {
-      return "[TRUNCATED]";
-    }
-    if (Array.isArray(node)) {
-      return node.map((entry) => walk(entry, depth + 1));
-    }
-    if (node === null || typeof node !== "object") {
-      return node;
-    }
-    const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-    for (const [key, entry] of Object.entries(node)) {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        continue;
-      }
-      out[key] = SECRET_KEY_PATTERN.test(key) ? REDACTED : walk(entry, depth + 1);
-    }
-    return out;
-  };
-  return walk(body, 1);
+  return scrub(body, 1, limit, true);
 }
 
 /** Masks a secret so only a short prefix survives in diagnostics. */
@@ -1069,116 +1061,123 @@ export async function signRequest(options: {
   const kService = await hmac(kRegion, service);
   const kSigning = await hmac(kService, "aws4_request");
   const signature = toHex(await hmac(kSigning, stringToSign));
+  const credential = `${options.credentials.accessKeyId}/${credentialScope}`;
   return {
     ...headers,
     "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-    "X-Amz-Credential": `${options.credentials.accessKeyId}/${credentialScope}`,
+    "X-Amz-Credential": credential,
     "X-Amz-Date": date,
     "X-Amz-SignedHeaders": signedHeaders,
     "X-Amz-Signature": signature,
-    Authorization: `AWS4-HMAC-SHA256 Credential=${options.credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${credential}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
 }
 
-const target = (operationId: string): string =>
+const targetPath = (operationId: string): string =>
   `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
 
-function endpoint(operationId: string): EndpointSpec {
-  return { method: "POST", path: target(operationId), operationId };
-}
+/**
+ * Compact operation table: the single source of truth for the endpoint
+ * manifest, the SigV4 target header and the generated client methods.
+ */
+const OPERATIONS = [
+  "BatchDetectDominantLanguage",
+  "BatchDetectEntities",
+  "BatchDetectKeyPhrases",
+  "BatchDetectSentiment",
+  "BatchDetectSyntax",
+  "BatchDetectTargetedSentiment",
+  "ClassifyDocument",
+  "ContainsPiiEntities",
+  "CreateDataset",
+  "CreateDocumentClassifier",
+  "CreateEndpoint",
+  "CreateEntityRecognizer",
+  "CreateFlywheel",
+  "DeleteDocumentClassifier",
+  "DeleteEndpoint",
+  "DeleteEntityRecognizer",
+  "DeleteFlywheel",
+  "DeleteResourcePolicy",
+  "DescribeDataset",
+  "DescribeDocumentClassificationJob",
+  "DescribeDocumentClassifier",
+  "DescribeDominantLanguageDetectionJob",
+  "DescribeEndpoint",
+  "DescribeEntitiesDetectionJob",
+  "DescribeEntityRecognizer",
+  "DescribeEventsDetectionJob",
+  "DescribeFlywheel",
+  "DescribeFlywheelIteration",
+  "DescribeKeyPhrasesDetectionJob",
+  "DescribePiiEntitiesDetectionJob",
+  "DescribeResourcePolicy",
+  "DescribeSentimentDetectionJob",
+  "DescribeTargetedSentimentDetectionJob",
+  "DescribeTopicsDetectionJob",
+  "DetectDominantLanguage",
+  "DetectEntities",
+  "DetectKeyPhrases",
+  "DetectPiiEntities",
+  "DetectSentiment",
+  "DetectSyntax",
+  "DetectTargetedSentiment",
+  "ImportModel",
+  "ListDatasets",
+  "ListDocumentClassificationJobs",
+  "ListDocumentClassifierSummaries",
+  "ListDocumentClassifiers",
+  "ListDominantLanguageDetectionJobs",
+  "ListEndpoints",
+  "ListEntitiesDetectionJobs",
+  "ListEntityRecognizerSummaries",
+  "ListEntityRecognizers",
+  "ListEventsDetectionJobs",
+  "ListFlywheelIterationHistory",
+  "ListFlywheels",
+  "ListKeyPhrasesDetectionJobs",
+  "ListPiiEntitiesDetectionJobs",
+  "ListSentimentDetectionJobs",
+  "ListTagsForResource",
+  "ListTargetedSentimentDetectionJobs",
+  "ListTopicsDetectionJobs",
+  "PutResourcePolicy",
+  "StartDocumentClassificationJob",
+  "StartDominantLanguageDetectionJob",
+  "StartEntitiesDetectionJob",
+  "StartEventsDetectionJob",
+  "StartFlywheelIteration",
+  "StartKeyPhrasesDetectionJob",
+  "StartPiiEntitiesDetectionJob",
+  "StartSentimentDetectionJob",
+  "StartTargetedSentimentDetectionJob",
+  "StartTopicsDetectionJob",
+  "StopDominantLanguageDetectionJob",
+  "StopEntitiesDetectionJob",
+  "StopEventsDetectionJob",
+  "StopKeyPhrasesDetectionJob",
+  "StopPiiEntitiesDetectionJob",
+  "StopSentimentDetectionJob",
+  "StopTargetedSentimentDetectionJob",
+  "StopTrainingDocumentClassifier",
+  "StopTrainingEntityRecognizer",
+  "TagResource",
+  "UntagResource",
+  "UpdateEndpoint",
+  "UpdateFlywheel",
+] as const;
+
+/** Operation id of one Comprehend operation. */
+export type OperationId = (typeof OPERATIONS)[number];
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  endpoint("BatchDetectDominantLanguage"),
-  endpoint("BatchDetectEntities"),
-  endpoint("BatchDetectKeyPhrases"),
-  endpoint("BatchDetectSentiment"),
-  endpoint("BatchDetectSyntax"),
-  endpoint("BatchDetectTargetedSentiment"),
-  endpoint("ClassifyDocument"),
-  endpoint("ContainsPiiEntities"),
-  endpoint("CreateDataset"),
-  endpoint("CreateDocumentClassifier"),
-  endpoint("CreateEndpoint"),
-  endpoint("CreateEntityRecognizer"),
-  endpoint("CreateFlywheel"),
-  endpoint("DeleteDocumentClassifier"),
-  endpoint("DeleteEndpoint"),
-  endpoint("DeleteEntityRecognizer"),
-  endpoint("DeleteFlywheel"),
-  endpoint("DeleteResourcePolicy"),
-  endpoint("DescribeDataset"),
-  endpoint("DescribeDocumentClassificationJob"),
-  endpoint("DescribeDocumentClassifier"),
-  endpoint("DescribeDominantLanguageDetectionJob"),
-  endpoint("DescribeEndpoint"),
-  endpoint("DescribeEntitiesDetectionJob"),
-  endpoint("DescribeEntityRecognizer"),
-  endpoint("DescribeEventsDetectionJob"),
-  endpoint("DescribeFlywheel"),
-  endpoint("DescribeFlywheelIteration"),
-  endpoint("DescribeKeyPhrasesDetectionJob"),
-  endpoint("DescribePiiEntitiesDetectionJob"),
-  endpoint("DescribeResourcePolicy"),
-  endpoint("DescribeSentimentDetectionJob"),
-  endpoint("DescribeTargetedSentimentDetectionJob"),
-  endpoint("DescribeTopicsDetectionJob"),
-  endpoint("DetectDominantLanguage"),
-  endpoint("DetectEntities"),
-  endpoint("DetectKeyPhrases"),
-  endpoint("DetectPiiEntities"),
-  endpoint("DetectSentiment"),
-  endpoint("DetectSyntax"),
-  endpoint("DetectTargetedSentiment"),
-  endpoint("ImportModel"),
-  endpoint("ListDatasets"),
-  endpoint("ListDocumentClassificationJobs"),
-  endpoint("ListDocumentClassifierSummaries"),
-  endpoint("ListDocumentClassifiers"),
-  endpoint("ListDominantLanguageDetectionJobs"),
-  endpoint("ListEndpoints"),
-  endpoint("ListEntitiesDetectionJobs"),
-  endpoint("ListEntityRecognizerSummaries"),
-  endpoint("ListEntityRecognizers"),
-  endpoint("ListEventsDetectionJobs"),
-  endpoint("ListFlywheelIterationHistory"),
-  endpoint("ListFlywheels"),
-  endpoint("ListKeyPhrasesDetectionJobs"),
-  endpoint("ListPiiEntitiesDetectionJobs"),
-  endpoint("ListSentimentDetectionJobs"),
-  endpoint("ListTagsForResource"),
-  endpoint("ListTargetedSentimentDetectionJobs"),
-  endpoint("ListTopicsDetectionJobs"),
-  endpoint("PutResourcePolicy"),
-  endpoint("StartDocumentClassificationJob"),
-  endpoint("StartDominantLanguageDetectionJob"),
-  endpoint("StartEntitiesDetectionJob"),
-  endpoint("StartEventsDetectionJob"),
-  endpoint("StartFlywheelIteration"),
-  endpoint("StartKeyPhrasesDetectionJob"),
-  endpoint("StartPiiEntitiesDetectionJob"),
-  endpoint("StartSentimentDetectionJob"),
-  endpoint("StartTargetedSentimentDetectionJob"),
-  endpoint("StartTopicsDetectionJob"),
-  endpoint("StopDominantLanguageDetectionJob"),
-  endpoint("StopEntitiesDetectionJob"),
-  endpoint("StopEventsDetectionJob"),
-  endpoint("StopKeyPhrasesDetectionJob"),
-  endpoint("StopPiiEntitiesDetectionJob"),
-  endpoint("StopSentimentDetectionJob"),
-  endpoint("StopTargetedSentimentDetectionJob"),
-  endpoint("StopTrainingDocumentClassifier"),
-  endpoint("StopTrainingEntityRecognizer"),
-  endpoint("TagResource"),
-  endpoint("UntagResource"),
-  endpoint("UpdateEndpoint"),
-  endpoint("UpdateFlywheel"),
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operationId) => ({
+  method: "POST",
+  path: targetPath(operationId),
+  operationId,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-/** Operation ids implemented by {@link ComprehendClient}. */
-export type OperationId = SdkEndpoint["operationId"];
 
 /** Request payloads are plain JSON objects; the exact shape is per operation. */
 type JsonBody = object;
@@ -1187,6 +1186,33 @@ interface CallOptions {
   query?: QueryParams;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+}
+
+/**
+ * One typed SDK method: a JSON request body plus optional per-call options,
+ * resolving with the parsed JSON response.
+ */
+export type SdkMethod<I = JsonObject, R = JsonObject> = (
+  input: I,
+  options?: RequestOptions
+) => Promise<R>;
+
+/**
+ * One typed paginated SDK method. The request body is optional because every
+ * field of a List* request is optional.
+ */
+export type PagedMethod<I extends object = PagedRequest, R = ListResponse> = (
+  input?: I,
+  options?: RequestOptions
+) => Promise<R>;
+
+interface Callable {
+  call: <T>(
+    operationId: OperationId,
+    body: JsonBody,
+    options?: RequestOptions,
+    query?: QueryParams
+  ) => Promise<T>;
 }
 
 function parseBody(text: string): unknown {
@@ -1296,12 +1322,17 @@ export class ComprehendClient {
     return new TextDecoder().decode(merged);
   }
 
-  private async request<T>(operationId: string, body: JsonBody, options: CallOptions = {}): Promise<T> {
-    const url = this.buildUrl(target(operationId), options.query);
+  private async request<T>(
+    operationId: string,
+    body: JsonBody,
+    options: CallOptions = {}
+  ): Promise<T> {
+    const url = this.buildUrl(targetPath(operationId), options.query);
     const payload = JSON.stringify(sanitizeJson(body));
     if (jsonDepth(JSON.parse(payload)) > MAX_SAFE_DEPTH) {
-      throw new Error("Payload nesting is too deep");
+      throw new Error(TOO_DEEP);
     }
+    const target = `${SERVICE_TARGET_PREFIX}.${operationId}`;
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1313,7 +1344,7 @@ export class ComprehendClient {
       try {
         const headers = new Headers(this.defaultHeaders);
         headers.set("Content-Type", "application/json");
-        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
+        headers.set("X-Amz-Target", target);
         for (const [key, value] of Object.entries(options.headers ?? {})) {
           assertSafeHeader(key, value);
           headers.set(key, value);
@@ -1323,7 +1354,7 @@ export class ComprehendClient {
             method: "POST",
             url,
             region: this.region,
-            target: `${SERVICE_TARGET_PREFIX}.${operationId}`,
+            target,
             body: payload,
             credentials: this.credentials,
           });
@@ -1379,597 +1410,128 @@ export class ComprehendClient {
   ): Promise<T> {
     return this.request<T>(operationId, body, { query, ...options });
   }
-
-  /** Batch dominant language detection over up to 25 documents. */
-  batchDetectDominantLanguage(
-    input: BatchTextListRequest,
-    options?: RequestOptions
-  ): Promise<BatchResponse> {
-    return this.call("BatchDetectDominantLanguage", input, options);
-  }
-
-  /** Batch named entity detection over up to 25 documents. */
-  batchDetectEntities(
-    input: BatchLanguageRequest,
-    options?: RequestOptions
-  ): Promise<BatchResponse> {
-    return this.call("BatchDetectEntities", input, options);
-  }
-
-  /** Batch key phrase detection over up to 25 documents. */
-  batchDetectKeyPhrases(
-    input: BatchLanguageRequest,
-    options?: RequestOptions
-  ): Promise<BatchResponse> {
-    return this.call("BatchDetectKeyPhrases", input, options);
-  }
-
-  /** Batch sentiment detection over up to 25 documents. */
-  batchDetectSentiment(
-    input: BatchLanguageRequest,
-    options?: RequestOptions
-  ): Promise<BatchResponse> {
-    return this.call("BatchDetectSentiment", input, options);
-  }
-
-  /** Batch syntax analysis over up to 25 documents. */
-  batchDetectSyntax(input: BatchSyntaxRequest, options?: RequestOptions): Promise<BatchResponse> {
-    return this.call("BatchDetectSyntax", input, options);
-  }
-
-  /** Batch targeted sentiment analysis over up to 25 documents. */
-  batchDetectTargetedSentiment(
-    input: BatchLanguageRequest,
-    options?: RequestOptions
-  ): Promise<BatchResponse> {
-    return this.call("BatchDetectTargetedSentiment", input, options);
-  }
-
-  /** Classifies a document with a custom classifier endpoint. */
-  classifyDocument(input: ClassifyDocumentRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("ClassifyDocument", input, options);
-  }
-
-  /** Returns the PII entity labels present in the input text. */
-  containsPiiEntities(input: PiiTextRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("ContainsPiiEntities", input, options);
-  }
-
-  /** Creates a dataset for a flywheel. */
-  createDataset(input: CreateDatasetRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("CreateDataset", input, options);
-  }
-
-  /** Trains a custom document classifier. */
-  createDocumentClassifier(
-    input: CreateDocumentClassifierRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("CreateDocumentClassifier", input, options);
-  }
-
-  /** Creates a model-specific endpoint for synchronous inference. */
-  createEndpoint(input: CreateEndpointRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("CreateEndpoint", input, options);
-  }
-
-  /** Trains a custom entity recognizer. */
-  createEntityRecognizer(
-    input: CreateEntityRecognizerRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("CreateEntityRecognizer", input, options);
-  }
-
-  /** Creates a flywheel that orchestrates ongoing model training. */
-  createFlywheel(input: CreateFlywheelRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("CreateFlywheel", input, options);
-  }
-
-  /** Deletes a document classifier. */
-  deleteDocumentClassifier(
-    input: DocumentClassifierArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DeleteDocumentClassifier", input, options);
-  }
-
-  /** Deletes a model-specific endpoint. */
-  deleteEndpoint(input: EndpointArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DeleteEndpoint", input, options);
-  }
-
-  /** Deletes an entity recognizer. */
-  deleteEntityRecognizer(
-    input: EntityRecognizerArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DeleteEntityRecognizer", input, options);
-  }
-
-  /** Deletes a flywheel. */
-  deleteFlywheel(input: FlywheelArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DeleteFlywheel", input, options);
-  }
-
-  /** Deletes the resource-based policy of a custom model. */
-  deleteResourcePolicy(
-    input: PolicyRevisionRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DeleteResourcePolicy", input, options);
-  }
-
-  /** Describes a dataset. */
-  describeDataset(input: { DatasetArn: string }, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DescribeDataset", input, options);
-  }
-
-  /** Describes a document classification job. */
-  describeDocumentClassificationJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeDocumentClassificationJob", input, options);
-  }
-
-  /** Describes a document classifier. */
-  describeDocumentClassifier(
-    input: DocumentClassifierArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DescribeDocumentClassifier", input, options);
-  }
-
-  /** Describes a dominant language detection job. */
-  describeDominantLanguageDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeDominantLanguageDetectionJob", input, options);
-  }
-
-  /** Describes an endpoint. */
-  describeEndpoint(input: EndpointArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DescribeEndpoint", input, options);
-  }
-
-  /** Describes an entities detection job. */
-  describeEntitiesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeEntitiesDetectionJob", input, options);
-  }
-
-  /** Describes an entity recognizer. */
-  describeEntityRecognizer(
-    input: EntityRecognizerArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DescribeEntityRecognizer", input, options);
-  }
-
-  /** Describes an events detection job. */
-  describeEventsDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeEventsDetectionJob", input, options);
-  }
-
-  /** Describes a flywheel. */
-  describeFlywheel(input: FlywheelArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DescribeFlywheel", input, options);
-  }
-
-  /** Describes one flywheel iteration. */
-  describeFlywheelIteration(
-    input: DescribeFlywheelIterationRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("DescribeFlywheelIteration", input, options);
-  }
-
-  /** Describes a key phrases detection job. */
-  describeKeyPhrasesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeKeyPhrasesDetectionJob", input, options);
-  }
-
-  /** Describes a PII entities detection job. */
-  describePiiEntitiesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribePiiEntitiesDetectionJob", input, options);
-  }
-
-  /** Describes the resource-based policy of a custom model. */
-  describeResourcePolicy(input: ResourceArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("DescribeResourcePolicy", input, options);
-  }
-
-  /** Describes a sentiment detection job. */
-  describeSentimentDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeSentimentDetectionJob", input, options);
-  }
-
-  /** Describes a targeted sentiment detection job. */
-  describeTargetedSentimentDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeTargetedSentimentDetectionJob", input, options);
-  }
-
-  /** Describes a topics detection job. */
-  describeTopicsDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<DescribeJobResponse> {
-    return this.call("DescribeTopicsDetectionJob", input, options);
-  }
-
-  /** Detects the dominant language of the input text. */
-  detectDominantLanguage(
-    input: TextRequest,
-    options?: RequestOptions
-  ): Promise<DetectDominantLanguageResponse> {
-    return this.call("DetectDominantLanguage", input, options);
-  }
-
-  /** Detects named entities in the input text. */
-  detectEntities(
-    input: DetectEntitiesRequest,
-    options?: RequestOptions
-  ): Promise<DetectEntitiesResponse> {
-    return this.call("DetectEntities", input, options);
-  }
-
-  /** Detects key noun phrases in the input text. */
-  detectKeyPhrases(
-    input: TextLanguageRequest,
-    options?: RequestOptions
-  ): Promise<DetectKeyPhrasesResponse> {
-    return this.call("DetectKeyPhrases", input, options);
-  }
-
-  /** Detects PII entities in the input text. */
-  detectPiiEntities(
-    input: PiiTextRequest,
-    options?: RequestOptions
-  ): Promise<DetectPiiEntitiesResponse> {
-    return this.call("DetectPiiEntities", input, options);
-  }
-
-  /** Detects the prevailing sentiment of the input text. */
-  detectSentiment(
-    input: TextLanguageRequest,
-    options?: RequestOptions
-  ): Promise<DetectSentimentResponse> {
-    return this.call("DetectSentiment", input, options);
-  }
-
-  /** Detects the syntax and part of speech of the input text. */
-  detectSyntax(input: SyntaxRequest, options?: RequestOptions): Promise<DetectSyntaxResponse> {
-    return this.call("DetectSyntax", input, options);
-  }
-
-  /** Detects targeted sentiment for each entity in the input text. */
-  detectTargetedSentiment(
-    input: TextLanguageRequest,
-    options?: RequestOptions
-  ): Promise<DetectTargetedSentimentResponse> {
-    return this.call("DetectTargetedSentiment", input, options);
-  }
-
-  /** Imports a custom model from another account or Region. */
-  importModel(input: ImportModelRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("ImportModel", input, options);
-  }
-
-  /** Lists the datasets configured in this Region. */
-  listDatasets(input: ListDatasetsRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListDatasets", input, options, pageQuery(input));
-  }
-
-  /** Lists document classification jobs. */
-  listDocumentClassificationJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListDocumentClassificationJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists document classifier summaries. */
-  listDocumentClassifierSummaries(
-    input: PagedRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListDocumentClassifierSummaries", input, options, pageQuery(input));
-  }
-
-  /** Lists document classifiers. */
-  listDocumentClassifiers(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListDocumentClassifiers", input, options, pageQuery(input));
-  }
-
-  /** Lists dominant language detection jobs. */
-  listDominantLanguageDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListDominantLanguageDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists endpoints. */
-  listEndpoints(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListEndpoints", input, options, pageQuery(input));
-  }
-
-  /** Lists entities detection jobs. */
-  listEntitiesDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListEntitiesDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists entity recognizer summaries. */
-  listEntityRecognizerSummaries(
-    input: PagedRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListEntityRecognizerSummaries", input, options, pageQuery(input));
-  }
-
-  /** Lists entity recognizers. */
-  listEntityRecognizers(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListEntityRecognizers", input, options, pageQuery(input));
-  }
-
-  /** Lists events detection jobs. */
-  listEventsDetectionJobs(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListEventsDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists flywheel iteration history. */
-  listFlywheelIterationHistory(
-    input: ListFlywheelIterationHistoryRequest,
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListFlywheelIterationHistory", input, options, pageQuery(input));
-  }
-
-  /** Lists flywheels. */
-  listFlywheels(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListFlywheels", input, options, pageQuery(input));
-  }
-
-  /** Lists key phrases detection jobs. */
-  listKeyPhrasesDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListKeyPhrasesDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists PII entities detection jobs. */
-  listPiiEntitiesDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListPiiEntitiesDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists sentiment detection jobs. */
-  listSentimentDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListSentimentDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists the tags of a resource. */
-  listTagsForResource(input: ResourceArnRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("ListTagsForResource", input, options);
-  }
-
-  /** Lists targeted sentiment detection jobs. */
-  listTargetedSentimentDetectionJobs(
-    input: ListRequest = {},
-    options?: RequestOptions
-  ): Promise<ListResponse> {
-    return this.call("ListTargetedSentimentDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Lists topics detection jobs. */
-  listTopicsDetectionJobs(input: ListRequest = {}, options?: RequestOptions): Promise<ListResponse> {
-    return this.call("ListTopicsDetectionJobs", input, options, pageQuery(input));
-  }
-
-  /** Attaches a resource-based policy to a custom model. */
-  putResourcePolicy(
-    input: PutResourcePolicyRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("PutResourcePolicy", input, options);
-  }
-
-  /** Starts a document classification job. */
-  startDocumentClassificationJob(
-    input: StartJobFields & { DocumentClassifierArn?: string; FlywheelArn?: string },
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartDocumentClassificationJob", input, options);
-  }
-
-  /** Starts a dominant language detection job. */
-  startDominantLanguageDetectionJob(
-    input: StartJobFields,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartDominantLanguageDetectionJob", input, options);
-  }
-
-  /** Starts an entities detection job. */
-  startEntitiesDetectionJob(
-    input: StartLanguageJobRequest & { EntityRecognizerArn?: string; FlywheelArn?: string },
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartEntitiesDetectionJob", input, options);
-  }
-
-  /** Starts an events detection job. */
-  startEventsDetectionJob(
-    input: StartEventsJobRequest,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartEventsDetectionJob", input, options);
-  }
-
-  /** Starts a flywheel iteration. */
-  startFlywheelIteration(
-    input: StartFlywheelIterationRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("StartFlywheelIteration", input, options);
-  }
-
-  /** Starts a key phrases detection job. */
-  startKeyPhrasesDetectionJob(
-    input: StartLanguageJobRequest,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartKeyPhrasesDetectionJob", input, options);
-  }
-
-  /** Starts a PII entities detection job. */
-  startPiiEntitiesDetectionJob(
-    input: StartPiiJobRequest,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartPiiEntitiesDetectionJob", input, options);
-  }
-
-  /** Starts a sentiment detection job. */
-  startSentimentDetectionJob(
-    input: StartLanguageJobRequest,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartSentimentDetectionJob", input, options);
-  }
-
-  /** Starts a targeted sentiment detection job. */
-  startTargetedSentimentDetectionJob(
-    input: StartLanguageJobRequest,
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartTargetedSentimentDetectionJob", input, options);
-  }
-
-  /** Starts a topics detection job. */
-  startTopicsDetectionJob(
-    input: StartJobFields & { NumberOfTopics?: number },
-    options?: RequestOptions
-  ): Promise<StartJobResponse> {
-    return this.call("StartTopicsDetectionJob", input, options);
-  }
-
-  /** Stops a dominant language detection job. */
-  stopDominantLanguageDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopDominantLanguageDetectionJob", input, options);
-  }
-
-  /** Stops an entities detection job. */
-  stopEntitiesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopEntitiesDetectionJob", input, options);
-  }
-
-  /** Stops an events detection job. */
-  stopEventsDetectionJob(input: JobIdRequest, options?: RequestOptions): Promise<StopJobResponse> {
-    return this.call("StopEventsDetectionJob", input, options);
-  }
-
-  /** Stops a key phrases detection job. */
-  stopKeyPhrasesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopKeyPhrasesDetectionJob", input, options);
-  }
-
-  /** Stops a PII entities detection job. */
-  stopPiiEntitiesDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopPiiEntitiesDetectionJob", input, options);
-  }
-
-  /** Stops a sentiment detection job. */
-  stopSentimentDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopSentimentDetectionJob", input, options);
-  }
-
-  /** Stops a targeted sentiment detection job. */
-  stopTargetedSentimentDetectionJob(
-    input: JobIdRequest,
-    options?: RequestOptions
-  ): Promise<StopJobResponse> {
-    return this.call("StopTargetedSentimentDetectionJob", input, options);
-  }
-
-  /** Stops a document classifier training job. */
-  stopTrainingDocumentClassifier(
-    input: DocumentClassifierArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("StopTrainingDocumentClassifier", input, options);
-  }
-
-  /** Stops an entity recognizer training job. */
-  stopTrainingEntityRecognizer(
-    input: EntityRecognizerArnRequest,
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.call("StopTrainingEntityRecognizer", input, options);
-  }
-
-  /** Tags a Comprehend resource. */
-  tagResource(input: TagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("TagResource", input, options);
-  }
-
-  /** Removes tags from a Comprehend resource. */
-  untagResource(input: UntagResourceRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UntagResource", input, options);
-  }
-
-  /** Updates an endpoint. */
-  updateEndpoint(input: UpdateEndpointRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateEndpoint", input, options);
-  }
-
-  /** Updates a flywheel. */
-  updateFlywheel(input: UpdateFlywheelRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call("UpdateFlywheel", input, options);
-  }
+}
+
+/**
+ * Generated endpoint methods. `List*` operations forward pagination both in
+ * the query string and in the JSON body, matching the documented contract.
+ */
+const METHODS: Record<string, SdkMethod<JsonObject, JsonObject>> = Object.fromEntries(
+  OPERATIONS.map((operationId) => [
+    operationId.charAt(0).toLowerCase() + operationId.slice(1),
+    function endpoint(
+      this: ComprehendClient,
+      input: JsonBody = {},
+      options?: RequestOptions
+    ): Promise<JsonObject> {
+      const query = operationId.startsWith("List")
+        ? pageQuery(input as PagedRequest)
+        : undefined;
+      return (this as unknown as Callable).call<JsonObject>(operationId, input, options, query);
+    },
+  ])
+);
+
+Object.assign(ComprehendClient.prototype, METHODS);
+
+/**
+ * Typed SDK methods, one per OpenAPI operation.
+ *
+ * `List*` methods accept an optional paged request and forward
+ * `NextToken`/`MaxResults` as query parameters; every method accepts
+ * {@link RequestOptions}.
+ */
+export interface ComprehendClient {
+  batchDetectDominantLanguage: SdkMethod<BatchTextListRequest, BatchResponse>;
+  batchDetectEntities: SdkMethod<BatchLanguageRequest, BatchResponse>;
+  batchDetectKeyPhrases: SdkMethod<BatchLanguageRequest, BatchResponse>;
+  batchDetectSentiment: SdkMethod<BatchLanguageRequest, BatchResponse>;
+  batchDetectSyntax: SdkMethod<BatchSyntaxRequest, BatchResponse>;
+  batchDetectTargetedSentiment: SdkMethod<BatchLanguageRequest, BatchResponse>;
+  classifyDocument: SdkMethod<ClassifyDocumentRequest, JsonObject>;
+  containsPiiEntities: SdkMethod<PiiTextRequest, JsonObject>;
+  createDataset: SdkMethod<CreateDatasetRequest, JsonObject>;
+  createDocumentClassifier: SdkMethod<CreateDocumentClassifierRequest, JsonObject>;
+  createEndpoint: SdkMethod<CreateEndpointRequest, JsonObject>;
+  createEntityRecognizer: SdkMethod<CreateEntityRecognizerRequest, JsonObject>;
+  createFlywheel: SdkMethod<CreateFlywheelRequest, JsonObject>;
+  deleteDocumentClassifier: SdkMethod<DocumentClassifierArnRequest, JsonObject>;
+  deleteEndpoint: SdkMethod<EndpointArnRequest, JsonObject>;
+  deleteEntityRecognizer: SdkMethod<EntityRecognizerArnRequest, JsonObject>;
+  deleteFlywheel: SdkMethod<FlywheelArnRequest, JsonObject>;
+  deleteResourcePolicy: SdkMethod<PolicyRevisionRequest, JsonObject>;
+  describeDataset: SdkMethod<{ DatasetArn: string }, JsonObject>;
+  describeDocumentClassificationJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeDocumentClassifier: SdkMethod<DocumentClassifierArnRequest, JsonObject>;
+  describeDominantLanguageDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeEndpoint: SdkMethod<EndpointArnRequest, JsonObject>;
+  describeEntitiesDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeEntityRecognizer: SdkMethod<EntityRecognizerArnRequest, JsonObject>;
+  describeEventsDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeFlywheel: SdkMethod<FlywheelArnRequest, JsonObject>;
+  describeFlywheelIteration: SdkMethod<DescribeFlywheelIterationRequest, JsonObject>;
+  describeKeyPhrasesDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describePiiEntitiesDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeResourcePolicy: SdkMethod<ResourceArnRequest, JsonObject>;
+  describeSentimentDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeTargetedSentimentDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  describeTopicsDetectionJob: SdkMethod<JobIdRequest, DescribeJobResponse>;
+  detectDominantLanguage: SdkMethod<TextRequest, DetectDominantLanguageResponse>;
+  detectEntities: SdkMethod<DetectEntitiesRequest, DetectEntitiesResponse>;
+  detectKeyPhrases: SdkMethod<TextLanguageRequest, DetectKeyPhrasesResponse>;
+  detectPiiEntities: SdkMethod<PiiTextRequest, DetectPiiEntitiesResponse>;
+  detectSentiment: SdkMethod<TextLanguageRequest, DetectSentimentResponse>;
+  detectSyntax: SdkMethod<SyntaxRequest, DetectSyntaxResponse>;
+  detectTargetedSentiment: SdkMethod<TextLanguageRequest, DetectTargetedSentimentResponse>;
+  importModel: SdkMethod<ImportModelRequest, JsonObject>;
+  listDatasets: PagedMethod<ListDatasetsRequest>;
+  listDocumentClassificationJobs: PagedMethod<ListRequest>;
+  listDocumentClassifierSummaries: PagedMethod;
+  listDocumentClassifiers: PagedMethod<ListRequest>;
+  listDominantLanguageDetectionJobs: PagedMethod<ListRequest>;
+  listEndpoints: PagedMethod<ListRequest>;
+  listEntitiesDetectionJobs: PagedMethod<ListRequest>;
+  listEntityRecognizerSummaries: PagedMethod;
+  listEntityRecognizers: PagedMethod<ListRequest>;
+  listEventsDetectionJobs: PagedMethod<ListRequest>;
+  listFlywheelIterationHistory: PagedMethod<ListFlywheelIterationHistoryRequest>;
+  listFlywheels: PagedMethod<ListRequest>;
+  listKeyPhrasesDetectionJobs: PagedMethod<ListRequest>;
+  listPiiEntitiesDetectionJobs: PagedMethod<ListRequest>;
+  listSentimentDetectionJobs: PagedMethod<ListRequest>;
+  listTagsForResource: SdkMethod<ResourceArnRequest, JsonObject>;
+  listTargetedSentimentDetectionJobs: PagedMethod<ListRequest>;
+  listTopicsDetectionJobs: PagedMethod<ListRequest>;
+  putResourcePolicy: SdkMethod<PutResourcePolicyRequest, JsonObject>;
+  startDocumentClassificationJob: SdkMethod<
+    StartJobFields & { DocumentClassifierArn?: string; FlywheelArn?: string },
+    StartJobResponse
+  >;
+  startDominantLanguageDetectionJob: SdkMethod<StartJobFields, StartJobResponse>;
+  startEntitiesDetectionJob: SdkMethod<
+    StartLanguageJobRequest & { EntityRecognizerArn?: string; FlywheelArn?: string },
+    StartJobResponse
+  >;
+  startEventsDetectionJob: SdkMethod<StartEventsJobRequest, StartJobResponse>;
+  startFlywheelIteration: SdkMethod<StartFlywheelIterationRequest, JsonObject>;
+  startKeyPhrasesDetectionJob: SdkMethod<StartLanguageJobRequest, StartJobResponse>;
+  startPiiEntitiesDetectionJob: SdkMethod<StartPiiJobRequest, StartJobResponse>;
+  startSentimentDetectionJob: SdkMethod<StartLanguageJobRequest, StartJobResponse>;
+  startTargetedSentimentDetectionJob: SdkMethod<StartLanguageJobRequest, StartJobResponse>;
+  startTopicsDetectionJob: SdkMethod<StartJobFields & { NumberOfTopics?: number }, StartJobResponse>;
+  stopDominantLanguageDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopEntitiesDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopEventsDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopKeyPhrasesDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopPiiEntitiesDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopSentimentDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopTargetedSentimentDetectionJob: SdkMethod<JobIdRequest, StopJobResponse>;
+  stopTrainingDocumentClassifier: SdkMethod<DocumentClassifierArnRequest, JsonObject>;
+  stopTrainingEntityRecognizer: SdkMethod<EntityRecognizerArnRequest, JsonObject>;
+  tagResource: SdkMethod<TagResourceRequest, JsonObject>;
+  untagResource: SdkMethod<UntagResourceRequest, JsonObject>;
+  updateEndpoint: SdkMethod<UpdateEndpointRequest, JsonObject>;
+  updateFlywheel: SdkMethod<UpdateFlywheelRequest, JsonObject>;
 }
 
 /** Creates a client with the given configuration. */
