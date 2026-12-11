@@ -13,7 +13,22 @@ import {
   type JsonObject,
 } from "../src/client";
 import { appendQuery, expandPath, resolveSameOrigin } from "../src/url";
-import { MCP_TOOLS, callTool, findTool, listTools, toQueryParams, toRequestBody } from "../src/mcp";
+import {
+  MAX_BACKOFF_MS,
+  RETRYABLE_STATUS,
+  backoffMs,
+  parseJsonBody,
+  retryAfterMs,
+} from "../src/transport";
+import {
+  MCP_TOOLS,
+  QUERY_FIELDS,
+  callTool,
+  findTool,
+  listTools,
+  toQueryParams,
+  toRequestBody,
+} from "../src/mcp";
 
 interface RecordedCall {
   url: string;
@@ -69,9 +84,7 @@ describe("LakeFormationClient", () => {
   test("defaults to the documented us-east-1 endpoint and honours region overrides", () => {
     expect(DEFAULT_BASE_URL).toBe(BASE);
     expect(regionEndpoint("eu-west-1")).toBe("https://lakeformation.eu-west-1.amazonaws.com");
-    expect(createClient().buildUrl("/GetDataLakeSettings")).toBe(
-      `${BASE}/GetDataLakeSettings`
-    );
+    expect(createClient().buildUrl("/GetDataLakeSettings")).toBe(`${BASE}/GetDataLakeSettings`);
     expect(new LakeFormationClient({ region: "eu-west-1" }).buildUrl("/")).toBe(
       "https://lakeformation.eu-west-1.amazonaws.com/"
     );
@@ -79,9 +92,16 @@ describe("LakeFormationClient", () => {
 
   test("getDataLakeSettings POSTs an empty JSON body with the X-Amz-Target header", async () => {
     const { fetch, calls } = mockFetch(() =>
-      json({ DataLakeSettings: { DataLakeAdmins: [{ DataLakePrincipalIdentifier: "arn:aws:iam::111122223333:role/admin" }] } })
+      json({
+        DataLakeSettings: {
+          DataLakeAdmins: [{ DataLakePrincipalIdentifier: "arn:aws:iam::111122223333:role/admin" }],
+        },
+      })
     );
-    const client = new LakeFormationClient({ fetch, headers: { Authorization: "AWS4-HMAC-SHA256" } });
+    const client = new LakeFormationClient({
+      fetch,
+      headers: { Authorization: "AWS4-HMAC-SHA256" },
+    });
 
     const res = await client.getDataLakeSettings({});
 
@@ -101,7 +121,11 @@ describe("LakeFormationClient", () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new LakeFormationClient({ fetch });
 
-    await client.createLFTag({ CatalogId: CATALOG, TagKey: "department", TagValues: ["sales", "eng"] });
+    await client.createLFTag({
+      CatalogId: CATALOG,
+      TagKey: "department",
+      TagValues: ["sales", "eng"],
+    });
 
     const call = callAt(calls, 0);
     expect(call.headers.get("X-Amz-Target")).toBe(`${TARGET_PREFIX}.CreateLFTag`);
@@ -288,6 +312,31 @@ describe("url helpers", () => {
   });
 });
 
+describe("transport helpers", () => {
+  test("parseJsonBody keeps raw text when the payload is not JSON", () => {
+    expect(parseJsonBody("")).toBeUndefined();
+    expect(parseJsonBody('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonBody("<html>oops</html>")).toBe("<html>oops</html>");
+  });
+
+  test("retryAfterMs prefers the header and falls back to the body field", () => {
+    expect(retryAfterMs("2", undefined)).toBe(2000);
+    expect(retryAfterMs(null, { retryAfterSeconds: 1 })).toBe(1000);
+    expect(retryAfterMs("not-a-number", { retryAfterSeconds: 5000 })).toBe(MAX_BACKOFF_MS);
+    expect(retryAfterMs(null, undefined)).toBeNull();
+    expect(retryAfterMs("0", {})).toBeNull();
+  });
+
+  test("backoffMs grows exponentially and is capped", () => {
+    expect(backoffMs(0, null)).toBe(50);
+    expect(backoffMs(1, null)).toBe(100);
+    expect(backoffMs(20, null)).toBe(MAX_BACKOFF_MS);
+    expect(backoffMs(3, 750)).toBe(750);
+    expect(RETRYABLE_STATUS.has(429)).toBe(true);
+    expect(RETRYABLE_STATUS.has(400)).toBe(false);
+  });
+});
+
 describe("SDK_ENDPOINTS", () => {
   test("declares every OpenAPI operation as a unique POST path", () => {
     expect(SDK_ENDPOINTS).toHaveLength(OPERATION_IDS.length);
@@ -345,9 +394,9 @@ describe("MCP_TOOLS", () => {
         unexpected: 1,
       }).success
     ).toBe(false);
-    expect(
-      findTool("GetQueryState")?.inputSchema.safeParse({ QueryId: "too-short" }).success
-    ).toBe(false);
+    expect(findTool("GetQueryState")?.inputSchema.safeParse({ QueryId: "too-short" }).success).toBe(
+      false
+    );
     expect(findTool("MissingTool")).toBeUndefined();
   });
 
@@ -357,7 +406,11 @@ describe("MCP_TOOLS", () => {
     );
     const client = new LakeFormationClient({ fetch });
 
-    const res = await callTool("GetTemporaryGlueTableCredentials", { TableArn: TABLE_ARN }, client);
+    const res = await callTool(
+      "GetTemporaryGlueTableCredentials",
+      { TableArn: TABLE_ARN },
+      client
+    );
 
     expect((res as { AccessKeyId?: string }).AccessKeyId).toBe("AKIAEXAMPLE");
     const call = callAt(calls, 0);
@@ -395,6 +448,7 @@ describe("MCP_TOOLS", () => {
   });
 
   test("toQueryParams keeps only pagination fields", () => {
+    expect(QUERY_FIELDS).toEqual(["MaxResults", "NextToken", "PageSize"]);
     expect(
       toQueryParams({ MaxResults: 5, NextToken: "n", PageSize: 2, TagKey: "dept", CatalogId: CATALOG })
     ).toEqual({ MaxResults: 5, NextToken: "n", PageSize: 2 });

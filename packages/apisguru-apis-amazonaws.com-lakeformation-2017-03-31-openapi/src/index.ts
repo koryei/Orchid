@@ -1,4 +1,5 @@
 export {
+  AUTHORIZATION_HEADER,
   DEFAULT_BASE_URL,
   DEFAULT_REGION,
   JSON_CONTENT_TYPE,
@@ -14,7 +15,23 @@ export {
 
 export { appendQuery, expandPath, resolveSameOrigin } from "./url";
 
+export {
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_TIMEOUT_MS,
+  MAX_BACKOFF_MS,
+  RETRYABLE_STATUS,
+  abortError,
+  backoffMs,
+  parseJsonBody,
+  requestJson,
+  retryAfterMs,
+  sleep,
+} from "./transport";
+
+export type { RetryPolicy } from "./transport";
+
 export type {
+  AuthToken,
   EndpointSpec,
   JsonObject,
   LakeFormationApi,
@@ -25,6 +42,7 @@ export type {
   RequestOptions,
   SdkCall,
   SdkEndpoint,
+  TokenProvider,
 } from "./client";
 
 export {

@@ -12,6 +12,12 @@
  * the constructor) and the MCP tool table. That keeps the minified bundle small
  * while preserving 100% endpoint parity.
  */
+import {
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_TIMEOUT_MS,
+  requestJson,
+  type RetryPolicy,
+} from "./transport";
 import { appendQuery, resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -36,6 +42,21 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+/** A short lived bearer credential plus the instant it stops being valid. */
+export interface AuthToken {
+  token: string;
+  expiresAt: number;
+}
+
+/**
+ * Supplies credentials for each request. Implementations are expected to
+ * refresh lazily; {@link LakeFormationClient} guarantees that concurrent calls
+ * share a single in-flight refresh.
+ */
+export interface TokenProvider {
+  getToken(): Promise<AuthToken>;
+}
+
 /** Configuration for {@link LakeFormationClient}. */
 export interface LakeFormationClientConfig {
   baseUrl?: string;
@@ -45,6 +66,7 @@ export interface LakeFormationClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  tokenProvider?: TokenProvider;
 }
 
 /** Error thrown for every non-2xx response from Lake Formation. */
@@ -64,14 +86,15 @@ export const DEFAULT_REGION = "us-east-1";
 export const JSON_CONTENT_TYPE = "application/x-amz-json-1.1";
 export const TARGET_PREFIX = "AWSLakeFormation";
 
+/** Header carrying the credential returned by a {@link TokenProvider}. */
+export const AUTHORIZATION_HEADER = "Authorization";
+
 /** Builds the regional Lake Formation endpoint URL. */
 export function regionEndpoint(region: string = DEFAULT_REGION): string {
   return `https://lakeformation.${region}.amazonaws.com`;
 }
 
 export const DEFAULT_BASE_URL = regionEndpoint();
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /** Operation ids in OpenAPI document order. */
 export const OPERATION_IDS = [
@@ -173,36 +196,14 @@ export type LakeFormationApi = {
 /** The SDK client: transport members plus one method per operation. */
 export interface LakeFormationClient extends LakeFormationApi {}
 
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return 50 * (attempt + 1);
-}
+type SdkMethod = (input?: JsonObject, options?: RequestOptions) => Promise<JsonObject>;
 
 /**
  * Client for the AWS Lake Formation API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place; every endpoint method is installed from {@link OPERATION_IDS}.
+ * Transport concerns (timeouts, abort signals, retry with backoff) live in
+ * {@link requestJson}; every endpoint method is installed from
+ * {@link OPERATION_IDS}; credential refresh is single-flight.
  */
 export class LakeFormationClient {
   private readonly baseUrl: string;
@@ -211,6 +212,9 @@ export class LakeFormationClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
+  private pendingToken: Promise<AuthToken> | null = null;
+  private cachedToken: AuthToken | null = null;
 
   constructor(config: LakeFormationClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? regionEndpoint(config.region ?? DEFAULT_REGION)).replace(
@@ -219,13 +223,11 @@ export class LakeFormationClient {
     );
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.signal = config.signal;
-    const methods = this as unknown as Record<
-      string,
-      (input?: JsonObject, options?: RequestOptions) => Promise<JsonObject>
-    >;
+    this.tokenProvider = config.tokenProvider;
+    const methods = this as unknown as Record<string, SdkMethod>;
     for (const operationId of OPERATION_IDS) {
       const first = operationId.charAt(0).toLowerCase();
       methods[first + operationId.slice(1)] = (input, options) =>
@@ -239,63 +241,63 @@ export class LakeFormationClient {
     return resolveSameOrigin(this.baseUrl, withQuery);
   }
 
+  /**
+   * Returns a valid credential, refreshing at most once for any number of
+   * concurrent callers and never caching a rejected refresh.
+   */
+  getToken(): Promise<AuthToken> {
+    const cached = this.cachedToken;
+    if (cached !== null && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached);
+    }
+    if (this.pendingToken !== null) {
+      return this.pendingToken;
+    }
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return Promise.reject(new Error("No token provider configured"));
+    }
+    const pending = provider.getToken().then(
+      (token) => {
+        this.pendingToken = null;
+        this.cachedToken = token;
+        return token;
+      },
+      (error: unknown) => {
+        this.pendingToken = null;
+        throw error;
+      }
+    );
+    this.pendingToken = pending;
+    return pending;
+  }
+
   private async invoke(
     operationId: string,
     body: JsonObject,
     options?: RequestOptions
   ): Promise<JsonObject> {
     const url = this.buildUrl(`/${operationId}`, options?.query);
-    const payload = JSON.stringify(body);
-    const external = options?.signal ?? this.signal;
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
-      try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("Content-Type", JSON_CONTENT_TYPE);
-        headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, {
-          method: "POST",
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return (parsed ?? {}) as JsonObject;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new LakeFormationApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        lastError = error;
-        if (error instanceof LakeFormationApiError) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, null));
-          continue;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        external?.removeEventListener("abort", onAbort);
-      }
+    const headers = new Headers(this.defaultHeaders);
+    headers.set("Content-Type", JSON_CONTENT_TYPE);
+    headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
+    if (this.tokenProvider !== undefined) {
+      const token = await this.getToken();
+      headers.set(AUTHORIZATION_HEADER, token.token);
     }
-    throw lastError;
+    for (const [key, value] of Object.entries(options?.headers ?? {})) {
+      headers.set(key, value);
+    }
+    const policy: RetryPolicy = {
+      fetchImpl: this.fetchImpl,
+      maxRetries: this.maxRetries,
+      timeoutMs: this.timeoutMs,
+      signal: options?.signal ?? this.signal,
+      makeError: (status, parsed) =>
+        new LakeFormationApiError(`HTTP ${status} for ${operationId}`, status, parsed),
+    };
+    const parsed = await requestJson(url, headers, JSON.stringify(body), policy);
+    return parsed as JsonObject;
   }
 }
 
