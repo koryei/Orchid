@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-servermanagement-2015-07-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every path, query, header and body value is validated before it reaches the
+ * network so hostile input cannot pivot the request origin, traverse the path,
+ * pollute prototypes, inject headers or leak credentials into error messages.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -358,16 +361,59 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-07-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+/** Maximum accepted JSON nesting depth (ReDoS / stack-exhaustion guard). */
+export const MAX_JSON_DEPTH = 32;
+
+/** Maximum accepted JSON payload length in characters. */
+export const MAX_JSON_LENGTH = 1_000_000;
+
+/** Maximum accepted length of a single header value. */
+export const MAX_HEADER_LENGTH = 8_192;
+
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const FORBIDDEN_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding"]);
+
+function isBlockedKey(key: string): boolean {
+  const lowered = key.toLowerCase();
+  return lowered === "__proto__" || lowered === "constructor" || lowered === "prototype";
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
   return value;
+}
+
+function assertHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Header ${name} may not be overridden`);
+  }
+  return name;
 }
 
 function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
+  }
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  })();
+  if (decoded === "." || decoded === ".." || decoded.includes("..") || /[\\/]/.test(decoded)) {
+    throw new Error(`Invalid path parameter ${label}: path traversal rejected`);
+  }
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Invalid path parameter ${label}: CRLF rejected`);
   }
   return encodeURIComponent(value);
 }
@@ -378,18 +424,120 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function checkDepth(value: unknown, depth: number, seen: Set<object>): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("JSON payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const asObject = value as object;
+  if (seen.has(asObject)) {
+    throw new Error("JSON payload contains a cycle");
+  }
+  seen.add(asObject);
+  const children: readonly unknown[] = Array.isArray(value)
+    ? (value as readonly unknown[])
+    : Object.values(value as Record<string, unknown>);
+  for (const child of children) {
+    checkDepth(child, depth + 1, seen);
+  }
+  seen.delete(asObject);
+}
+
+/** Copy JSON data while dropping prototype-pollution keys and enforcing depth. */
+function cloneSafe(value: unknown, depth: number): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("JSON payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    const items: readonly unknown[] = value;
+    return items.map((entry) => cloneSafe(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const target: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isBlockedKey(key)) {
+        continue;
+      }
+      target[key] = cloneSafe(source[key], depth + 1);
+    }
+    return target;
+  }
+  return value;
+}
+
+/** Result of defensively parsing an untrusted JSON payload. */
+export type SafeJsonResult = { ok: true; value: unknown } | { ok: false; reason: string };
+
+/**
+ * Parse a JSON payload defensively: size, nesting depth and prototype keys are
+ * all checked before the value is handed back to the caller.
+ */
+export function parseJsonSafely(text: string): SafeJsonResult {
+  if (text.length > MAX_JSON_LENGTH) {
+    return { ok: false, reason: "JSON payload too large" };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: "Malformed JSON" };
+  }
+  try {
+    checkDepth(parsed, 0, new Set<object>());
+    return { ok: true, value: cloneSafe(parsed, 0) };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : "Unsafe JSON payload" };
+  }
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
+  const bounded = text.length > MAX_JSON_LENGTH ? text.slice(0, MAX_JSON_LENGTH) : text;
+  const parsed = parseJsonSafely(bounded);
+  if (parsed.ok) {
+    return parsed.value;
   }
+  if (ok) {
+    throw new ApiError("Malformed JSON response", 200, bounded.slice(0, 200));
+  }
+  return bounded;
+}
+
+function assertQueryKey(key: string): string {
+  if (isBlockedKey(key)) {
+    throw new Error(`Invalid query parameter name: ${key}`);
+  }
+  if (!HEADER_NAME.test(key)) {
+    throw new Error("Invalid query parameter name");
+  }
+  return key;
+}
+
+function assertQueryValue(value: string): string {
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in query value");
+  }
+  return value;
+}
+
+function mergeHeaders(
+  defaults: Readonly<Record<string, string>>,
+  accessToken: string | undefined
+): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(defaults)) {
+    headers.set(assertHeaderName(key), sanitizeHeaderValue(value));
+  }
+  headers.set("Accept", "application/json");
+  if (accessToken !== undefined) {
+    headers.set("Authorization", `Bearer ${sanitizeHeaderValue(accessToken)}`);
+  }
+  return headers;
 }
 
 /**
@@ -412,7 +560,14 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    if (options.accessToken !== undefined) {
+      sanitizeHeaderValue(options.accessToken);
+    }
     this.accessToken = options.accessToken;
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      assertHeaderName(key);
+      sanitizeHeaderValue(value);
+    }
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -422,6 +577,9 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/[\r\n\0]/.test(path)) {
+      throw new Error("Invalid CRLF sequence in request path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
@@ -431,9 +589,12 @@ export class OrchidClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(assertQueryKey(key), assertQueryValue(String(value)));
       }
     }
     return url;
@@ -767,6 +928,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const payload = body === undefined ? undefined : JSON.stringify(cloneSafe(body, 0));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -775,18 +937,11 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const headers = mergeHeaders(this.headers, this.accessToken);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -824,7 +979,8 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    const raw = response.headers.get("Retry-After") ?? "0";
+    const retryAfter = Number(raw);
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }

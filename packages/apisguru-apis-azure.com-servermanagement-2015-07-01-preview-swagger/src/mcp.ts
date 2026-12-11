@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   ApiError,
+  MAX_HEADER_LENGTH,
+  MAX_JSON_DEPTH,
   OrchidClient,
   type ClientOptions,
   type GatewayProfile,
@@ -62,21 +64,97 @@ const NODE = `${NODES}/{nodeName}`;
 const SESSION = `${NODE}/sessions/{session}`;
 const PSSESSION = `${SESSION}/features/powerShellConsole/pssessions/{pssession}`;
 
+/** Maximum accepted length of a free-form script/command string. */
+export const MAX_COMMAND_LENGTH = 65_536;
+
+function isDangerousKey(key: string): boolean {
+  const lowered = key.toLowerCase();
+  return lowered === "__proto__" || lowered === "constructor" || lowered === "prototype";
+}
+
+/** Reject prototype-pollution keys inside an untrusted record. */
+function assertSafeKeys(value: Record<string, unknown>, path: string, depth: number): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  for (const key of Object.keys(value)) {
+    if (isDangerousKey(key)) {
+      throw new Error(`Prototype pollution key rejected at ${path}`);
+    }
+    const child = value[key];
+    if (Array.isArray(child)) {
+      for (const entry of child) {
+        if (entry !== null && typeof entry === "object") {
+          assertSafeKeys(entry as Record<string, unknown>, `${path}.${key}`, depth + 1);
+        }
+      }
+    } else if (child !== null && typeof child === "object") {
+      assertSafeKeys(child as Record<string, unknown>, `${path}.${key}`, depth + 1);
+    }
+  }
+}
+
+/** Guard against oversized and deeply nested payloads before Zod runs. */
+export function assertBoundedInput(input: unknown): void {
+  let text: string;
+  try {
+    text = JSON.stringify(input) ?? "";
+  } catch {
+    throw new Error("Input is not serialisable");
+  }
+  if (text.length > 4_000_000) {
+    throw new Error("Input payload too large");
+  }
+  let depth = 0;
+  let maxDepth = 0;
+  for (const char of text) {
+    if (char === "{" || char === "[") {
+      depth += 1;
+      maxDepth = depth > maxDepth ? depth : maxDepth;
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  if (maxDepth > MAX_JSON_DEPTH * 2) {
+    throw new Error("Input nesting too deep");
+  }
+  if (input !== null && typeof input === "object" && !Array.isArray(input)) {
+    assertSafeKeys(input as Record<string, unknown>, "input", 0);
+  }
+}
+
+/** Remove credentials from any text that may be surfaced to a caller. */
+export function redactSecrets(message: string): string {
+  return message
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
+    .replace(/((?:access|refresh|id|bearer|auth)[_-]?token["'\s:=]+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
+    .slice(0, MAX_HEADER_LENGTH);
+}
+
+const safePathSegment = /^[A-Za-z0-9._:-]+$/;
+const noTraversal = (value: string): boolean => !value.includes("..");
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
   .optional()
   .describe("Client API version query parameter, e.g. 2015-07-01-preview");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9 _-]+$/)
   .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
 
 const resourceGroupNameSchema = z
   .string()
-  .min(3)
-  .regex(/[a-zA-Z0-9]+/)
+  .min(1)
+  .max(90)
+  .regex(/^[A-Za-z0-9._()-]+$/)
+  .refine(noTraversal, "Resource group name must not contain a traversal sequence")
   .describe("The resource group name uniquely identifies the resource group within the subscription");
 
 const gatewayNameSchema = z
@@ -93,64 +171,91 @@ const nodeNameSchema = z
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
   .describe("The node name (256 characters maximum)");
 
-const sessionSchema = z.string().min(1).describe("The sessionId from the user");
+const sessionSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(safePathSegment)
+  .refine(noTraversal, "Session id must not contain a traversal sequence")
+  .describe("The sessionId from the user");
 
-const pssessionSchema = z.string().min(1).describe("The PowerShell sessionId from the user");
+const pssessionSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(safePathSegment)
+  .refine(noTraversal, "PowerShell session id must not contain a traversal sequence")
+  .describe("The PowerShell sessionId from the user");
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).every((key) => !isDangerousKey(key)), "Unsafe tag key")
+  .optional()
+  .describe("Resource tags");
+
+const commandStringSchema = z.string().max(MAX_COMMAND_LENGTH).describe("Script to execute");
 
 const gatewayParametersSchema = z
   .object({
-    location: z.string().optional().describe("Location of the resource"),
+    location: z.string().max(256).optional().describe("Location of the resource"),
     properties: z
       .object({
         autoUpgrade: z.enum(["On", "Off"]).optional().describe("Auto upgrade setting of the gateway"),
       })
+      .strict()
       .optional()
       .describe("Gateway properties"),
     tags: tagsSchema,
   })
+  .strict()
   .describe("Parameters supplied to the gateway operation");
 
 const nodeParametersSchema = z
   .object({
-    location: z.string().optional().describe("Location of the resource"),
+    location: z.string().max(256).optional().describe("Location of the resource"),
     properties: z
       .object({
-        connectionName: z.string().optional().describe("myhost.domain.com"),
-        gatewayId: z.string().optional().describe("Gateway ID which will manage this node"),
-        password: z.string().optional().describe("Password associated with user name"),
-        userName: z.string().optional().describe("User name to be used to connect to node"),
+        connectionName: z.string().max(256).optional().describe("myhost.domain.com"),
+        gatewayId: z.string().max(512).optional().describe("Gateway ID which will manage this node"),
+        password: z.string().max(256).optional().describe("Password associated with user name"),
+        userName: z.string().max(256).optional().describe("User name to be used to connect to node"),
       })
+      .strict()
       .optional()
       .describe("Node properties"),
     tags: tagsSchema,
   })
+  .strict()
   .describe("Parameters supplied to the node operation");
 
 const sessionParametersSchema = z
   .object({
     properties: z
       .object({
-        password: z.string().optional().describe("Password associated with user name"),
-        userName: z.string().optional().describe("User name to be used to connect to node"),
+        password: z.string().max(256).optional().describe("Password associated with user name"),
+        userName: z.string().max(256).optional().describe("User name to be used to connect to node"),
       })
+      .strict()
       .optional()
       .describe("Session properties"),
   })
+  .strict()
   .describe("Parameters supplied to the session create operation");
 
 const commandParametersSchema = z
   .object({
     properties: z
-      .object({ command: z.string().optional().describe("Script to execute") })
+      .object({ command: commandStringSchema.optional() })
+      .strict()
       .optional()
       .describe("Command properties"),
   })
+  .strict()
   .describe("Parameters supplied to the Invoke PowerShell Command operation");
 
 const tabCompletionParametersSchema = z
-  .object({ command: z.string().optional().describe("Command to get tab completion for") })
+  .object({ command: z.string().max(MAX_COMMAND_LENGTH).optional().describe("Command to get tab completion for") })
+  .strict()
   .describe("Parameters supplied to the tab completion call");
 
 const subscriptionScopeSchema = z
@@ -296,12 +401,16 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -313,6 +422,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -324,8 +434,8 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-/** Build the MCP tool catalogue bound to a specific SDK client. */
-export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+/** Gateway, node and subscription-level tools. */
+function coreTools(client: OrchidClient): readonly McpTool[] {
   return [
     {
       name: "gateway_list",
@@ -512,6 +622,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           })
         ),
     },
+  ];
+}
+
+/** Session and PowerShell tools. */
+function powerShellTools(client: OrchidClient): readonly McpTool[] {
+  return [
     {
       name: "session_delete",
       description: `Deletes a session for a node via DELETE ${SESSION}.`,
@@ -653,6 +769,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   ];
 }
 
+/** Build the MCP tool catalogue bound to a specific SDK client. */
+export function createMcpTools(client: OrchidClient): readonly McpTool[] {
+  return [...coreTools(client), ...powerShellTools(client)];
+}
+
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
@@ -668,8 +789,8 @@ export function createMcpServer(client: OrchidClient): McpServer {
       })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
-      if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      if (tool === undefined) {
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
