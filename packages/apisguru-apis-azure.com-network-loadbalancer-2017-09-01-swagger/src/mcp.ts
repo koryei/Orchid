@@ -22,6 +22,7 @@ import {
   type Probe,
   type TagsObject,
 } from "./client";
+import { DANGEROUS_KEYS, guardInput, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -68,6 +69,8 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}[0-9a-zA-Z-]*$/)
   .optional()
   .describe("Client API version override (defaults to 2017-09-01).");
 
@@ -95,10 +98,17 @@ const childNameSchema = z
 const expandSchema = z
   .string()
   .min(1)
+  .max(256)
+  .regex(/^[-\w.,()]+$/)
   .optional()
   .describe("Expands referenced resources.");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags.");
+const tagsSchema = z
+  .record(z.string().max(256))
+  .refine((tags) => Object.keys(tags).every((key) => !DANGEROUS_KEYS.has(key) && key.length <= 512), {
+    message: "tags contains an unsafe key",
+  })
+  .describe("Resource tags.");
 
 const subscriptionInput = z
   .object({
@@ -165,12 +175,12 @@ const propertiesSchema = z.custom<LoadBalancerPropertiesFormat>(isPlainObject, {
 
 const loadBalancerBody = z
   .object({
-    id: z.string().optional().describe("Resource ID."),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(2048).optional().describe("Resource ID."),
+    location: z.string().min(1).max(128).describe("Resource location."),
+    name: z.string().max(128).optional().describe("Resource name."),
     tags: tagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
-    etag: z.string().optional(),
+    type: z.string().max(128).optional().describe("Resource type."),
+    etag: z.string().max(128).optional(),
     sku: z
       .object({ name: z.enum(["Basic", "Standard"]).optional() })
       .strict()
@@ -182,9 +192,9 @@ const loadBalancerBody = z
 
 const inboundNatRuleBody = z
   .object({
-    id: z.string().optional().describe("Resource ID."),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: z.string().max(2048).optional().describe("Resource ID."),
+    name: z.string().max(128).optional(),
+    etag: z.string().max(128).optional(),
     properties: z.custom<InboundNatRule["properties"]>(isPlainObject).optional(),
   })
   .strict();
@@ -226,7 +236,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, []);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -239,6 +250,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const problem = guardInput(input);
+  if (problem !== null) {
+    return { content: [{ type: "text", text: problem }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -588,7 +603,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

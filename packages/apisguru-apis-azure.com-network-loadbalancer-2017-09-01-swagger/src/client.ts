@@ -5,6 +5,18 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeOrigin,
+  assertSafePayload,
+  createSingleFlight,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryName,
+  sanitizeQueryValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -409,21 +421,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-09-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -447,6 +444,11 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 /**
  * Typed client for the Azure Network Load Balancer API.
  *
+ * Untrusted input is validated before it reaches the wire: path parameters are
+ * checked for traversal, query keys for prototype pollution, payloads for
+ * oversized/deep structures, and every resolved URL must keep the configured
+ * origin. Concurrent requests share a single token refresh.
+ *
  * @example
  * const client = new OrchidClient({ accessToken, subscriptionId });
  * const { value } = await client.listAllLoadBalancers();
@@ -461,6 +463,7 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshToken: () => Promise<string | undefined>;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -472,6 +475,11 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.headers)) {
+      sanitizeHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
+    this.refreshToken = createSingleFlight(async () => this.readToken());
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -490,17 +498,15 @@ export class OrchidClient {
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return sanitizePathParam(String(value));
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    assertSafeOrigin(base, url, basePath);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryName(key), sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -528,10 +534,7 @@ export class OrchidClient {
   }
 
   /** `GET .../loadBalancers/{loadBalancerName}` */
-  async getLoadBalancer(
-    params: LoadBalancerParams,
-    options: ExpandOptions = {}
-  ): Promise<LoadBalancer> {
+  async getLoadBalancer(params: LoadBalancerParams, options: ExpandOptions = {}): Promise<LoadBalancer> {
     return this.request<LoadBalancer>(
       "GET",
       LOAD_BALANCER_PATH,
@@ -642,10 +645,7 @@ export class OrchidClient {
   }
 
   /** `GET .../inboundNatRules/{inboundNatRuleName}` */
-  async getInboundNatRule(
-    params: LoadBalancerChildParams,
-    options: ExpandOptions = {}
-  ): Promise<InboundNatRule> {
+  async getInboundNatRule(params: LoadBalancerChildParams, options: ExpandOptions = {}): Promise<InboundNatRule> {
     return this.request<InboundNatRule>(
       "GET",
       `${LOAD_BALANCER_PATH}/inboundNatRules/{inboundNatRuleName}`,
@@ -714,10 +714,7 @@ export class OrchidClient {
   }
 
   /** `GET .../loadBalancers/{loadBalancerName}/probes` */
-  async listProbes(
-    params: LoadBalancerParams,
-    options: RequestOptions = {}
-  ): Promise<LoadBalancerProbeListResult> {
+  async listProbes(params: LoadBalancerParams, options: RequestOptions = {}): Promise<LoadBalancerProbeListResult> {
     return this.request<LoadBalancerProbeListResult>(
       "GET",
       `${LOAD_BALANCER_PATH}/probes`,
@@ -738,7 +735,7 @@ export class OrchidClient {
     );
   }
 
-  private async resolveToken(): Promise<string | undefined> {
+  private async readToken(): Promise<string | undefined> {
     if (typeof this.accessToken === "function") {
       return await this.accessToken();
     }
@@ -757,6 +754,9 @@ export class OrchidClient {
       ...extraQuery,
       "api-version": options.apiVersion ?? this.apiVersion,
     });
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
 
@@ -765,16 +765,17 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let token: string | undefined;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        token = await this.refreshToken();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -800,7 +801,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message, [token, this.subscriptionId]));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -808,7 +810,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message, [this.subscriptionId]));
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
