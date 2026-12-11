@@ -12,115 +12,54 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits",
-    operationId: "ExpressRouteCircuits_ListAll",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders",
-    operationId: "ExpressRouteServiceProviders_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits",
-    operationId: "ExpressRouteCircuits_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}",
-    operationId: "ExpressRouteCircuits_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}",
-    operationId: "ExpressRouteCircuits_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}",
-    operationId: "ExpressRouteCircuits_UpdateTags",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}",
-    operationId: "ExpressRouteCircuits_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations",
-    operationId: "ExpressRouteCircuitAuthorizations_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}",
-    operationId: "ExpressRouteCircuitAuthorizations_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}",
-    operationId: "ExpressRouteCircuitAuthorizations_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/authorizations/{authorizationName}",
-    operationId: "ExpressRouteCircuitAuthorizations_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings",
-    operationId: "ExpressRouteCircuitPeerings_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}",
-    operationId: "ExpressRouteCircuitPeerings_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}",
-    operationId: "ExpressRouteCircuitPeerings_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}",
-    operationId: "ExpressRouteCircuitPeerings_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/arpTables/{devicePath}",
-    operationId: "ExpressRouteCircuits_ListArpTable",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTables/{devicePath}",
-    operationId: "ExpressRouteCircuits_ListRoutesTable",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/routeTablesSummary/{devicePath}",
-    operationId: "ExpressRouteCircuits_ListRoutesTableSummary",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/peerings/{peeringName}/stats",
-    operationId: "ExpressRouteCircuits_GetPeeringStats",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits/{circuitName}/stats",
-    operationId: "ExpressRouteCircuits_GetStats",
-  },
+const SUB = "/subscriptions/{subscriptionId}";
+const NET = "/providers/Microsoft.Network";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const CIRCUIT = `${RG}${NET}/expressRouteCircuits/{circuitName}`;
+const AUTH = `${CIRCUIT}/authorizations/{authorizationName}`;
+const PEER = `${CIRCUIT}/peerings/{peeringName}`;
+
+type Route = readonly [method: string, path: string, operationId: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", `${SUB}${NET}/expressRouteCircuits`, "ExpressRouteCircuits_ListAll"],
+  ["GET", `${SUB}${NET}/expressRouteServiceProviders`, "ExpressRouteServiceProviders_List"],
+  ["GET", `${RG}${NET}/expressRouteCircuits`, "ExpressRouteCircuits_List"],
+  ["DELETE", CIRCUIT, "ExpressRouteCircuits_Delete"],
+  ["GET", CIRCUIT, "ExpressRouteCircuits_Get"],
+  ["PATCH", CIRCUIT, "ExpressRouteCircuits_UpdateTags"],
+  ["PUT", CIRCUIT, "ExpressRouteCircuits_CreateOrUpdate"],
+  ["GET", `${CIRCUIT}/authorizations`, "ExpressRouteCircuitAuthorizations_List"],
+  ["DELETE", AUTH, "ExpressRouteCircuitAuthorizations_Delete"],
+  ["GET", AUTH, "ExpressRouteCircuitAuthorizations_Get"],
+  ["PUT", AUTH, "ExpressRouteCircuitAuthorizations_CreateOrUpdate"],
+  ["GET", `${CIRCUIT}/peerings`, "ExpressRouteCircuitPeerings_List"],
+  ["DELETE", PEER, "ExpressRouteCircuitPeerings_Delete"],
+  ["GET", PEER, "ExpressRouteCircuitPeerings_Get"],
+  ["PUT", PEER, "ExpressRouteCircuitPeerings_CreateOrUpdate"],
+  ["POST", `${PEER}/arpTables/{devicePath}`, "ExpressRouteCircuits_ListArpTable"],
+  ["POST", `${PEER}/routeTables/{devicePath}`, "ExpressRouteCircuits_ListRoutesTable"],
+  ["POST", `${PEER}/routeTablesSummary/{devicePath}`, "ExpressRouteCircuits_ListRoutesTableSummary"],
+  ["GET", `${PEER}/stats`, "ExpressRouteCircuits_GetPeeringStats"],
+  ["GET", `${CIRCUIT}/stats`, "ExpressRouteCircuits_GetStats"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId]): EndpointSpec => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Generic Azure list envelope. */
+export interface ListResult<T> {
+  readonly nextLink?: string;
+  readonly value?: readonly T[];
+}
 
 /** Common Azure resource envelope fields. */
 export interface ArmResource {
@@ -274,40 +213,23 @@ export interface ExpressRouteCircuit extends ArmResource {
 }
 
 /** Response for the ExpressRouteCircuits list API. */
-export interface ExpressRouteCircuitListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuit[];
-}
+export type ExpressRouteCircuitListResult = ListResult<ExpressRouteCircuit>;
 
 /** Response for the authorizations list API. */
-export interface AuthorizationListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuitAuthorization[];
-}
+export type AuthorizationListResult = ListResult<ExpressRouteCircuitAuthorization>;
 
 /** Response for the peerings list API. */
-export interface ExpressRouteCircuitPeeringListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuitPeering[];
-}
+export type ExpressRouteCircuitPeeringListResult = ListResult<ExpressRouteCircuitPeering>;
 
 /** Response for the ARP table API. */
-export interface ExpressRouteCircuitsArpTableListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuitArpTable[];
-}
+export type ExpressRouteCircuitsArpTableListResult = ListResult<ExpressRouteCircuitArpTable>;
 
 /** Response for the routes table API. */
-export interface ExpressRouteCircuitsRoutesTableListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuitRoutesTable[];
-}
+export type ExpressRouteCircuitsRoutesTableListResult = ListResult<ExpressRouteCircuitRoutesTable>;
 
 /** Response for the routes table summary API. */
-export interface ExpressRouteCircuitsRoutesTableSummaryListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteCircuitRoutesTableSummary[];
-}
+export type ExpressRouteCircuitsRoutesTableSummaryListResult =
+  ListResult<ExpressRouteCircuitRoutesTableSummary>;
 
 /** Bandwidth offer of an ExpressRoute service provider. */
 export interface ExpressRouteServiceProviderBandwidthsOffered {
@@ -328,10 +250,7 @@ export interface ExpressRouteServiceProvider extends ArmResource {
 }
 
 /** Response for the service providers list API. */
-export interface ExpressRouteServiceProviderListResult {
-  readonly nextLink?: string;
-  readonly value?: readonly ExpressRouteServiceProvider[];
-}
+export type ExpressRouteServiceProviderListResult = ListResult<ExpressRouteServiceProvider>;
 
 /** Constructor options for {@link ExpressRouteCircuitClient}. */
 export interface ClientOptions {
@@ -403,11 +322,16 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-01-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+/** Percent-encode every `{param}` placeholder of a path template. */
+function fill<T extends object>(template: string, params: T): string {
+  const lookup = params as Record<string, unknown>;
+  return template.replace(/\{(\w+)\}/g, (_, key: string) => {
+    const value = lookup[key];
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return encodeURIComponent(value);
+  });
 }
 
 function sanitizeHeaderValue(value: string): string {
@@ -460,17 +384,16 @@ export class ArmClient {
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -487,9 +410,8 @@ export class ArmClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -510,8 +432,7 @@ export class ArmClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -525,39 +446,24 @@ export class ArmClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, 2_000)
+      : this.baseDelayMs * (attempt + 1);
   }
 }
-
-const SUBSCRIPTION_ROOT = "/subscriptions/{subscriptionId}";
-const NETWORK_PROVIDER = "/providers/Microsoft.Network";
-const CIRCUITS_PATH = `${SUBSCRIPTION_ROOT}${NETWORK_PROVIDER}/expressRouteCircuits`;
-const SERVICE_PROVIDERS_PATH = `${SUBSCRIPTION_ROOT}${NETWORK_PROVIDER}/expressRouteServiceProviders`;
-const RG_CIRCUITS_PATH = `${SUBSCRIPTION_ROOT}/resourceGroups/{resourceGroupName}${NETWORK_PROVIDER}/expressRouteCircuits`;
-const CIRCUIT_PATH = `${RG_CIRCUITS_PATH}/{circuitName}`;
 
 /**
  * Typed client for the Azure ExpressRoute Circuit management API.
@@ -567,329 +473,164 @@ const CIRCUIT_PATH = `${RG_CIRCUITS_PATH}/{circuitName}`;
  * const circuits = await client.expressRouteCircuitsListAll("sub-id");
  */
 export class ExpressRouteCircuitClient extends ArmClient {
-  private query(options: CallOptions): Record<string, QueryValue> {
-    return { "api-version": options.apiVersion ?? this.apiVersion };
-  }
-
-  private requestOptions(options: CallOptions): RequestOptions {
-    return options.signal === undefined ? {} : { signal: options.signal };
-  }
-
-  private circuit(ref: CircuitRef): string {
-    return (
-      `/subscriptions/${encodeSegment(ref.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(ref.resourceGroupName, "resourceGroupName")}` +
-      `${NETWORK_PROVIDER}/expressRouteCircuits/${encodeSegment(ref.circuitName, "circuitName")}`
-    );
-  }
-
-  private subscription(subscriptionId: string): string {
-    return `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}`;
-  }
-
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits`. */
   expressRouteCircuitsListAll(
     subscriptionId: string,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitListResult> {
-    return this.send<ExpressRouteCircuitListResult>(
-      "GET",
-      `${this.subscription(subscriptionId)}${NETWORK_PROVIDER}/expressRouteCircuits`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${SUB}${NET}/expressRouteCircuits`, { subscriptionId }, undefined, o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders`. */
   expressRouteServiceProvidersList(
     subscriptionId: string,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteServiceProviderListResult> {
-    return this.send<ExpressRouteServiceProviderListResult>(
-      "GET",
-      `${this.subscription(subscriptionId)}${NETWORK_PROVIDER}/expressRouteServiceProviders`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${SUB}${NET}/expressRouteServiceProviders`, { subscriptionId }, undefined, o);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits`. */
   expressRouteCircuitsList(
     subscriptionId: string,
     resourceGroupName: string,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitListResult> {
-    const path =
-      `/subscriptions/${encodeSegment(subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(resourceGroupName, "resourceGroupName")}` +
-      `${NETWORK_PROVIDER}/expressRouteCircuits`;
-    return this.send<ExpressRouteCircuitListResult>(
-      "GET",
-      path,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${RG}${NET}/expressRouteCircuits`, { subscriptionId, resourceGroupName }, undefined, o);
   }
 
   /** `DELETE .../expressRouteCircuits/{circuitName}`. */
-  expressRouteCircuitsDelete(ref: CircuitRef, options: CallOptions = {}): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      this.circuit(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  expressRouteCircuitsDelete(ref: CircuitRef, o: CallOptions = {}): Promise<void> {
+    return this.call("DELETE", CIRCUIT, ref, undefined, o);
   }
 
   /** `GET .../expressRouteCircuits/{circuitName}`. */
-  expressRouteCircuitsGet(ref: CircuitRef, options: CallOptions = {}): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "GET",
-      this.circuit(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  expressRouteCircuitsGet(ref: CircuitRef, o: CallOptions = {}): Promise<ExpressRouteCircuit> {
+    return this.call("GET", CIRCUIT, ref, undefined, o);
   }
 
   /** `PATCH .../expressRouteCircuits/{circuitName}`. */
   expressRouteCircuitsUpdateTags(
     ref: CircuitRef,
     body: TagsObject,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "PATCH",
-      this.circuit(ref),
-      this.query(options),
-      body,
-      this.requestOptions(options)
-    );
+    return this.call("PATCH", CIRCUIT, ref, body, o);
   }
 
   /** `PUT .../expressRouteCircuits/{circuitName}`. */
   expressRouteCircuitsCreateOrUpdate(
     ref: CircuitRef,
     body: ExpressRouteCircuit,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "PUT",
-      this.circuit(ref),
-      this.query(options),
-      body,
-      this.requestOptions(options)
-    );
-  }
-
-  private authorizations(ref: CircuitRef): string {
-    return `${this.circuit(ref)}/authorizations`;
-  }
-
-  private authorization(ref: AuthorizationRef): string {
-    return `${this.authorizations(ref)}/${encodeSegment(ref.authorizationName, "authorizationName")}`;
+    return this.call("PUT", CIRCUIT, ref, body, o);
   }
 
   /** `GET .../expressRouteCircuits/{circuitName}/authorizations`. */
   expressRouteCircuitAuthorizationsList(
     ref: CircuitRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<AuthorizationListResult> {
-    return this.send<AuthorizationListResult>(
-      "GET",
-      this.authorizations(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${CIRCUIT}/authorizations`, ref, undefined, o);
   }
 
-  /** `DELETE .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}`. */
-  expressRouteCircuitAuthorizationsDelete(
-    ref: AuthorizationRef,
-    options: CallOptions = {}
-  ): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      this.authorization(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  /** `DELETE .../authorizations/{authorizationName}`. */
+  expressRouteCircuitAuthorizationsDelete(ref: AuthorizationRef, o: CallOptions = {}): Promise<void> {
+    return this.call("DELETE", AUTH, ref, undefined, o);
   }
 
-  /** `GET .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}`. */
+  /** `GET .../authorizations/{authorizationName}`. */
   expressRouteCircuitAuthorizationsGet(
     ref: AuthorizationRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitAuthorization> {
-    return this.send<ExpressRouteCircuitAuthorization>(
-      "GET",
-      this.authorization(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", AUTH, ref, undefined, o);
   }
 
-  /** `PUT .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}`. */
+  /** `PUT .../authorizations/{authorizationName}`. */
   expressRouteCircuitAuthorizationsCreateOrUpdate(
     ref: AuthorizationRef,
     body: ExpressRouteCircuitAuthorization,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitAuthorization> {
-    return this.send<ExpressRouteCircuitAuthorization>(
-      "PUT",
-      this.authorization(ref),
-      this.query(options),
-      body,
-      this.requestOptions(options)
-    );
-  }
-
-  private peerings(ref: CircuitRef): string {
-    return `${this.circuit(ref)}/peerings`;
-  }
-
-  private peering(ref: PeeringRef): string {
-    return `${this.peerings(ref)}/${encodeSegment(ref.peeringName, "peeringName")}`;
+    return this.call("PUT", AUTH, ref, body, o);
   }
 
   /** `GET .../expressRouteCircuits/{circuitName}/peerings`. */
   expressRouteCircuitPeeringsList(
     ref: CircuitRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitPeeringListResult> {
-    return this.send<ExpressRouteCircuitPeeringListResult>(
-      "GET",
-      this.peerings(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${CIRCUIT}/peerings`, ref, undefined, o);
   }
 
-  /** `DELETE .../expressRouteCircuits/{circuitName}/peerings/{peeringName}`. */
-  expressRouteCircuitPeeringsDelete(ref: PeeringRef, options: CallOptions = {}): Promise<void> {
-    return this.send<void>(
-      "DELETE",
-      this.peering(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  /** `DELETE .../peerings/{peeringName}`. */
+  expressRouteCircuitPeeringsDelete(ref: PeeringRef, o: CallOptions = {}): Promise<void> {
+    return this.call("DELETE", PEER, ref, undefined, o);
   }
 
-  /** `GET .../expressRouteCircuits/{circuitName}/peerings/{peeringName}`. */
-  expressRouteCircuitPeeringsGet(
-    ref: PeeringRef,
-    options: CallOptions = {}
-  ): Promise<ExpressRouteCircuitPeering> {
-    return this.send<ExpressRouteCircuitPeering>(
-      "GET",
-      this.peering(ref),
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  /** `GET .../peerings/{peeringName}`. */
+  expressRouteCircuitPeeringsGet(ref: PeeringRef, o: CallOptions = {}): Promise<ExpressRouteCircuitPeering> {
+    return this.call("GET", PEER, ref, undefined, o);
   }
 
-  /** `PUT .../expressRouteCircuits/{circuitName}/peerings/{peeringName}`. */
+  /** `PUT .../peerings/{peeringName}`. */
   expressRouteCircuitPeeringsCreateOrUpdate(
     ref: PeeringRef,
     body: ExpressRouteCircuitPeering,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitPeering> {
-    return this.send<ExpressRouteCircuitPeering>(
-      "PUT",
-      this.peering(ref),
-      this.query(options),
-      body,
-      this.requestOptions(options)
-    );
+    return this.call("PUT", PEER, ref, body, o);
   }
 
   /** `POST .../peerings/{peeringName}/arpTables/{devicePath}`. */
   expressRouteCircuitsListArpTable(
     ref: PeeringTableRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitsArpTableListResult> {
-    return this.send<ExpressRouteCircuitsArpTableListResult>(
-      "POST",
-      `${this.peering(ref)}/arpTables/${encodeSegment(ref.devicePath, "devicePath")}`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("POST", `${PEER}/arpTables/{devicePath}`, ref, undefined, o);
   }
 
   /** `POST .../peerings/{peeringName}/routeTables/{devicePath}`. */
   expressRouteCircuitsListRoutesTable(
     ref: PeeringTableRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitsRoutesTableListResult> {
-    return this.send<ExpressRouteCircuitsRoutesTableListResult>(
-      "POST",
-      `${this.peering(ref)}/routeTables/${encodeSegment(ref.devicePath, "devicePath")}`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("POST", `${PEER}/routeTables/{devicePath}`, ref, undefined, o);
   }
 
   /** `POST .../peerings/{peeringName}/routeTablesSummary/{devicePath}`. */
   expressRouteCircuitsListRoutesTableSummary(
     ref: PeeringTableRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitsRoutesTableSummaryListResult> {
-    return this.send<ExpressRouteCircuitsRoutesTableSummaryListResult>(
-      "POST",
-      `${this.peering(ref)}/routeTablesSummary/${encodeSegment(ref.devicePath, "devicePath")}`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("POST", `${PEER}/routeTablesSummary/{devicePath}`, ref, undefined, o);
   }
 
   /** `GET .../peerings/{peeringName}/stats`. */
   expressRouteCircuitsGetPeeringStats(
     ref: PeeringRef,
-    options: CallOptions = {}
+    o: CallOptions = {}
   ): Promise<ExpressRouteCircuitStats> {
-    return this.send<ExpressRouteCircuitStats>(
-      "GET",
-      `${this.peering(ref)}/stats`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+    return this.call("GET", `${PEER}/stats`, ref, undefined, o);
   }
 
   /** `GET .../expressRouteCircuits/{circuitName}/stats`. */
-  expressRouteCircuitsGetStats(
-    ref: CircuitRef,
-    options: CallOptions = {}
-  ): Promise<ExpressRouteCircuitStats> {
-    return this.send<ExpressRouteCircuitStats>(
-      "GET",
-      `${this.circuit(ref)}/stats`,
-      this.query(options),
-      undefined,
-      this.requestOptions(options)
-    );
+  expressRouteCircuitsGetStats(ref: CircuitRef, o: CallOptions = {}): Promise<ExpressRouteCircuitStats> {
+    return this.call("GET", `${CIRCUIT}/stats`, ref, undefined, o);
+  }
+
+  private call<T>(method: string, template: string, params: object, body: unknown, o: CallOptions): Promise<T> {
+    return this.send<T>(method, fill(template, params), { "api-version": o.apiVersion ?? this.apiVersion }, body, o);
   }
 }
 
 /** Stable path template constants for every operation. */
 export const ENDPOINT_PATHS = {
-  circuits: CIRCUITS_PATH,
-  serviceProviders: SERVICE_PROVIDERS_PATH,
-  resourceGroupCircuits: RG_CIRCUITS_PATH,
-  circuit: CIRCUIT_PATH,
+  circuits: `${SUB}${NET}/expressRouteCircuits`,
+  serviceProviders: `${SUB}${NET}/expressRouteServiceProviders`,
+  resourceGroupCircuits: `${RG}${NET}/expressRouteCircuits`,
+  circuit: CIRCUIT,
 } as const;
 
 /** Convenience factory mirroring `new ExpressRouteCircuitClient(options)`. */
