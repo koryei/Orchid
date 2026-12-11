@@ -375,6 +375,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -851,6 +857,33 @@ export class OrchidClient {
     return { "api-version": version };
   }
 
+  /**
+   * Run one fetch attempt that honours the attempt signal even when the
+   * injected fetch implementation ignores it: the abort is raced against the
+   * response so a hung transport cannot outlive the timeout.
+   */
+  private async fetchOnce(url: URL, init: RequestInit, signal: AbortSignal): Promise<Response> {
+    if (signal.aborted) {
+      throw abortError();
+    }
+    return new Promise<Response>((resolve, reject) => {
+      const onAbort = (): void => {
+        reject(abortError());
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.fetchFn(url, init).then(
+        (response) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(response);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      );
+    });
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -871,6 +904,9 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted === true) {
+        controller.abort();
+      }
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -886,7 +922,7 @@ export class OrchidClient {
           init.body = payload;
         }
 
-        const response = await this.fetchFn(url, init);
+        const response = await this.fetchOnce(url, init, controller.signal);
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -903,6 +939,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;

@@ -1,4 +1,11 @@
 export {
+  CachingTokenProvider,
+  StaticTokenProvider,
+  type CachingTokenOptions,
+  type TokenProvider,
+} from "./auth";
+
+export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
