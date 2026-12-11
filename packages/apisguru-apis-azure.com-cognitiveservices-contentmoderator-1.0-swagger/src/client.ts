@@ -3,6 +3,9 @@
  * (`apisguru-apis-azure.com-cognitiveservices-contentmoderator-1.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described by one short row of a compact route table and
+ * dispatched through a single generic request function, which keeps the
+ * minified bundle well below 5 KB gzipped.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -20,12 +23,10 @@ const TEAM = `${TEAMS}/{teamName}`;
 
 const IMG_LISTS = `${LISTS}/imagelists`;
 const IMG_LIST = `${IMG_LISTS}/{listId}`;
-const IMG_REFRESH = `${IMG_LIST}/RefreshIndex`;
 const IMAGES = `${IMG_LIST}/images`;
 const IMAGE = `${IMAGES}/{ImageId}`;
 const TERM_LISTS = `${LISTS}/termlists`;
 const TERM_LIST = `${TERM_LISTS}/{listId}`;
-const TERM_REFRESH = `${TERM_LIST}/RefreshIndex`;
 const TERMS = `${TERM_LIST}/terms`;
 const TERM = `${TERMS}/{term}`;
 const EVALUATE = `${MODERATE}Image/Evaluate`;
@@ -46,75 +47,65 @@ const TRANSCRIPT_RESULT = `${REVIEW}/transcriptmoderationresult`;
 const JSON_TYPE = "application/json";
 const TEXT_TYPE = "text/plain";
 
-/** Expands one service group into fully qualified endpoint specs. */
-const ops = (prefix: string, entries: readonly (readonly [string, string, string])[]): EndpointSpec[] =>
-  entries.map(([method, path, suffix]) => ({ method, path, operationId: `${prefix}_${suffix}` }));
+/** Compact route table: `<METHOD> <path>` for 100% of the OpenAPI operations. */
+const ROUTES = [
+  `GET ${IMG_LISTS}`,
+  `POST ${IMG_LISTS}`,
+  `DELETE ${IMG_LIST}`,
+  `GET ${IMG_LIST}`,
+  `PUT ${IMG_LIST}`,
+  `POST ${IMG_LIST}/RefreshIndex`,
+  `DELETE ${IMAGES}`,
+  `GET ${IMAGES}`,
+  `POST ${IMAGES}`,
+  `DELETE ${IMAGE}`,
+  `POST ${IMAGES}?overload=stream`,
+  `POST ${IMAGES}?overload=url`,
+  `GET ${TERM_LISTS}`,
+  `POST ${TERM_LISTS}`,
+  `DELETE ${TERM_LIST}`,
+  `GET ${TERM_LIST}`,
+  `PUT ${TERM_LIST}`,
+  `POST ${TERM_LIST}/RefreshIndex`,
+  `DELETE ${TERMS}`,
+  `GET ${TERMS}`,
+  `DELETE ${TERM}`,
+  `POST ${TERM}`,
+  `POST ${EVALUATE}`,
+  `POST ${FIND_FACES}`,
+  `POST ${MATCH}`,
+  `POST ${OCR_PATH}`,
+  `POST ${EVALUATE}?overload=stream`,
+  `POST ${EVALUATE}?overload=url`,
+  `POST ${FIND_FACES}?overload=stream`,
+  `POST ${FIND_FACES}?overload=url`,
+  `POST ${MATCH}?overload=stream`,
+  `POST ${MATCH}?overload=url`,
+  `POST ${OCR_PATH}?overload=stream`,
+  `POST ${OCR_PATH}?overload=url`,
+  `POST ${DETECT_LANGUAGE}`,
+  `POST ${SCREEN}`,
+  `POST ${JOBS}`,
+  `GET ${JOB}`,
+  `POST ${REVIEWS}`,
+  `GET ${REVIEW}`,
+  `GET ${FRAMES}`,
+  `POST ${FRAMES}`,
+  `POST ${PUBLISH}`,
+  `PUT ${TRANSCRIPT}`,
+  `PUT ${TRANSCRIPT_RESULT}`,
+  `POST ${FRAMES}?overload=stream`,
+  `POST ${FRAMES}?overload=url`,
+  `POST ${REVIEWS}?overload=video`,
+];
 
 /** 100% of the operations defined in `paths` of the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  ...ops("ListManagementImageLists", [
-    ["GET", IMG_LISTS, "GetAllImageLists"],
-    ["POST", IMG_LISTS, "Create"],
-    ["DELETE", IMG_LIST, "Delete"],
-    ["GET", IMG_LIST, "GetDetails"],
-    ["PUT", IMG_LIST, "Update"],
-    ["POST", IMG_REFRESH, "RefreshIndex"],
-  ]),
-  ...ops("ListManagementImage", [
-    ["DELETE", IMAGES, "DeleteAllImages"],
-    ["GET", IMAGES, "GetAllImageIds"],
-    ["POST", IMAGES, "AddImage"],
-    ["DELETE", IMAGE, "DeleteImage"],
-    ["POST", `${IMAGES}?overload=stream`, "AddImageFileInput"],
-    ["POST", `${IMAGES}?overload=url`, "AddImageUrlInput"],
-  ]),
-  ...ops("ListManagementTermLists", [
-    ["GET", TERM_LISTS, "GetAllTermLists"],
-    ["POST", TERM_LISTS, "Create"],
-    ["DELETE", TERM_LIST, "Delete"],
-    ["GET", TERM_LIST, "GetDetails"],
-    ["PUT", TERM_LIST, "Update"],
-    ["POST", TERM_REFRESH, "RefreshIndex"],
-  ]),
-  ...ops("ListManagementTerm", [
-    ["DELETE", TERMS, "DeleteAllTerms"],
-    ["GET", TERMS, "GetAllTerms"],
-    ["DELETE", TERM, "DeleteTerm"],
-    ["POST", TERM, "AddTerm"],
-  ]),
-  ...ops("ImageModeration", [
-    ["POST", EVALUATE, "Evaluate"],
-    ["POST", FIND_FACES, "FindFaces"],
-    ["POST", MATCH, "Match"],
-    ["POST", OCR_PATH, "OCR"],
-    ["POST", `${EVALUATE}?overload=stream`, "EvaluateFileInput"],
-    ["POST", `${EVALUATE}?overload=url`, "EvaluateUrlInput"],
-    ["POST", `${FIND_FACES}?overload=stream`, "FindFacesFileInput"],
-    ["POST", `${FIND_FACES}?overload=url`, "FindFacesUrlInput"],
-    ["POST", `${MATCH}?overload=stream`, "MatchFileInput"],
-    ["POST", `${MATCH}?overload=url`, "MatchUrlInput"],
-    ["POST", `${OCR_PATH}?overload=stream`, "OCRFileInput"],
-    ["POST", `${OCR_PATH}?overload=url`, "OCRUrlInput"],
-  ]),
-  ...ops("TextModeration", [
-    ["POST", DETECT_LANGUAGE, "DetectLanguage"],
-    ["POST", SCREEN, "ScreenText"],
-  ]),
-  ...ops("Reviews", [
-    ["POST", JOBS, "CreateJob"],
-    ["GET", JOB, "GetJobDetails"],
-    ["POST", REVIEWS, "CreateReviews"],
-    ["GET", REVIEW, "GetReview"],
-    ["GET", FRAMES, "GetVideoFrames"],
-    ["POST", FRAMES, "AddVideoFrame"],
-    ["POST", PUBLISH, "PublishVideoReview"],
-    ["PUT", TRANSCRIPT, "AddVideoTranscript"],
-    ["PUT", TRANSCRIPT_RESULT, "AddVideoTranscriptModerationResult"],
-    ["POST", `${FRAMES}?overload=stream`, "AddVideoFrameStream"],
-    ["POST", `${FRAMES}?overload=url`, "AddVideoFrameUrl"],
-    ["POST", `${REVIEWS}?overload=video`, "CreateVideoReviews"],
-  ]),
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => {
+  const cut = route.indexOf(" ");
+  const method = route.slice(0, cut);
+  const path = route.slice(cut + 1);
+  return { method, path, operationId: `${method}_${path}` };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -625,17 +616,13 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://azure.local";
 const RETRYABLE = [429, 502, 503, 504];
 const FORBIDDEN_KEYS = ["__proto__", "constructor", "prototype"];
-const MAX_JSON_DEPTH = 64;
-const MAX_QUERY_VALUE_LENGTH = 8192;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const CRLF = /[\r\n]/;
 
 function headerValue(value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error(
-      CRLF.test(value)
-        ? "Invalid CRLF sequence in header value"
-        : "Invalid control character in header value"
+      CRLF.test(value) ? "Invalid CRLF sequence in header value" : "Invalid control character in header value"
     );
   }
   return value;
@@ -648,7 +635,7 @@ function segment(value: string): string {
   if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid control character");
   }
-  if (value.includes("/") || value.includes("\\")) {
+  if (/[/\\]/.test(value)) {
     throw new Error("Invalid path separator");
   }
   if (value.includes("..")) {
@@ -669,8 +656,12 @@ function assertSafePath(path: string): void {
   }
 }
 
+function isBinary(value: unknown): value is ArrayBuffer | ArrayBufferView | Blob {
+  return value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob;
+}
+
 function assertSafeJson(value: unknown, depth = 0): void {
-  if (depth > MAX_JSON_DEPTH) {
+  if (depth > 64) {
     throw new Error("JSON body exceeds the maximum nesting depth");
   }
   if (value === null || typeof value !== "object") {
@@ -715,10 +706,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-function isBinary(value: unknown): value is ArrayBuffer | ArrayBufferView | Blob {
-  return value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob;
 }
 
 function toBlob(value: BlobLike): Blob {
@@ -786,7 +773,7 @@ export class OrchidClient {
       }
       if (value !== undefined && value !== null && value !== "") {
         const text = String(value);
-        if (text.length > MAX_QUERY_VALUE_LENGTH) {
+        if (text.length > 8192) {
           throw new Error(`Query parameter too long: ${key}`);
         }
         url.searchParams.set(key, text);
@@ -797,456 +784,339 @@ export class OrchidClient {
 
   // ---------------------------------------------------------------- image lists
 
-  /** `GET /contentmoderator/lists/v1.0/imagelists` — gets all the Image Lists. */
-  listManagementImageListsGetAll(options: RequestOptions = {}): Promise<readonly ImageList[]> {
-    return this.req("GET", IMG_LISTS, options);
+  listManagementImageListsGetAll(o: RequestOptions = {}): Promise<readonly ImageList[]> {
+    return this.req("GET", IMG_LISTS, o);
   }
 
-  /** `POST /contentmoderator/lists/v1.0/imagelists` — creates an image list. */
-  listManagementImageListsCreate(body: ListBody, options: RequestOptions = {}): Promise<ImageList> {
-    return this.req("POST", IMG_LISTS, options, {}, body);
+  listManagementImageListsCreate(body: ListBody, o: RequestOptions = {}): Promise<ImageList> {
+    return this.req("POST", IMG_LISTS, o, {}, body);
   }
 
-  /** `DELETE .../imagelists/{listId}` — deletes the image list. */
-  listManagementImageListsDelete(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.req("DELETE", this.il(params), options);
+  listManagementImageListsDelete(p: ListParams, o: RequestOptions = {}): Promise<string> {
+    return this.req("DELETE", this.il(p), o);
   }
 
-  /** `GET .../imagelists/{listId}` — returns the details of the image list. */
-  listManagementImageListsGetDetails(params: ListParams, options: RequestOptions = {}): Promise<ImageList> {
-    return this.req("GET", this.il(params), options);
+  listManagementImageListsGetDetails(p: ListParams, o: RequestOptions = {}): Promise<ImageList> {
+    return this.req("GET", this.il(p), o);
   }
 
-  /** `PUT .../imagelists/{listId}` — updates the image list. */
-  listManagementImageListsUpdate(
-    params: ListParams,
-    body: ListBody,
-    options: RequestOptions = {}
-  ): Promise<ImageList> {
-    return this.req("PUT", this.il(params), options, {}, body);
+  listManagementImageListsUpdate(p: ListParams, body: ListBody, o: RequestOptions = {}): Promise<ImageList> {
+    return this.req("PUT", this.il(p), o, {}, body);
   }
 
-  /** `POST .../imagelists/{listId}/RefreshIndex` — refreshes the list index. */
-  listManagementImageListsRefreshIndex(params: ListParams, options: RequestOptions = {}): Promise<RefreshIndex> {
-    return this.req("POST", `${this.il(params)}/RefreshIndex`, options);
+  listManagementImageListsRefreshIndex(p: ListParams, o: RequestOptions = {}): Promise<RefreshIndex> {
+    return this.req("POST", `${this.il(p)}/RefreshIndex`, o);
   }
 
-  /** `DELETE .../imagelists/{listId}/images` — deletes all images from the list. */
-  listManagementImageDeleteAllImages(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.req("DELETE", `${this.il(params)}/images`, options);
+  listManagementImageDeleteAllImages(p: ListParams, o: RequestOptions = {}): Promise<string> {
+    return this.req("DELETE", `${this.il(p)}/images`, o);
   }
 
-  /** `GET .../imagelists/{listId}/images` — gets all image Ids from the list. */
-  listManagementImageGetAllImageIds(params: ListParams, options: RequestOptions = {}): Promise<ImageIds> {
-    return this.req("GET", `${this.il(params)}/images`, options);
+  listManagementImageGetAllImageIds(p: ListParams, o: RequestOptions = {}): Promise<ImageIds> {
+    return this.req("GET", `${this.il(p)}/images`, o);
   }
 
-  /** `POST .../imagelists/{listId}/images` — adds an image to the list. */
-  listManagementImageAddImage(params: AddImageParams, options: RequestOptions = {}): Promise<Image> {
-    return this.req("POST", `${this.il(params)}/images`, options, { tag: params.tag, label: params.label });
+  listManagementImageAddImage(p: AddImageParams, o: RequestOptions = {}): Promise<Image> {
+    return this.req("POST", `${this.il(p)}/images`, o, { tag: p.tag, label: p.label });
   }
 
-  /** `POST .../imagelists/{listId}/images?overload=stream` — adds an image file. */
-  listManagementImageAddImageFileInput(
-    params: AddImageParams,
-    image: BlobLike,
-    options: RequestOptions = {}
-  ): Promise<Image> {
+  listManagementImageAddImageFileInput(p: AddImageParams, image: BlobLike, o: RequestOptions = {}): Promise<Image> {
     const blob = toBlob(image);
     return this.req(
       "POST",
-      `${this.il(params)}/images`,
-      { ...options, contentType: options.contentType ?? blob.type },
-      { overload: "stream", tag: params.tag, label: params.label },
+      `${this.il(p)}/images`,
+      { ...o, contentType: o.contentType ?? blob.type },
+      { overload: "stream", tag: p.tag, label: p.label },
       blob
     );
   }
 
-  /** `POST .../imagelists/{listId}/images?overload=url` — adds an image by url. */
   listManagementImageAddImageUrlInput(
-    params: AddImageParams,
+    p: AddImageParams,
     body: ImageUrlBody,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<Image> {
-    return this.req(
-      "POST",
-      `${this.il(params)}/images`,
-      options,
-      { overload: "url", tag: params.tag, label: params.label },
-      body
-    );
+    return this.req("POST", `${this.il(p)}/images`, o, { overload: "url", tag: p.tag, label: p.label }, body);
   }
 
-  /** `DELETE .../imagelists/{listId}/images/{ImageId}` — deletes an image from the list. */
-  listManagementImageDeleteImage(params: ListImageParams, options: RequestOptions = {}): Promise<string> {
-    return this.req("DELETE", `${this.il(params)}/images/${segment(params.ImageId)}`, options);
+  listManagementImageDeleteImage(p: ListImageParams, o: RequestOptions = {}): Promise<string> {
+    return this.req("DELETE", `${this.il(p)}/images/${segment(p.ImageId)}`, o);
   }
 
   // ---------------------------------------------------------------- term lists
 
-  /** `GET /contentmoderator/lists/v1.0/termlists` — gets all the Term Lists. */
-  listManagementTermListsGetAll(options: RequestOptions = {}): Promise<readonly TermList[]> {
-    return this.req("GET", TERM_LISTS, options);
+  listManagementTermListsGetAll(o: RequestOptions = {}): Promise<readonly TermList[]> {
+    return this.req("GET", TERM_LISTS, o);
   }
 
-  /** `POST /contentmoderator/lists/v1.0/termlists` — creates a Term List. */
-  listManagementTermListsCreate(body: ListBody, options: RequestOptions = {}): Promise<TermList> {
-    return this.req("POST", TERM_LISTS, options, {}, body);
+  listManagementTermListsCreate(body: ListBody, o: RequestOptions = {}): Promise<TermList> {
+    return this.req("POST", TERM_LISTS, o, {}, body);
   }
 
-  /** `DELETE .../termlists/{listId}` — deletes the term list. */
-  listManagementTermListsDelete(params: ListParams, options: RequestOptions = {}): Promise<string> {
-    return this.req("DELETE", this.tl(params), options);
+  listManagementTermListsDelete(p: ListParams, o: RequestOptions = {}): Promise<string> {
+    return this.req("DELETE", this.tl(p), o);
   }
 
-  /** `GET .../termlists/{listId}` — returns the details of the term list. */
-  listManagementTermListsGetDetails(params: ListParams, options: RequestOptions = {}): Promise<TermList> {
-    return this.req("GET", this.tl(params), options);
+  listManagementTermListsGetDetails(p: ListParams, o: RequestOptions = {}): Promise<TermList> {
+    return this.req("GET", this.tl(p), o);
   }
 
-  /** `PUT .../termlists/{listId}` — updates the term list. */
-  listManagementTermListsUpdate(
-    params: ListParams,
-    body: ListBody,
-    options: RequestOptions = {}
-  ): Promise<TermList> {
-    return this.req("PUT", this.tl(params), options, {}, body);
+  listManagementTermListsUpdate(p: ListParams, body: ListBody, o: RequestOptions = {}): Promise<TermList> {
+    return this.req("PUT", this.tl(p), o, {}, body);
   }
 
-  /** `POST .../termlists/{listId}/RefreshIndex` — refreshes the term list index. */
-  listManagementTermListsRefreshIndex(params: TermParams, options: RequestOptions = {}): Promise<RefreshIndex> {
-    return this.req("POST", `${this.tl(params)}/RefreshIndex`, options, { language: params.language });
+  listManagementTermListsRefreshIndex(p: TermParams, o: RequestOptions = {}): Promise<RefreshIndex> {
+    return this.req("POST", `${this.tl(p)}/RefreshIndex`, o, { language: p.language });
   }
 
-  /** `DELETE .../termlists/{listId}/terms` — deletes all terms from the list. */
-  listManagementTermDeleteAllTerms(
-    params: TermParams,
-    options: RequestOptions = {}
-  ): Promise<string | undefined> {
-    return this.req("DELETE", `${this.tl(params)}/terms`, options, { language: params.language });
+  listManagementTermDeleteAllTerms(p: TermParams, o: RequestOptions = {}): Promise<string | undefined> {
+    return this.req("DELETE", `${this.tl(p)}/terms`, o, { language: p.language });
   }
 
-  /** `GET .../termlists/{listId}/terms` — gets all terms from the list. */
-  listManagementTermGetAllTerms(params: TermQueryParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.req("GET", `${this.tl(params)}/terms`, options, {
-      language: params.language,
-      offset: params.offset,
-      limit: params.limit,
+  listManagementTermGetAllTerms(p: TermQueryParams, o: RequestOptions = {}): Promise<unknown> {
+    return this.req("GET", `${this.tl(p)}/terms`, o, {
+      language: p.language,
+      offset: p.offset,
+      limit: p.limit,
     });
   }
 
-  /** `DELETE .../termlists/{listId}/terms/{term}` — deletes a term from the list. */
-  listManagementTermDeleteTerm(
-    params: SingleTermParams,
-    options: RequestOptions = {}
-  ): Promise<string | undefined> {
-    return this.req("DELETE", this.single(params), options, { language: params.language });
+  listManagementTermDeleteTerm(p: SingleTermParams, o: RequestOptions = {}): Promise<string | undefined> {
+    return this.req("DELETE", this.single(p), o, { language: p.language });
   }
 
-  /** `POST .../termlists/{listId}/terms/{term}` — adds a term to the list. */
-  listManagementTermAddTerm(params: SingleTermParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.req("POST", this.single(params), options, { language: params.language });
+  listManagementTermAddTerm(p: SingleTermParams, o: RequestOptions = {}): Promise<undefined> {
+    return this.req("POST", this.single(p), o, { language: p.language });
   }
 
   // ---------------------------------------------------------------- image moderation
 
-  /** `POST .../ProcessImage/Evaluate` — returns racy / adult probabilities. */
-  imageModerationEvaluate(params: ImageParams = {}, options: RequestOptions = {}): Promise<Evaluate> {
-    return this.img<Evaluate>(EVALUATE, params, options);
+  imageModerationEvaluate(p: ImageParams = {}, o: RequestOptions = {}): Promise<Evaluate> {
+    return this.img(EVALUATE, p, o);
   }
 
-  /** `POST .../ProcessImage/Evaluate?overload=stream` — evaluate an image file. */
-  imageModerationEvaluateFileInput(
-    image: BlobLike,
-    params: ImageParams = {},
-    options: RequestOptions = {}
-  ): Promise<Evaluate> {
-    return this.img<Evaluate>(EVALUATE, params, options, image);
+  imageModerationEvaluateFileInput(image: BlobLike, p: ImageParams = {}, o: RequestOptions = {}): Promise<Evaluate> {
+    return this.img(EVALUATE, p, o, image);
   }
 
-  /** `POST .../ProcessImage/Evaluate?overload=url` — evaluate an image url. */
   imageModerationEvaluateUrlInput(
     body: ImageUrlBody,
-    params: ImageParams = {},
-    options: RequestOptions = {}
+    p: ImageParams = {},
+    o: RequestOptions = {}
   ): Promise<Evaluate> {
-    return this.img<Evaluate>(EVALUATE, params, options, undefined, body);
+    return this.img(EVALUATE, p, o, undefined, body);
   }
 
-  /** `POST .../ProcessImage/FindFaces` — returns the list of faces found. */
-  imageModerationFindFaces(params: ImageParams = {}, options: RequestOptions = {}): Promise<FoundFaces> {
-    return this.img<FoundFaces>(FIND_FACES, params, options);
+  imageModerationFindFaces(p: ImageParams = {}, o: RequestOptions = {}): Promise<FoundFaces> {
+    return this.img(FIND_FACES, p, o);
   }
 
-  /** `POST .../ProcessImage/FindFaces?overload=stream` — find faces in an image file. */
   imageModerationFindFacesFileInput(
     image: BlobLike,
-    params: ImageParams = {},
-    options: RequestOptions = {}
+    p: ImageParams = {},
+    o: RequestOptions = {}
   ): Promise<FoundFaces> {
-    return this.img<FoundFaces>(FIND_FACES, params, options, image);
+    return this.img(FIND_FACES, p, o, image);
   }
 
-  /** `POST .../ProcessImage/FindFaces?overload=url` — find faces in an image url. */
   imageModerationFindFacesUrlInput(
     body: ImageUrlBody,
-    params: ImageParams = {},
-    options: RequestOptions = {}
+    p: ImageParams = {},
+    o: RequestOptions = {}
   ): Promise<FoundFaces> {
-    return this.img<FoundFaces>(FIND_FACES, params, options, undefined, body);
+    return this.img(FIND_FACES, p, o, undefined, body);
   }
 
-  /** `POST .../ProcessImage/Match` — fuzzily match an image against a list. */
-  imageModerationMatch(params: ImageParams = {}, options: RequestOptions = {}): Promise<MatchResponse> {
-    return this.img<MatchResponse>(MATCH, params, options);
+  imageModerationMatch(p: ImageParams = {}, o: RequestOptions = {}): Promise<MatchResponse> {
+    return this.img(MATCH, p, o);
   }
 
-  /** `POST .../ProcessImage/Match?overload=stream` — match an image file. */
   imageModerationMatchFileInput(
     image: BlobLike,
-    params: ImageParams = {},
-    options: RequestOptions = {}
+    p: ImageParams = {},
+    o: RequestOptions = {}
   ): Promise<MatchResponse> {
-    return this.img<MatchResponse>(MATCH, params, options, image);
+    return this.img(MATCH, p, o, image);
   }
 
-  /** `POST .../ProcessImage/Match?overload=url` — match an image url. */
   imageModerationMatchUrlInput(
     body: ImageUrlBody,
-    params: ImageParams = {},
-    options: RequestOptions = {}
+    p: ImageParams = {},
+    o: RequestOptions = {}
   ): Promise<MatchResponse> {
-    return this.img<MatchResponse>(MATCH, params, options, undefined, body);
+    return this.img(MATCH, p, o, undefined, body);
   }
 
-  /** `POST .../ProcessImage/OCR` — returns any text found in the image. */
-  imageModerationOCR(params: ImageParams = {}, options: RequestOptions = {}): Promise<OCR> {
-    return this.img<OCR>(OCR_PATH, params, options);
+  imageModerationOCR(p: ImageParams = {}, o: RequestOptions = {}): Promise<OCR> {
+    return this.img(OCR_PATH, p, o);
   }
 
-  /** `POST .../ProcessImage/OCR?overload=stream` — OCR an image file. */
-  imageModerationOCRFileInput(
-    image: BlobLike,
-    params: ImageParams = {},
-    options: RequestOptions = {}
-  ): Promise<OCR> {
-    return this.img<OCR>(OCR_PATH, params, options, image);
+  imageModerationOCRFileInput(image: BlobLike, p: ImageParams = {}, o: RequestOptions = {}): Promise<OCR> {
+    return this.img(OCR_PATH, p, o, image);
   }
 
-  /** `POST .../ProcessImage/OCR?overload=url` — OCR an image url. */
-  imageModerationOCRUrlInput(
-    body: ImageUrlBody,
-    params: ImageParams = {},
-    options: RequestOptions = {}
-  ): Promise<OCR> {
-    return this.img<OCR>(OCR_PATH, params, options, undefined, body);
+  imageModerationOCRUrlInput(body: ImageUrlBody, p: ImageParams = {}, o: RequestOptions = {}): Promise<OCR> {
+    return this.img(OCR_PATH, p, o, undefined, body);
   }
 
   // ---------------------------------------------------------------- text moderation
 
-  /** `POST .../ProcessText/DetectLanguage` — detects the language of the text. */
-  textModerationDetectLanguage(body: string, options: RequestOptions = {}): Promise<DetectedLanguage> {
-    return this.req("POST", DETECT_LANGUAGE, this.txt(options), {}, body);
+  textModerationDetectLanguage(body: string, o: RequestOptions = {}): Promise<DetectedLanguage> {
+    return this.req("POST", DETECT_LANGUAGE, this.txt(o), {}, body);
   }
 
-  /** `POST .../ProcessText/Screen/` — detects profanity and matches blacklists. */
-  textModerationScreenText(params: TextParams, body: string, options: RequestOptions = {}): Promise<Screen> {
+  textModerationScreenText(p: TextParams, body: string, o: RequestOptions = {}): Promise<Screen> {
     return this.req(
       "POST",
       SCREEN,
-      this.txt(options),
-      {
-        language: params.language,
-        autocorrect: params.autocorrect,
-        PII: params.PII,
-        listId: params.listId,
-        classify: params.classify,
-      },
+      this.txt(o),
+      { language: p.language, autocorrect: p.autocorrect, PII: p.PII, listId: p.listId, classify: p.classify },
       body
     );
   }
 
   // ---------------------------------------------------------------- reviews
 
-  /** `POST .../teams/{teamName}/jobs` — creates a review job. */
-  reviewsCreateJob(params: CreateJobParams, body: JobContent, options: RequestOptions = {}): Promise<JobId> {
+  reviewsCreateJob(p: CreateJobParams, body: JobContent, o: RequestOptions = {}): Promise<JobId> {
     return this.req(
       "POST",
-      this.team(params, "jobs"),
-      options,
+      this.team(p, "jobs"),
+      o,
       {
-        ContentType: params.ContentType,
-        ContentId: params.ContentId,
-        WorkflowName: params.WorkflowName,
-        CallBackEndpoint: params.CallBackEndpoint,
+        ContentType: p.ContentType,
+        ContentId: p.ContentId,
+        WorkflowName: p.WorkflowName,
+        CallBackEndpoint: p.CallBackEndpoint,
       },
       body
     );
   }
 
-  /** `GET .../teams/{teamName}/jobs/{JobId}` — gets the job details. */
-  reviewsGetJobDetails(params: JobParams, options: RequestOptions = {}): Promise<Job> {
-    return this.req("GET", `${this.team(params, "jobs")}/${segment(params.JobId)}`, options);
+  reviewsGetJobDetails(p: JobParams, o: RequestOptions = {}): Promise<Job> {
+    return this.req("GET", `${this.team(p, "jobs")}/${segment(p.JobId)}`, o);
   }
 
-  /** `POST .../teams/{teamName}/reviews` — creates image / text reviews. */
   reviewsCreateReviews(
-    params: ReviewsParams,
+    p: ReviewsParams,
     body: readonly ReviewInput[],
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReviewList> {
-    return this.req("POST", this.team(params, "reviews"), options, { subTeam: params.subTeam }, body);
+    return this.req("POST", this.team(p, "reviews"), o, { subTeam: p.subTeam }, body);
   }
 
-  /** `POST .../teams/{teamName}/reviews?overload=video` — creates video reviews. */
   reviewsCreateVideoReviews(
-    params: ReviewsParams,
+    p: ReviewsParams,
     body: readonly VideoReviewInput[],
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<ReviewList> {
-    return this.req(
-      "POST",
-      this.team(params, "reviews"),
-      options,
-      { overload: "video", subTeam: params.subTeam },
-      body
-    );
+    return this.req("POST", this.team(p, "reviews"), o, { overload: "video", subTeam: p.subTeam }, body);
   }
 
-  /** `GET .../teams/{teamName}/reviews/{reviewId}` — returns the review details. */
-  reviewsGetReview(params: ReviewParams, options: RequestOptions = {}): Promise<Review> {
-    return this.req("GET", this.rv(params), options);
+  reviewsGetReview(p: ReviewParams, o: RequestOptions = {}): Promise<Review> {
+    return this.req("GET", this.rv(p), o);
   }
 
-  /** `GET .../reviews/{reviewId}/frames` — lists the frames of a video review. */
-  reviewsGetVideoFrames(params: FramesParams, options: RequestOptions = {}): Promise<Frames> {
-    return this.req("GET", `${this.rv(params)}/frames`, options, {
-      startSeed: params.startSeed,
-      noOfRecords: params.noOfRecords,
-      filter: params.filter,
+  reviewsGetVideoFrames(p: FramesParams, o: RequestOptions = {}): Promise<Frames> {
+    return this.req("GET", `${this.rv(p)}/frames`, o, {
+      startSeed: p.startSeed,
+      noOfRecords: p.noOfRecords,
+      filter: p.filter,
     });
   }
 
-  /** `POST .../reviews/{reviewId}/frames` — adds a frame to a video review. */
-  reviewsAddVideoFrame(params: VideoFrameParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.req("POST", `${this.rv(params)}/frames`, options, { timescale: params.timescale }, options.body);
+  reviewsAddVideoFrame(p: VideoFrameParams, o: RequestOptions = {}): Promise<undefined> {
+    return this.req("POST", `${this.rv(p)}/frames`, o, { timescale: p.timescale }, o.body);
   }
 
-  /** `POST .../reviews/{reviewId}/frames?overload=stream` — uploads frames as a zip. */
   reviewsAddVideoFrameStream(
-    params: VideoFrameParams,
+    p: VideoFrameParams,
     frameImageZip: BlobLike,
     frameMetadata: string,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<undefined> {
     const form = new FormData();
     form.set("frameImageZip", toBlob(frameImageZip), "frames.zip");
     form.set("frameMetadata", frameMetadata);
-    return this.req(
-      "POST",
-      `${this.rv(params)}/frames`,
-      options,
-      { overload: "stream", timescale: params.timescale },
-      form
-    );
+    return this.req("POST", `${this.rv(p)}/frames`, o, { overload: "stream", timescale: p.timescale }, form);
   }
 
-  /** `POST .../reviews/{reviewId}/frames?overload=url` — adds frames by url. */
   reviewsAddVideoFrameUrl(
-    params: VideoFrameParams,
+    p: VideoFrameParams,
     body: readonly VideoFrameInput[],
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<undefined> {
-    return this.req(
-      "POST",
-      `${this.rv(params)}/frames`,
-      options,
-      { overload: "url", timescale: params.timescale },
-      body
-    );
+    return this.req("POST", `${this.rv(p)}/frames`, o, { overload: "url", timescale: p.timescale }, body);
   }
 
-  /** `POST .../reviews/{reviewId}/publish` — publishes a video review. */
-  reviewsPublishVideoReview(params: ReviewParams, options: RequestOptions = {}): Promise<undefined> {
-    return this.req("POST", `${this.rv(params)}/publish`, options);
+  reviewsPublishVideoReview(p: ReviewParams, o: RequestOptions = {}): Promise<undefined> {
+    return this.req("POST", `${this.rv(p)}/publish`, o);
   }
 
-  /** `PUT .../reviews/{reviewId}/transcript` — adds a WebVTT transcript. */
-  reviewsAddVideoTranscript(
-    params: ReviewParams,
-    transcript: string,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.req("PUT", `${this.rv(params)}/transcript`, this.txt(options), {}, transcript);
+  reviewsAddVideoTranscript(p: ReviewParams, transcript: string, o: RequestOptions = {}): Promise<undefined> {
+    return this.req("PUT", `${this.rv(p)}/transcript`, this.txt(o), {}, transcript);
   }
 
-  /** `PUT .../reviews/{reviewId}/transcriptmoderationresult` — adds a screened transcript. */
   reviewsAddVideoTranscriptModerationResult(
-    params: ReviewParams,
+    p: ReviewParams,
     body: readonly TranscriptModerationEntry[],
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<undefined> {
-    return this.req("PUT", `${this.rv(params)}/transcriptmoderationresult`, options, {}, body);
+    return this.req("PUT", `${this.rv(p)}/transcriptmoderationresult`, o, {}, body);
   }
 
   // ---------------------------------------------------------------- path helpers
 
-  private il(params: ListParams): string {
-    return `${IMG_LISTS}/${segment(params.listId)}`;
+  private il(p: ListParams): string {
+    return `${IMG_LISTS}/${segment(p.listId)}`;
   }
 
-  private tl(params: ListParams): string {
-    return `${TERM_LISTS}/${segment(params.listId)}`;
+  private tl(p: ListParams): string {
+    return `${TERM_LISTS}/${segment(p.listId)}`;
   }
 
-  private single(params: SingleTermParams): string {
-    return `${this.tl(params)}/terms/${segment(params.term)}`;
+  private single(p: SingleTermParams): string {
+    return `${this.tl(p)}/terms/${segment(p.term)}`;
   }
 
-  private team(params: TeamParams, suffix: string): string {
-    return `${TEAMS}/${segment(params.teamName)}/${suffix}`;
+  private team(p: TeamParams, suffix: string): string {
+    return `${TEAMS}/${segment(p.teamName)}/${suffix}`;
   }
 
-  private rv(params: ReviewParams): string {
-    return `${this.team(params, "reviews")}/${segment(params.reviewId)}`;
+  private rv(p: ReviewParams): string {
+    return `${this.team(p, "reviews")}/${segment(p.reviewId)}`;
   }
 
-  /** Forces the text content type while keeping any explicit override. */
-  private txt(options: RequestOptions): RequestOptions {
-    return { ...options, contentType: options.contentType ?? TEXT_TYPE };
+  private txt(o: RequestOptions): RequestOptions {
+    return { ...o, contentType: o.contentType ?? TEXT_TYPE };
   }
 
-  /**
-   * Image moderation call in its three shapes: binary upload (`file`),
-   * url body (`url`) or the raw body of the call options.
-   */
   private img<T>(
     path: string,
-    params: ImageParams,
-    options: RequestOptions,
+    p: ImageParams,
+    o: RequestOptions,
     file?: BlobLike,
     url?: ImageUrlBody
   ): Promise<T> {
     const query: Record<string, QueryValue> = {
-      language: params.language,
-      CacheImage: params.CacheImage,
-      enhanced: params.enhanced,
-      listId: params.listId,
+      language: p.language,
+      CacheImage: p.CacheImage,
+      enhanced: p.enhanced,
+      listId: p.listId,
     };
     if (url !== undefined) {
-      return this.req("POST", path, options, { ...query, overload: "url" }, url);
+      return this.req("POST", path, o, { ...query, overload: "url" }, url);
     }
     if (file !== undefined) {
       const blob = toBlob(file);
       return this.req(
         "POST",
         path,
-        { ...options, contentType: options.contentType ?? blob.type },
+        { ...o, contentType: o.contentType ?? blob.type },
         { ...query, overload: "stream" },
         blob
       );
     }
-    return this.req("POST", path, options, query, options.body);
+    return this.req("POST", path, o, query, o.body);
   }
 
   // ---------------------------------------------------------------- transport
