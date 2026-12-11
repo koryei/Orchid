@@ -17,6 +17,7 @@ import {
   type ReferenceDataSetResource,
   type ReferenceDataSetUpdateParameters,
 } from "./client";
+import { UNSAFE_KEYS, decodeFully, inspectJson, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -53,14 +54,54 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-timeseriesinsights-2017-02-28-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("Azure Subscription ID.");
-const resourceGroupName = z.string().min(1).describe("Name of an Azure Resource group.");
-const environmentName = z.string().min(1).describe("The Time Series Insights environment name.");
-const accessPolicyName = z.string().min(1).describe("The Time Series Insights access policy name.");
-const eventSourceName = z.string().min(1).describe("The Time Series Insights event source name.");
-const referenceDataSetName = z.string().min(1).describe("The Time Series Insights reference data set name.");
+/** Longest accepted path parameter, which bounds ReDoS and huge-payload work. */
+const MAX_NAME_LENGTH = 256;
 
-const tags = z.record(z.string()).optional().describe("Key-value pairs of additional properties.");
+/** Longest accepted tag value. */
+const MAX_TAG_LENGTH = 512;
+
+/** A path parameter: bounded length, no traversal in any encoding depth. */
+function nameSchema(what: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+    .refine((value) => {
+      const decoded = decodeFully(value);
+      const segments = decoded.split(/[\\/]/);
+      return (
+        !decoded.includes("/") &&
+        !decoded.includes("\\") &&
+        !segments.some((segment) => segment === "." || segment === "..")
+      );
+    }, "Path traversal is not allowed")
+    .describe(what);
+}
+
+/** A JSON object free of prototype-pollution keys and excessive nesting. */
+function safeRecord(description: string, maxDepth = 6, maxNodes = 500): z.ZodType<Record<string, unknown>> {
+  return z
+    .record(z.unknown())
+    .refine((value) => inspectJson(value, maxDepth, maxNodes) === null, "Unsafe, too deep or oversized payload")
+    .describe(description);
+}
+
+const subscriptionId = nameSchema("Azure Subscription ID.");
+const resourceGroupName = nameSchema("Name of an Azure Resource group.");
+const environmentName = nameSchema("The Time Series Insights environment name.");
+const accessPolicyName = nameSchema("The Time Series Insights access policy name.");
+const eventSourceName = nameSchema("The Time Series Insights event source name.");
+const referenceDataSetName = nameSchema("The Time Series Insights reference data set name.");
+
+const tags = z
+  .record(z.string().max(MAX_TAG_LENGTH))
+  .refine(
+    (value) => Object.keys(value).every((key) => !UNSAFE_KEYS.has(key)) && inspectJson(value, 2, 200) === null,
+    "Unsafe or oversized tag map"
+  )
+  .optional()
+  .describe("Key-value pairs of additional properties.");
 
 const skuSchema = z
   .object({
@@ -71,7 +112,7 @@ const skuSchema = z
 
 const environmentCreationProperties = z
   .object({
-    dataRetentionTime: z.string().min(1).describe("ISO8601 timespan of event availability."),
+    dataRetentionTime: z.string().min(1).max(64).describe("ISO8601 timespan of event availability."),
     storageLimitExceededBehavior: z
       .enum(["PurgeOldData", "PauseIngress"])
       .optional()
@@ -80,14 +121,19 @@ const environmentCreationProperties = z
   .strict();
 
 const environmentCreateOrUpdateBody: z.ZodType<EnvironmentCreateOrUpdateParameters> = z
-  .object({ location: z.string().min(1), tags, sku: skuSchema, properties: environmentCreationProperties })
+  .object({
+    location: z.string().min(1).max(MAX_TAG_LENGTH),
+    tags,
+    sku: skuSchema,
+    properties: environmentCreationProperties,
+  })
   .strict();
 
 const environmentUpdateBody: z.ZodType<EnvironmentUpdateParameters> = z
   .object({
     tags,
     sku: skuSchema.optional(),
-    properties: z.object({ dataRetentionTime: z.string().min(1).optional() }).strict().optional(),
+    properties: z.object({ dataRetentionTime: z.string().min(1).max(64).optional() }).strict().optional(),
   })
   .strict();
 
@@ -95,9 +141,13 @@ const roleSchema = z.enum(["Reader", "Contributor"]);
 
 const accessPolicyProperties = z
   .object({
-    description: z.string().optional().describe("A description of the access policy."),
-    principalObjectId: z.string().optional().describe("The objectId of the principal in Azure AD."),
-    roles: z.array(roleSchema).optional().describe("The roles assigned on the environment."),
+    description: z.string().max(MAX_TAG_LENGTH).optional().describe("A description of the access policy."),
+    principalObjectId: z
+      .string()
+      .max(MAX_NAME_LENGTH)
+      .optional()
+      .describe("The objectId of the principal in Azure AD."),
+    roles: z.array(roleSchema).max(16).optional().describe("The roles assigned on the environment."),
   })
   .strict();
 
@@ -108,7 +158,7 @@ const accessPolicyCreateOrUpdateBody: z.ZodType<AccessPolicyCreateOrUpdateParame
 const accessPolicyUpdateBody: z.ZodType<AccessPolicyUpdateParameters> = z
   .object({
     properties: z
-      .object({ description: z.string().optional(), roles: z.array(roleSchema).optional() })
+      .object({ description: z.string().max(MAX_TAG_LENGTH).optional(), roles: z.array(roleSchema).max(16).optional() })
       .strict(),
   })
   .strict();
@@ -117,29 +167,29 @@ const eventSourceKind = z.enum(["Microsoft.EventHub", "Microsoft.IoTHub"]);
 
 const eventSourceCreateOrUpdateBody: z.ZodType<EventSourceCreateOrUpdateParameters> = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(MAX_TAG_LENGTH),
     tags,
     kind: eventSourceKind,
-    properties: z.record(z.unknown()).describe("Kind-specific event source properties."),
+    properties: safeRecord("Kind-specific event source properties."),
   })
   .strict();
 
 const eventSourceUpdateBody: z.ZodType<EventSourceUpdateParameters> = z
-  .object({ tags, properties: z.record(z.unknown()).optional() })
+  .object({ tags, properties: safeRecord("Kind-specific event source properties.").optional() })
   .strict();
 
 const keyPropertySchema = z
   .object({
-    name: z.string().optional().describe("The name of the key property."),
+    name: z.string().max(MAX_NAME_LENGTH).optional().describe("The name of the key property."),
     type: z.enum(["String", "Double", "Bool", "DateTime"]).optional(),
   })
   .strict();
 
 const referenceDataSetCreateOrUpdateBody: z.ZodType<ReferenceDataSetCreateOrUpdateParameters> = z
   .object({
-    location: z.string().min(1),
+    location: z.string().min(1).max(MAX_TAG_LENGTH),
     tags,
-    properties: z.object({ keyProperties: z.array(keyPropertySchema) }).strict(),
+    properties: z.object({ keyProperties: z.array(keyPropertySchema).max(64) }).strict(),
   })
   .strict();
 
@@ -164,8 +214,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+function errorResult(error: unknown, secret?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secret);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -173,24 +224,75 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
+async function runGuarded<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: z.infer<Schema>) => Promise<Out>,
+  secret?: string
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")), secret);
   }
   try {
     return textResult(await execute(parsed.data));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(error, secret);
   }
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTool[] {
+  const environmentsByResourceGroup = z.object({ subscriptionId, resourceGroupName }).strict();
+  const environmentUpdateInput = z
+    .object({ subscriptionId, resourceGroupName, environmentName, body: environmentUpdateBody })
+    .strict();
+  const environmentCreateInput = z
+    .object({ subscriptionId, resourceGroupName, environmentName, body: environmentCreateOrUpdateBody })
+    .strict();
+  const accessPolicyUpdateInput = z
+    .object({ subscriptionId, resourceGroupName, environmentName, accessPolicyName, body: accessPolicyUpdateBody })
+    .strict();
+  const accessPolicyCreateInput = z
+    .object({
+      subscriptionId,
+      resourceGroupName,
+      environmentName,
+      accessPolicyName,
+      body: accessPolicyCreateOrUpdateBody,
+    })
+    .strict();
+  const eventSourceUpdateInput = z
+    .object({ subscriptionId, resourceGroupName, environmentName, eventSourceName, body: eventSourceUpdateBody })
+    .strict();
+  const eventSourceCreateInput = z
+    .object({
+      subscriptionId,
+      resourceGroupName,
+      environmentName,
+      eventSourceName,
+      body: eventSourceCreateOrUpdateBody,
+    })
+    .strict();
+  const referenceDataSetUpdateInput = z
+    .object({
+      subscriptionId,
+      resourceGroupName,
+      environmentName,
+      referenceDataSetName,
+      body: referenceDataSetUpdateBody,
+    })
+    .strict();
+  const referenceDataSetCreateInput = z
+    .object({
+      subscriptionId,
+      resourceGroupName,
+      environmentName,
+      referenceDataSetName,
+      body: referenceDataSetCreateOrUpdateBody,
+    })
+    .strict();
+
   return [
     {
       name: "operations_list",
@@ -200,7 +302,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "Operations_List",
       inputSchema: emptySchema,
       handler: (input) =>
-        run(emptySchema, input, async (): Promise<OperationListResult> => client.listOperations()),
+        runGuarded(emptySchema, input, async (): Promise<OperationListResult> => client.listOperations()),
     },
     {
       name: "environments_list_by_subscription",
@@ -210,7 +312,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "Environments_ListBySubscription",
       inputSchema: subscriptionSchema,
       handler: (input) =>
-        run(subscriptionSchema, input, async (parsed): Promise<ListResponse<EnvironmentResource>> =>
+        runGuarded(subscriptionSchema, input, async (parsed): Promise<ListResponse<EnvironmentResource>> =>
           client.listEnvironmentsBySubscription(parsed.subscriptionId)
         ),
     },
@@ -220,10 +322,10 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "GET",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments",
       operationId: "Environments_ListByResourceGroup",
-      inputSchema: z.object({ subscriptionId, resourceGroupName }).strict(),
+      inputSchema: environmentsByResourceGroup,
       handler: (input) =>
-        run(
-          z.object({ subscriptionId, resourceGroupName }).strict(),
+        runGuarded(
+          environmentsByResourceGroup,
           input,
           async (parsed): Promise<ListResponse<EnvironmentResource>> =>
             client.listEnvironmentsByResourceGroup(parsed.subscriptionId, parsed.resourceGroupName)
@@ -237,12 +339,8 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "Environments_Delete",
       inputSchema: environmentKeySchema,
       handler: (input) =>
-        run(environmentKeySchema, input, async (parsed): Promise<null> => {
-          await client.deleteEnvironment(
-            parsed.subscriptionId,
-            parsed.resourceGroupName,
-            parsed.environmentName
-          );
+        runGuarded(environmentKeySchema, input, async (parsed): Promise<null> => {
+          await client.deleteEnvironment(parsed.subscriptionId, parsed.resourceGroupName, parsed.environmentName);
           return null;
         }),
     },
@@ -254,7 +352,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "Environments_Get",
       inputSchema: environmentKeySchema,
       handler: (input) =>
-        run(environmentKeySchema, input, async (parsed): Promise<EnvironmentResource> =>
+        runGuarded(environmentKeySchema, input, async (parsed): Promise<EnvironmentResource> =>
           client.getEnvironment(parsed.subscriptionId, parsed.resourceGroupName, parsed.environmentName)
         ),
     },
@@ -264,20 +362,15 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PATCH",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
       operationId: "Environments_Update",
-      inputSchema: z
-        .object({ subscriptionId, resourceGroupName, environmentName, body: environmentUpdateBody })
-        .strict(),
+      inputSchema: environmentUpdateInput,
       handler: (input) =>
-        run(
-          z.object({ subscriptionId, resourceGroupName, environmentName, body: environmentUpdateBody }).strict(),
-          input,
-          async (parsed): Promise<EnvironmentResource> =>
-            client.updateEnvironment(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.body
-            )
+        runGuarded(environmentUpdateInput, input, async (parsed): Promise<EnvironmentResource> =>
+          client.updateEnvironment(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.body
+          )
         ),
     },
     {
@@ -286,32 +379,15 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PUT",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}",
       operationId: "Environments_CreateOrUpdate",
-      inputSchema: z
-        .object({
-          subscriptionId,
-          resourceGroupName,
-          environmentName,
-          body: environmentCreateOrUpdateBody,
-        })
-        .strict(),
+      inputSchema: environmentCreateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              body: environmentCreateOrUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<EnvironmentResource> =>
-            client.createOrUpdateEnvironment(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.body
-            )
+        runGuarded(environmentCreateInput, input, async (parsed): Promise<EnvironmentResource> =>
+          client.createOrUpdateEnvironment(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.body
+          )
         ),
     },
     {
@@ -322,7 +398,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "AccessPolicies_ListByEnvironment",
       inputSchema: environmentKeySchema,
       handler: (input) =>
-        run(environmentKeySchema, input, async (parsed): Promise<ListResponse<AccessPolicyResource>> =>
+        runGuarded(environmentKeySchema, input, async (parsed): Promise<ListResponse<AccessPolicyResource>> =>
           client.listAccessPolicies(parsed.subscriptionId, parsed.resourceGroupName, parsed.environmentName)
         ),
     },
@@ -334,7 +410,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "AccessPolicies_Delete",
       inputSchema: accessPolicyKeySchema,
       handler: (input) =>
-        run(accessPolicyKeySchema, input, async (parsed): Promise<null> => {
+        runGuarded(accessPolicyKeySchema, input, async (parsed): Promise<null> => {
           await client.deleteAccessPolicy(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -352,7 +428,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "AccessPolicies_Get",
       inputSchema: accessPolicyKeySchema,
       handler: (input) =>
-        run(accessPolicyKeySchema, input, async (parsed): Promise<AccessPolicyResource> =>
+        runGuarded(accessPolicyKeySchema, input, async (parsed): Promise<AccessPolicyResource> =>
           client.getAccessPolicy(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -367,29 +443,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PATCH",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
       operationId: "AccessPolicies_Update",
-      inputSchema: z
-        .object({ subscriptionId, resourceGroupName, environmentName, accessPolicyName, body: accessPolicyUpdateBody })
-        .strict(),
+      inputSchema: accessPolicyUpdateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              accessPolicyName,
-              body: accessPolicyUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<AccessPolicyResource> =>
-            client.updateAccessPolicy(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.accessPolicyName,
-              parsed.body
-            )
+        runGuarded(accessPolicyUpdateInput, input, async (parsed): Promise<AccessPolicyResource> =>
+          client.updateAccessPolicy(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.accessPolicyName,
+            parsed.body
+          )
         ),
     },
     {
@@ -398,35 +461,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PUT",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/accessPolicies/{accessPolicyName}",
       operationId: "AccessPolicies_CreateOrUpdate",
-      inputSchema: z
-        .object({
-          subscriptionId,
-          resourceGroupName,
-          environmentName,
-          accessPolicyName,
-          body: accessPolicyCreateOrUpdateBody,
-        })
-        .strict(),
+      inputSchema: accessPolicyCreateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              accessPolicyName,
-              body: accessPolicyCreateOrUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<AccessPolicyResource> =>
-            client.createOrUpdateAccessPolicy(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.accessPolicyName,
-              parsed.body
-            )
+        runGuarded(accessPolicyCreateInput, input, async (parsed): Promise<AccessPolicyResource> =>
+          client.createOrUpdateAccessPolicy(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.accessPolicyName,
+            parsed.body
+          )
         ),
     },
     {
@@ -437,7 +481,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "EventSources_ListByEnvironment",
       inputSchema: environmentKeySchema,
       handler: (input) =>
-        run(environmentKeySchema, input, async (parsed): Promise<ListResponse<EventSourceResource>> =>
+        runGuarded(environmentKeySchema, input, async (parsed): Promise<ListResponse<EventSourceResource>> =>
           client.listEventSources(parsed.subscriptionId, parsed.resourceGroupName, parsed.environmentName)
         ),
     },
@@ -449,7 +493,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "EventSources_Delete",
       inputSchema: eventSourceKeySchema,
       handler: (input) =>
-        run(eventSourceKeySchema, input, async (parsed): Promise<null> => {
+        runGuarded(eventSourceKeySchema, input, async (parsed): Promise<null> => {
           await client.deleteEventSource(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -467,7 +511,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "EventSources_Get",
       inputSchema: eventSourceKeySchema,
       handler: (input) =>
-        run(eventSourceKeySchema, input, async (parsed): Promise<EventSourceResource> =>
+        runGuarded(eventSourceKeySchema, input, async (parsed): Promise<EventSourceResource> =>
           client.getEventSource(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -482,29 +526,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PATCH",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
       operationId: "EventSources_Update",
-      inputSchema: z
-        .object({ subscriptionId, resourceGroupName, environmentName, eventSourceName, body: eventSourceUpdateBody })
-        .strict(),
+      inputSchema: eventSourceUpdateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              eventSourceName,
-              body: eventSourceUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<EventSourceResource> =>
-            client.updateEventSource(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.eventSourceName,
-              parsed.body
-            )
+        runGuarded(eventSourceUpdateInput, input, async (parsed): Promise<EventSourceResource> =>
+          client.updateEventSource(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.eventSourceName,
+            parsed.body
+          )
         ),
     },
     {
@@ -513,35 +544,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PUT",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/eventSources/{eventSourceName}",
       operationId: "EventSources_CreateOrUpdate",
-      inputSchema: z
-        .object({
-          subscriptionId,
-          resourceGroupName,
-          environmentName,
-          eventSourceName,
-          body: eventSourceCreateOrUpdateBody,
-        })
-        .strict(),
+      inputSchema: eventSourceCreateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              eventSourceName,
-              body: eventSourceCreateOrUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<EventSourceResource> =>
-            client.createOrUpdateEventSource(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.eventSourceName,
-              parsed.body
-            )
+        runGuarded(eventSourceCreateInput, input, async (parsed): Promise<EventSourceResource> =>
+          client.createOrUpdateEventSource(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.eventSourceName,
+            parsed.body
+          )
         ),
     },
     {
@@ -552,7 +564,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "ReferenceDataSets_ListByEnvironment",
       inputSchema: environmentKeySchema,
       handler: (input) =>
-        run(environmentKeySchema, input, async (parsed): Promise<ListResponse<ReferenceDataSetResource>> =>
+        runGuarded(environmentKeySchema, input, async (parsed): Promise<ListResponse<ReferenceDataSetResource>> =>
           client.listReferenceDataSets(parsed.subscriptionId, parsed.resourceGroupName, parsed.environmentName)
         ),
     },
@@ -564,7 +576,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "ReferenceDataSets_Delete",
       inputSchema: referenceDataSetKeySchema,
       handler: (input) =>
-        run(referenceDataSetKeySchema, input, async (parsed): Promise<null> => {
+        runGuarded(referenceDataSetKeySchema, input, async (parsed): Promise<null> => {
           await client.deleteReferenceDataSet(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -582,7 +594,7 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       operationId: "ReferenceDataSets_Get",
       inputSchema: referenceDataSetKeySchema,
       handler: (input) =>
-        run(referenceDataSetKeySchema, input, async (parsed): Promise<ReferenceDataSetResource> =>
+        runGuarded(referenceDataSetKeySchema, input, async (parsed): Promise<ReferenceDataSetResource> =>
           client.getReferenceDataSet(
             parsed.subscriptionId,
             parsed.resourceGroupName,
@@ -597,35 +609,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PATCH",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
       operationId: "ReferenceDataSets_Update",
-      inputSchema: z
-        .object({
-          subscriptionId,
-          resourceGroupName,
-          environmentName,
-          referenceDataSetName,
-          body: referenceDataSetUpdateBody,
-        })
-        .strict(),
+      inputSchema: referenceDataSetUpdateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              referenceDataSetName,
-              body: referenceDataSetUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<ReferenceDataSetResource> =>
-            client.updateReferenceDataSet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.referenceDataSetName,
-              parsed.body
-            )
+        runGuarded(referenceDataSetUpdateInput, input, async (parsed): Promise<ReferenceDataSetResource> =>
+          client.updateReferenceDataSet(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.referenceDataSetName,
+            parsed.body
+          )
         ),
     },
     {
@@ -634,35 +627,16 @@ export function createMcpTools(client: TimeSeriesInsightsClient): readonly McpTo
       method: "PUT",
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.TimeSeriesInsights/environments/{environmentName}/referenceDataSets/{referenceDataSetName}",
       operationId: "ReferenceDataSets_CreateOrUpdate",
-      inputSchema: z
-        .object({
-          subscriptionId,
-          resourceGroupName,
-          environmentName,
-          referenceDataSetName,
-          body: referenceDataSetCreateOrUpdateBody,
-        })
-        .strict(),
+      inputSchema: referenceDataSetCreateInput,
       handler: (input) =>
-        run(
-          z
-            .object({
-              subscriptionId,
-              resourceGroupName,
-              environmentName,
-              referenceDataSetName,
-              body: referenceDataSetCreateOrUpdateBody,
-            })
-            .strict(),
-          input,
-          async (parsed): Promise<ReferenceDataSetResource> =>
-            client.createOrUpdateReferenceDataSet(
-              parsed.subscriptionId,
-              parsed.resourceGroupName,
-              parsed.environmentName,
-              parsed.referenceDataSetName,
-              parsed.body
-            )
+        runGuarded(referenceDataSetCreateInput, input, async (parsed): Promise<ReferenceDataSetResource> =>
+          client.createOrUpdateReferenceDataSet(
+            parsed.subscriptionId,
+            parsed.resourceGroupName,
+            parsed.environmentName,
+            parsed.referenceDataSetName,
+            parsed.body
+          )
         ),
     },
   ];
@@ -684,7 +658,7 @@ export function createMcpServer(client: TimeSeriesInsightsClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

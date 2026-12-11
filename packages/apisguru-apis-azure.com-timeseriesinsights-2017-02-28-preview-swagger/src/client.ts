@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-timeseriesinsights-2017-02-28-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller-supplied value is treated as hostile: see `./security`.
  */
+import {
+  MAX_JSON_DEPTH,
+  buildSameOriginUrl,
+  encodePathSegment,
+  inspectJson,
+  normalizeBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -259,6 +271,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * Async token source used for OAuth refresh. Concurrent requests share one
+   * in-flight refresh (single flight), so a token can never be refreshed twice
+   * in parallel or leak between callers.
+   */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -292,6 +310,8 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-02-28-preview";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const MAX_RESPONSE_DEPTH = MAX_JSON_DEPTH;
+const MAX_RESPONSE_NODES = 50_000;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -307,28 +327,10 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
@@ -338,7 +340,7 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    return encodePathSegment(key, value);
   });
 }
 
@@ -346,14 +348,20 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  const problem = inspectJson(parsed, MAX_RESPONSE_DEPTH, MAX_RESPONSE_NODES);
+  if (problem !== null) {
+    throw new ApiError(`Malformed JSON response: ${problem}`, ok ? 200 : 502, text);
+  }
+  return sanitizeJson(parsed);
 }
 
 /**
@@ -367,16 +375,19 @@ export class TimeSeriesInsightsClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/$/, "");
+    this.apiVersion = sanitizeHeaderValue(options.apiVersion ?? DEFAULT_API_VERSION, "api-version");
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -386,21 +397,23 @@ export class TimeSeriesInsightsClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    return buildSameOriginUrl(this.baseUrl, path, query);
+  }
+
+  /**
+   * Resolve the bearer token, sharing a single in-flight refresh between all
+   * concurrent callers so an OAuth rotation is never performed twice at once.
+   */
+  private async currentToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.token;
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (this.refresh === null) {
+      this.refresh = this.tokenProvider().finally(() => {
+        this.refresh = null;
+      });
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    return url;
+    return this.refresh;
   }
 
   /** `GET /providers/Microsoft.TimeSeriesInsights/operations` - list every REST operation. */
@@ -739,7 +752,9 @@ export class TimeSeriesInsightsClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const payload = options.body === undefined ? undefined : sanitizeJson(options.body);
+    const bodyText = payload === undefined ? undefined : JSON.stringify(payload);
+    const token = await this.currentToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -750,14 +765,14 @@ export class TimeSeriesInsightsClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value, key));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token, "authorization")}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -776,7 +791,11 @@ export class TimeSeriesInsightsClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, token),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
