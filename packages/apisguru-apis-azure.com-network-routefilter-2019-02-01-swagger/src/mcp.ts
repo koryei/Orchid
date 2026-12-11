@@ -8,6 +8,7 @@ import {
   type RouteFilterRule,
   type RouteFilterRuleListResult,
 } from "./client";
+import { bounded, redactTokens, safeName, safeRecord, isSafeJson } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -55,6 +56,8 @@ const ROUTE_FILTER_RULE_PATH = `${ROUTE_FILTER_RULES_PATH}/{ruleName}`;
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[\w.-]+$/, "must be a valid subscription identifier")
   .optional()
   .describe(
     "The subscription credentials which uniquely identify the Microsoft Azure subscription; defaults to the client subscription"
@@ -63,36 +66,24 @@ const subscriptionIdSchema = z
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(-[\w-]+)?$/, "must be an API version such as 2019-02-01")
   .optional()
   .describe("Client API version, e.g. 2019-02-01");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .regex(/^[-.\w()]+$/, "must be a valid Azure resource group name")
-  .describe("The name of the resource group");
-
-const routeFilterNameSchema = z
-  .string()
-  .min(1)
-  .regex(/^[-.\w()]+$/, "must be a valid Azure resource name")
-  .describe("The name of the route filter");
-
-const ruleNameSchema = z
-  .string()
-  .min(1)
-  .regex(/^[-.\w()]+$/, "must be a valid Azure resource name")
-  .describe("The name of the route filter rule");
+const resourceGroupNameSchema = safeName("resource group");
+const routeFilterNameSchema = safeName("route filter");
+const ruleNameSchema = safeName("route filter rule");
 
 const subResourceSchema = z
-  .object({ id: z.string().optional().describe("Resource ID") })
+  .object({ id: z.string().max(1024).optional().describe("Resource ID") })
   .strict();
 
 const peeringSchema = subResourceSchema
   .extend({
-    name: z.string().optional(),
-    etag: z.string().optional(),
-    properties: z.record(z.unknown()).optional(),
+    name: z.string().max(90).optional(),
+    etag: z.string().max(128).optional(),
+    properties: safeRecord(z.unknown(), "Peering properties").optional(),
   })
   .strict()
   .describe("A reference to an express route circuit peering");
@@ -101,13 +92,15 @@ const routeFilterRulePropertiesSchema = z
   .object({
     access: z.enum(["Allow", "Deny"]).describe("Access to be allowed or denied"),
     communities: z
-      .array(z.string().min(1))
+      .array(z.string().min(1).max(64))
+      .max(256)
       .describe("The collection of BGP community values to filter on, e.g. ['12076:5010']"),
     routeFilterRuleType: z
       .enum(["Community"])
       .describe("The rule type of the rule; the only valid value is Community"),
     provisioningState: z
       .string()
+      .max(64)
       .optional()
       .describe("The provisioning state of the resource (read-only)"),
   })
@@ -116,9 +109,9 @@ const routeFilterRulePropertiesSchema = z
 
 const routeFilterRuleSchema = subResourceSchema
   .extend({
-    name: z.string().optional().describe("The name of the resource"),
-    location: z.string().optional().describe("Resource location"),
-    etag: z.string().optional().describe("A unique read-only string for the resource"),
+    name: z.string().max(90).optional().describe("The name of the resource"),
+    location: z.string().max(90).optional().describe("Resource location"),
+    etag: z.string().max(128).optional().describe("A unique read-only string for the resource"),
     properties: routeFilterRulePropertiesSchema.optional(),
   })
   .strict()
@@ -126,8 +119,8 @@ const routeFilterRuleSchema = subResourceSchema
 
 const patchRouteFilterRuleSchema = subResourceSchema
   .extend({
-    name: z.string().optional().describe("The name of the resource"),
-    etag: z.string().optional().describe("A unique read-only string for the resource"),
+    name: z.string().max(90).optional().describe("The name of the resource"),
+    etag: z.string().max(128).optional().describe("A unique read-only string for the resource"),
     properties: routeFilterRulePropertiesSchema.optional(),
   })
   .strict()
@@ -137,42 +130,49 @@ const routeFilterPropertiesSchema = z
   .object({
     peerings: z
       .array(peeringSchema)
+      .max(64)
       .optional()
       .describe("A collection of references to express route circuit peerings"),
     provisioningState: z
       .string()
+      .max(64)
       .optional()
       .describe("The provisioning state of the resource (read-only)"),
     rules: z
       .array(routeFilterRuleSchema)
+      .max(256)
       .optional()
       .describe("Collection of RouteFilterRules contained within a route filter"),
   })
   .strict()
   .describe("Route Filter Resource properties");
 
-const routeFilterSchema = subResourceSchema
-  .extend({
-    location: z.string().min(1).describe("Resource location"),
-    name: z.string().optional().describe("Resource name"),
-    type: z.string().optional().describe("Resource type"),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
-    etag: z.string().optional().describe("A unique read-only string for the resource"),
-    properties: routeFilterPropertiesSchema.optional(),
-  })
-  .strict()
-  .describe("Route Filter Resource");
+const routeFilterSchema = bounded(
+  subResourceSchema
+    .extend({
+      location: z.string().min(1).max(90).describe("Resource location"),
+      name: z.string().max(90).optional().describe("Resource name"),
+      type: z.string().max(128).optional().describe("Resource type"),
+      tags: safeRecord(z.string().max(256), "Resource tags").optional(),
+      etag: z.string().max(128).optional().describe("A unique read-only string for the resource"),
+      properties: routeFilterPropertiesSchema.optional(),
+    })
+    .strict()
+    .describe("Route Filter Resource")
+);
 
-const patchRouteFilterSchema = subResourceSchema
-  .extend({
-    name: z.string().optional().describe("The name of the resource"),
-    type: z.string().optional().describe("Resource type"),
-    tags: z.record(z.string()).optional().describe("Resource tags"),
-    etag: z.string().optional().describe("A unique read-only string for the resource"),
-    properties: routeFilterPropertiesSchema.optional(),
-  })
-  .strict()
-  .describe("Patch representation of a Route Filter");
+const patchRouteFilterSchema = bounded(
+  subResourceSchema
+    .extend({
+      name: z.string().max(90).optional().describe("The name of the resource"),
+      type: z.string().max(128).optional().describe("Resource type"),
+      tags: safeRecord(z.string().max(256), "Resource tags").optional(),
+      etag: z.string().max(128).optional().describe("A unique read-only string for the resource"),
+      properties: routeFilterPropertiesSchema.optional(),
+    })
+    .strict()
+    .describe("Patch representation of a Route Filter")
+);
 
 const listSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -199,6 +199,7 @@ const getRouteFilterSchema = filterScopedSchema
   .extend({
     expand: z
       .string()
+      .max(64)
       .optional()
       .describe("Expands referenced express route bgp peering resources"),
   })
@@ -216,19 +217,19 @@ const updateRouteFilterSchema = filterScopedSchema
   })
   .strict();
 
-const ruleScopedSchema = filterScopedSchema
-  .extend({ ruleName: ruleNameSchema })
-  .strict();
+const ruleScopedSchema = filterScopedSchema.extend({ ruleName: ruleNameSchema }).strict();
 
 const createRouteFilterRuleSchema = ruleScopedSchema
   .extend({
-    body: routeFilterRuleSchema.describe("Parameters supplied to the create or update operation"),
+    body: bounded(routeFilterRuleSchema).describe(
+      "Parameters supplied to the create or update operation"
+    ),
   })
   .strict();
 
 const updateRouteFilterRuleSchema = ruleScopedSchema
   .extend({
-    body: patchRouteFilterRuleSchema.describe("Parameters supplied to the update operation"),
+    body: bounded(patchRouteFilterRuleSchema).describe("Parameters supplied to the update operation"),
   })
   .strict();
 
@@ -243,22 +244,22 @@ type CreateRouteFilterRuleInput = z.infer<typeof createRouteFilterRuleSchema>;
 type UpdateRouteFilterRuleInput = z.infer<typeof updateRouteFilterRuleSchema>;
 
 function textResult(data: unknown): McpToolResult {
-  const text =
-    data === undefined ? "null" : typeof data === "string" ? data : JSON.stringify(data);
+  const text = data === undefined ? "null" : typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map(
-      (issue) => `${issue.path.join(".") || "input"}: ${issue.message}`
+      (issue) => `${issue.path.join(".") || "input"}: ${redactTokens(issue.message)}`
     );
     return {
       content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }],
       isError: true,
     };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactTokens(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -271,6 +272,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (!isSafeJson(input)) {
+    return {
+      content: [{ type: "text", text: "Invalid input: unsafe nested payload" }],
+      isError: true,
+    };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -325,8 +332,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         run(
           getRouteFilterSchema,
           input,
-          async (parsed: GetRouteFilterInput): Promise<RouteFilter> =>
-            client.getRouteFilter(parsed)
+          async (parsed: GetRouteFilterInput): Promise<RouteFilter> => client.getRouteFilter(parsed)
         ),
     },
     {
@@ -459,7 +465,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactTokens(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

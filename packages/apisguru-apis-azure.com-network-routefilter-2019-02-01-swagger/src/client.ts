@@ -273,6 +273,9 @@ const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-02-01";
 const RETRYABLE = new Set<number>([408, 429, 500, 502, 503, 504]);
 const PENDING = new Set<string>(["Accepted", "Creating", "Deleting", "InProgress", "Updating"]);
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const TOKEN_PATTERN = /[A-Za-z0-9._~+/=-]{16,}/g;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -291,24 +294,80 @@ function safe(v: string, name: string): string {
   return v;
 }
 
-function segment(v: string, name: string): string {
-  if (v.length === 0) {
+/**
+ * Encodes one path parameter, refusing percent-encoded traversal payloads
+ * (`%2e%2e`, `%2f`, `%5c`), control characters and bare dot segments.
+ */
+export function safeSegment(value: string, name: string): string {
+  if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${name}`);
   }
-  if (v === "." || v === "..") {
-    throw new Error(`Invalid path parameter ${name}: ${v}`);
+  if (CONTROL.test(value)) {
+    throw new Error(`Invalid path parameter ${name}: control characters rejected`);
   }
-  return encodeURIComponent(v);
+  if (value === "." || value === "..") {
+    throw new Error(`Invalid path parameter ${name}: dot segments rejected`);
+  }
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    decoded = value;
+  }
+  const encoded = decoded !== value;
+  if (
+    CONTROL.test(decoded) ||
+    (encoded && (decoded.includes("/") || decoded.includes("\\") || decoded.includes("..")))
+  ) {
+    throw new Error(`Invalid path parameter ${name}: traversal sequence rejected`);
+  }
+  return encodeURIComponent(value);
 }
 
 function sameOrigin(target: URL, base: string): URL {
   if (target.protocol !== "https:" && target.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${target.protocol}`);
   }
-  if (target.origin !== new URL(base).origin) {
+  const expected = new URL(base);
+  if (
+    target.origin !== expected.origin ||
+    target.username.length > 0 ||
+    target.password.length > 0
+  ) {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
   return target;
+}
+
+function redact(text: string, secrets: readonly (string | undefined)[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= 4) {
+      out = out.split(secret).join("[redacted]");
+    }
+  }
+  return out.replace(TOKEN_PATTERN, "[redacted]");
+}
+
+/** Copies a JSON value while dropping prototype-polluting keys and deep nesting. */
+export function sanitizeJson(value: unknown, depth = 0, maxDepth = 32): unknown {
+  if (depth > maxDepth) {
+    throw new Error("Payload nesting depth exceeded");
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 2048).map((item) => sanitizeJson(item, depth + 1, maxDepth));
+  }
+  if (!isRec(value)) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      throw new Error(`Prototype pollution key rejected: ${key}`);
+    }
+    out[key] = sanitizeJson(value[key], depth + 1, maxDepth);
+  }
+  return out;
 }
 
 async function readJson(res: Response): Promise<unknown> {
@@ -354,13 +413,16 @@ export class OrchidClient {
   private readonly q: Array<() => void> = [];
   private readonly st: number[] = [];
   private live = 0;
+  private refresh: Promise<string> | undefined;
 
   constructor(o: ClientOptions = {}) {
     this.baseUrl = (o.baseUrl ?? BASE_URL).replace(/\/+$/, "");
     this.apiVersion = o.apiVersion ?? API_VERSION;
     this.subscriptionId = o.subscriptionId;
     this.tk = o.accessToken;
-    this.hd = o.headers ?? {};
+    this.hd = Object.fromEntries(
+      Object.entries(o.headers ?? {}).filter(([key]) => !DANGEROUS_KEYS.has(key))
+    );
     this.fx = o.fetch ?? globalThis.fetch;
     this.tm = o.timeoutMs ?? 30_000;
     this.mr = o.maxRetries ?? 2;
@@ -386,10 +448,13 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return segment(value, name);
+      return safeSegment(value, name);
     });
     const url = sameOrigin(new URL(expanded, base), this.baseUrl);
     for (const [key, value] of Object.entries(query)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Prototype pollution key rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -412,10 +477,37 @@ export class OrchidClient {
     );
   }
 
-  private async headers(extra: Record<string, string | undefined> = {}): Promise<Headers> {
+  /** Resolves the bearer token, coalescing concurrent refreshes into one call. */
+  private async token(): Promise<string | undefined> {
+    const source = this.tk;
+    if (source === undefined) {
+      return undefined;
+    }
+    if (typeof source === "string") {
+      return source;
+    }
+    const pending = this.refresh;
+    if (pending !== undefined) {
+      return pending;
+    }
+    const started: Promise<string> = Promise.resolve().then(() => source());
+    this.refresh = started;
+    try {
+      return await started;
+    } finally {
+      if (this.refresh === started) {
+        this.refresh = undefined;
+      }
+    }
+  }
+
+  private headers(
+    token: string | undefined,
+    extra: Record<string, string | undefined> = {}
+  ): Headers {
     const out = new Headers();
     for (const [key, value] of Object.entries(this.hd)) {
-      out.set(key, safe(value, key));
+      out.set(safe(key, "header name"), safe(value, key));
     }
     for (const [key, value] of Object.entries(extra)) {
       if (value !== undefined && value !== "") {
@@ -423,11 +515,15 @@ export class OrchidClient {
       }
     }
     out.set("Accept", "application/json");
-    const token = typeof this.tk === "function" ? await this.tk() : this.tk;
     if (token !== undefined && token.length > 0) {
       out.set("Authorization", `Bearer ${safe(token, "accessToken")}`);
     }
     return out;
+  }
+
+  private secrets(token: string | undefined): readonly (string | undefined)[] {
+    const raw = typeof this.tk === "string" ? this.tk : undefined;
+    return [token, raw];
   }
 
   private async send<T>(
@@ -438,23 +534,24 @@ export class OrchidClient {
     a: InvokeParams
   ): Promise<T> {
     const url = this.buildUrl(path, pp, query);
-    const headers = await this.headers();
-    const body = a.body === undefined ? undefined : JSON.stringify(a.body);
+    const token = await this.token();
+    const headers = this.headers(token);
+    const body = a.body === undefined ? undefined : JSON.stringify(sanitizeJson(a.body));
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
     }
     let res = await this.execute(method, url, headers, body, a.signal);
     if (!res.ok) {
-      throw await this.failure(res, method, url.pathname);
+      throw await this.failure(res, method, url.pathname, token);
     }
     if (res.status === 202 && a.waitForCompletion === true) {
-      await this.awaitOperation(res, headers, a.signal);
+      await this.awaitOperation(res, headers, a.signal, token);
       if (method === "DELETE") {
         return undefined as T;
       }
       res = await this.execute("GET", url, headers, undefined, a.signal);
       if (!res.ok) {
-        throw await this.failure(res, "GET", url.pathname);
+        throw await this.failure(res, "GET", url.pathname, token);
       }
     }
     if (method === "DELETE" || res.status === 204) {
@@ -573,7 +670,8 @@ export class OrchidClient {
   private async awaitOperation(
     res: Response,
     headers: Headers,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    token: string | undefined
   ): Promise<void> {
     const location = res.headers.get("Azure-AsyncOperation") ?? res.headers.get("Location");
     await res.body?.cancel();
@@ -593,7 +691,7 @@ export class OrchidClient {
         continue;
       }
       if (!poll.ok) {
-        throw await this.failure(poll, "GET", url.pathname);
+        throw await this.failure(poll, "GET", url.pathname, token);
       }
       const payload = await readJson(poll);
       const status =
@@ -608,7 +706,12 @@ export class OrchidClient {
     }
   }
 
-  private async failure(res: Response, method: string, path: string): Promise<ApiError> {
+  private async failure(
+    res: Response,
+    method: string,
+    path: string,
+    token: string | undefined
+  ): Promise<ApiError> {
     const text = await res.text();
     let payload: unknown = text;
     if (text.length > 0) {
@@ -618,12 +721,19 @@ export class OrchidClient {
         payload = text;
       }
     }
-    const message =
+    const raw =
       isRec(payload) && typeof payload["message"] === "string"
         ? payload["message"]
         : `HTTP ${res.status} for ${method} ${path}`;
+    const message = redact(raw, this.secrets(token));
     const code = isRec(payload) && typeof payload["code"] === "string" ? payload["code"] : undefined;
-    return new ApiError(message, res.status, payload, code, res.headers.get("x-ms-request-id") ?? undefined);
+    return new ApiError(
+      message,
+      res.status,
+      payload,
+      code,
+      res.headers.get("x-ms-request-id") ?? undefined
+    );
   }
 }
 
