@@ -25,9 +25,13 @@ const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 /**
  * Walk the input iteratively (never recursively) and return the first limit
  * violation, or `null` when the payload is acceptable.
+ *
+ * Object identity is tracked while walking: a cyclic payload is rejected
+ * instead of being expanded until the process runs out of memory.
  */
 export function findInputViolation(root: unknown): string | null {
   const stack: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
+  const visited = new Set<object>();
   let keys = 0;
   let chars = 0;
 
@@ -60,6 +64,10 @@ export function findInputViolation(root: unknown): string | null {
       if (value.length > INPUT_LIMITS.maxArrayLength) {
         return `Input array exceeds ${INPUT_LIMITS.maxArrayLength} items`;
       }
+      if (visited.has(value)) {
+        return "Cyclic input rejected";
+      }
+      visited.add(value);
       for (const item of value) {
         stack.push({ value: item, depth: depth + 1 });
       }
@@ -67,6 +75,10 @@ export function findInputViolation(root: unknown): string | null {
     }
     if (typeof value === "object") {
       const record = value as Record<string, unknown>;
+      if (visited.has(record)) {
+        return "Cyclic input rejected";
+      }
+      visited.add(record);
       for (const key of Object.keys(record)) {
         keys += 1;
         if (keys > INPUT_LIMITS.maxKeys) {

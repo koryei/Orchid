@@ -259,3 +259,35 @@ describe("redteam: auth token leakage and OAuth refresh races", () => {
     expect(calls[0]?.pathname.endsWith("/shares")).toBe(true);
   });
 });
+
+describe("redteam: cyclic payloads", () => {
+  test("rejects a self-referencing object instead of looping forever", () => {
+    const cyclic: Record<string, unknown> = { name: "loop" };
+    cyclic.self = cyclic;
+    expect(findInputViolation(cyclic)).toBe("Cyclic input rejected");
+    expect(() => assertBoundedInput(cyclic)).toThrow("Cyclic input rejected");
+  });
+
+  test("rejects a cyclic array", () => {
+    const cyclic: unknown[] = ["a"];
+    cyclic.push(cyclic);
+    expect(findInputViolation(cyclic)).toBe("Cyclic input rejected");
+  });
+
+  test("rejects a cycle hidden deep inside a payload", () => {
+    const leaf: Record<string, unknown> = { ok: true };
+    const root: Record<string, unknown> = { nested: { deeper: [leaf] } };
+    leaf.back = root;
+    expect(findInputViolation(root)).toBe("Cyclic input rejected");
+  });
+
+  test("guarded MCP schema rejects a cyclic input", () => {
+    const cyclic: Record<string, unknown> = { apiVersion: "2018-11-01-preview" };
+    cyclic.self = cyclic;
+    const first = GUARDED_MCP_TOOLS[0];
+    if (first === undefined) {
+      throw new Error("guarded tool catalogue is empty");
+    }
+    expect(first.inputSchema.safeParse(cyclic).success).toBe(false);
+  });
+});
