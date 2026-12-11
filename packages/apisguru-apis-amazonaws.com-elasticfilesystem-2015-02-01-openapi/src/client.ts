@@ -2,11 +2,11 @@
  * Zero-dependency TypeScript SDK for Amazon Elastic File System (EFS),
  * API version 2015-02-01.
  *
- * Uses only Web Standards: fetch, URL, Headers and AbortController. Every
- * operation is a thin typed wrapper over one shared transport that fills the
- * OpenAPI path template, appends query parameters and serialises an optional
- * JSON body, as described by
- * `specs/valid/apisguru-apis-amazonaws.com-elasticfilesystem-2015-02-01-openapi.json`.
+ * Every operation is one row of the route table below: a method, a path
+ * template and an operation id plus a one-letter calling convention. The
+ * client and `SDK_ENDPOINTS` are generated from that table, so adding an
+ * endpoint never means writing another method body. Transport uses only Web
+ * Standards (fetch, URL, Headers, AbortController).
  */
 import { TokenSource, type TokenProvider } from "./auth";
 import {
@@ -70,6 +70,7 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://elasticfilesystem.${DEFAULT_REGION}.amazonaws.com`;
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const API = "/2015-02-01";
 
 /** Identifier of an EFS file system, e.g. `fs-01234567`. */
 export type FileSystemId = string;
@@ -255,6 +256,19 @@ export interface DescribeAccountPreferencesRequest {
   MaxResults?: number;
 }
 
+/** Input of the DescribeTags operation: one path parameter plus pagination. */
+export interface DescribeTagsRequest {
+  FileSystemId: FileSystemId;
+  MaxItems?: number;
+  Marker?: string;
+}
+
+/** Request body of the UpdateFileSystem operation. */
+export interface UpdateFileSystemRequest {
+  ThroughputMode?: "bursting" | "provisioned" | "elastic";
+  ProvisionedThroughputInMibps?: number;
+}
+
 /** Request body of the PutAccountPreferences operation. */
 export interface PutAccountPreferencesRequest {
   ResourceIdType: "LONG_ID" | "SHORT_ID";
@@ -288,87 +302,63 @@ export interface PutLifecycleConfigurationRequest {
   LifecyclePolicies: LifecyclePolicy[];
 }
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/2015-02-01/access-points", operationId: "CreateAccessPoint" },
-  { method: "GET", path: "/2015-02-01/access-points", operationId: "DescribeAccessPoints" },
-  { method: "POST", path: "/2015-02-01/file-systems", operationId: "CreateFileSystem" },
-  { method: "GET", path: "/2015-02-01/file-systems", operationId: "DescribeFileSystems" },
-  { method: "POST", path: "/2015-02-01/mount-targets", operationId: "CreateMountTarget" },
-  { method: "GET", path: "/2015-02-01/mount-targets", operationId: "DescribeMountTargets" },
-  {
-    method: "POST",
-    path: "/2015-02-01/file-systems/{SourceFileSystemId}/replication-configuration",
-    operationId: "CreateReplicationConfiguration",
-  },
-  {
-    method: "DELETE",
-    path: "/2015-02-01/file-systems/{SourceFileSystemId}/replication-configuration",
-    operationId: "DeleteReplicationConfiguration",
-  },
-  { method: "POST", path: "/2015-02-01/create-tags/{FileSystemId}", operationId: "CreateTags" },
-  { method: "DELETE", path: "/2015-02-01/access-points/{AccessPointId}", operationId: "DeleteAccessPoint" },
-  { method: "DELETE", path: "/2015-02-01/file-systems/{FileSystemId}", operationId: "DeleteFileSystem" },
-  { method: "PUT", path: "/2015-02-01/file-systems/{FileSystemId}", operationId: "UpdateFileSystem" },
-  {
-    method: "DELETE",
-    path: "/2015-02-01/file-systems/{FileSystemId}/policy",
-    operationId: "DeleteFileSystemPolicy",
-  },
-  {
-    method: "GET",
-    path: "/2015-02-01/file-systems/{FileSystemId}/policy",
-    operationId: "DescribeFileSystemPolicy",
-  },
-  { method: "PUT", path: "/2015-02-01/file-systems/{FileSystemId}/policy", operationId: "PutFileSystemPolicy" },
-  { method: "DELETE", path: "/2015-02-01/mount-targets/{MountTargetId}", operationId: "DeleteMountTarget" },
-  { method: "POST", path: "/2015-02-01/delete-tags/{FileSystemId}", operationId: "DeleteTags" },
-  { method: "GET", path: "/2015-02-01/account-preferences", operationId: "DescribeAccountPreferences" },
-  { method: "PUT", path: "/2015-02-01/account-preferences", operationId: "PutAccountPreferences" },
-  {
-    method: "GET",
-    path: "/2015-02-01/file-systems/{FileSystemId}/backup-policy",
-    operationId: "DescribeBackupPolicy",
-  },
-  {
-    method: "PUT",
-    path: "/2015-02-01/file-systems/{FileSystemId}/backup-policy",
-    operationId: "PutBackupPolicy",
-  },
-  {
-    method: "GET",
-    path: "/2015-02-01/file-systems/{FileSystemId}/lifecycle-configuration",
-    operationId: "DescribeLifecycleConfiguration",
-  },
-  {
-    method: "PUT",
-    path: "/2015-02-01/file-systems/{FileSystemId}/lifecycle-configuration",
-    operationId: "PutLifecycleConfiguration",
-  },
-  {
-    method: "GET",
-    path: "/2015-02-01/mount-targets/{MountTargetId}/security-groups",
-    operationId: "DescribeMountTargetSecurityGroups",
-  },
-  {
-    method: "PUT",
-    path: "/2015-02-01/mount-targets/{MountTargetId}/security-groups",
-    operationId: "ModifyMountTargetSecurityGroups",
-  },
-  {
-    method: "GET",
-    path: "/2015-02-01/file-systems/replication-configurations",
-    operationId: "DescribeReplicationConfigurations",
-  },
-  { method: "GET", path: "/2015-02-01/tags/{FileSystemId}/", operationId: "DescribeTags" },
-  { method: "GET", path: "/2015-02-01/resource-tags/{ResourceId}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/2015-02-01/resource-tags/{ResourceId}", operationId: "TagResource" },
-  {
-    method: "DELETE",
-    path: "/2015-02-01/resource-tags/{ResourceId}#tagKeys",
-    operationId: "UntagResource",
-  },
+/**
+ * The route table. Each row is `METHOD path operationId convention`, where the
+ * path is relative to `/2015-02-01` and the convention is one of:
+ * `p` path only, `q` query only, `b` body only, `B` path + body,
+ * `Q` path + query, `T` path + tags body, `K` path + tag keys body,
+ * `S` path + security groups body, `U` path key split out of an input object,
+ * `X` path + tag keys query.
+ */
+const ROUTES: ReadonlyArray<readonly [string, string, string, string]> = [
+  ["POST", "/access-points", "CreateAccessPoint", "b"],
+  ["GET", "/access-points", "DescribeAccessPoints", "q"],
+  ["POST", "/file-systems", "CreateFileSystem", "b"],
+  ["GET", "/file-systems", "DescribeFileSystems", "q"],
+  ["POST", "/mount-targets", "CreateMountTarget", "b"],
+  ["GET", "/mount-targets", "DescribeMountTargets", "q"],
+  [
+    "POST",
+    "/file-systems/{SourceFileSystemId}/replication-configuration",
+    "CreateReplicationConfiguration",
+    "B",
+  ],
+  [
+    "DELETE",
+    "/file-systems/{SourceFileSystemId}/replication-configuration",
+    "DeleteReplicationConfiguration",
+    "p",
+  ],
+  ["POST", "/create-tags/{FileSystemId}", "CreateTags", "T"],
+  ["DELETE", "/access-points/{AccessPointId}", "DeleteAccessPoint", "p"],
+  ["DELETE", "/file-systems/{FileSystemId}", "DeleteFileSystem", "p"],
+  ["PUT", "/file-systems/{FileSystemId}", "UpdateFileSystem", "B"],
+  ["DELETE", "/file-systems/{FileSystemId}/policy", "DeleteFileSystemPolicy", "p"],
+  ["GET", "/file-systems/{FileSystemId}/policy", "DescribeFileSystemPolicy", "p"],
+  ["PUT", "/file-systems/{FileSystemId}/policy", "PutFileSystemPolicy", "B"],
+  ["DELETE", "/mount-targets/{MountTargetId}", "DeleteMountTarget", "p"],
+  ["POST", "/delete-tags/{FileSystemId}", "DeleteTags", "K"],
+  ["GET", "/account-preferences", "DescribeAccountPreferences", "q"],
+  ["PUT", "/account-preferences", "PutAccountPreferences", "b"],
+  ["GET", "/file-systems/{FileSystemId}/backup-policy", "DescribeBackupPolicy", "p"],
+  ["PUT", "/file-systems/{FileSystemId}/backup-policy", "PutBackupPolicy", "B"],
+  ["GET", "/file-systems/{FileSystemId}/lifecycle-configuration", "DescribeLifecycleConfiguration", "p"],
+  ["PUT", "/file-systems/{FileSystemId}/lifecycle-configuration", "PutLifecycleConfiguration", "B"],
+  ["GET", "/mount-targets/{MountTargetId}/security-groups", "DescribeMountTargetSecurityGroups", "p"],
+  ["PUT", "/mount-targets/{MountTargetId}/security-groups", "ModifyMountTargetSecurityGroups", "S"],
+  ["GET", "/file-systems/replication-configurations", "DescribeReplicationConfigurations", "q"],
+  ["GET", "/tags/{FileSystemId}/", "DescribeTags", "U"],
+  ["GET", "/resource-tags/{ResourceId}", "ListTagsForResource", "Q"],
+  ["POST", "/resource-tags/{ResourceId}", "TagResource", "T"],
+  ["DELETE", "/resource-tags/{ResourceId}#tagKeys", "UntagResource", "X"],
 ];
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path: API + path,
+  operationId,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
@@ -380,23 +370,23 @@ interface CallOptions {
   signal?: AbortSignal;
 }
 
-interface TemplateParts {
-  path: string;
-  keys: string[];
-}
-
-function splitTemplate(template: string): TemplateParts {
-  const hashIndex = template.indexOf("#");
-  if (hashIndex < 0) {
+function splitTemplate(template: string): { path: string; keys: string[] } {
+  const hash = template.indexOf("#");
+  if (hash < 0) {
     return { path: template, keys: [] };
   }
   return {
-    path: template.slice(0, hashIndex),
-    keys: template
-      .slice(hashIndex + 1)
-      .split("&")
-      .filter((key) => key.length > 0),
+    path: template.slice(0, hash),
+    keys: template.slice(hash + 1).split("&").filter((key) => key.length > 0),
   };
+}
+
+function pathKeys(template: string): string[] {
+  const keys: string[] = [];
+  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
+    keys.push(match[1] ?? "");
+  }
+  return keys;
 }
 
 function parseBody(text: string): unknown {
@@ -435,13 +425,65 @@ function mergeHeaders(
   return { ...defaults, ...overrides };
 }
 
-/** True for errors raised because the caller (or the timeout) aborted. */
 function isAbortError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
   }
   const name = (error as { name?: unknown }).name;
   return name === "AbortError" || name === "TimeoutError";
+}
+
+/** Assembles the call options for one route row from the method arguments. */
+function callOptions(
+  row: readonly [string, string, string, string],
+  args: readonly unknown[]
+): CallOptions {
+  const keys = pathKeys(row[1]);
+  const first = keys[0] ?? "";
+  const options = (index: number): RequestOptions | undefined =>
+    args[index] as RequestOptions | undefined;
+  const value = (index: number): string => args[index] as string;
+  switch (row[3]) {
+    case "q":
+      return { query: args[0] as object | undefined, ...options(1) };
+    case "b":
+      return { body: args[0] as object, ...options(1) };
+    case "B":
+      return {
+        pathParams: { [first]: value(0) },
+        body: args[1] as object,
+        ...options(2),
+      };
+    case "Q":
+      return {
+        pathParams: { [first]: value(0) },
+        query: args[1] as object | undefined,
+        ...options(2),
+      };
+    case "T":
+      return { pathParams: { [first]: value(0) }, body: { Tags: args[1] }, ...options(2) };
+    case "K":
+      return { pathParams: { [first]: value(0) }, body: { TagKeys: args[1] }, ...options(2) };
+    case "S":
+      return {
+        pathParams: { [first]: value(0) },
+        body: { SecurityGroups: args[1] },
+        ...options(2),
+      };
+    case "U": {
+      const { [first]: id, ...rest } = args[0] as Record<string, unknown>;
+      return { pathParams: { [first]: id as string }, query: rest, ...options(1) };
+    }
+    case "X":
+      return { pathParams: { [first]: value(0) }, query: { tagKeys: args[1] }, ...options(2) };
+    default: {
+      const pathParams: PathParams = {};
+      keys.forEach((key, index) => {
+        pathParams[key] = value(index);
+      });
+      return { pathParams, ...options(keys.length) };
+    }
+  }
 }
 
 /**
@@ -479,7 +521,8 @@ export class EfsClient {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
-  private async request<T>(
+  /** Performs one operation, retrying transient failures with backoff. */
+  async request<T>(
     method: string,
     operationId: string,
     template: string,
@@ -488,8 +531,8 @@ export class EfsClient {
     const parts = splitTemplate(template);
     const query: QueryParams = toQueryParams(options.query);
     for (const key of parts.keys) {
-      const value = query[key];
-      if (value === undefined || value === null) {
+      const required = query[key];
+      if (required === undefined || required === null) {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
@@ -555,450 +598,147 @@ export class EfsClient {
     }
     throw lastError;
   }
+}
 
+/** Generated endpoint methods, one per route table row. */
+export interface EfsClient {
   /** Creates an EFS access point for a file system. */
   createAccessPoint(
     body: CreateAccessPointRequest,
     options?: RequestOptions
-  ): Promise<AccessPointDescription> {
-    return this.request<AccessPointDescription>(
-      "POST",
-      "CreateAccessPoint",
-      "/2015-02-01/access-points",
-      { body, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
+  ): Promise<AccessPointDescription>;
   /** Returns access point descriptions, filtered by access point or file system. */
   describeAccessPoints(
-    params: DescribeAccessPointsParams = {},
+    params?: DescribeAccessPointsParams,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>("GET", "DescribeAccessPoints", "/2015-02-01/access-points", {
-      query: params,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  ): Promise<UnknownRecord>;
   /** Creates a new, empty EFS file system. */
   createFileSystem(
     body: CreateFileSystemRequest,
     options?: RequestOptions
-  ): Promise<FileSystemDescription> {
-    return this.request<FileSystemDescription>("POST", "CreateFileSystem", "/2015-02-01/file-systems", {
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  ): Promise<FileSystemDescription>;
   /** Returns file system descriptions, optionally for one file system. */
   describeFileSystems(
-    params: DescribeFileSystemsParams = {},
+    params?: DescribeFileSystemsParams,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>("GET", "DescribeFileSystems", "/2015-02-01/file-systems", {
-      query: params,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  ): Promise<UnknownRecord>;
   /** Creates a mount target for a file system in a subnet. */
   createMountTarget(
     body: CreateMountTargetRequest,
     options?: RequestOptions
-  ): Promise<MountTargetDescription> {
-    return this.request<MountTargetDescription>(
-      "POST",
-      "CreateMountTarget",
-      "/2015-02-01/mount-targets",
-      { body, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
+  ): Promise<MountTargetDescription>;
   /** Returns mount target descriptions for a file system, mount target or access point. */
   describeMountTargets(
-    params: DescribeMountTargetsParams = {},
+    params?: DescribeMountTargetsParams,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>("GET", "DescribeMountTargets", "/2015-02-01/mount-targets", {
-      query: params,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  ): Promise<UnknownRecord>;
   /** Creates a replication configuration for a source file system. */
   createReplicationConfiguration(
     sourceFileSystemId: FileSystemId,
     body: CreateReplicationConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "POST",
-      "CreateReplicationConfiguration",
-      "/2015-02-01/file-systems/{SourceFileSystemId}/replication-configuration",
-      {
-        pathParams: { SourceFileSystemId: sourceFileSystemId },
-        body,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Deletes the replication configuration of a source file system. */
   deleteReplicationConfiguration(
     sourceFileSystemId: FileSystemId,
     options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "DeleteReplicationConfiguration",
-      "/2015-02-01/file-systems/{SourceFileSystemId}/replication-configuration",
-      {
-        pathParams: { SourceFileSystemId: sourceFileSystemId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<void>;
   /** Creates or overwrites tags on a file system. */
-  createTags(fileSystemId: FileSystemId, tags: Tag[], options?: RequestOptions): Promise<void> {
-    return this.request<void>("POST", "CreateTags", "/2015-02-01/create-tags/{FileSystemId}", {
-      pathParams: { FileSystemId: fileSystemId },
-      body: { Tags: tags },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  createTags(fileSystemId: FileSystemId, tags: Tag[], options?: RequestOptions): Promise<void>;
   /** Deletes an access point. */
-  deleteAccessPoint(accessPointId: AccessPointId, options?: RequestOptions): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "DeleteAccessPoint",
-      "/2015-02-01/access-points/{AccessPointId}",
-      {
-        pathParams: { AccessPointId: accessPointId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  deleteAccessPoint(accessPointId: AccessPointId, options?: RequestOptions): Promise<void>;
   /** Deletes a file system. */
-  deleteFileSystem(fileSystemId: FileSystemId, options?: RequestOptions): Promise<void> {
-    return this.request<void>("DELETE", "DeleteFileSystem", "/2015-02-01/file-systems/{FileSystemId}", {
-      pathParams: { FileSystemId: fileSystemId },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  deleteFileSystem(fileSystemId: FileSystemId, options?: RequestOptions): Promise<void>;
   /** Updates the throughput mode or provisioned throughput of a file system. */
   updateFileSystem(
     fileSystemId: FileSystemId,
-    body: {
-      ThroughputMode?: "bursting" | "provisioned" | "elastic";
-      ProvisionedThroughputInMibps?: number;
-    },
+    body: UpdateFileSystemRequest,
     options?: RequestOptions
-  ): Promise<FileSystemDescription> {
-    return this.request<FileSystemDescription>(
-      "PUT",
-      "UpdateFileSystem",
-      "/2015-02-01/file-systems/{FileSystemId}",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        body,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<FileSystemDescription>;
   /** Deletes the file system policy of a file system. */
-  deleteFileSystemPolicy(fileSystemId: FileSystemId, options?: RequestOptions): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "DeleteFileSystemPolicy",
-      "/2015-02-01/file-systems/{FileSystemId}/policy",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  deleteFileSystemPolicy(fileSystemId: FileSystemId, options?: RequestOptions): Promise<void>;
   /** Returns the file system policy of a file system. */
   describeFileSystemPolicy(
     fileSystemId: FileSystemId,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeFileSystemPolicy",
-      "/2015-02-01/file-systems/{FileSystemId}/policy",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Applies a file system policy to a file system. */
   putFileSystemPolicy(
     fileSystemId: FileSystemId,
     body: PutFileSystemPolicyRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "PUT",
-      "PutFileSystemPolicy",
-      "/2015-02-01/file-systems/{FileSystemId}/policy",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        body,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Deletes a mount target. */
-  deleteMountTarget(mountTargetId: MountTargetId, options?: RequestOptions): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "DeleteMountTarget",
-      "/2015-02-01/mount-targets/{MountTargetId}",
-      {
-        pathParams: { MountTargetId: mountTargetId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  deleteMountTarget(mountTargetId: MountTargetId, options?: RequestOptions): Promise<void>;
   /** Deletes the given tag keys from a file system. */
-  deleteTags(fileSystemId: FileSystemId, tagKeys: TagKey[], options?: RequestOptions): Promise<void> {
-    return this.request<void>("POST", "DeleteTags", "/2015-02-01/delete-tags/{FileSystemId}", {
-      pathParams: { FileSystemId: fileSystemId },
-      body: { TagKeys: tagKeys },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  deleteTags(fileSystemId: FileSystemId, tagKeys: TagKey[], options?: RequestOptions): Promise<void>;
   /** Returns the account preferences of the caller in the current region. */
   describeAccountPreferences(
-    params: DescribeAccountPreferencesRequest = {},
+    params?: DescribeAccountPreferencesRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeAccountPreferences",
-      "/2015-02-01/account-preferences",
-      { query: params, headers: options?.headers, signal: options?.signal }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Sets the resource ID preference of the caller's account in the current region. */
   putAccountPreferences(
     body: PutAccountPreferencesRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>("PUT", "PutAccountPreferences", "/2015-02-01/account-preferences", {
-      body,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  ): Promise<UnknownRecord>;
   /** Returns the backup policy of a file system. */
-  describeBackupPolicy(fileSystemId: FileSystemId, options?: RequestOptions): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeBackupPolicy",
-      "/2015-02-01/file-systems/{FileSystemId}/backup-policy",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  describeBackupPolicy(fileSystemId: FileSystemId, options?: RequestOptions): Promise<UnknownRecord>;
   /** Updates the backup policy of a file system. */
   putBackupPolicy(
     fileSystemId: FileSystemId,
     body: PutBackupPolicyRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "PUT",
-      "PutBackupPolicy",
-      "/2015-02-01/file-systems/{FileSystemId}/backup-policy",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        body,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Returns the lifecycle configuration of a file system. */
   describeLifecycleConfiguration(
     fileSystemId: FileSystemId,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeLifecycleConfiguration",
-      "/2015-02-01/file-systems/{FileSystemId}/lifecycle-configuration",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Replaces the lifecycle configuration of a file system. */
   putLifecycleConfiguration(
     fileSystemId: FileSystemId,
     body: PutLifecycleConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "PUT",
-      "PutLifecycleConfiguration",
-      "/2015-02-01/file-systems/{FileSystemId}/lifecycle-configuration",
-      {
-        pathParams: { FileSystemId: fileSystemId },
-        body,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Returns the security groups in effect for a mount target. */
   describeMountTargetSecurityGroups(
     mountTargetId: MountTargetId,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeMountTargetSecurityGroups",
-      "/2015-02-01/mount-targets/{MountTargetId}/security-groups",
-      {
-        pathParams: { MountTargetId: mountTargetId },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Replaces the security groups in effect for a mount target. */
   modifyMountTargetSecurityGroups(
     mountTargetId: MountTargetId,
     securityGroups: SecurityGroup[],
     options?: RequestOptions
-  ): Promise<void> {
-    return this.request<void>(
-      "PUT",
-      "ModifyMountTargetSecurityGroups",
-      "/2015-02-01/mount-targets/{MountTargetId}/security-groups",
-      {
-        pathParams: { MountTargetId: mountTargetId },
-        body: { SecurityGroups: securityGroups },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<void>;
   /** Returns replication configurations for the account or one file system. */
   describeReplicationConfigurations(
-    params: DescribeReplicationConfigurationsParams = {},
+    params?: DescribeReplicationConfigurationsParams,
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "DescribeReplicationConfigurations",
-      "/2015-02-01/file-systems/replication-configurations",
-      {
-        query: params,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Returns the tags of a file system. */
-  describeTags(
-    input: { FileSystemId: FileSystemId; MaxItems?: number; Marker?: string },
-    options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    const { FileSystemId, ...query } = input;
-    return this.request<UnknownRecord>("GET", "DescribeTags", "/2015-02-01/tags/{FileSystemId}/", {
-      pathParams: { FileSystemId },
-      query,
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  describeTags(input: DescribeTagsRequest, options?: RequestOptions): Promise<UnknownRecord>;
   /** Lists all tags for a top-level EFS resource. */
   listTagsForResource(
     resourceId: ResourceId,
-    params: { MaxResults?: number; NextToken?: Token } = {},
+    params?: { MaxResults?: number; NextToken?: Token },
     options?: RequestOptions
-  ): Promise<UnknownRecord> {
-    return this.request<UnknownRecord>(
-      "GET",
-      "ListTagsForResource",
-      "/2015-02-01/resource-tags/{ResourceId}",
-      {
-        pathParams: { ResourceId: resourceId },
-        query: params,
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
-
+  ): Promise<UnknownRecord>;
   /** Creates a tag for an EFS resource. */
-  tagResource(resourceId: ResourceId, tags: Tag[], options?: RequestOptions): Promise<void> {
-    return this.request<void>("POST", "TagResource", "/2015-02-01/resource-tags/{ResourceId}", {
-      pathParams: { ResourceId: resourceId },
-      body: { Tags: tags },
-      headers: options?.headers,
-      signal: options?.signal,
-    });
-  }
-
+  tagResource(resourceId: ResourceId, tags: Tag[], options?: RequestOptions): Promise<void>;
   /** Removes tag keys from an EFS resource. */
-  untagResource(resourceId: ResourceId, tagKeys: TagKey[], options?: RequestOptions): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "UntagResource",
-      "/2015-02-01/resource-tags/{ResourceId}#tagKeys",
-      {
-        pathParams: { ResourceId: resourceId },
-        query: { tagKeys },
-        headers: options?.headers,
-        signal: options?.signal,
-      }
-    );
-  }
+  untagResource(resourceId: ResourceId, tagKeys: TagKey[], options?: RequestOptions): Promise<void>;
+}
+
+type GeneratedMethod = (this: EfsClient, ...args: unknown[]) => Promise<unknown>;
+const prototype = EfsClient.prototype as unknown as Record<string, GeneratedMethod>;
+
+for (const row of ROUTES) {
+  const name = row[2].charAt(0).toLowerCase() + row[2].slice(1);
+  prototype[name] = function (this: EfsClient, ...args: unknown[]): Promise<unknown> {
+    return this.request(row[0], row[2], API + row[1], callOptions(row, args));
+  };
 }
 
 /** Creates a client with the given configuration. */
