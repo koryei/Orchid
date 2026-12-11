@@ -34,6 +34,7 @@ import {
   type USqlView,
   type USqlViewList,
 } from "./client";
+import { MAX_INPUT_DEPTH, assertSafeInput, redactSecrets } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -99,11 +100,16 @@ const VIEW_PATH = `${VIEWS_PATH}/{viewName}`;
 const ACL_PATH = "/catalog/usql/acl";
 const DATABASE_ACL_PATH = `${DATABASE_PATH}/acl`;
 
+const NAME_PATTERN = /^[0-9a-zA-Z._ -]+$/;
+const PATH_SEPARATOR_PATTERN = /[/\\\u0000-\u001f\u007f]/;
+
 const nameSchema = z
   .string()
   .min(1)
   .max(256)
-  .regex(/^[0-9a-zA-Z._ -]+$/, "Must contain only letters, digits, dots, underscores, spaces and dashes");
+  .regex(NAME_PATTERN, "Must contain only letters, digits, dots, underscores, spaces and dashes")
+  .refine((value) => !value.includes(".."), "Must not contain path traversal sequences")
+  .refine((value) => !PATH_SEPARATOR_PATTERN.test(value), "Must not contain path separators or control characters");
 
 const databaseNameSchema = nameSchema.describe("The name of the U-SQL database");
 const schemaNameSchema = nameSchema.describe("The name of the schema within the database");
@@ -122,15 +128,16 @@ const viewNameSchema = nameSchema.describe("The name of the view");
 
 const apiVersionSchema = z
   .string()
-  .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}[0-9a-zA-Z.-]*$/, "Must be an API version such as 2016-11-01")
   .optional()
   .describe("Client API version override (defaults to 2016-11-01)");
 
-const filterSchema = z.string().optional().describe("OData filter expression");
+const filterSchema = z.string().max(2_048).optional().describe("OData filter expression");
 const topSchema = z.number().int().min(1).optional().describe("The number of items to return");
 const skipSchema = z.number().int().min(0).optional().describe("The number of items to skip");
-const selectSchema = z.string().optional().describe("OData select statement");
-const orderbySchema = z.string().optional().describe("OData orderby clause");
+const selectSchema = z.string().max(2_048).optional().describe("OData select statement");
+const orderbySchema = z.string().max(2_048).optional().describe("OData orderby clause");
 const countSchema = z
   .boolean()
   .optional()
@@ -197,9 +204,9 @@ const credentialCreateSchema = z
   .object({
     databaseName: databaseNameSchema,
     credentialName: credentialNameSchema,
-    password: z.string().min(1).describe("The password for the credential"),
-    uri: z.string().min(1).describe("The URI identifier of the data source, in the format host:port"),
-    userId: z.string().min(1).describe("The object identifier of the user associated with the credential"),
+    password: z.string().min(1).max(2_048).describe("The password for the credential"),
+    uri: z.string().min(1).max(2_048).describe("The URI identifier of the data source, in the format host:port"),
+    userId: z.string().min(1).max(2_048).describe("The object identifier of the user associated with the credential"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -208,10 +215,10 @@ const credentialUpdateSchema = z
   .object({
     databaseName: databaseNameSchema,
     credentialName: credentialNameSchema,
-    newPassword: z.string().optional().describe("The new password for the credential"),
-    password: z.string().optional().describe("The current password for the credential"),
-    uri: z.string().optional().describe("The URI identifier of the data source, in the format host:port"),
-    userId: z.string().optional().describe("The object identifier of the user associated with the credential"),
+    newPassword: z.string().max(2_048).optional().describe("The new password for the credential"),
+    password: z.string().max(2_048).optional().describe("The current password for the credential"),
+    uri: z.string().max(2_048).optional().describe("The URI identifier of the data source, in the format host:port"),
+    userId: z.string().max(2_048).optional().describe("The object identifier of the user associated with the credential"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -221,7 +228,7 @@ const credentialDeleteSchema = z
     databaseName: databaseNameSchema,
     credentialName: credentialNameSchema,
     cascade: cascadeSchema,
-    password: z.string().optional().describe("The current password, required when not the account owner"),
+    password: z.string().max(2_048).optional().describe("The current password, required when not the account owner"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -230,8 +237,8 @@ const secretWriteSchema = z
   .object({
     databaseName: databaseNameSchema,
     secretName: secretNameSchema,
-    password: z.string().min(1).describe("The password for the secret"),
-    uri: z.string().optional().describe("The URI identifier for the secret, in the format host:port"),
+    password: z.string().min(1).max(2_048).describe("The password for the secret"),
+    uri: z.string().max(2_048).optional().describe("The URI identifier for the secret, in the format host:port"),
     apiVersion: apiVersionSchema,
   })
   .strict();
@@ -284,7 +291,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -299,6 +307,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -327,6 +336,9 @@ function listArgs(parsed: {
     count: parsed.count,
   };
 }
+
+/** Maximum nesting depth accepted by every tool payload. */
+export const MCP_MAX_INPUT_DEPTH = MAX_INPUT_DEPTH;
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
@@ -429,10 +441,22 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: CREDENTIAL_PATH,
       operationId: "Catalog_GetCredential",
-      inputSchema: z.object({ databaseName: databaseNameSchema, credentialName: credentialNameSchema, apiVersion: apiVersionSchema }).strict(),
+      inputSchema: z
+        .object({
+          databaseName: databaseNameSchema,
+          credentialName: credentialNameSchema,
+          apiVersion: apiVersionSchema,
+        })
+        .strict(),
       handler: (input) =>
         run(
-          z.object({ databaseName: databaseNameSchema, credentialName: credentialNameSchema, apiVersion: apiVersionSchema }).strict(),
+          z
+            .object({
+              databaseName: databaseNameSchema,
+              credentialName: credentialNameSchema,
+              apiVersion: apiVersionSchema,
+            })
+            .strict(),
           input,
           async (parsed): Promise<USqlCredential> =>
             client.catalogGetCredential(parsed.databaseName, parsed.credentialName, {
@@ -1100,7 +1124,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

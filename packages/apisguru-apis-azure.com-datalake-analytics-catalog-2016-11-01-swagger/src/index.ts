@@ -70,6 +70,15 @@ export {
 } from "./client";
 
 export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
+  assertSafeInput,
+  redactSecrets,
+} from "./guards";
+
+export {
+  MCP_MAX_INPUT_DEPTH,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
