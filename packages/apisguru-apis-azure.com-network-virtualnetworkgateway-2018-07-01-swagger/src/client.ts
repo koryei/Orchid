@@ -344,14 +344,20 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) {
+  const trimmed = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  if (trimmed.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(trimmed);
   } catch {
     return text;
   }
+}
+
+/** `true` when the caller already aborted, checked without narrowing tricks. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 /**
@@ -457,13 +463,17 @@ export class OrchidClient {
     extraQuery: ExtraQuery = {}
   ): Promise<T> {
     const url = this.buildUrl(path, { "api-version": apiVersion ?? this.apiVersion, ...extraQuery });
+    const callerSignal = options.signal;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(callerSignal)) {
+        throw new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -495,6 +505,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (isAborted(callerSignal)) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -502,7 +515,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
