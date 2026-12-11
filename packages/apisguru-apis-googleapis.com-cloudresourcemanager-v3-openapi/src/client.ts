@@ -4,6 +4,8 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import { CALL_FIELDS } from "./_fields";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -11,36 +13,62 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+const OPERATION_PREFIX = "cloudresourcemanager.";
+
+const EFFECTIVE_TAGS = "/v3/effectiveTags";
+const FOLDERS = "/v3/folders";
+const FOLDERS_SEARCH = "/v3/folders:search";
+const LIENS = "/v3/liens";
+const ORGANIZATIONS_SEARCH = "/v3/organizations:search";
+const PROJECTS = "/v3/projects";
+const PROJECTS_SEARCH = "/v3/projects:search";
+const TAG_BINDINGS = "/v3/tagBindings";
+const TAG_KEYS = "/v3/tagKeys";
+const TAG_KEYS_NAMESPACED = "/v3/tagKeys/namespaced";
+const TAG_VALUES = "/v3/tagValues";
+const TAG_VALUES_NAMESPACED = "/v3/tagValues/namespaced";
+const NAME = "/v3/{name}";
+const NAME_MOVE = "/v3/{name}:move";
+const NAME_UNDELETE = "/v3/{name}:undelete";
+const TAG_HOLDS = "/v3/{parent}/tagHolds";
+const GET_IAM_POLICY = "/v3/{resource}:getIamPolicy";
+const SET_IAM_POLICY = "/v3/{resource}:setIamPolicy";
+const TEST_IAM_PERMISSIONS = "/v3/{resource}:testIamPermissions";
+
+function endpoint(method: string, path: string, operationId: string): EndpointSpec {
+  return { method, path, operationId: OPERATION_PREFIX + operationId };
+}
+
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v3/effectiveTags", operationId: "cloudresourcemanager.effectiveTags.list" },
-  { method: "GET", path: "/v3/folders", operationId: "cloudresourcemanager.folders.list" },
-  { method: "POST", path: "/v3/folders", operationId: "cloudresourcemanager.folders.create" },
-  { method: "GET", path: "/v3/folders:search", operationId: "cloudresourcemanager.folders.search" },
-  { method: "GET", path: "/v3/liens", operationId: "cloudresourcemanager.liens.list" },
-  { method: "POST", path: "/v3/liens", operationId: "cloudresourcemanager.liens.create" },
-  { method: "GET", path: "/v3/organizations:search", operationId: "cloudresourcemanager.organizations.search" },
-  { method: "GET", path: "/v3/projects", operationId: "cloudresourcemanager.projects.list" },
-  { method: "POST", path: "/v3/projects", operationId: "cloudresourcemanager.projects.create" },
-  { method: "GET", path: "/v3/projects:search", operationId: "cloudresourcemanager.projects.search" },
-  { method: "GET", path: "/v3/tagBindings", operationId: "cloudresourcemanager.tagBindings.list" },
-  { method: "POST", path: "/v3/tagBindings", operationId: "cloudresourcemanager.tagBindings.create" },
-  { method: "GET", path: "/v3/tagKeys", operationId: "cloudresourcemanager.tagKeys.list" },
-  { method: "POST", path: "/v3/tagKeys", operationId: "cloudresourcemanager.tagKeys.create" },
-  { method: "GET", path: "/v3/tagKeys/namespaced", operationId: "cloudresourcemanager.tagKeys.getNamespaced" },
-  { method: "GET", path: "/v3/tagValues", operationId: "cloudresourcemanager.tagValues.list" },
-  { method: "POST", path: "/v3/tagValues", operationId: "cloudresourcemanager.tagValues.create" },
-  { method: "GET", path: "/v3/tagValues/namespaced", operationId: "cloudresourcemanager.tagValues.getNamespaced" },
-  { method: "DELETE", path: "/v3/{name}", operationId: "cloudresourcemanager.tagValues.tagHolds.delete" },
-  { method: "GET", path: "/v3/{name}", operationId: "cloudresourcemanager.tagValues.get" },
-  { method: "PATCH", path: "/v3/{name}", operationId: "cloudresourcemanager.tagValues.patch" },
-  { method: "POST", path: "/v3/{name}:move", operationId: "cloudresourcemanager.projects.move" },
-  { method: "POST", path: "/v3/{name}:undelete", operationId: "cloudresourcemanager.projects.undelete" },
-  { method: "GET", path: "/v3/{parent}/tagHolds", operationId: "cloudresourcemanager.tagValues.tagHolds.list" },
-  { method: "POST", path: "/v3/{parent}/tagHolds", operationId: "cloudresourcemanager.tagValues.tagHolds.create" },
-  { method: "POST", path: "/v3/{resource}:getIamPolicy", operationId: "cloudresourcemanager.tagValues.getIamPolicy" },
-  { method: "POST", path: "/v3/{resource}:setIamPolicy", operationId: "cloudresourcemanager.tagValues.setIamPolicy" },
-  { method: "POST", path: "/v3/{resource}:testIamPermissions", operationId: "cloudresourcemanager.tagValues.testIamPermissions" },
+  endpoint("GET", EFFECTIVE_TAGS, "effectiveTags.list"),
+  endpoint("GET", FOLDERS, "folders.list"),
+  endpoint("POST", FOLDERS, "folders.create"),
+  endpoint("GET", FOLDERS_SEARCH, "folders.search"),
+  endpoint("GET", LIENS, "liens.list"),
+  endpoint("POST", LIENS, "liens.create"),
+  endpoint("GET", ORGANIZATIONS_SEARCH, "organizations.search"),
+  endpoint("GET", PROJECTS, "projects.list"),
+  endpoint("POST", PROJECTS, "projects.create"),
+  endpoint("GET", PROJECTS_SEARCH, "projects.search"),
+  endpoint("GET", TAG_BINDINGS, "tagBindings.list"),
+  endpoint("POST", TAG_BINDINGS, "tagBindings.create"),
+  endpoint("GET", TAG_KEYS, "tagKeys.list"),
+  endpoint("POST", TAG_KEYS, "tagKeys.create"),
+  endpoint("GET", TAG_KEYS_NAMESPACED, "tagKeys.getNamespaced"),
+  endpoint("GET", TAG_VALUES, "tagValues.list"),
+  endpoint("POST", TAG_VALUES, "tagValues.create"),
+  endpoint("GET", TAG_VALUES_NAMESPACED, "tagValues.getNamespaced"),
+  endpoint("DELETE", NAME, "tagValues.tagHolds.delete"),
+  endpoint("GET", NAME, "tagValues.get"),
+  endpoint("PATCH", NAME, "tagValues.patch"),
+  endpoint("POST", NAME_MOVE, "projects.move"),
+  endpoint("POST", NAME_UNDELETE, "projects.undelete"),
+  endpoint("GET", TAG_HOLDS, "tagValues.tagHolds.list"),
+  endpoint("POST", TAG_HOLDS, "tagValues.tagHolds.create"),
+  endpoint("POST", GET_IAM_POLICY, "tagValues.getIamPolicy"),
+  endpoint("POST", SET_IAM_POLICY, "tagValues.setIamPolicy"),
+  endpoint("POST", TEST_IAM_PERMISSIONS, "tagValues.testIamPermissions"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -91,7 +119,7 @@ export interface GoogleCommonParams {
   key?: string;
   /** OAuth 2.0 token for the current user. */
   oauthToken?: string;
-  /** Returns response with indentations and line breaks. */
+  /** Returns response with indentation and line breaks. */
   prettyPrint?: boolean;
   /** Quota quotaUser. */
   quotaUser?: string;
@@ -330,7 +358,18 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://cloudresourcemanager.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+
+/** Query parameter names that differ from their SDK field names. */
+const QUERY_ALIASES: Readonly<Record<string, string>> = {
+  xgafv: "$.xgafv",
+  accessToken: "access_token",
+  oauthToken: "oauth_token",
+  uploadProtocol: "upload_protocol",
+};
+
+function isRetryable(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -369,22 +408,6 @@ function encodePathValue(value: string): string {
       return encodeURIComponent(segment);
     })
     .join("/");
-}
-
-function commonQuery(params: GoogleCommonParams): Record<string, QueryValue> {
-  return {
-    "$.xgafv": params.xgafv,
-    access_token: params.accessToken,
-    alt: params.alt,
-    callback: params.callback,
-    fields: params.fields,
-    key: params.key,
-    oauth_token: params.oauthToken,
-    prettyPrint: params.prettyPrint,
-    quotaUser: params.quotaUser,
-    uploadType: params.uploadType,
-    upload_protocol: params.uploadProtocol,
-  };
 }
 
 /** Parameters of `GET /v3/effectiveTags`. */
@@ -599,367 +622,270 @@ export class OrchidClient {
   }
 
   /** `GET /v3/effectiveTags` - List effective tags for a resource. */
-  async effectiveTagsList(
+  effectiveTagsList(
     params: EffectiveTagsListParams = {},
     options: RequestOptions = {}
   ): Promise<ListEffectiveTagsResponse> {
-    return this.send<ListEffectiveTagsResponse>("GET", "/v3/effectiveTags", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, parent: params.parent },
-      options,
-    });
+    return this.send("GET", EFFECTIVE_TAGS, params, undefined, options);
   }
 
   /** `GET /v3/folders` - List the folders under a parent resource. */
-  async foldersList(
+  foldersList(
     params: FoldersListParams = {},
     options: RequestOptions = {}
   ): Promise<ListFoldersResponse> {
-    return this.send<ListFoldersResponse>("GET", "/v3/folders", commonQuery(params), {
-      query: {
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        parent: params.parent,
-        showDeleted: params.showDeleted,
-      },
-      options,
-    });
+    return this.send("GET", FOLDERS, params, undefined, options);
   }
 
   /** `POST /v3/folders` - Create a folder in the resource hierarchy. */
-  async foldersCreate(
+  foldersCreate(
     body: Folder,
     params: GoogleCommonParams = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/folders", commonQuery(params), {
-      body,
-      options,
-    });
+    return this.send("POST", FOLDERS, params, body, options);
   }
 
   /** `GET /v3/folders:search` - Search folders matching a query. */
-  async foldersSearch(
+  foldersSearch(
     params: FoldersSearchParams = {},
     options: RequestOptions = {}
   ): Promise<SearchFoldersResponse> {
-    return this.send<SearchFoldersResponse>("GET", "/v3/folders:search", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, query: params.query },
-      options,
-    });
+    return this.send("GET", FOLDERS_SEARCH, params, undefined, options);
   }
 
   /** `GET /v3/liens` - List the Liens applied to a parent resource. */
-  async liensList(
+  liensList(
     params: LiensListParams = {},
     options: RequestOptions = {}
   ): Promise<ListLiensResponse> {
-    return this.send<ListLiensResponse>("GET", "/v3/liens", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, parent: params.parent },
-      options,
-    });
+    return this.send("GET", LIENS, params, undefined, options);
   }
 
   /** `POST /v3/liens` - Create a Lien on a resource. */
-  async liensCreate(
+  liensCreate(
     body: Lien,
     params: GoogleCommonParams = {},
     options: RequestOptions = {}
   ): Promise<Lien> {
-    return this.send<Lien>("POST", "/v3/liens", commonQuery(params), { body, options });
+    return this.send("POST", LIENS, params, body, options);
   }
 
   /** `GET /v3/organizations:search` - Search visible organizations. */
-  async organizationsSearch(
+  organizationsSearch(
     params: OrganizationsSearchParams = {},
     options: RequestOptions = {}
   ): Promise<SearchOrganizationsResponse> {
-    return this.send<SearchOrganizationsResponse>(
-      "GET",
-      "/v3/organizations:search",
-      commonQuery(params),
-      {
-        query: { pageSize: params.pageSize, pageToken: params.pageToken, query: params.query },
-        options,
-      }
-    );
+    return this.send("GET", ORGANIZATIONS_SEARCH, params, undefined, options);
   }
 
   /** `GET /v3/projects` - List the projects under a parent resource. */
-  async projectsList(
+  projectsList(
     params: ProjectsListParams = {},
     options: RequestOptions = {}
   ): Promise<ListProjectsResponse> {
-    return this.send<ListProjectsResponse>("GET", "/v3/projects", commonQuery(params), {
-      query: {
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-        parent: params.parent,
-        showDeleted: params.showDeleted,
-      },
-      options,
-    });
+    return this.send("GET", PROJECTS, params, undefined, options);
   }
 
   /** `POST /v3/projects` - Request that a new project be created. */
-  async projectsCreate(
+  projectsCreate(
     body: Project,
     params: GoogleCommonParams = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/projects", commonQuery(params), { body, options });
+    return this.send("POST", PROJECTS, params, body, options);
   }
 
   /** `GET /v3/projects:search` - Search projects by query. */
-  async projectsSearch(
+  projectsSearch(
     params: ProjectsSearchParams = {},
     options: RequestOptions = {}
   ): Promise<SearchProjectsResponse> {
-    return this.send<SearchProjectsResponse>("GET", "/v3/projects:search", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, query: params.query },
-      options,
-    });
+    return this.send("GET", PROJECTS_SEARCH, params, undefined, options);
   }
 
   /** `GET /v3/tagBindings` - List the TagBindings of a resource. */
-  async tagBindingsList(
+  tagBindingsList(
     params: TagBindingsListParams = {},
     options: RequestOptions = {}
   ): Promise<ListTagBindingsResponse> {
-    return this.send<ListTagBindingsResponse>("GET", "/v3/tagBindings", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, parent: params.parent },
-      options,
-    });
+    return this.send("GET", TAG_BINDINGS, params, undefined, options);
   }
 
   /** `POST /v3/tagBindings` - Create a TagBinding. */
-  async tagBindingsCreate(
+  tagBindingsCreate(
     body: TagBinding,
     params: TagBindingsCreateParams = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/tagBindings", commonQuery(params), {
-      query: { validateOnly: params.validateOnly },
-      body,
-      options,
-    });
+    return this.send("POST", TAG_BINDINGS, params, body, options);
   }
 
   /** `GET /v3/tagKeys` - List the TagKeys for a parent resource. */
-  async tagKeysList(
+  tagKeysList(
     params: TagKeysListParams = {},
     options: RequestOptions = {}
   ): Promise<ListTagKeysResponse> {
-    return this.send<ListTagKeysResponse>("GET", "/v3/tagKeys", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, parent: params.parent },
-      options,
-    });
+    return this.send("GET", TAG_KEYS, params, undefined, options);
   }
 
   /** `POST /v3/tagKeys` - Create a new TagKey. */
-  async tagKeysCreate(
+  tagKeysCreate(
     body: TagKey,
     params: TagKeysCreateParams = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/tagKeys", commonQuery(params), {
-      query: { validateOnly: params.validateOnly },
-      body,
-      options,
-    });
+    return this.send("POST", TAG_KEYS, params, body, options);
   }
 
   /** `GET /v3/tagKeys/namespaced` - Retrieve a TagKey by its namespaced name. */
-  async tagKeysGetNamespaced(
+  tagKeysGetNamespaced(
     params: TagKeysGetNamespacedParams = {},
     options: RequestOptions = {}
   ): Promise<TagKey> {
-    return this.send<TagKey>("GET", "/v3/tagKeys/namespaced", commonQuery(params), {
-      query: { name: params.name },
-      options,
-    });
+    return this.send("GET", TAG_KEYS_NAMESPACED, params, undefined, options);
   }
 
   /** `GET /v3/tagValues` - List the TagValues of a TagKey. */
-  async tagValuesList(
+  tagValuesList(
     params: TagValuesListParams = {},
     options: RequestOptions = {}
   ): Promise<ListTagValuesResponse> {
-    return this.send<ListTagValuesResponse>("GET", "/v3/tagValues", commonQuery(params), {
-      query: { pageSize: params.pageSize, pageToken: params.pageToken, parent: params.parent },
-      options,
-    });
+    return this.send("GET", TAG_VALUES, params, undefined, options);
   }
 
   /** `POST /v3/tagValues` - Create a TagValue under a TagKey. */
-  async tagValuesCreate(
+  tagValuesCreate(
     body: TagValue,
     params: TagValuesCreateParams = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/tagValues", commonQuery(params), {
-      query: { validateOnly: params.validateOnly },
-      body,
-      options,
-    });
+    return this.send("POST", TAG_VALUES, params, body, options);
   }
 
   /** `GET /v3/tagValues/namespaced` - Retrieve a TagValue by its namespaced name. */
-  async tagValuesGetNamespaced(
+  tagValuesGetNamespaced(
     params: TagValuesGetNamespacedParams = {},
     options: RequestOptions = {}
   ): Promise<TagValue> {
-    return this.send<TagValue>("GET", "/v3/tagValues/namespaced", commonQuery(params), {
-      query: { name: params.name },
-      options,
-    });
+    return this.send("GET", TAG_VALUES_NAMESPACED, params, undefined, options);
   }
 
   /** `DELETE /v3/{name}` - Delete a TagHold. */
-  async tagHoldsDelete(
+  tagHoldsDelete(
     params: TagHoldsDeleteParams,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("DELETE", "/v3/{name}", commonQuery(params), {
-      pathParams: { name: params.name },
-      query: { validateOnly: params.validateOnly },
-      options,
-    });
+    return this.send("DELETE", NAME, params, undefined, options);
   }
 
   /** `GET /v3/{name}` - Retrieve a TagValue. */
-  async tagValuesGet(
+  tagValuesGet(
     params: TagValuesGetParams,
     options: RequestOptions = {}
   ): Promise<TagValue> {
-    return this.send<TagValue>("GET", "/v3/{name}", commonQuery(params), {
-      pathParams: { name: params.name },
-      options,
-    });
+    return this.send("GET", NAME, params, undefined, options);
   }
 
   /** `PATCH /v3/{name}` - Update the attributes of a TagValue. */
-  async tagValuesPatch(
+  tagValuesPatch(
     params: TagValuesPatchParams,
     body: TagValue,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("PATCH", "/v3/{name}", commonQuery(params), {
-      pathParams: { name: params.name },
-      query: { updateMask: params.updateMask, validateOnly: params.validateOnly },
-      body,
-      options,
-    });
+    return this.send("PATCH", NAME, params, body, options);
   }
 
   /** `POST /v3/{name}:move` - Move a project to another parent. */
-  async projectsMove(
+  projectsMove(
     params: ProjectsMoveParams,
     body: MoveProjectRequest,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/{name}:move", commonQuery(params), {
-      pathParams: { name: params.name },
-      body,
-      options,
-    });
+    return this.send("POST", NAME_MOVE, params, body, options);
   }
 
   /** `POST /v3/{name}:undelete` - Restore a project marked for deletion. */
-  async projectsUndelete(
+  projectsUndelete(
     params: ProjectsUndeleteParams,
     body: UndeleteProjectRequest = {},
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/{name}:undelete", commonQuery(params), {
-      pathParams: { name: params.name },
-      body,
-      options,
-    });
+    return this.send("POST", NAME_UNDELETE, params, body, options);
   }
 
   /** `GET /v3/{parent}/tagHolds` - List the TagHolds under a TagValue. */
-  async tagHoldsList(
+  tagHoldsList(
     params: TagHoldsListParams,
     options: RequestOptions = {}
   ): Promise<ListTagHoldsResponse> {
-    return this.send<ListTagHoldsResponse>("GET", "/v3/{parent}/tagHolds", commonQuery(params), {
-      pathParams: { parent: params.parent },
-      query: {
-        filter: params.filter,
-        pageSize: params.pageSize,
-        pageToken: params.pageToken,
-      },
-      options,
-    });
+    return this.send("GET", TAG_HOLDS, params, undefined, options);
   }
 
   /** `POST /v3/{parent}/tagHolds` - Create a TagHold. */
-  async tagHoldsCreate(
+  tagHoldsCreate(
     params: TagHoldsCreateParams,
     body: TagHold,
     options: RequestOptions = {}
   ): Promise<Operation> {
-    return this.send<Operation>("POST", "/v3/{parent}/tagHolds", commonQuery(params), {
-      pathParams: { parent: params.parent },
-      query: { validateOnly: params.validateOnly },
-      body,
-      options,
-    });
+    return this.send("POST", TAG_HOLDS, params, body, options);
   }
 
   /** `POST /v3/{resource}:getIamPolicy` - Get the IAM policy of a TagValue. */
-  async tagValuesGetIamPolicy(
+  tagValuesGetIamPolicy(
     params: TagValuesGetIamPolicyParams,
     body: GetIamPolicyRequest = {},
     options: RequestOptions = {}
   ): Promise<Policy> {
-    return this.send<Policy>("POST", "/v3/{resource}:getIamPolicy", commonQuery(params), {
-      pathParams: { resource: params.resource },
-      body,
-      options,
-    });
+    return this.send("POST", GET_IAM_POLICY, params, body, options);
   }
 
   /** `POST /v3/{resource}:setIamPolicy` - Set the IAM policy of a TagValue. */
-  async tagValuesSetIamPolicy(
+  tagValuesSetIamPolicy(
     params: TagValuesSetIamPolicyParams,
     body: SetIamPolicyRequest,
     options: RequestOptions = {}
   ): Promise<Policy> {
-    return this.send<Policy>("POST", "/v3/{resource}:setIamPolicy", commonQuery(params), {
-      pathParams: { resource: params.resource },
-      body,
-      options,
-    });
+    return this.send("POST", SET_IAM_POLICY, params, body, options);
   }
 
   /** `POST /v3/{resource}:testIamPermissions` - Test IAM permissions on a TagValue. */
-  async tagValuesTestIamPermissions(
+  tagValuesTestIamPermissions(
     params: TagValuesTestIamPermissionsParams,
     body: TestIamPermissionsRequest,
     options: RequestOptions = {}
   ): Promise<TestIamPermissionsResponse> {
-    return this.send<TestIamPermissionsResponse>(
-      "POST",
-      "/v3/{resource}:testIamPermissions",
-      commonQuery(params),
-      { pathParams: { resource: params.resource }, body, options }
-    );
+    return this.send("POST", TEST_IAM_PERMISSIONS, params, body, options);
   }
 
+  /**
+   * Execute one operation.
+   *
+   * Fields named by a `{placeholder}` in `path` become path parameters, every
+   * other field becomes a query parameter (aliased per {@link QUERY_ALIASES})
+   * and `body` is sent as JSON.
+   */
   private async send<T>(
     method: string,
     path: string,
-    common: Record<string, QueryValue>,
-    call: {
-      pathParams?: Record<string, string>;
-      query?: Record<string, QueryValue>;
-      body?: unknown;
-      options: RequestOptions;
-    }
+    params: object,
+    body: unknown,
+    options: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path, call.pathParams, { ...common, ...call.query });
-    const { options } = call;
+    const pathParams: Record<string, string> = {};
+    const query: Record<string, QueryValue> = {};
+
+    for (const [key, value] of Object.entries(params as Record<string, QueryValue>)) {
+      if (path.includes(`{${key}}`)) {
+        if (value !== undefined) {
+          pathParams[key] = String(value);
+        }
+      } else if (!CALL_FIELDS.has(key)) {
+        query[QUERY_ALIASES[key] ?? key] = value;
+      }
+    }
+
+    const url = this.buildUrl(path, pathParams, query);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -977,9 +903,9 @@ export class OrchidClient {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (call.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(call.body);
+          init.body = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, init);
@@ -989,7 +915,7 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (isRetryable(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
