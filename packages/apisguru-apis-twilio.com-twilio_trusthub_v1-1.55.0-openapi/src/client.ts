@@ -7,7 +7,21 @@
  * Every OpenAPI operation is one row of {@link ENDPOINT_ROWS}: a single generic
  * request pipeline and a generic parameter mapper turn each row into a client
  * method, so the runtime stays one shared code path.
+ *
+ * Untrusted input is hardened in one place ({@link "./security.js"}): the base
+ * URL is pinned to one origin, path parameters refuse traversal, header names and
+ * values refuse CRLF injection, form and query keys refuse prototype pollution,
+ * and error bodies are redacted before an auth secret can escape into a log.
  */
+import {
+  assertBaseUrl,
+  assertHeaderName,
+  assertHeaderValue,
+  assertSafeKey,
+  encodeSegment,
+  inspectJson,
+  redact,
+} from "./security.js";
 
 /** JSON document values used for free-form resource attributes. */
 export type JsonValue =
@@ -544,19 +558,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(([method
 
 const DEFAULT_BASE_URL = "https://trusthub.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
-
-function assertHeaderValue(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
-  return value;
-}
-
-function encodeSegment(value: string): string {
-  if (value.length === 0 || value === "." || value === ".." || /[/\\]/.test(value) || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
 
 function encodeBase64(value: string): string {
   const bytes = new TextEncoder().encode(value);
@@ -581,6 +582,11 @@ function sleep(ms: number): Promise<void> {
 /**
  * Resolve a path template against a base URL, percent-encoding every path
  * parameter and refusing values that could escape the configured origin.
+ *
+ * The base URL is parsed once and pinned: only `http:`/`https:` are accepted,
+ * embedded credentials, queries and fragments are refused, and the resolved URL
+ * must keep the exact origin of the base URL, so a `@evil.test` or `//evil.test`
+ * path parameter can never retarget the request.
  */
 export function buildUrl(
   baseUrl: string,
@@ -588,10 +594,7 @@ export function buildUrl(
   pathParams?: { readonly [key: string]: string },
   query?: QueryParams
 ): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = assertBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
@@ -603,7 +606,7 @@ export function buildUrl(
   if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+      if (value !== undefined && value !== null) url.searchParams.set(assertSafeKey(key), String(value));
     }
   }
   return url;
@@ -613,10 +616,14 @@ function formItem(value: JsonValue): string {
   return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value);
 }
 
-/** Serialize a form body, dropping `undefined` values and expanding arrays. */
+/**
+ * Serialize a form body, dropping `undefined` values and expanding arrays.
+ * Prototype-polluting keys are refused instead of being written to the wire.
+ */
 export function encodeForm(form: FormBody): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(form)) {
+    assertSafeKey(key);
     if (value === undefined || value === null) continue;
     if (Array.isArray(value)) {
       for (const item of value) params.append(key, formItem(item));
@@ -694,26 +701,32 @@ export class TrusthubClientBase {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly defaultHeaders: { readonly [key: string]: string };
+  private readonly secrets: readonly string[];
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
 
   constructor(config: ClientConfig = {}) {
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL).toString().replace(/\/+$/, "");
     this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
 
+    const secrets: string[] = [];
     const headers: { [key: string]: string } = { Accept: "application/json" };
     for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertHeaderValue(key, value);
+      headers[assertHeaderName(key)] = assertHeaderValue(key, value);
     }
     if (config.bearerToken) {
       headers.Authorization = `Bearer ${assertHeaderValue("Authorization", config.bearerToken)}`;
+      secrets.push(config.bearerToken);
     } else if (config.accountSid && config.authToken) {
       headers.Authorization = `Basic ${encodeBase64(`${config.accountSid}:${config.authToken}`)}`;
+      secrets.push(config.authToken);
     }
+    if (config.authToken) secrets.push(config.authToken);
+    this.secrets = secrets;
     this.defaultHeaders = headers;
 
     const self = this as unknown as Record<string, ClientMethod>;
@@ -728,9 +741,17 @@ export class TrusthubClientBase {
     }
   }
 
+  /** Scrub every configured secret from a message or payload. */
+  private scrub(text: string): string {
+    return redact(text, this.secrets);
+  }
+
   /**
    * Perform one API request, retrying 429/502/503/504 with `Retry-After`
    * aware exponential backoff and decoding a JSON payload.
+   *
+   * Error bodies are redacted before they are attached to an {@link ApiError},
+   * so an auth token echoed by a hostile upstream can never reach a log.
    */
   async request<T>(
     method: HttpMethod,
@@ -743,7 +764,7 @@ export class TrusthubClientBase {
     for (;;) {
       const headers = new Headers(this.defaultHeaders);
       for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertHeaderValue(key, value));
+        headers.set(assertHeaderName(key), assertHeaderValue(key, value));
       }
       let body: string | undefined;
       if (options?.form !== undefined) {
@@ -767,10 +788,14 @@ export class TrusthubClientBase {
           attempt += 1;
           continue;
         }
-        throw new ApiError(`Trusthub request failed with status ${response.status}`, response.status, parseBody(text));
+        const redacted = this.scrub(text);
+        throw new ApiError(`Trusthub request failed with status ${response.status}`, response.status, parseBody(redacted));
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries) {
+          if (error instanceof Error) throw new Error(this.scrub(error.message));
+          throw error;
+        }
         await sleep(this.baseDelayMs * 2 ** attempt);
         attempt += 1;
       } finally {
@@ -786,4 +811,9 @@ export const TrusthubClient: TrusthubClientClass = TrusthubClientBase as unknown
 /** Create a {@link TrusthubClient}. */
 export function createClient(config: ClientConfig = {}): TrusthubClient {
   return new TrusthubClient(config);
+}
+
+/** Report the first problem of a free-form JSON payload, if any. */
+export function validateJsonPayload(value: unknown): string | undefined {
+  return inspectJson(value);
 }
