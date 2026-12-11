@@ -8,6 +8,17 @@ import {
   type JobHistoryListResult,
   type JobListResult,
 } from "./client";
+import { MAX_PAYLOAD_BYTES, MAX_PAYLOAD_DEPTH, assertSafeKey, byteLength, redactSecrets } from "./security";
+import {
+  jobBodySchema,
+  jobCollectionBodySchema,
+  jobCollectionKeySchema,
+  jobKeySchema,
+  listByResourceGroupSchema,
+  listBySubscriptionSchema,
+  listJobHistorySchema,
+  listJobsSchema,
+} from "./schemas/tools";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,310 +55,55 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-scheduler-2016-03-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z.string().min(1).describe("The subscription id.");
-const resourceGroupNameSchema = z.string().min(1).describe("The resource group name.");
-const jobCollectionNameSchema = z.string().min(1).describe("The job collection name.");
-const jobNameSchema = z.string().min(1).describe("The job name.");
-
-const topSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(100)
-  .optional()
-  .describe("The number of entries to request, in the range of [1..100].");
-const skipSchema = z
-  .number()
-  .int()
-  .min(0)
-  .optional()
-  .describe("The (0-based) index from which to begin requesting entries.");
-const filterSchema = z.string().optional().describe("The OData filter to apply.");
-
-const httpAuthenticationSchema = z
-  .object({
-    type: z
-      .enum(["NotSpecified", "ClientCertificate", "ActiveDirectoryOAuth", "Basic"])
-      .describe("Gets or sets the HTTP authentication type."),
-    username: z.string().optional().describe("Basic authentication username."),
-    password: z.string().optional().describe("Basic authentication password."),
-    tenant: z.string().optional().describe("Active Directory tenant."),
-    audience: z.string().optional().describe("Active Directory audience."),
-    clientId: z.string().optional().describe("Active Directory client identifier."),
-    secret: z.string().optional().describe("Active Directory secret."),
-    pfx: z.string().optional().describe("Base64 encoded client certificate."),
-    certificateThumbprint: z.string().optional().describe("Client certificate thumbprint."),
-    certificateSubjectName: z.string().optional().describe("Client certificate subject name."),
-    certificateExpirationDate: z.string().optional().describe("Client certificate expiration date."),
-  })
-  .strict();
-
-const retryPolicySchema = z
-  .object({
-    retryType: z.enum(["None", "Fixed"]).optional().describe("Gets or sets the retry strategy to be used."),
-    retryInterval: z
-      .string()
-      .optional()
-      .describe("Gets or sets the retry interval between retries, in ISO 8601 duration format."),
-    retryCount: z.number().int().optional().describe("Gets or sets the number of times a retry should be attempted."),
-  })
-  .strict();
-
-const httpRequestSchema = z
-  .object({
-    authentication: httpAuthenticationSchema.optional(),
-    uri: z.string().optional().describe("Gets or sets the URI of the request."),
-    method: z.string().optional().describe("Gets or sets the method of the request."),
-    headers: z.record(z.string()).optional().describe("Gets or sets the headers of the request."),
-    body: z.string().optional().describe("Gets or sets the request body."),
-  })
-  .strict();
-
-const storageQueueMessageSchema = z
-  .object({
-    storageAccount: z.string().optional().describe("Gets or sets the storage account name."),
-    queueName: z.string().optional().describe("Gets or sets the queue name."),
-    sasToken: z.string().optional().describe("Gets or sets the SAS key."),
-    message: z.string().optional().describe("Gets or sets the message."),
-  })
-  .strict();
-
-const serviceBusMessageFields = {
-  authentication: z
-    .object({
-      sasKey: z.string().optional().describe("Gets or sets the SAS key."),
-      sasKeyName: z.string().optional().describe("Gets or sets the SAS key name."),
-      type: z.enum(["NotSpecified", "SharedAccessKey"]).optional().describe("Gets or sets the authentication type."),
-    })
-    .strict()
-    .optional(),
-  brokeredMessageProperties: z
-    .object({
-      contentType: z.string().optional(),
-      correlationId: z.string().optional(),
-      forcePersistence: z.boolean().optional(),
-      label: z.string().optional(),
-      messageId: z.string().optional(),
-      partitionKey: z.string().optional(),
-      replyTo: z.string().optional(),
-      replyToSessionId: z.string().optional(),
-      scheduledEnqueueTimeUtc: z.string().optional(),
-      sessionId: z.string().optional(),
-      timeToLive: z.string().optional(),
-      to: z.string().optional(),
-      viaPartitionKey: z.string().optional(),
-    })
-    .strict()
-    .optional(),
-  customMessageProperties: z
-    .record(z.string())
-    .optional()
-    .describe("Gets or sets the custom message properties."),
-  message: z.string().optional().describe("Gets or sets the message."),
-  namespace: z.string().optional().describe("Gets or sets the namespace."),
-  transportType: z.enum(["NotSpecified", "NetMessaging", "AMQP"]).optional(),
-};
-
-const serviceBusQueueMessageSchema = z
-  .object({ ...serviceBusMessageFields, queueName: z.string().optional() })
-  .strict();
-
-const serviceBusTopicMessageSchema = z
-  .object({ ...serviceBusMessageFields, topicPath: z.string().optional() })
-  .strict();
-
-const jobActionTypeSchema = z.enum(["Http", "Https", "StorageQueue", "ServiceBusQueue", "ServiceBusTopic"]);
-
-const jobErrorActionSchema = z
-  .object({
-    type: jobActionTypeSchema.optional(),
-    request: httpRequestSchema.optional(),
-    queueMessage: storageQueueMessageSchema.optional(),
-    serviceBusQueueMessage: serviceBusQueueMessageSchema.optional(),
-    serviceBusTopicMessage: serviceBusTopicMessageSchema.optional(),
-    retryPolicy: retryPolicySchema.optional(),
-  })
-  .strict();
-
-const jobActionSchema = z
-  .object({
-    type: jobActionTypeSchema.optional(),
-    request: httpRequestSchema.optional(),
-    queueMessage: storageQueueMessageSchema.optional(),
-    serviceBusQueueMessage: serviceBusQueueMessageSchema.optional(),
-    serviceBusTopicMessage: serviceBusTopicMessageSchema.optional(),
-    retryPolicy: retryPolicySchema.optional(),
-    errorAction: jobErrorActionSchema.optional(),
-  })
-  .strict();
-
-const recurrenceFrequencySchema = z.enum(["Minute", "Hour", "Day", "Week", "Month"]);
-
-const jobRecurrenceSchema = z
-  .object({
-    frequency: recurrenceFrequencySchema.optional(),
-    interval: z.number().int().optional(),
-    count: z.number().int().optional(),
-    endTime: z.string().optional(),
-    schedule: z
-      .object({
-        minutes: z.array(z.number().int()).optional(),
-        hours: z.array(z.number().int()).optional(),
-        monthDays: z.array(z.number().int()).optional(),
-        weekDays: z
-          .array(z.enum(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]))
-          .optional(),
-        monthlyOccurrences: z
-          .array(
-            z
-              .object({
-                day: z
-                  .enum(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"])
-                  .optional(),
-                Occurrence: z.number().int().optional(),
-              })
-              .strict()
-          )
-          .optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const jobDefinitionSchema: z.ZodType<JobDefinition> = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    properties: z
-      .object({
-        startTime: z.string().optional(),
-        action: jobActionSchema.optional(),
-        recurrence: jobRecurrenceSchema.optional(),
-        state: z.enum(["Enabled", "Disabled", "Faulted", "Completed"]).optional(),
-        status: z
-          .object({
-            executionCount: z.number().int().optional(),
-            failureCount: z.number().int().optional(),
-            faultedCount: z.number().int().optional(),
-            lastExecutionTime: z.string().optional(),
-            nextExecutionTime: z.string().optional(),
-          })
-          .strict()
-          .optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const jobCollectionDefinitionSchema: z.ZodType<JobCollectionDefinition> = z
-  .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    properties: z
-      .object({
-        sku: z
-          .object({ name: z.enum(["Standard", "Free", "P10Premium", "P20Premium"]).optional() })
-          .strict()
-          .optional(),
-        state: z.enum(["Enabled", "Disabled", "Suspended", "Deleted"]).optional(),
-        quota: z
-          .object({
-            maxJobCount: z.number().int().optional(),
-            maxJobOccurrence: z.number().int().optional(),
-            maxRecurrence: z
-              .object({
-                frequency: recurrenceFrequencySchema.optional(),
-                interval: z.number().int().optional(),
-              })
-              .strict()
-              .optional(),
-          })
-          .strict()
-          .optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const listBySubscriptionSchema = z.object({ subscriptionId: subscriptionIdSchema }).strict();
-
-const listByResourceGroupSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, resourceGroupName: resourceGroupNameSchema })
-  .strict();
-
-const jobCollectionKeySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-  })
-  .strict();
-
-const jobCollectionBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-    body: jobCollectionDefinitionSchema.describe("The job collection definition."),
-  })
-  .strict();
-
-const listJobsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-    top: topSchema,
-    skip: skipSchema,
-    filter: filterSchema,
-  })
-  .strict();
-
-const jobKeySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-    jobName: jobNameSchema,
-  })
-  .strict();
-
-const jobBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-    jobName: jobNameSchema,
-    body: jobDefinitionSchema.describe("The job definition."),
-  })
-  .strict();
-
-const listJobHistorySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    jobCollectionName: jobCollectionNameSchema,
-    jobName: jobNameSchema,
-    top: topSchema,
-    skip: skipSchema,
-    filter: filterSchema,
-  })
-  .strict();
+/**
+ * Iterative (non-recursive) depth and key check of a tool payload, so a deeply
+ * nested hostile payload cannot exhaust the stack and `__proto__` /
+ * `constructor` / `prototype` keys never reach a handler.
+ */
+function assertSafeInput(input: unknown): void {
+  const queue: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  const seen = new Set<object>();
+  while (queue.length > 0) {
+    const current = queue.pop();
+    if (current === undefined) {
+      break;
+    }
+    const { value, depth } = current;
+    if (depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error("Payload nesting too deep");
+    }
+    if (value === null || typeof value !== "object") {
+      continue;
+    }
+    if (seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        queue.push({ value: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      assertSafeKey(key);
+      queue.push({ value: item, depth: depth + 1 });
+    }
+  }
+  const text = JSON.stringify(input);
+  if (text !== undefined && byteLength(text) > MAX_PAYLOAD_BYTES) {
+    throw new Error("Payload too large");
+  }
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -360,6 +116,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -654,7 +415,7 @@ export function createMcpServer(client: SchedulerClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
