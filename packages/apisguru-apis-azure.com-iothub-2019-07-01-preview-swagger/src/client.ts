@@ -41,7 +41,13 @@ const CONSUMER_GROUP = `${CONSUMER_GROUPS}/{name}`;
 /** Job collection of a hub. */
 const JOBS = `${HUB}/jobs`;
 
-/** 100% of the operations defined in the OpenAPI document. */
+/**
+ * 100% of the operations defined in the OpenAPI document.
+ *
+ * This table is the single source of truth for route method/path pairs: the
+ * typed client methods address an operation by its table index, so every path
+ * template is stored (and compressed) exactly once.
+ */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/providers/Microsoft.Devices/operations", operationId: "Operations_List" },
   { method: "GET", path: SUB_HUBS, operationId: "IotHubResource_ListBySubscription" },
@@ -97,6 +103,11 @@ export type QueryValue = string | number | boolean | null | undefined;
 
 /** Path parameters accepted by the templated routes. */
 export type PathValue = string | number | boolean;
+
+/** Look up one path parameter on an arbitrary scoped parameter object. */
+function pathValue(params: object, key: string): PathValue | undefined {
+  return (params as Record<string, PathValue | undefined>)[key];
+}
 
 /** Free-form JSON object used for loosely typed resource properties. */
 export type JsonObject = Record<string, unknown>;
@@ -473,15 +484,11 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-07-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const BASE = "https://management.azure.com";
+const VERSION = "2019-07-01-preview";
+const RETRYABLE = [429, 502, 503, 504];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
@@ -506,30 +513,30 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly apiVersion: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private pendingToken: Promise<string | undefined> | null = null;
+  private readonly v: string;
+  private readonly a: ClientOptions["accessToken"];
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly t: number;
+  private readonly m: number;
+  private readonly d: number;
+  private readonly f: FetchLike;
+  private p: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.v = options.apiVersion ?? VERSION;
+    this.a = options.accessToken;
+    this.h = options.headers ?? {};
+    this.t = options.timeoutMs ?? 15_000;
+    this.m = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(
     pathTemplate: string,
-    pathParams: Record<string, PathValue> = {},
+    pathParams: object = {},
     query: Record<string, QueryValue> = {}
   ): URL {
     const base = new URL(this.baseUrl);
@@ -541,7 +548,7 @@ export class OrchidClient {
     }
     assertSafePathTemplate(pathTemplate);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = pathValue(pathParams, key);
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -566,7 +573,7 @@ export class OrchidClient {
 
   /** `GET /providers/Microsoft.Devices/operations` — list the available IoT Hub REST API operations. */
   async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", "/providers/Microsoft.Devices/operations", {}, options);
+    return this.request<OperationListResult>(0, {}, options);
   }
 
   /** `GET .../providers/Microsoft.Devices/IotHubs` — list all IoT hubs in a subscription. */
@@ -574,7 +581,7 @@ export class OrchidClient {
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>("GET", SUB_HUBS, { subscriptionId: params.subscriptionId }, options);
+    return this.request<IotHubDescriptionListResult>(1, params, options);
   }
 
   /** `POST .../providers/Microsoft.Devices/checkNameAvailability` — check if an IoT hub name is available. */
@@ -583,13 +590,7 @@ export class OrchidClient {
     body: OperationInputs,
     options: RequestOptions = {}
   ): Promise<IotHubNameAvailabilityInfo> {
-    return this.request<IotHubNameAvailabilityInfo>(
-      "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability",
-      { subscriptionId: params.subscriptionId },
-      options,
-      body
-    );
+    return this.request<IotHubNameAvailabilityInfo>(2, params, options, body);
   }
 
   /** `GET .../providers/Microsoft.Devices/usages` — count of free and paid hubs in the subscription. */
@@ -597,12 +598,7 @@ export class OrchidClient {
     params: SubscriptionParams,
     options: RequestOptions = {}
   ): Promise<UserSubscriptionQuotaListResult> {
-    return this.request<UserSubscriptionQuotaListResult>(
-      "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages",
-      { subscriptionId: params.subscriptionId },
-      options
-    );
+    return this.request<UserSubscriptionQuotaListResult>(3, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs` — list hubs in a group. */
@@ -610,7 +606,7 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<IotHubDescriptionListResult> {
-    return this.request<IotHubDescriptionListResult>("GET", RG_HUBS, groupParams(params), options);
+    return this.request<IotHubDescriptionListResult>(4, params, options);
   }
 
   /** `POST .../IotHubs/{iotHubName}/failover` — perform a manual fail over of the given hub. */
@@ -619,7 +615,7 @@ export class OrchidClient {
     body: FailoverInput,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("POST", `${NAMED_HUB}/failover`, namedHubParams(params), options, body);
+    return this.request<void>(5, params, options, body);
   }
 
   /** `POST .../IotHubs/{iotHubName}/routing/routes/$testall` — test all routes configured in the hub. */
@@ -628,13 +624,7 @@ export class OrchidClient {
     body: TestAllRoutesInput,
     options: RequestOptions = {}
   ): Promise<TestAllRoutesResult> {
-    return this.request<TestAllRoutesResult>(
-      "POST",
-      `${NAMED_HUB}/routing/routes/$testall`,
-      namedHubParams(params),
-      options,
-      body
-    );
+    return this.request<TestAllRoutesResult>(6, params, options, body);
   }
 
   /** `POST .../IotHubs/{iotHubName}/routing/routes/$testnew` — test a new route for the hub. */
@@ -643,13 +633,7 @@ export class OrchidClient {
     body: TestRouteInput,
     options: RequestOptions = {}
   ): Promise<TestRouteResult> {
-    return this.request<TestRouteResult>(
-      "POST",
-      `${NAMED_HUB}/routing/routes/$testnew`,
-      namedHubParams(params),
-      options,
-      body
-    );
+    return this.request<TestRouteResult>(7, params, options, body);
   }
 
   /** `GET .../IotHubs/{iotHubName}/routingEndpointsHealth` — health of the routing endpoints. */
@@ -657,22 +641,17 @@ export class OrchidClient {
     params: NamedHubParams,
     options: RequestOptions = {}
   ): Promise<EndpointHealthDataListResult> {
-    return this.request<EndpointHealthDataListResult>(
-      "GET",
-      `${NAMED_HUB}/routingEndpointsHealth`,
-      namedHubParams(params),
-      options
-    );
+    return this.request<EndpointHealthDataListResult>(8, params, options);
   }
 
   /** `DELETE .../IotHubs/{resourceName}` — delete an IoT hub. */
   async iotHubResourceDelete(params: HubParams, options: RequestOptions = {}): Promise<IotHubDescription | undefined> {
-    return this.request<IotHubDescription | undefined>("DELETE", HUB, hubParams(params), options);
+    return this.request<IotHubDescription | undefined>(9, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}` — non-security metadata of a hub. */
   async iotHubResourceGet(params: HubParams, options: RequestOptions = {}): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>("GET", HUB, hubParams(params), options);
+    return this.request<IotHubDescription>(10, params, options);
   }
 
   /** `PATCH .../IotHubs/{resourceName}` — update the tags of an existing hub. */
@@ -681,7 +660,7 @@ export class OrchidClient {
     body: { readonly tags?: Record<string, string> },
     options: RequestOptions = {}
   ): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>("PATCH", HUB, hubParams(params), options, body);
+    return this.request<IotHubDescription>(11, params, options, body);
   }
 
   /** `PUT .../IotHubs/{resourceName}` — create or update the metadata of a hub. */
@@ -691,14 +670,7 @@ export class OrchidClient {
     options: RequestOptions = {},
     ifMatch?: string
   ): Promise<IotHubDescription> {
-    return this.request<IotHubDescription>(
-      "PUT",
-      HUB,
-      hubParams(params),
-      options,
-      body,
-      ifMatch ? { "If-Match": ifMatch } : {}
-    );
+    return this.request<IotHubDescription>(12, params, options, body, ifMatch ? { "If-Match": ifMatch } : {});
   }
 
   /** `POST .../IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys` — get a shared access policy by name. */
@@ -706,17 +678,12 @@ export class OrchidClient {
     params: KeyParams,
     options: RequestOptions = {}
   ): Promise<SharedAccessSignatureAuthorizationRule> {
-    return this.request<SharedAccessSignatureAuthorizationRule>(
-      "POST",
-      `${HUB}/IotHubKeys/{keyName}/listkeys`,
-      { ...hubParams(params), keyName: params.keyName },
-      options
-    );
+    return this.request<SharedAccessSignatureAuthorizationRule>(13, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}/IotHubStats` — statistics from a hub. */
   async iotHubResourceGetStats(params: HubParams, options: RequestOptions = {}): Promise<RegistryStatistics> {
-    return this.request<RegistryStatistics>("GET", `${HUB}/IotHubStats`, hubParams(params), options);
+    return this.request<RegistryStatistics>(14, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}/certificates` — list the certificates. */
@@ -724,7 +691,7 @@ export class OrchidClient {
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<CertificateListDescription> {
-    return this.request<CertificateListDescription>("GET", CERTS, hubParams(params), options);
+    return this.request<CertificateListDescription>(15, params, options);
   }
 
   /** `DELETE .../certificates/{certificateName}` — delete an X509 certificate. */
@@ -733,14 +700,7 @@ export class OrchidClient {
     ifMatch: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      CERT,
-      certificateParams(params),
-      options,
-      undefined,
-      { "If-Match": ifMatch }
-    );
+    return this.request<void>(16, params, options, undefined, { "If-Match": ifMatch });
   }
 
   /** `GET .../certificates/{certificateName}` — returns the certificate. */
@@ -748,7 +708,7 @@ export class OrchidClient {
     params: CertificateParams,
     options: RequestOptions = {}
   ): Promise<CertificateDescription> {
-    return this.request<CertificateDescription>("GET", CERT, certificateParams(params), options);
+    return this.request<CertificateDescription>(17, params, options);
   }
 
   /** `PUT .../certificates/{certificateName}` — add new or replace existing certificate. */
@@ -758,14 +718,7 @@ export class OrchidClient {
     options: RequestOptions = {},
     ifMatch?: string
   ): Promise<CertificateDescription> {
-    return this.request<CertificateDescription>(
-      "PUT",
-      CERT,
-      certificateParams(params),
-      options,
-      body,
-      ifMatch ? { "If-Match": ifMatch } : {}
-    );
+    return this.request<CertificateDescription>(18, params, options, body, ifMatch ? { "If-Match": ifMatch } : {});
   }
 
   /** `POST .../certificates/{certificateName}/generateVerificationCode` — proof of possession code. */
@@ -774,14 +727,9 @@ export class OrchidClient {
     ifMatch: string,
     options: RequestOptions = {}
   ): Promise<CertificateWithNonceDescription> {
-    return this.request<CertificateWithNonceDescription>(
-      "POST",
-      `${CERT}/generateVerificationCode`,
-      certificateParams(params),
-      options,
-      undefined,
-      { "If-Match": ifMatch }
-    );
+    return this.request<CertificateWithNonceDescription>(19, params, options, undefined, {
+      "If-Match": ifMatch,
+    });
   }
 
   /** `POST .../certificates/{certificateName}/verify` — verify certificate private key possession. */
@@ -791,14 +739,7 @@ export class OrchidClient {
     ifMatch: string,
     options: RequestOptions = {}
   ): Promise<CertificateDescription> {
-    return this.request<CertificateDescription>(
-      "POST",
-      `${CERT}/verify`,
-      certificateParams(params),
-      options,
-      body,
-      { "If-Match": ifMatch }
-    );
+    return this.request<CertificateDescription>(20, params, options, body, { "If-Match": ifMatch });
   }
 
   /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups` — list consumer groups. */
@@ -806,12 +747,7 @@ export class OrchidClient {
     params: EventHubEndpointParams,
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupsListResult> {
-    return this.request<EventHubConsumerGroupsListResult>(
-      "GET",
-      CONSUMER_GROUPS,
-      eventHubParams(params),
-      options
-    );
+    return this.request<EventHubConsumerGroupsListResult>(21, params, options);
   }
 
   /** `DELETE .../ConsumerGroups/{name}` — delete a consumer group. */
@@ -819,7 +755,7 @@ export class OrchidClient {
     params: ConsumerGroupParams,
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>("DELETE", CONSUMER_GROUP, consumerGroupParams(params), options);
+    return this.request<void>(22, groupName(params), options);
   }
 
   /** `GET .../ConsumerGroups/{name}` — get a consumer group. */
@@ -827,7 +763,7 @@ export class OrchidClient {
     params: ConsumerGroupParams,
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>("GET", CONSUMER_GROUP, consumerGroupParams(params), options);
+    return this.request<EventHubConsumerGroupInfo>(23, groupName(params), options);
   }
 
   /** `PUT .../ConsumerGroups/{name}` — add a consumer group. */
@@ -835,7 +771,7 @@ export class OrchidClient {
     params: ConsumerGroupParams,
     options: RequestOptions = {}
   ): Promise<EventHubConsumerGroupInfo> {
-    return this.request<EventHubConsumerGroupInfo>("PUT", CONSUMER_GROUP, consumerGroupParams(params), options);
+    return this.request<EventHubConsumerGroupInfo>(24, groupName(params), options);
   }
 
   /** `POST .../IotHubs/{resourceName}/exportDevices` — export device identities to a blob container. */
@@ -844,7 +780,7 @@ export class OrchidClient {
     body: ExportDevicesRequest,
     options: RequestOptions = {}
   ): Promise<JobResponse> {
-    return this.request<JobResponse>("POST", `${HUB}/exportDevices`, hubParams(params), options, body);
+    return this.request<JobResponse>(25, params, options, body);
   }
 
   /** `POST .../IotHubs/{resourceName}/importDevices` — import, update or delete device identities. */
@@ -853,7 +789,7 @@ export class OrchidClient {
     body: ImportDevicesRequest,
     options: RequestOptions = {}
   ): Promise<JobResponse> {
-    return this.request<JobResponse>("POST", `${HUB}/importDevices`, hubParams(params), options, body);
+    return this.request<JobResponse>(26, params, options, body);
   }
 
   /** `GET .../IotHubs/{resourceName}/jobs` — list all jobs in a hub. */
@@ -861,17 +797,12 @@ export class OrchidClient {
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<JobResponseListResult> {
-    return this.request<JobResponseListResult>("GET", JOBS, hubParams(params), options);
+    return this.request<JobResponseListResult>(27, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}/jobs/{jobId}` — details of a job. */
   async iotHubResourceGetJob(params: JobParams, options: RequestOptions = {}): Promise<JobResponse> {
-    return this.request<JobResponse>(
-      "GET",
-      `${JOBS}/{jobId}`,
-      { ...hubParams(params), jobId: params.jobId },
-      options
-    );
+    return this.request<JobResponse>(28, params, options);
   }
 
   /** `POST .../IotHubs/{resourceName}/listkeys` — security metadata of a hub. */
@@ -879,12 +810,7 @@ export class OrchidClient {
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<SharedAccessSignatureAuthorizationRuleListResult> {
-    return this.request<SharedAccessSignatureAuthorizationRuleListResult>(
-      "POST",
-      `${HUB}/listkeys`,
-      hubParams(params),
-      options
-    );
+    return this.request<SharedAccessSignatureAuthorizationRuleListResult>(29, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}/quotaMetrics` — quota metrics for a hub. */
@@ -892,7 +818,7 @@ export class OrchidClient {
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<IotHubQuotaMetricInfoListResult> {
-    return this.request<IotHubQuotaMetricInfoListResult>("GET", `${HUB}/quotaMetrics`, hubParams(params), options);
+    return this.request<IotHubQuotaMetricInfoListResult>(30, params, options);
   }
 
   /** `GET .../IotHubs/{resourceName}/skus` — valid SKUs for a hub. */
@@ -900,56 +826,51 @@ export class OrchidClient {
     params: HubParams,
     options: RequestOptions = {}
   ): Promise<IotHubSkuDescriptionListResult> {
-    return this.request<IotHubSkuDescriptionListResult>("GET", `${HUB}/skus`, hubParams(params), options);
+    return this.request<IotHubSkuDescriptionListResult>(31, params, options);
   }
 
   /**
    * Resolve the bearer token with a single-flight guard so that concurrent
    * requests never trigger overlapping refresh calls (OAuth refresh mutex).
    */
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken !== "function") {
-      return this.accessToken;
+  private async token(): Promise<string | undefined> {
+    if (typeof this.a !== "function") {
+      return this.a;
     }
-    if (this.pendingToken === null) {
-      this.pendingToken = Promise.resolve()
-        .then(() => (this.accessToken as () => string | Promise<string>)())
+    if (this.p === null) {
+      this.p = Promise.resolve()
+        .then(() => (this.a as () => string | Promise<string>)())
         .finally(() => {
-          this.pendingToken = null;
+          this.p = null;
         });
     }
-    return this.pendingToken;
+    return this.p;
   }
 
   private async request<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue>,
+    index: number,
+    pathParams: object,
     options: RequestOptions,
     body?: unknown,
     extraHeaders: Record<string, string> = {}
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, {
-      "api-version": options.apiVersion ?? this.apiVersion,
-    });
+    const { method, path } = SDK_ENDPOINTS[index]!;
+    const url = this.buildUrl(path, pathParams, { "api-version": options.apiVersion ?? this.v });
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; attempt <= this.m; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.t);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       let token: string | undefined;
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(assertSafeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
+        for (const [key, value] of Object.entries({ ...this.h, ...extraHeaders })) {
           headers.set(assertSafeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        token = await this.resolveToken();
+        token = await this.token();
         if (token) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
@@ -959,30 +880,25 @@ export class OrchidClient {
           payload = JSON.stringify(sanitizeJson(body));
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        if (RETRYABLE.includes(response.status) && attempt < this.m) {
+          await wait(this.delay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.m) {
+          await wait(this.d * (attempt + 1));
           continue;
         }
         const message = error instanceof Error ? error.message : "Request failed";
@@ -996,40 +912,22 @@ export class OrchidClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  /** Backoff for a retryable response, honouring a bounded `Retry-After` header. */
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.d * (attempt + 1);
   }
 }
 
-function groupParams(params: ResourceGroupParams): Record<string, PathValue> {
-  return { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName };
-}
-
-function hubParams(params: HubParams): Record<string, PathValue> {
-  return { ...groupParams(params), resourceName: params.resourceName };
-}
-
-function namedHubParams(params: NamedHubParams): Record<string, PathValue> {
-  return { ...groupParams(params), iotHubName: params.iotHubName };
-}
-
-function certificateParams(params: CertificateParams): Record<string, PathValue> {
-  return { ...hubParams(params), certificateName: params.certificateName };
-}
-
-function eventHubParams(params: EventHubEndpointParams): Record<string, PathValue> {
-  return { ...hubParams(params), eventHubEndpointName: params.eventHubEndpointName };
-}
-
-function consumerGroupParams(params: ConsumerGroupParams): Record<string, PathValue> {
-  return { ...eventHubParams(params), name: params.consumerGroupName };
+/** Consumer group params expose the group under the OpenAPI `name` segment. */
+function groupName(params: ConsumerGroupParams): Record<string, PathValue> {
+  return { ...params, name: params.consumerGroupName };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */

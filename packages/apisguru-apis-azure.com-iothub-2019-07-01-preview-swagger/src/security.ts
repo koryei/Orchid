@@ -4,12 +4,12 @@
  * header/CRLF validation, bounded JSON traversal and secret redaction.
  */
 
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE = ["__proto__", "constructor", "prototype"];
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const TRAVERSAL = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
-const BEARER_TOKEN = /Bearer\s+[^\s"',;]+/gi;
-const AUTHORIZATION_PAIR = /(authorization["']?\s*[:=]\s*)["']?[^"',;\s]+/gi;
+const BEARER = /Bearer\s+[^\s"',;]+/gi;
+const AUTH = /(authorization["']?\s*[:=]\s*)["']?[^"',;\s]+/gi;
 
 /** Maximum accepted length of a single HTTP header value. */
 export const MAX_HEADER_VALUE_LENGTH = 8192;
@@ -20,7 +20,7 @@ export const MAX_JSON_NODES = 20_000;
 
 /** True for keys that can mutate object prototypes when merged. */
 export function isUnsafeKey(key: string): boolean {
-  return UNSAFE_KEYS.has(key);
+  return UNSAFE.includes(key);
 }
 
 /** Validate an HTTP header name, rejecting prototype keys and separators. */
@@ -33,7 +33,7 @@ export function assertSafeHeaderName(name: string): string {
 
 /** Reject CRLF, NUL and other control characters in a header value. */
 export function sanitizeHeaderValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   if (value.length > MAX_HEADER_VALUE_LENGTH) {
@@ -49,31 +49,29 @@ export function sanitizeHeaderValue(value: string): string {
  */
 export function sanitizePathParam(value: string | number | boolean): string {
   const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  const levels: string[] = [raw];
   let current = raw;
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < 4; i += 1) {
+    if (current === "") {
+      throw new Error("Empty path parameter");
+    }
+    if (
+      current.includes("..") ||
+      current.includes("/") ||
+      current.includes("\\") ||
+      CONTROL.test(current)
+    ) {
+      throw new Error("Unsafe path parameter");
+    }
     let next = current;
     try {
       next = decodeURIComponent(current);
     } catch {
       next = current;
     }
-    if (next === current) break;
-    levels.push(next);
-    current = next;
-  }
-  for (const candidate of levels) {
-    if (
-      candidate.includes("..") ||
-      candidate.includes("/") ||
-      candidate.includes("\\") ||
-      CONTROL_CHARS.test(candidate)
-    ) {
-      throw new Error("Unsafe path parameter");
+    if (next === current) {
+      break;
     }
+    current = next;
   }
   return encodeURIComponent(raw);
 }
@@ -84,7 +82,7 @@ export function assertSafePathTemplate(template: string): string {
     !template.startsWith("/") ||
     template.startsWith("//") ||
     template.includes("\\") ||
-    CONTROL_CHARS.test(template) ||
+    CONTROL.test(template) ||
     TRAVERSAL.test(template)
   ) {
     throw new Error("Unsafe path template");
@@ -105,8 +103,9 @@ export function sanitizeJson(value: unknown, depth = 0): unknown {
   }
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (isUnsafeKey(key)) continue;
-    out[key] = sanitizeJson(entry, depth + 1);
+    if (!isUnsafeKey(key)) {
+      out[key] = sanitizeJson(entry, depth + 1);
+    }
   }
   return out;
 }
@@ -114,12 +113,9 @@ export function sanitizeJson(value: unknown, depth = 0): unknown {
 /** Return the first prototype-polluting key found anywhere in a JSON value. */
 export function findUnsafeKey(value: unknown): string | null {
   const stack: unknown[] = [value];
-  const seen: Set<object> = new Set();
   while (stack.length > 0) {
     const current = stack.pop();
     if (current === null || typeof current !== "object") continue;
-    if (seen.has(current)) continue;
-    seen.add(current);
     for (const [key, entry] of Object.entries(current)) {
       if (isUnsafeKey(key)) return key;
       stack.push(entry);
@@ -134,26 +130,18 @@ export function findUnsafeKey(value: unknown): string | null {
  */
 export function inspectJsonShape(value: unknown, maxDepth: number, maxNodes: number): string | null {
   let nodes = 0;
-  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  const stack: [unknown, number][] = [[value, 0]];
   while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === undefined) break;
+    const entry = stack.pop();
+    if (entry === undefined) break;
+    const [node, depth] = entry;
     nodes += 1;
-    if (nodes > maxNodes) {
-      return `Payload exceeds maximum node count (${maxNodes})`;
-    }
-    if (current.depth > maxDepth) {
-      return `Payload exceeds maximum nesting depth (${maxDepth})`;
-    }
-    const entry = current.value;
-    if (Array.isArray(entry)) {
-      for (const item of entry) {
-        stack.push({ value: item, depth: current.depth + 1 });
-      }
-    } else if (entry !== null && typeof entry === "object") {
-      for (const item of Object.values(entry)) {
-        stack.push({ value: item, depth: current.depth + 1 });
-      }
+    if (nodes > maxNodes) return `Payload exceeds maximum node count (${maxNodes})`;
+    if (depth > maxDepth) return `Payload exceeds maximum nesting depth (${maxDepth})`;
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push([item, depth + 1]);
+    } else if (node !== null && typeof node === "object") {
+      for (const item of Object.values(node)) stack.push([item, depth + 1]);
     }
   }
   return null;
@@ -161,8 +149,7 @@ export function inspectJsonShape(value: unknown, maxDepth: number, maxNodes: num
 
 /** Strip bearer tokens and a known secret from a message before it is surfaced. */
 export function redactSecrets(message: string, secret?: string): string {
-  let out = message.replace(BEARER_TOKEN, "Bearer [REDACTED]");
-  out = out.replace(AUTHORIZATION_PAIR, "$1[REDACTED]");
+  let out = message.replace(BEARER, "Bearer [REDACTED]").replace(AUTH, "$1[REDACTED]");
   if (secret !== undefined && secret.length > 0) {
     out = out.split(secret).join("[REDACTED]");
   }
