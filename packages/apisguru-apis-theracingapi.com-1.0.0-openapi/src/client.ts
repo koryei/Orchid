@@ -418,24 +418,68 @@ function basicAuth(username: string, password: string): string {
   return `Basic ${btoa(String.fromCharCode(...bytes))}`;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** True when a signal was supplied and has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Abort-aware backoff sleep: a caller abort cancels the wait immediately. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (isAborted(signal)) {
+      reject(new Error("The operation was aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("The operation was aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
+/**
+ * Parse a JSON body. Empty payloads decode to `null` on success (an empty 204
+ * still yields a JSON-serialisable value for MCP text content) and to
+ * `undefined` on failure; truncated JSON is an error on success.
+ */
+function parseBody(text: string, ok: boolean, status: number): unknown {
+  if (text.trim().length === 0) {
+    return ok ? null : undefined;
   }
   try {
     return JSON.parse(text) as unknown;
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", status, text);
     }
     return text;
   }
+}
+
+/** `Retry-After` in milliseconds: delta-seconds or an HTTP date (chaos: jitter/negative). */
+export function retryAfterMs(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : null;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  const delta = date - Date.now();
+  return delta > 0 ? delta : null;
 }
 
 /**
@@ -940,8 +984,15 @@ export class OrchidClient {
     const authorization = await this.resolveAuthorization();
 
     for (let attempt = 0; ; attempt += 1) {
+      if (isAborted(options.signal)) {
+        throw new Error("The operation was aborted");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -955,14 +1006,14 @@ export class OrchidClient {
         headers.set("Accept", "application/json");
 
         const response = await this.fetchFn(url, { method: METHOD, headers, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
+          const advised = retryAfterMs(response.headers.get("Retry-After"));
+          await sleep(advised === null ? this.baseDelayMs * (attempt + 1) : Math.min(advised, 2_000), options.signal);
           continue;
         }
         throw new ApiError(this.redact(`HTTP ${response.status} for ${METHOD} ${path}`), response.status, parsed);
@@ -970,10 +1021,14 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt >= this.maxRetries) {
+        const aborted = controller.signal.aborted || isAborted(options.signal);
+        if (aborted || attempt >= this.maxRetries) {
+          if (timedOut && !isAborted(options.signal)) {
+            throw new Error(this.redact(`Request timed out after ${this.timeoutMs}ms`));
+          }
           throw error instanceof Error ? new Error(this.redact(error.message)) : error;
         }
-        await sleep(this.baseDelayMs * (attempt + 1));
+        await sleep(this.baseDelayMs * (attempt + 1), options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
