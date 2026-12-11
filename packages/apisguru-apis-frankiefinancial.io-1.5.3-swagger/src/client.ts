@@ -107,6 +107,11 @@ export interface ClientOptions {
   baseUrl?: string;
   /** API key sent in the `api_key` header. */
   apiKey?: string;
+  /**
+   * Single-flight API key provider used instead of `apiKey` when a short-lived
+   * token must be refreshed. Concurrent calls share exactly one refresh.
+   */
+  apiKeyProvider?: () => Promise<string>;
   /** Default `X-Frankie-CustomerID` header value. */
   customerId?: string;
   /** Default `X-Frankie-CustomerChildID` header value. */
@@ -131,101 +136,6 @@ export interface RequestOptions {
   background?: boolean;
 }
 
-/** Params accepted by the business ownership and organisation check calls. */
-export type BusinessOwnershipParams = {
-  checkType?: string | readonly string[];
-  entityCategories?: readonly string[];
-  resultLevel?: "summary" | "full";
-  validation?: "on" | "off" | "only" | "acn";
-  generateReport?: string;
-  includeHistorical?: boolean;
-  onlyProfile?: boolean;
-};
-
-/** Params accepted by the organisation verify call. */
-export type BusinessCheckParams = {
-  checkType?: string | readonly string[];
-  entityCategories?: readonly string[];
-  resultLevel?: "summary" | "full";
-  generateReport?: string;
-};
-
-/** Params accepted by the business reports call. */
-export type BusinessReportsParams = {
-  reportTypes: string;
-};
-
-/** Params accepted by the utility comparison calls. */
-export type UtilityCompareParams = {
-  planLimit?: number;
-};
-
-/** Params accepted by update calls that can disable result invalidation. */
-export type UpdateFlagsParams = {
-  noInvalidate?: boolean;
-};
-
-/** Params accepted by the check-class result update calls. */
-export type CheckClassParams = {
-  status: string;
-  undo?: boolean;
-};
-
-/** Params accepted by the entity checks query. */
-export type EntityChecksParams = {
-  alldata?: boolean;
-};
-
-/** Params accepted by the blacklist flag call. */
-export type BlacklistParams = {
-  set: boolean;
-  reason?: string;
-  blockedBy?: string;
-  attribute?: string;
-  originalId?: string;
-};
-
-/** Params accepted by the duplicate flag call. */
-export type SetFlagParams = {
-  set: boolean;
-};
-
-/** Params accepted by the watchlist flag call. */
-export type WatchlistParams = {
-  set: boolean;
-  reason?: string;
-  comment?: string;
-};
-
-/** Params accepted by the entity status call. */
-export type EntityStatusParams = {
-  set?: "wait" | "fail" | "archived" | "clear" | "inactive";
-  risk?: "low" | "medium" | "high" | "unacceptable" | "significant";
-  comment?: string;
-};
-
-/** Params accepted by the push-to-mobile calls. */
-export type PushToMobileParams = {
-  nopush?: boolean;
-  phase?: number;
-};
-
-/** Params accepted by the entity verify call. */
-export type EntityVerifyParams = {
-  force?: boolean;
-  noInvalidate?: boolean;
-};
-
-/** Params accepted by the response retrieval call. */
-export type RetrieveParams = {
-  payload?: "string" | "object";
-};
-
-/** Params accepted by the status call. */
-export type StatusParams = {
-  askingNicely?: boolean;
-};
-
 /** Payload returned by `GET /ruok`. */
 export interface PuppyStatus {
   puppy: boolean;
@@ -248,6 +158,15 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.demo.frankiefinancial.io/compliance/v1.2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_ITEMS = 10_000;
+const MAX_JSON_KEYS = 1_000;
+const MAX_PAYLOAD_BYTES = 1_048_576;
+const MAX_PATH_SEGMENT = 2_048;
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const ENCODED_SEPARATOR_RE = /%2e|%2f|%5c/i;
 
 interface CallParams {
   path?: Record<string, string | number>;
@@ -256,14 +175,77 @@ interface CallParams {
 }
 
 function sanitizeHeaderValue(name: string, value: string): string {
-  if (/[\r\n\u0000]/.test(value)) {
+  if (!HEADER_NAME_RE.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (CONTROL_CHARS_RE.test(value)) {
     throw new Error(`Invalid character in header value for ${name}`);
   }
   return value;
 }
 
+function assertSafeJson(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_JSON_ITEMS) {
+      throw new Error("Payload array too large");
+    }
+    for (const item of value) {
+      assertSafeJson(item, depth + 1);
+    }
+    return;
+  }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > MAX_JSON_KEYS) {
+    throw new Error("Payload object has too many keys");
+  }
+  for (const [key, entry] of entries) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe JSON key: ${key}`);
+    }
+    assertSafeJson(entry, depth + 1);
+  }
+}
+
+function serializeBody(body: unknown): string {
+  assertSafeJson(body);
+  const text = JSON.stringify(body);
+  if (text === undefined) {
+    throw new Error("Payload is not serialisable");
+  }
+  if (new TextEncoder().encode(text).length > MAX_PAYLOAD_BYTES) {
+    throw new Error("Payload too large");
+  }
+  return text;
+}
+
+function decodeLoose(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function unsafeSegment(candidate: string): boolean {
+  return (
+    candidate.length === 0 ||
+    candidate.length > MAX_PATH_SEGMENT ||
+    candidate === "." ||
+    candidate.includes("..") ||
+    /[\\/]/.test(candidate) ||
+    CONTROL_CHARS_RE.test(candidate) ||
+    UNSAFE_KEYS.has(candidate)
+  );
+}
+
 function safePathSegment(key: string, value: string): string {
-  if (value.length === 0 || value === "." || value === ".." || /[\\/]/.test(value) || /[\u0000-\u001f]/.test(value)) {
+  if (unsafeSegment(value) || unsafeSegment(decodeLoose(value)) || ENCODED_SEPARATOR_RE.test(value)) {
     throw new Error(`Unsafe path parameter: ${key}`);
   }
   return encodeURIComponent(value);
@@ -284,9 +266,15 @@ function appendQuery(url: URL, query: QueryValues): void {
     if (value === undefined || value === null) {
       continue;
     }
+    if (UNSAFE_KEYS.has(key) || CONTROL_CHARS_RE.test(key)) {
+      throw new Error("Unsafe query parameter name");
+    }
     const text = typeof value === "object" ? value.join(",") : String(value);
     if (text.length === 0) {
       continue;
+    }
+    if (CONTROL_CHARS_RE.test(text)) {
+      throw new Error(`Unsafe query parameter value for ${key}`);
     }
     url.searchParams.set(key, text);
   }
@@ -322,6 +310,7 @@ function parseBody(text: string, ok: boolean): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiKey: string | undefined;
+  private readonly apiKeyProvider: (() => Promise<string>) | undefined;
   private readonly customerId: string | undefined;
   private readonly customerChildId: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -329,10 +318,12 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiKey = options.apiKey;
+    this.apiKeyProvider = options.apiKeyProvider;
     this.customerId = options.customerId;
     this.customerChildId = options.customerChildId;
     this.headers = options.headers ?? {};
@@ -346,17 +337,52 @@ export class OrchidClient {
   buildUrl(path: string, query?: QueryValues): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//")) {
+      throw new Error("Protocol-relative paths are not allowed");
+    }
+    const baseUrl = new URL(base);
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Base URL must not contain credentials");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     if (query) {
       appendQuery(url, query);
     }
     return url;
+  }
+
+  /**
+   * Resolve the API key, sharing a single in-flight refresh between all
+   * concurrent requests so parallel callers cannot race the token endpoint.
+   */
+  private async resolveApiKey(): Promise<string | undefined> {
+    const provider = this.apiKeyProvider;
+    if (provider === undefined) {
+      return this.apiKey;
+    }
+    if (this.refreshPromise === null) {
+      this.refreshPromise = provider()
+        .then((token) => {
+          if (token.length === 0 || CONTROL_CHARS_RE.test(token)) {
+            throw new Error("invalid token");
+          }
+          return token;
+        })
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    try {
+      return await this.refreshPromise;
+    } catch {
+      throw new Error("API key refresh failed");
+    }
   }
 
   /** `GET /ruok` — service status check. */
@@ -837,8 +863,13 @@ export class OrchidClient {
     params: CallParams = {},
     options: RequestOptions = {}
   ): Promise<T> {
+    if (!/^[A-Z]+$/.test(method)) {
+      throw new Error("Unsafe HTTP method");
+    }
     const path = fillPath(pathTemplate, params.path ?? {});
     const url = this.buildUrl(path, params.query);
+    const payload = params.body === undefined ? undefined : serializeBody(params.body);
+    const apiKey = await this.resolveApiKey();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -852,7 +883,6 @@ export class OrchidClient {
           headers.set(key, sanitizeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
-        const apiKey = this.apiKey;
         if (apiKey !== undefined) {
           headers.set("api_key", sanitizeHeaderValue("api_key", apiKey));
         }
@@ -869,9 +899,9 @@ export class OrchidClient {
         }
 
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (params.body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(params.body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -916,6 +946,101 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** Params accepted by the business ownership and organisation check calls. */
+export type BusinessOwnershipParams = {
+  checkType?: string | readonly string[];
+  entityCategories?: readonly string[];
+  resultLevel?: "summary" | "full";
+  validation?: "on" | "off" | "only" | "acn";
+  generateReport?: string;
+  includeHistorical?: boolean;
+  onlyProfile?: boolean;
+};
+
+/** Params accepted by the organisation verify call. */
+export type BusinessCheckParams = {
+  checkType?: string | readonly string[];
+  entityCategories?: readonly string[];
+  resultLevel?: "summary" | "full";
+  generateReport?: string;
+};
+
+/** Params accepted by the business reports call. */
+export type BusinessReportsParams = {
+  reportTypes: string;
+};
+
+/** Params accepted by the utility comparison calls. */
+export type UtilityCompareParams = {
+  planLimit?: number;
+};
+
+/** Params accepted by update calls that can disable result invalidation. */
+export type UpdateFlagsParams = {
+  noInvalidate?: boolean;
+};
+
+/** Params accepted by the check-class result update calls. */
+export type CheckClassParams = {
+  status: string;
+  undo?: boolean;
+};
+
+/** Params accepted by the entity checks query. */
+export type EntityChecksParams = {
+  alldata?: boolean;
+};
+
+/** Params accepted by the blacklist flag call. */
+export type BlacklistParams = {
+  set: boolean;
+  reason?: string;
+  blockedBy?: string;
+  attribute?: string;
+  originalId?: string;
+};
+
+/** Params accepted by the duplicate flag call. */
+export type SetFlagParams = {
+  set: boolean;
+};
+
+/** Params accepted by the watchlist flag call. */
+export type WatchlistParams = {
+  set: boolean;
+  reason?: string;
+  comment?: string;
+};
+
+/** Params accepted by the entity status call. */
+export type EntityStatusParams = {
+  set?: "wait" | "fail" | "archived" | "clear" | "inactive";
+  risk?: "low" | "medium" | "high" | "unacceptable" | "significant";
+  comment?: string;
+};
+
+/** Params accepted by the push-to-mobile calls. */
+export type PushToMobileParams = {
+  nopush?: boolean;
+  phase?: number;
+};
+
+/** Params accepted by the entity verify call. */
+export type EntityVerifyParams = {
+  force?: boolean;
+  noInvalidate?: boolean;
+};
+
+/** Params accepted by the response retrieval call. */
+export type RetrieveParams = {
+  payload?: "string" | "object";
+};
+
+/** Params accepted by the status call. */
+export type StatusParams = {
+  askingNicely?: boolean;
+};
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {

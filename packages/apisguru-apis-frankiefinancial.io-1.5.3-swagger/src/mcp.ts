@@ -36,6 +36,17 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-frankiefinancial.io-1.5.3-swagger";
 const SERVER_VERSION = "1.5.3";
 
+const MAX_TEXT = 512;
+const MAX_BODY_DEPTH = 12;
+const MAX_BODY_NODES = 2_000;
+const MAX_BODY_KEYS = 200;
+const MAX_BODY_BYTES = 262_144;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+const PRINTABLE_RE = /^[^\u0000-\u001f\u007f]*$/;
+const PATH_ID_RE = /^[A-Za-z0-9 _:@+=.,-]+$/;
+const CHECK_TYPE_RE = /^[a-z0-9_]+(,[a-z0-9_]+)*$/;
+
 type Shape = Record<string, z.ZodTypeAny>;
 
 interface OperationDef {
@@ -50,29 +61,98 @@ interface OperationDef {
   readonly bodyRequired?: boolean;
 }
 
-const jsonObject = z.record(z.unknown());
+function bodyIssues(value: unknown): string[] {
+  const issues: string[] = [];
+  let nodes = 0;
+  const walk = (node: unknown, depth: number): void => {
+    nodes += 1;
+    if (nodes > MAX_BODY_NODES) {
+      issues.push("body has too many values");
+      return;
+    }
+    if (depth > MAX_BODY_DEPTH) {
+      issues.push("body is nested too deeply");
+      return;
+    }
+    if (node === null || typeof node !== "object") {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        walk(item, depth + 1);
+      }
+      return;
+    }
+    const entries = Object.entries(node as Record<string, unknown>);
+    if (entries.length > MAX_BODY_KEYS) {
+      issues.push("body object has too many keys");
+    }
+    for (const [key, entry] of entries) {
+      if (UNSAFE_KEYS.has(key)) {
+        issues.push("body contains a forbidden prototype key");
+      }
+      walk(entry, depth + 1);
+    }
+  };
+  walk(value, 0);
+  if (issues.length === 0 && JSON.stringify(value).length > MAX_BODY_BYTES) {
+    issues.push("body is too large");
+  }
+  return issues;
+}
+
+const jsonObject: z.ZodTypeAny = z.record(z.unknown()).superRefine((value, ctx) => {
+  for (const message of bodyIssues(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  }
+});
+
+const boundedText = (label: string): z.ZodString =>
+  z
+    .string()
+    .max(MAX_TEXT)
+    .regex(PRINTABLE_RE, { message: `${label} must not contain control characters` })
+    .describe(label);
 
 const backgroundField = z
   .boolean()
   .optional()
   .describe("Run the call in the background and return a 202 acceptance with a requestId.");
 
-const entityIdParam = z.string().min(1).describe("The entityId returned by an earlier /entity call.");
-const documentIdParam = z.string().min(1).describe("The documentId returned by an earlier /document call.");
-const requestIdParam = z.string().min(1).describe("The requestId returned in a 202 acceptance response.");
-const checkIdParam = z.string().min(1).describe("The checkId returned from an earlier verify call.");
+function pathId(label: string, description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(PATH_ID_RE, { message: `${label} contains an unsafe path sequence` })
+    .refine((value) => !value.includes("..") && value !== ".", {
+      message: `${label} contains an unsafe path sequence`,
+    })
+    .describe(description);
+}
+
+const entityIdParam = pathId("entityId", "The entityId returned by an earlier /entity call.");
+const documentIdParam = pathId("documentId", "The documentId returned by an earlier /document call.");
+const requestIdParam = pathId("requestId", "The requestId returned in a 202 acceptance response.");
+const checkIdParam = pathId("checkId", "The checkId returned from an earlier verify call.");
 const checkClassParam = z.enum(["pro", "bcro", "fraudlist"]).describe("The check class the action applies to.");
-const checkClassIdParam = z.string().min(1).describe("A PRO/BCRO class ID or a fraudlist source name.");
-const otherIdParam = z.string().min(1).describe("A second entityId used for duplicate resolution.");
-const checkTypeParam = z.string().min(1).describe("Comma separated check types, e.g. profile or two_plus,id.");
+const checkClassIdParam = pathId("checkClassId", "A PRO/BCRO class ID or a fraudlist source name.");
+const otherIdParam = pathId("otherId", "A second entityId used for duplicate resolution.");
+const checkTypeParam = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(CHECK_TYPE_RE, { message: "checkType must be comma separated lowercase check names" })
+  .describe("Comma separated check types, e.g. profile or two_plus,id.");
 const resultLevelParam = z.enum(["simple", "summary", "full"]).describe("How much detail to return.");
 
 const checkTypeQuery = z
-  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .union([z.string().min(1).max(256).regex(CHECK_TYPE_RE), z.array(z.string().min(1).max(64)).max(32).min(1)])
   .optional()
   .describe("Comma separated (or array of) check types to run.");
 const entityCategoriesQuery = z
-  .array(z.string().min(1))
+  .array(z.string().min(1).max(64))
+  .max(32)
   .optional()
   .describe("Entity categories to check, e.g. organisation, ubos, officers, all.");
 const summaryFullLevelQuery = z.enum(["summary", "full"]).optional().describe("Result detail level.");
@@ -82,7 +162,7 @@ const updateFlagsQuery: Shape = {
 };
 
 const utilityCompareQuery: Shape = {
-  planLimit: z.number().int().positive().optional().describe("Maximum number of plans to return."),
+  planLimit: z.number().int().positive().max(1_000).optional().describe("Maximum number of plans to return."),
 };
 
 const pushToMobileQuery: Shape = {
@@ -97,7 +177,9 @@ const operations: readonly OperationDef[] = [
     method: "POST",
     path: "/business/international/profile",
     operationId: "InternationalBusinessProfile",
-    body: z.object({ country: z.string().min(1), company_code: z.string().optional() }).passthrough(),
+    body: z
+      .object({ country: z.string().min(1).max(64), company_code: boundedText("company_code").optional() })
+      .passthrough(),
     bodyRequired: true,
   },
   {
@@ -108,9 +190,9 @@ const operations: readonly OperationDef[] = [
     operationId: "InternationalBusinessSearch",
     body: z
       .object({
-        country: z.string().min(1),
-        organisation_name: z.string().optional(),
-        organisation_number: z.string().optional(),
+        country: z.string().min(1).max(64),
+        organisation_name: boundedText("organisation_name").optional(),
+        organisation_number: boundedText("organisation_number").optional(),
       })
       .passthrough(),
     bodyRequired: true,
@@ -127,7 +209,7 @@ const operations: readonly OperationDef[] = [
       entityCategories: entityCategoriesQuery,
       resultLevel: summaryFullLevelQuery,
       validation: z.enum(["on", "off", "only", "acn"]).optional().describe("Pre-query ACN validation mode."),
-      generateReport: z.string().optional().describe("Human readable report type to generate."),
+      generateReport: boundedText("generateReport").optional().describe("Human readable report type to generate."),
       includeHistorical: z.boolean().optional().describe("Include historical ownership data."),
       onlyProfile: z.boolean().optional().describe("Request the profile only, not the full UBO report."),
     },
@@ -141,7 +223,12 @@ const operations: readonly OperationDef[] = [
     path: "/business/reports",
     operationId: "RunBusinessReports",
     queryParams: {
-      reportTypes: z.string().min(1).describe("Comma separated report types, e.g. creditScore,creditReport."),
+      reportTypes: z
+        .string()
+        .min(1)
+        .max(256)
+        .regex(CHECK_TYPE_RE, { message: "reportTypes must be comma separated report names" })
+        .describe("Comma separated report types, e.g. creditScore,creditReport."),
     },
     body: jsonObject,
     bodyRequired: true,
@@ -157,7 +244,7 @@ const operations: readonly OperationDef[] = [
       checkType: checkTypeQuery,
       entityCategories: entityCategoriesQuery,
       resultLevel: summaryFullLevelQuery,
-      generateReport: z.string().optional().describe("Human readable report type to generate."),
+      generateReport: boundedText("generateReport").optional().describe("Human readable report type to generate."),
     },
   },
   {
@@ -292,7 +379,7 @@ const operations: readonly OperationDef[] = [
     path: "/document/{documentId}/utility/process/consent",
     operationId: "UpdateProcessIndustryUtilityDocumentConsent",
     pathParams: { documentId: documentIdParam },
-    body: z.object({ correlationId: z.string().min(1), planId: z.string().min(1) }).passthrough(),
+    body: z.object({ correlationId: boundedText("correlationId"), planId: boundedText("planId") }).passthrough(),
   },
   {
     name: "update_process_industry_utility_document_switch",
@@ -301,7 +388,7 @@ const operations: readonly OperationDef[] = [
     path: "/document/{documentId}/utility/process/switch",
     operationId: "UpdateProcessIndustryUtilityDocumentSwitch",
     pathParams: { documentId: documentIdParam },
-    body: z.object({ correlationId: z.string().min(1), details: jsonObject }).passthrough(),
+    body: z.object({ correlationId: boundedText("correlationId"), details: jsonObject }).passthrough(),
   },
   {
     name: "update_verify_document",
@@ -409,7 +496,12 @@ const operations: readonly OperationDef[] = [
       checkClassId: checkClassIdParam,
     },
     queryParams: {
-      status: z.string().min(1).describe("The new status, e.g. true_positive, false_positive or stale."),
+      status: z
+        .string()
+        .min(1)
+        .max(64)
+        .regex(/^[a-z_]+$/, { message: "status must be a lowercase status name" })
+        .describe("The new status, e.g. true_positive, false_positive or stale."),
       undo: z.boolean().optional().describe("Undo a prior operation."),
     },
   },
@@ -433,10 +525,10 @@ const operations: readonly OperationDef[] = [
     pathParams: { entityId: entityIdParam },
     queryParams: {
       set: z.boolean().describe("True to blacklist, false to remove the blacklist."),
-      reason: z.string().optional().describe("Reason for blacklisting, e.g. IDENTITY_TAKEOVER."),
-      blockedBy: z.string().optional().describe("Who is setting the blacklist."),
-      attribute: z.string().optional().describe("The blacklisted attribute, e.g. ENTIRE_PROFILE."),
-      originalId: z.string().optional().describe("ID of the matching blacklisted entity or data point."),
+      reason: boundedText("reason").optional().describe("Reason for blacklisting, e.g. IDENTITY_TAKEOVER."),
+      blockedBy: boundedText("blockedBy").optional().describe("Who is setting the blacklist."),
+      attribute: boundedText("attribute").optional().describe("The blacklisted attribute, e.g. ENTIRE_PROFILE."),
+      originalId: boundedText("originalId").optional().describe("ID of the matching blacklisted entity."),
     },
   },
   {
@@ -468,8 +560,8 @@ const operations: readonly OperationDef[] = [
     pathParams: { entityId: entityIdParam },
     queryParams: {
       set: z.boolean().describe("True to watchlist, false to remove from the watchlist."),
-      reason: z.string().optional().describe("Reason for watchlisting, e.g. WAS_BLACKLISTED."),
-      comment: z.string().optional().describe("Free text comment describing the request."),
+      reason: boundedText("reason").optional().describe("Reason for watchlisting, e.g. WAS_BLACKLISTED."),
+      comment: boundedText("comment").optional().describe("Free text comment describing the request."),
     },
   },
   {
@@ -516,7 +608,7 @@ const operations: readonly OperationDef[] = [
         .enum(["low", "medium", "high", "unacceptable", "significant"])
         .optional()
         .describe("Manual risk override until a real risk factor is computed."),
-      comment: z.string().optional().describe("Free text comment describing the request."),
+      comment: boundedText("comment").optional().describe("Free text comment describing the request."),
     },
   },
   {
@@ -528,7 +620,7 @@ const operations: readonly OperationDef[] = [
     pathParams: { entityId: entityIdParam },
     queryParams: {
       ...pushToMobileQuery,
-      phase: z.number().int().optional().describe("Push to mobile phase; 2 skips the detail capture step."),
+      phase: z.number().int().min(0).max(10).optional().describe("Push to mobile phase; 2 skips detail capture."),
     },
     body: jsonObject,
     bodyRequired: true,
@@ -591,6 +683,22 @@ function buildSchema(def: OperationDef): z.ZodObject<Shape> {
   return z.object(shape).strict();
 }
 
+const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/(api[_-]?key["']?\s*[:=]\s*)["']?[^\s"',;]+/gi, "$1[REDACTED]"],
+  [/(bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]"],
+  [/((?:access|refresh|idv)[_-]?token["']?\s*[:=]\s*)["']?[^\s"',;]+/gi, "$1[REDACTED]"],
+  [/(authorization["']?\s*[:=]\s*)["']?[^\s"',;]+/gi, "$1[REDACTED]"],
+  [/(\b(?:sk|pk)_(?:live|test)_)[A-Za-z0-9]+/g, "$1[REDACTED]"],
+];
+
+function redact(text: string): string {
+  let output = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    output = output.replace(pattern, replacement);
+  }
+  return output;
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
@@ -599,9 +707,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const issues = error.issues.map((issue) => issue.message).join("; ");
-    return { content: [{ type: "text", text: issues }], isError: true };
+    return { content: [{ type: "text", text: redact(issues) }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
@@ -615,8 +723,9 @@ async function run(
   if (!result.success) {
     return errorResult(result.error);
   }
+  const parsed = result.data as Record<string, unknown>;
   try {
-    return textResult(await execute(result.data as Record<string, unknown>));
+    return textResult(await execute(parsed));
   } catch (error) {
     return errorResult(error);
   }
@@ -641,7 +750,8 @@ function makeTool(client: OrchidClient, def: OperationDef): McpTool {
         }
         const query: Record<string, QueryValue> = {};
         for (const key of queryKeys) {
-          query[key] = values[key] as QueryValue;
+          const value = values[key];
+          query[key] = Array.isArray(value) ? (value as (string | number)[]).join(",") : (value as QueryValue);
         }
         return client.call(def.method, def.path, { path, query, body: values.body }, {
           background: values.background === true,
@@ -667,7 +777,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
