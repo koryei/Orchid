@@ -619,123 +619,86 @@ export interface ClientOptions extends RetryOptions {
 }
 
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
-export const SDK_ENDPOINTS: readonly SdkEndpoint[] = [
-  { method: "POST", path: "/api/bank-accounts/verify", operationId: "Verify" },
-  { method: "POST", path: "/api/companies", operationId: "SearchCompany" },
-  { method: "GET", path: "/api/companies/{companyId}", operationId: "GetCompany" },
-  { method: "POST", path: "/api/credit-status/perform", operationId: "CheckCreditStatus" },
-  { method: "POST", path: "/api/datachecks", operationId: "AddDataCheck" },
-  { method: "POST", path: "/api/images/id-document", operationId: "AddIdDocumentImage" },
-  { method: "GET", path: "/api/images/id-document/{registrationId}", operationId: "GetIdDocumentImages" },
-  { method: "POST", path: "/api/images/liveness", operationId: "AddLivenessImage" },
-  {
-    method: "GET",
-    path: "/api/images/liveness-performed/{registrationId}",
-    operationId: "GetLivenessPerformedImage",
-  },
-  { method: "GET", path: "/api/images/liveness/{registrationId}", operationId: "GetLivenessImage" },
-  { method: "GET", path: "/api/images/scan-report-pdf/{scanId}", operationId: "GetScanReportPdf" },
-  { method: "POST", path: "/api/images/selfie", operationId: "AddSelfieImage" },
-  { method: "GET", path: "/api/images/selfie/{registrationId}", operationId: "GetSelfieImage" },
-  { method: "POST", path: "/api/property-register", operationId: "AddPropertyRegisterCheck" },
-  { method: "GET", path: "/api/property-register/{id}", operationId: "GetPropertyRegisterCheckResult" },
-  { method: "GET", path: "/api/reg-types", operationId: "GetAll" },
-  { method: "POST", path: "/api/registrations", operationId: "AddRegistration" },
-  { method: "POST", path: "/api/registrations/instant", operationId: "AddInstantRegistration" },
-  {
-    method: "GET",
-    path: "/api/registrations/referenceid/{referenceId}/summary",
-    operationId: "GetRegistrationSummariesByReferenceId",
-  },
-  {
-    method: "GET",
-    path: "/api/registrations/regcode/{regCode}/summary",
-    operationId: "GetRegistrationSummaryByRegCode",
-  },
-  { method: "GET", path: "/api/registrations/search", operationId: "GetRegistrationSearch" },
-  {
-    method: "GET",
-    path: "/api/registrations/{id}/check-submitted-id-documents",
-    operationId: "CheckSubmittedIdDocuments",
-  },
-  { method: "PUT", path: "/api/registrations/{id}/contact-details", operationId: "UpdateContactDetails" },
-  { method: "PUT", path: "/api/registrations/{id}/override-check-status", operationId: "OverrideCheckStatus" },
-  { method: "GET", path: "/api/registrations/{id}/pdf-export", operationId: "GetRegistrationPdfExport" },
-  {
-    method: "GET",
-    path: "/api/registrations/{id}/pdf-export-sections",
-    operationId: "registration_pdf_export_sections",
-  },
-  { method: "GET", path: "/api/registrations/{id}/pdf-settlement-status", operationId: "GetShareCodePdfExport" },
-  { method: "POST", path: "/api/registrations/{id}/resend-invitation", operationId: "ResendInvitation" },
-  { method: "GET", path: "/api/registrations/{id}/settings", operationId: "GetRegistrationSettings" },
-  { method: "PUT", path: "/api/registrations/{id}/settings", operationId: "UpdateRegistrationSettings" },
-  { method: "PUT", path: "/api/registrations/{id}/status", operationId: "UpdateRegistrationStatus" },
-  { method: "GET", path: "/api/registrations/{id}/summary", operationId: "GetRegistrationSummary" },
-  {
-    method: "GET",
-    path: "/api/registrations/{id}/supported-id-documents",
-    operationId: "GetRegistrationSupportedIdDocuments",
-  },
-  { method: "POST", path: "/api/report-view/by-referenceid", operationId: "GetReportViewByReferenceId" },
-  {
-    method: "POST",
-    path: "/api/report-view/by-registrationid",
-    operationId: "GetReportViewByRegistrationId",
-  },
-  {
-    method: "POST",
-    path: "/api/web-verifications/by-referenceid",
-    operationId: "GetWebVerificationsByReferenceId",
-  },
-  {
-    method: "POST",
-    path: "/api/web-verifications/by-registrationid",
-    operationId: "GetWebVerificationsByRegistrationId",
-  },
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["POST", "/api/bank-accounts/verify", "Verify"],
+  ["POST", "/api/companies", "SearchCompany"],
+  ["GET", "/api/companies/{companyId}", "GetCompany"],
+  ["POST", "/api/credit-status/perform", "CheckCreditStatus"],
+  ["POST", "/api/datachecks", "AddDataCheck"],
+  ["POST", "/api/images/id-document", "AddIdDocumentImage"],
+  ["GET", "/api/images/id-document/{registrationId}", "GetIdDocumentImages"],
+  ["POST", "/api/images/liveness", "AddLivenessImage"],
+  ["GET", "/api/images/liveness-performed/{registrationId}", "GetLivenessPerformedImage"],
+  ["GET", "/api/images/liveness/{registrationId}", "GetLivenessImage"],
+  ["GET", "/api/images/scan-report-pdf/{scanId}", "GetScanReportPdf"],
+  ["POST", "/api/images/selfie", "AddSelfieImage"],
+  ["GET", "/api/images/selfie/{registrationId}", "GetSelfieImage"],
+  ["POST", "/api/property-register", "AddPropertyRegisterCheck"],
+  ["GET", "/api/property-register/{id}", "GetPropertyRegisterCheckResult"],
+  ["GET", "/api/reg-types", "GetAll"],
+  ["POST", "/api/registrations", "AddRegistration"],
+  ["POST", "/api/registrations/instant", "AddInstantRegistration"],
+  ["GET", "/api/registrations/referenceid/{referenceId}/summary", "GetRegistrationSummariesByReferenceId"],
+  ["GET", "/api/registrations/regcode/{regCode}/summary", "GetRegistrationSummaryByRegCode"],
+  ["GET", "/api/registrations/search", "GetRegistrationSearch"],
+  ["GET", "/api/registrations/{id}/check-submitted-id-documents", "CheckSubmittedIdDocuments"],
+  ["PUT", "/api/registrations/{id}/contact-details", "UpdateContactDetails"],
+  ["PUT", "/api/registrations/{id}/override-check-status", "OverrideCheckStatus"],
+  ["GET", "/api/registrations/{id}/pdf-export", "GetRegistrationPdfExport"],
+  ["GET", "/api/registrations/{id}/pdf-export-sections", "registration_pdf_export_sections"],
+  ["GET", "/api/registrations/{id}/pdf-settlement-status", "GetShareCodePdfExport"],
+  ["POST", "/api/registrations/{id}/resend-invitation", "ResendInvitation"],
+  ["GET", "/api/registrations/{id}/settings", "GetRegistrationSettings"],
+  ["PUT", "/api/registrations/{id}/settings", "UpdateRegistrationSettings"],
+  ["PUT", "/api/registrations/{id}/status", "UpdateRegistrationStatus"],
+  ["GET", "/api/registrations/{id}/summary", "GetRegistrationSummary"],
+  ["GET", "/api/registrations/{id}/supported-id-documents", "GetRegistrationSupportedIdDocuments"],
+  ["POST", "/api/report-view/by-referenceid", "GetReportViewByReferenceId"],
+  ["POST", "/api/report-view/by-registrationid", "GetReportViewByRegistrationId"],
+  ["POST", "/api/web-verifications/by-referenceid", "GetWebVerificationsByReferenceId"],
+  ["POST", "/api/web-verifications/by-registrationid", "GetWebVerificationsByRegistrationId"],
 ];
 
-const DEFAULT_BASE_URL = "https://pi-api.credas.co.uk";
+export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const BASE_URL = "https://pi-api.credas.co.uk";
+const REG = "/api/registrations/";
 
 type QueryValue = string | number | boolean | undefined | null;
 
 interface RequestOptions {
-  query?: Record<string, QueryValue>;
+  query?: object;
   body?: unknown;
 }
 
-function assertSafeBaseUrl(baseUrl: string): URL {
-  const url = new URL(baseUrl);
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${url.protocol}`);
+const seg = (value: string | number): string => encodeURIComponent(String(value));
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function buildUrl(baseUrl: string, path: string, query: object = {}): string {
+  const base = new URL(baseUrl);
+  if (base.protocol !== "https:" && base.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  return url;
-}
-
-function encodePathSegment(value: string | number): string {
-  return encodeURIComponent(String(value));
-}
-
-function buildUrl(baseUrl: string, path: string, query: Record<string, QueryValue> = {}): string {
-  const base = assertSafeBaseUrl(baseUrl);
-  const basePath = base.pathname.replace(/\/+$/, "");
-  const rel = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${base.origin}${basePath}${rel}`);
+  const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`);
   if (url.origin !== base.origin) {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
-  for (const [key, value] of Object.entries(query)) {
+  for (const [key, value] of Object.entries(query) as [string, QueryValue][]) {
     if (value !== undefined && value !== null && value !== "") {
       url.searchParams.set(key, String(value));
     }
@@ -743,47 +706,38 @@ function buildUrl(baseUrl: string, path: string, query: Record<string, QueryValu
   return url.toString();
 }
 
-function sanitizeHeaderValue(value: string): string {
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export class CredasClient {
-  private readonly baseUrl: string;
-  private readonly apiKey: string | undefined;
-  private readonly fetchFn: typeof globalThis.fetch;
-  private readonly headers: Record<string, string>;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly timeoutMs: number;
+  private readonly c: Required<ClientOptions>;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiKey = options.apiKey;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.headers = options.headers ?? {};
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 20;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.c = {
+      baseUrl: options.baseUrl ?? BASE_URL,
+      apiKey: options.apiKey ?? "",
+      fetch: options.fetch ?? globalThis.fetch,
+      headers: options.headers ?? {},
+      maxRetries: options.maxRetries ?? 2,
+      baseDelayMs: options.baseDelayMs ?? 20,
+      timeoutMs: options.timeoutMs ?? 15_000,
+    };
   }
 
   private async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-    const url = buildUrl(this.baseUrl, path, options.query);
-    let lastError: unknown = new Error("Request failed");
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+    const { c } = this;
+    const url = buildUrl(c.baseUrl, path, options.query);
+    for (let attempt = 0; ; attempt++) {
       const headers = new Headers();
-      for (const [key, value] of Object.entries(this.headers)) {
-        headers.set(key, sanitizeHeaderValue(value));
+      for (const [key, value] of Object.entries(c.headers)) {
+        headers.set(key, header(value));
       }
-      if (this.apiKey) {
-        headers.set("apikey", sanitizeHeaderValue(this.apiKey));
+      if (c.apiKey) {
+        headers.set("apikey", header(c.apiKey));
       }
       let payload: string | undefined;
       if (options.body !== undefined) {
@@ -792,22 +746,16 @@ export class CredasClient {
         payload = JSON.stringify(options.body);
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), c.timeoutMs);
       try {
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          init.body = payload;
-        }
-        const response = await this.fetchFn(url, init);
+        const response = await c.fetch(url, { method, headers, signal: controller.signal, body: payload });
         const text = await response.text();
-        const contentType = (response.headers.get("Content-Type") ?? "").toLowerCase();
-        const declaresJson = contentType.includes("json") || contentType === "";
-        let parsed: unknown = undefined;
-        if (text.length > 0) {
+        let parsed: unknown;
+        if (text) {
           try {
             parsed = JSON.parse(text);
           } catch {
-            if (response.ok && declaresJson) {
+            if (response.ok && (response.headers.get("Content-Type") ?? "").toLowerCase().includes("json")) {
               throw new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
             }
             if (response.ok) {
@@ -819,242 +767,177 @@ export class CredasClient {
         if (response.ok) {
           return parsed as T;
         }
-        const retryable =
-          response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504;
-        if (retryable && attempt < this.maxRetries) {
+        const status = response.status;
+        if ((status === 429 || (status >= 502 && status <= 504)) && attempt < c.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const wait = retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : this.baseDelayMs * (attempt + 1);
-          await delay(wait);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : c.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status}`, status, parsed);
       } catch (error) {
-        lastError = error;
         if (error instanceof ApiError && error.status < 500 && error.status !== 429) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await delay(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= c.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(c.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
       }
     }
-    throw lastError;
   }
 
   private send<T>(method: string, path: string, body: unknown): Promise<T> {
     return this.request<T>(method, path, { body });
   }
 
-  /** POST /api/bank-accounts/verify */
   verifyBankAccount(body: BankAccountVerificationRequest): Promise<BankAccountVerificationResponse> {
     return this.send("POST", "/api/bank-accounts/verify", body);
   }
 
-  /** POST /api/companies */
   searchCompany(companyNumber?: string): Promise<CompanyDetail> {
     return this.request("POST", "/api/companies", { query: { companyNumber } });
   }
 
-  /** GET /api/companies/{companyId} */
   getCompany(companyId: string): Promise<CompanyDetail> {
-    return this.request("GET", `/api/companies/${encodePathSegment(companyId)}`);
+    return this.request("GET", `/api/companies/${seg(companyId)}`);
   }
 
-  /** POST /api/credit-status/perform */
   checkCreditStatus(body: StatusCheckRequest): Promise<StatusCheck> {
     return this.send("POST", "/api/credit-status/perform", body);
   }
 
-  /** POST /api/datachecks */
   addDataCheck(body: AddDataCheckRequest): Promise<AddDataCheckResponse> {
     return this.send("POST", "/api/datachecks", body);
   }
 
-  /** POST /api/images/id-document */
   addIdDocumentImage(body: AddIdDocumentImageRequest): Promise<AddIdDocumentImageResponse> {
     return this.send("POST", "/api/images/id-document", body);
   }
 
-  /** GET /api/images/id-document/{registrationId} */
   getIdDocumentImages(registrationId: string): Promise<IdDocumentImageResponse[]> {
-    return this.request("GET", `/api/images/id-document/${encodePathSegment(registrationId)}`);
+    return this.request("GET", `/api/images/id-document/${seg(registrationId)}`);
   }
 
-  /** POST /api/images/liveness */
   addLivenessImage(body: AddImageRequest): Promise<void> {
     return this.send("POST", "/api/images/liveness", body);
   }
 
-  /** GET /api/images/liveness-performed/{registrationId} */
   getLivenessPerformedImage(registrationId: string): Promise<ImageUrlResponse> {
-    return this.request("GET", `/api/images/liveness-performed/${encodePathSegment(registrationId)}`);
+    return this.request("GET", `/api/images/liveness-performed/${seg(registrationId)}`);
   }
 
-  /** GET /api/images/liveness/{registrationId} */
   getLivenessImage(registrationId: string): Promise<LivenessImageResponse> {
-    return this.request("GET", `/api/images/liveness/${encodePathSegment(registrationId)}`);
+    return this.request("GET", `/api/images/liveness/${seg(registrationId)}`);
   }
 
-  /** GET /api/images/scan-report-pdf/{scanId} */
   getScanReportPdf(scanId: string): Promise<string> {
-    return this.request("GET", `/api/images/scan-report-pdf/${encodePathSegment(scanId)}`);
+    return this.request("GET", `/api/images/scan-report-pdf/${seg(scanId)}`);
   }
 
-  /** POST /api/images/selfie */
   addSelfieImage(body: AddImageRequest): Promise<AddSelfieImageResponse> {
     return this.send("POST", "/api/images/selfie", body);
   }
 
-  /** GET /api/images/selfie/{registrationId} */
   getSelfieImage(registrationId: string): Promise<ImageUrlResponse> {
-    return this.request("GET", `/api/images/selfie/${encodePathSegment(registrationId)}`);
+    return this.request("GET", `/api/images/selfie/${seg(registrationId)}`);
   }
 
-  /** POST /api/property-register */
   addPropertyRegisterCheck(body: PropertyRegisterCheckRequest): Promise<PropertyRegisterCheckResponse> {
     return this.send("POST", "/api/property-register", body);
   }
 
-  /** GET /api/property-register/{id} */
   getPropertyRegisterCheckResult(id: string): Promise<PropertyRegisterCheckResponse> {
-    return this.request("GET", `/api/property-register/${encodePathSegment(id)}`);
+    return this.request("GET", `/api/property-register/${seg(id)}`);
   }
 
-  /** GET /api/reg-types */
   getAllRegTypes(): Promise<RegType[]> {
     return this.request("GET", "/api/reg-types");
   }
 
-  /** POST /api/registrations */
   addRegistration(body: AddRegistrationRequest): Promise<AddRegistrationResponse> {
     return this.send("POST", "/api/registrations", body);
   }
 
-  /** POST /api/registrations/instant */
   addInstantRegistration(body: AddInstantRegistrationRequest): Promise<AddInstantRegistrationResponse> {
     return this.send("POST", "/api/registrations/instant", body);
   }
 
-  /** GET /api/registrations/referenceid/{referenceId}/summary */
   getRegistrationSummariesByReferenceId(referenceId: string): Promise<RegistrationSummary[]> {
-    return this.request("GET", `/api/registrations/referenceid/${encodePathSegment(referenceId)}/summary`);
+    return this.request("GET", `${REG}referenceid/${seg(referenceId)}/summary`);
   }
 
-  /** GET /api/registrations/regcode/{regCode}/summary */
   getRegistrationSummaryByRegCode(regCode: string): Promise<RegistrationSummary> {
-    return this.request("GET", `/api/registrations/regcode/${encodePathSegment(regCode)}/summary`);
+    return this.request("GET", `${REG}regcode/${seg(regCode)}/summary`);
   }
 
-  /** GET /api/registrations/search */
   getRegistrationSearch(query: RegistrationSearchQuery = {}): Promise<PagedRegistrationSummary> {
-    return this.request("GET", "/api/registrations/search", {
-      query: {
-        pageNum: query.pageNum,
-        pageSize: query.pageSize,
-        forename: query.forename,
-        surname: query.surname,
-        email: query.email,
-        dob: query.dob,
-      },
-    });
+    return this.request("GET", `${REG}search`, { query });
   }
 
-  /** GET /api/registrations/{id}/check-submitted-id-documents */
   checkSubmittedIdDocuments(id: string): Promise<CheckSubmittedIdDocumentsResponse> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/check-submitted-id-documents`);
+    return this.request("GET", `${REG}${seg(id)}/check-submitted-id-documents`);
   }
 
-  /** PUT /api/registrations/{id}/contact-details */
   updateContactDetails(id: string, body: UpdateContactDetailsRequest): Promise<void> {
-    return this.send("PUT", `/api/registrations/${encodePathSegment(id)}/contact-details`, body);
+    return this.send("PUT", `${REG}${seg(id)}/contact-details`, body);
   }
 
-  /** PUT /api/registrations/{id}/override-check-status */
   overrideCheckStatus(id: string, body: OverrideCheckStatusRequest): Promise<void> {
-    return this.send("PUT", `/api/registrations/${encodePathSegment(id)}/override-check-status`, body);
+    return this.send("PUT", `${REG}${seg(id)}/override-check-status`, body);
   }
 
-  /** GET /api/registrations/{id}/pdf-export */
   getRegistrationPdfExport(id: string): Promise<string> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/pdf-export`);
+    return this.request("GET", `${REG}${seg(id)}/pdf-export`);
   }
 
-  /** GET /api/registrations/{id}/pdf-export-sections */
   getRegistrationPdfExportSections(id: string, query: PdfSectionsQuery = {}): Promise<string> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/pdf-export-sections`, {
-      query: {
-        Comments: query.Comments,
-        ContactDetails: query.ContactDetails,
-        StandardChecks: query.StandardChecks,
-        PepSanctionChecks: query.PepSanctionChecks,
-        ProofOfOwnership: query.ProofOfOwnership,
-        BankAccountCheck: query.BankAccountCheck,
-        CreditStatusCheck: query.CreditStatusCheck,
-        Liveness: query.Liveness,
-        ExcludeSelfie: query.ExcludeSelfie,
-        ExcludeIDDocuments: query.ExcludeIDDocuments,
-        DIATFSection: query.DIATFSection,
-      },
-    });
+    return this.request("GET", `${REG}${seg(id)}/pdf-export-sections`, { query });
   }
 
-  /** GET /api/registrations/{id}/pdf-settlement-status */
   getShareCodePdfExport(id: string): Promise<string> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/pdf-settlement-status`);
+    return this.request("GET", `${REG}${seg(id)}/pdf-settlement-status`);
   }
 
-  /** POST /api/registrations/{id}/resend-invitation */
   resendInvitation(id: string): Promise<void> {
-    return this.request("POST", `/api/registrations/${encodePathSegment(id)}/resend-invitation`);
+    return this.request("POST", `${REG}${seg(id)}/resend-invitation`);
   }
 
-  /** GET /api/registrations/{id}/settings */
   getRegistrationSettings(id: string): Promise<RegistrationSettings> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/settings`);
+    return this.request("GET", `${REG}${seg(id)}/settings`);
   }
 
-  /** PUT /api/registrations/{id}/settings */
   updateRegistrationSettings(id: string, body: RegistrationSettings): Promise<void> {
-    return this.send("PUT", `/api/registrations/${encodePathSegment(id)}/settings`, body);
+    return this.send("PUT", `${REG}${seg(id)}/settings`, body);
   }
 
-  /** PUT /api/registrations/{id}/status */
   updateRegistrationStatus(id: string, body: UpdateRegistrationStatusRequest): Promise<void> {
-    return this.send("PUT", `/api/registrations/${encodePathSegment(id)}/status`, body);
+    return this.send("PUT", `${REG}${seg(id)}/status`, body);
   }
 
-  /** GET /api/registrations/{id}/summary */
   getRegistrationSummary(id: string): Promise<RegistrationSummary> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/summary`);
+    return this.request("GET", `${REG}${seg(id)}/summary`);
   }
 
-  /** GET /api/registrations/{id}/supported-id-documents */
   getRegistrationSupportedIdDocuments(id: string): Promise<SupportedIdDocument[]> {
-    return this.request("GET", `/api/registrations/${encodePathSegment(id)}/supported-id-documents`);
+    return this.request("GET", `${REG}${seg(id)}/supported-id-documents`);
   }
 
-  /** POST /api/report-view/by-referenceid */
   getReportViewByReferenceId(body: GetReportViewByReferenceIdRequest): Promise<GetReportViewResponse> {
     return this.send("POST", "/api/report-view/by-referenceid", body);
   }
 
-  /** POST /api/report-view/by-registrationid */
   getReportViewByRegistrationId(body: GetReportViewByRegistrationIdRequest): Promise<GetReportViewResponse> {
     return this.send("POST", "/api/report-view/by-registrationid", body);
   }
 
-  /** POST /api/web-verifications/by-referenceid */
   getWebVerificationsByReferenceId(
     body: GetWebVerificationsByReferenceIdRequest
   ): Promise<GetWebVerificationsResponse> {
     return this.send("POST", "/api/web-verifications/by-referenceid", body);
   }
 
-  /** POST /api/web-verifications/by-registrationid */
   getWebVerificationsByRegistrationId(
     body: GetWebVerificationsByRegistrationIdRequest
   ): Promise<GetWebVerificationsResponse> {
