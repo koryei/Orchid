@@ -3,6 +3,8 @@ export {
   RunHistoryClient,
   SDK_ENDPOINTS,
   createClient,
+  redact,
+  sanitizePayload,
   type Artifact,
   type ArtifactContentInformation,
   type ArtifactPath,
@@ -63,3 +65,17 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HARDENED_MCP_SERVER,
+  hardenServer,
+} from "./safeServer";
+
+export {
+  boundedJsonRecord,
+  boundedText,
+  inspectJson,
+  safeStringMap,
+  scrubSecrets,
+  type GuardResult,
+} from "./guard";

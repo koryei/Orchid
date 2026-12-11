@@ -425,7 +425,12 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/**
+ * Error thrown for non-2xx responses or malformed payloads.
+ *
+ * The message never contains the bearer token or a raw header value: only the
+ * HTTP status, the method and the already-encoded request path are reported.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -440,6 +445,9 @@ export class ApiError extends Error {
 
 const BASE = "https://azure.local";
 const RETRY = [429, 502, 503, 504];
+const REDACTED = "[redacted]";
+const MAX_BODY_DEPTH = 64;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 type Params = Readonly<Record<string, string>>;
 type Query = Readonly<Record<string, QueryValue>>;
@@ -453,6 +461,11 @@ const ei = (s: WorkspaceScope, id: string): Record<string, string> => ({ ...ws(s
 const ex = (s: WorkspaceScope, e: string): Record<string, string> => ({ ...ws(s), experimentName: e });
 const rn = (s: WorkspaceScope, e: string, r: string): Record<string, string> => ({ ...ex(s, e), runId: r });
 
+/**
+ * Validate one path parameter: it must be non-empty, must not be a dot segment
+ * and must not contain separators, control characters or percent-encoded
+ * traversal / separator sequences (`%2e%2e`, `%2f`, `%5c`, `%00`).
+ */
 function seg(key: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${key}`);
@@ -460,11 +473,28 @@ function seg(key: string, value: string): string {
   if (value === "." || value === ".." || /[/\\\u0000-\u001f\u007f]/.test(value)) {
     throw new Error(`Invalid path parameter: ${key}`);
   }
+  if (/%[0-9a-f]{2}/i.test(value)) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(value);
+    } catch {
+      throw new Error(`Invalid path parameter: ${key}`);
+    }
+    if (
+      decoded !== value &&
+      (/%2e|%2f|%5c|%25/i.test(value) || /[.\\/\u0000-\u001f\u007f]/.test(decoded) || decoded === "." || decoded === "..")
+    ) {
+      throw new Error(`Invalid path parameter: ${key}`);
+    }
+  }
   return encodeURIComponent(value);
 }
 
 function fill(template: string, params: Params): string {
-  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => seg(key, params[key] ?? ""));
+  return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const raw = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : undefined;
+    return seg(key, raw ?? "");
+  });
 }
 
 function sleep(ms: number): Promise<void> {
@@ -473,11 +503,57 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Reject CRLF (and other control characters) in any outgoing header value. */
 function header(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Redact a secret from a diagnostic string. */
+export function redact(value: string, secret?: string): string {
+  if (secret === undefined || secret.length === 0) {
+    return value;
+  }
+  return value.split(secret).join(REDACTED);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Deep-clone a JSON payload onto null-prototype objects, dropping
+ * `__proto__`, `constructor` and `prototype` keys so prototype pollution can
+ * never reach `Object.prototype`, and refusing over-deep nesting.
+ */
+export function sanitizePayload(value: unknown, depth = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body exceeds the maximum nesting depth");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1));
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = Object.create(null);
+    for (const key of Object.keys(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = sanitizePayload(value[key], depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+function serialize(body: unknown): string {
+  return JSON.stringify(sanitizePayload(body));
 }
 
 /**
@@ -508,12 +584,16 @@ export class RunHistoryClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Query): URL {
+    if (!path.startsWith("/") || path.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(path)) {
+      throw new Error("Invalid request path");
+    }
     const base = this.baseUrl.replace(/\/$/, "");
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const baseUrl = new URL(base);
+    const url = new URL(`${base}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin || url.host !== baseUrl.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -825,7 +905,7 @@ export class RunHistoryClient {
   ): Promise<T> {
     const path = fill(template, params);
     const url = this.buildUrl(path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serialize(body);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -835,7 +915,7 @@ export class RunHistoryClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, header(value));
+          headers.set(header(key), header(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -866,7 +946,7 @@ export class RunHistoryClient {
           await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`, this.token), response.status, data);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
