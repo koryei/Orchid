@@ -3,7 +3,18 @@
  * (`apisguru-apis-zoomconnect.com-1-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every hostile input (path parameter, query value, header, JSON body) is
+ * validated by the guards in `./security` before it reaches the network.
  */
+import {
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafePayload,
+  assertSafeQuery,
+  isForbiddenKey,
+  sanitizeMessage,
+  SecurityError,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -256,13 +267,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://www.zoomconnect.com/app";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -290,7 +295,7 @@ function fillPath(path: string, params: Record<string, string | number>): string
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    return encodeURIComponent(assertSafePathParam(name, value));
   });
 }
 
@@ -322,21 +327,46 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+  /** Known secrets, used to scrub error messages before they escape. */
+  private secrets(): readonly string[] {
+    const list: string[] = [];
+    if (this.token !== undefined) list.push(this.token);
+    if (this.email !== undefined) list.push(this.email);
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (/(token|key|secret|password|auth)/i.test(key)) list.push(value);
     }
+    return list;
+  }
+
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Rejects a path that escapes the configured origin (absolute URLs,
+   * protocol-relative `//host` paths, `../` traversal) and any query parameter
+   * carrying CRLF or a prototype-polluting name.
+   */
+  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+      throw new SecurityError("Path must be a single-slash absolute path");
+    }
+    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const origin = new URL(base).origin;
-    if (url.origin !== origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    const url = new URL(`${base}${path}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.origin !== origin || url.host !== new URL(base).host) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
+    }
+    if (!url.pathname.startsWith(new URL(base).pathname)) {
+      throw new SecurityError("URL path escapes the configured base path");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (isForbiddenKey(key)) {
+        throw new SecurityError(`Forbidden query parameter: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQuery(key, String(value)));
       }
     }
     return url;
@@ -369,12 +399,14 @@ export class OrchidClient {
 
   /** `GET /api/rest/v1/account/user/{userId}` — get a user by id. */
   async getUser(userId: number, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/api/rest/v1/account/user/{userId}", { userId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/account/user/{userId}", { userId });
+    return this.request("GET", path, {}, undefined, options);
   }
 
   /** `POST /api/rest/v1/account/user/{userId}` — update a sub-account. */
   async updateUser(userId: number, body: JsonValue, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("POST", fillPath("/api/rest/v1/account/user/{userId}", { userId }), {}, body, options);
+    const path = fillPath("/api/rest/v1/account/user/{userId}", { userId });
+    return this.request("POST", path, {}, body, options);
   }
 
   /** `GET /api/rest/v1/contacts/all` — all contacts. */
@@ -389,17 +421,20 @@ export class OrchidClient {
 
   /** `DELETE /api/rest/v1/contacts/{contactId}` — delete a contact. */
   async deleteContact(contactId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("DELETE", fillPath("/api/rest/v1/contacts/{contactId}", { contactId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/contacts/{contactId}", { contactId });
+    return this.request("DELETE", path, {}, undefined, options);
   }
 
   /** `GET /api/rest/v1/contacts/{contactId}` — single contact details. */
   async getContact(contactId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/api/rest/v1/contacts/{contactId}", { contactId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/contacts/{contactId}", { contactId });
+    return this.request("GET", path, {}, undefined, options);
   }
 
   /** `POST /api/rest/v1/contacts/{contactId}` — update a contact. */
   async updateContact(contactId: string, body: JsonValue, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("POST", fillPath("/api/rest/v1/contacts/{contactId}", { contactId }), {}, body, options);
+    const path = fillPath("/api/rest/v1/contacts/{contactId}", { contactId });
+    return this.request("POST", path, {}, body, options);
   }
 
   /** `GET /api/rest/v1/contacts/{contactId}/addFromGroup/{groupId}`. */
@@ -446,17 +481,20 @@ export class OrchidClient {
 
   /** `DELETE /api/rest/v1/groups/{groupId}` — delete a group. */
   async deleteGroup(groupId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("DELETE", fillPath("/api/rest/v1/groups/{groupId}", { groupId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/groups/{groupId}", { groupId });
+    return this.request("DELETE", path, {}, undefined, options);
   }
 
   /** `GET /api/rest/v1/groups/{groupId}` — single group details. */
   async getGroup(groupId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/api/rest/v1/groups/{groupId}", { groupId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/groups/{groupId}", { groupId });
+    return this.request("GET", path, {}, undefined, options);
   }
 
   /** `POST /api/rest/v1/groups/{groupId}` — update a group. */
   async updateGroup(groupId: string, body: JsonValue, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("POST", fillPath("/api/rest/v1/groups/{groupId}", { groupId }), {}, body, options);
+    const path = fillPath("/api/rest/v1/groups/{groupId}", { groupId });
+    return this.request("POST", path, {}, body, options);
   }
 
   /** `GET /api/rest/v1/groups/{groupId}/addContact/{contactId}`. */
@@ -526,12 +564,14 @@ export class OrchidClient {
 
   /** `DELETE /api/rest/v1/messages/{messageId}` — delete a message. */
   async deleteMessage(messageId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("DELETE", fillPath("/api/rest/v1/messages/{messageId}", { messageId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/messages/{messageId}", { messageId });
+    return this.request("DELETE", path, {}, undefined, options);
   }
 
   /** `GET /api/rest/v1/messages/{messageId}` — single message details. */
   async getMessage(messageId: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("GET", fillPath("/api/rest/v1/messages/{messageId}", { messageId }), {}, undefined, options);
+    const path = fillPath("/api/rest/v1/messages/{messageId}", { messageId });
+    return this.request("GET", path, {}, undefined, options);
   }
 
   /** `POST /api/rest/v1/messages/{messageId}/markRead`. */
@@ -657,6 +697,9 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<unknown> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined && !(body instanceof FormData)) {
+      assertSafePayload(body, "request body");
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -667,14 +710,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, assertSafeHeader(key, value));
         }
         headers.set("Accept", "application/json");
         if (this.email !== undefined) {
-          headers.set("email", sanitizeHeaderValue(this.email));
+          headers.set("email", assertSafeHeader("email", this.email));
         }
         if (this.token !== undefined) {
-          headers.set("token", sanitizeHeaderValue(this.token));
+          headers.set("token", assertSafeHeader("token", this.token));
         }
 
         let payload: BodyInit | undefined;
@@ -698,7 +741,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof SecurityError) {
           throw error;
         }
         lastError = error;
@@ -706,7 +749,8 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new SecurityError(sanitizeMessage(message, this.secrets()));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -714,17 +758,18 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new SecurityError(sanitizeMessage(lastError.message, this.secrets()));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const raw = response.headers.get("Retry-After") ?? "0";
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return Math.min(this.baseDelayMs * 2 ** attempt, MAX_RETRY_AFTER_MS);
   }
 }
 

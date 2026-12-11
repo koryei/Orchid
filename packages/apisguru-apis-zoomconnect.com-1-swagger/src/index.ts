@@ -18,6 +18,19 @@ export {
 } from "./client";
 
 export {
+  MAX_HEADER_VALUE,
+  MAX_PATH_PARAM,
+  MAX_PAYLOAD_DEPTH,
+  MAX_QUERY_VALUE,
+  SecurityError,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafePayload,
+  assertSafeQuery,
+  sanitizeMessage,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
