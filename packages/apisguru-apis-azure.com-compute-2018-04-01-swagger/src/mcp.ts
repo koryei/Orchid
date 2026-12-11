@@ -9,6 +9,7 @@ import {
   type OperationId,
   type RequestOptions,
 } from "./client";
+import { assertSafeKey, sanitizePayload } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -85,7 +86,7 @@ function buildInputSchema(template: string, method: string): z.ZodTypeAny {
     .object({
       path: z.object(pathShape).strict().describe("Path parameters of the operation"),
       query: z
-        .record(z.string(), queryValueSchema)
+        .record(queryValueSchema)
         .optional()
         .describe("Query string parameters, e.g. api-version, $expand, $top"),
       body: withBody ? z.unknown().optional().describe("JSON request body") : z.never().optional(),
@@ -175,3 +176,17 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new ComputeClient())
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new ComputeClient());
+
+/** Assert a map of parameters uses only plain, non-polluting keys. */
+export function assertPlainKeys(values: Record<string, unknown>): readonly string[] {
+  const keys = Object.keys(values);
+  for (const key of keys) {
+    assertSafeKey(key);
+  }
+  return keys;
+}
+
+/** Sanitised copy of a JSON request body (null-prototype objects, bounded depth). */
+export function sanitizeRequestBody(body: unknown): unknown {
+  return sanitizePayload(body);
+}
