@@ -2,10 +2,12 @@
  * Zero-dependency TypeScript SDK for the IBM Containers API
  * (`apisguru-apis-bluemix.net-containers-3.0.0-openapi`).
  *
- * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and
- * `AbortController`. No runtime npm dependencies.
+ * Every operation comes from the compact {@link ROUTES} table and is executed
+ * by one generic request function built on Web Standards only: `fetch`,
+ * `URL`, `Headers` and `AbortController`. No runtime npm dependencies.
  */
 import { inspectPayload, isSafeKey, redactSecret, sanitizeJsonValue, sanitizePathParam } from "./security";
+import { ROUTES, pathParams } from "./routes";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -15,55 +17,11 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/build", operationId: "buildImage" },
-  { method: "POST", path: "/containers/create", operationId: "createContainer" },
-  { method: "GET", path: "/containers/floating-ips", operationId: "listFloatingIps" },
-  { method: "POST", path: "/containers/floating-ips/request", operationId: "requestFloatingIp" },
-  { method: "POST", path: "/containers/floating-ips/{ip}/release", operationId: "releaseFloatingIp" },
-  { method: "GET", path: "/containers/groups", operationId: "listContainerGroups" },
-  { method: "POST", path: "/containers/groups", operationId: "createContainerGroup" },
-  { method: "DELETE", path: "/containers/groups/{name_or_id}", operationId: "deleteContainerGroup" },
-  { method: "GET", path: "/containers/groups/{name_or_id}", operationId: "getContainerGroup" },
-  { method: "PATCH", path: "/containers/groups/{name_or_id}", operationId: "updateContainerGroup" },
-  { method: "POST", path: "/containers/groups/{name_or_id}/maproute", operationId: "mapContainerGroupRoute" },
-  { method: "POST", path: "/containers/groups/{name_or_id}/unmaproute", operationId: "unmapContainerGroupRoute" },
-  { method: "GET", path: "/containers/json", operationId: "listContainers" },
-  { method: "GET", path: "/containers/messages", operationId: "listMessages" },
-  { method: "GET", path: "/containers/quota", operationId: "getQuota" },
-  { method: "PUT", path: "/containers/quota", operationId: "updateQuota" },
-  { method: "GET", path: "/containers/usage", operationId: "getUsage" },
-  { method: "GET", path: "/containers/version", operationId: "getVersion" },
-  { method: "GET", path: "/containers/{id}/status", operationId: "getContainerStatus" },
-  { method: "DELETE", path: "/containers/{name_or_id}", operationId: "deleteContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/floating-ips/{ip}/bind", operationId: "bindFloatingIp" },
-  { method: "POST", path: "/containers/{name_or_id}/floating-ips/{ip}/unbind", operationId: "unbindFloatingIp" },
-  { method: "GET", path: "/containers/{name_or_id}/json", operationId: "inspectContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/pause", operationId: "pauseContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/rename", operationId: "renameContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/restart", operationId: "restartContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/start", operationId: "startContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/stop", operationId: "stopContainer" },
-  { method: "POST", path: "/containers/{name_or_id}/unpause", operationId: "unpauseContainer" },
-  { method: "GET", path: "/images/json", operationId: "listImages" },
-  { method: "DELETE", path: "/images/{id}", operationId: "deleteImage" },
-  { method: "GET", path: "/images/{name_or_id}/json", operationId: "inspectImage" },
-  { method: "GET", path: "/registry/namespaces", operationId: "getNamespace" },
-  { method: "GET", path: "/registry/namespaces/{namespace}", operationId: "checkNamespace" },
-  { method: "PUT", path: "/registry/namespaces/{namespace}", operationId: "setNamespace" },
-  { method: "GET", path: "/tlskey", operationId: "getTlsKey" },
-  { method: "PUT", path: "/tlskey/refresh", operationId: "refreshTlsKey" },
-  { method: "POST", path: "/volumes/create", operationId: "createVolume" },
-  { method: "POST", path: "/volumes/fs/create", operationId: "createFileShare" },
-  { method: "GET", path: "/volumes/fs/flavors/json", operationId: "listFileShareFlavors" },
-  { method: "GET", path: "/volumes/fs/json", operationId: "listFileShares" },
-  { method: "DELETE", path: "/volumes/fs/{name}", operationId: "deleteFileShare" },
-  { method: "GET", path: "/volumes/fs/{name}/json", operationId: "inspectFileShare" },
-  { method: "GET", path: "/volumes/json", operationId: "listVolumes" },
-  { method: "DELETE", path: "/volumes/{name}", operationId: "deleteVolume" },
-  { method: "POST", path: "/volumes/{name}", operationId: "shareVolume" },
-  { method: "GET", path: "/volumes/{name}/json", operationId: "inspectVolume" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((route) => ({
+  method: route.method,
+  path: route.path,
+  operationId: route.operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -81,6 +39,15 @@ export type JsonResult = JsonObject | readonly unknown[] | string | number | boo
 
 /** Request payload accepted by mutating operations. */
 export type RequestBody = string | Blob | JsonObject | readonly unknown[] | number | boolean;
+
+/** Per-call input of a generic operation: path, query, body and options. */
+export interface CallInput {
+  path?: Record<string, string>;
+  query?: Record<string, QueryValue>;
+  body?: RequestBody;
+  contentType?: string;
+  signal?: AbortSignal;
+}
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
@@ -180,12 +147,14 @@ export interface ContainersUsage {
 
 const DEFAULT_BASE_URL = "https://containers-api.ng.bluemix.net/v3";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const CRLF = /[\r\n]/;
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CRLF.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid control character in header value");
   }
   return value;
@@ -219,16 +188,7 @@ function serializeBody(body: RequestBody, contentType: string | undefined): { va
   if (issue !== null) {
     throw new Error(issue);
   }
-  const clean = sanitizeJsonValue(body);
-  return { value: JSON.stringify(clean), type: contentType ?? "application/json" };
-}
-
-interface RequestConfig {
-  pathParams?: Record<string, string>;
-  query?: Record<string, QueryValue>;
-  body?: RequestBody;
-  contentType?: string;
-  options?: RequestOptions;
+  return { value: JSON.stringify(sanitizeJsonValue(body)), type: contentType ?? "application/json" };
 }
 
 /**
@@ -236,7 +196,7 @@ interface RequestConfig {
  *
  * @example
  * const client = new OrchidClient({ authToken, projectId });
- * const version = await client.getVersion();
+ * const version = await client.call("getVersion");
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -270,7 +230,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(
     template: string,
-    pathParams?: Record<string, string>,
+    params?: Record<string, string>,
     query?: Record<string, QueryValue>
   ): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
@@ -282,7 +242,7 @@ export class OrchidClient {
       throw new Error("Credentials in base URL are not allowed");
     }
     const resolved = template.replace(/\{([^}]+)\}/g, (_match: string, key: string): string => {
-      const value = pathParams?.[key];
+      const value = params?.[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
@@ -304,355 +264,48 @@ export class OrchidClient {
     return url;
   }
 
-  // --- Images ---------------------------------------------------------------
-
-  /** `POST /build` — build a Docker image from a gzipped tar Dockerfile context. */
-  async buildImage(params: {
-    t: string;
-    q?: boolean;
-    nocache?: boolean;
-    pull?: boolean;
-    body: string | Blob;
-  }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/build", {
-      query: { t: params.t, q: params.q, nocache: params.nocache, pull: params.pull },
-      body: params.body,
-      contentType: "application/tar",
-      options,
+  /**
+   * Execute one operation of the API by its `operationId` (see
+   * {@link SDK_ENDPOINTS}) with path parameters, query values and an optional
+   * request body.
+   */
+  async call<T = JsonResult>(operationId: string, input: CallInput = {}): Promise<T> {
+    const route = ROUTES.find((entry) => entry.operationId === operationId);
+    if (route === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    const query: Record<string, QueryValue> = {};
+    for (const name of route.query) {
+      const value = input.query?.[name];
+      if (value !== undefined) {
+        query[name] = value;
+      }
+    }
+    let contentType = input.contentType;
+    if (route.body === "raw") {
+      contentType = contentType ?? "application/tar";
+    }
+    return this.request<T>(route.method, route.path, {
+      pathParams: input.path,
+      query,
+      body: route.body === null ? undefined : input.body,
+      contentType,
+      options: { signal: input.signal },
     });
   }
 
-  /** `GET /images/json` — list Docker images in the private registry. */
-  async listImages(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/images/json", { options });
+  /** Query parameter names accepted by an operation. */
+  queryParams(operationId: string): readonly string[] {
+    return ROUTES.find((entry) => entry.operationId === operationId)?.query ?? [];
   }
 
-  /** `DELETE /images/{id}` — remove a Docker image. */
-  async deleteImage(params: { id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("DELETE", "/images/{id}", { pathParams: { id: params.id }, options });
+  /** Path parameter names required by an operation. */
+  pathParams(operationId: string): readonly string[] {
+    const route = ROUTES.find((entry) => entry.operationId === operationId);
+    return route === undefined ? [] : pathParams(route.path);
   }
 
-  /** `GET /images/{name_or_id}/json` — inspect a Docker image. */
-  async inspectImage(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/images/{name_or_id}/json", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  // --- Single containers ----------------------------------------------------
-
-  /** `POST /containers/create` — create and start a single container. */
-  async createContainer(params: { body: JsonObject; name?: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/create", {
-      query: { name: params.name },
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `GET /containers/json` — list single containers in a space. */
-  async listContainers(params: { all?: string; filters?: string } = {}, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/json", {
-      query: { all: params.all, filters: params.filters },
-      options,
-    });
-  }
-
-  /** `GET /containers/{id}/status` — current state of a container. */
-  async getContainerStatus(params: { id: string }, options: RequestOptions = {}): Promise<ContainerStatus> {
-    return this.request<ContainerStatus>("GET", "/containers/{id}/status", {
-      pathParams: { id: params.id },
-      options,
-    });
-  }
-
-  /** `DELETE /containers/{name_or_id}` — remove a single container. */
-  async deleteContainer(params: { name_or_id: string; force?: boolean }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("DELETE", "/containers/{name_or_id}", {
-      pathParams: { name_or_id: params.name_or_id },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `GET /containers/{name_or_id}/json` — inspect a single container. */
-  async inspectContainer(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/{name_or_id}/json", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/pause` — pause all container processes. */
-  async pauseContainer(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/pause", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/unpause` — unpause all container processes. */
-  async unpauseContainer(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/unpause", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/rename` — rename a container. */
-  async renameContainer(params: { name_or_id: string; name: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/rename", {
-      pathParams: { name_or_id: params.name_or_id },
-      query: { name: params.name },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/restart` — restart a container. */
-  async restartContainer(params: { name_or_id: string; t?: number }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/restart", {
-      pathParams: { name_or_id: params.name_or_id },
-      query: { t: params.t },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/start` — start a container. */
-  async startContainer(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/start", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/stop` — stop a container. */
-  async stopContainer(params: { name_or_id: string; t?: number }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/stop", {
-      pathParams: { name_or_id: params.name_or_id },
-      query: { t: params.t },
-      options,
-    });
-  }
-
-  // --- Public IP addresses --------------------------------------------------
-
-  /** `GET /containers/floating-ips` — list public IP addresses in a space. */
-  async listFloatingIps(params: { all?: boolean } = {}, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/floating-ips", { query: { all: params.all }, options });
-  }
-
-  /** `POST /containers/floating-ips/request` — request a public IP address. */
-  async requestFloatingIp(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/floating-ips/request", { options });
-  }
-
-  /** `POST /containers/floating-ips/{ip}/release` — release a public IP address. */
-  async releaseFloatingIp(params: { ip: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/floating-ips/{ip}/release", {
-      pathParams: { ip: params.ip },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/floating-ips/{ip}/bind` — bind an IP to a container. */
-  async bindFloatingIp(params: { name_or_id: string; ip: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/floating-ips/{ip}/bind", {
-      pathParams: { name_or_id: params.name_or_id, ip: params.ip },
-      options,
-    });
-  }
-
-  /** `POST /containers/{name_or_id}/floating-ips/{ip}/unbind` — unbind an IP from a container. */
-  async unbindFloatingIp(params: { name_or_id: string; ip: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/{name_or_id}/floating-ips/{ip}/unbind", {
-      pathParams: { name_or_id: params.name_or_id, ip: params.ip },
-      options,
-    });
-  }
-
-  // --- Container groups -----------------------------------------------------
-
-  /** `GET /containers/groups` — list all container groups in a space. */
-  async listContainerGroups(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/groups", { options });
-  }
-
-  /** `POST /containers/groups` — create and start a container group. */
-  async createContainerGroup(params: { body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/groups", { body: params.body, options });
-  }
-
-  /** `GET /containers/groups/{name_or_id}` — inspect a container group. */
-  async getContainerGroup(params: { name_or_id: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/groups/{name_or_id}", {
-      pathParams: { name_or_id: params.name_or_id },
-      options,
-    });
-  }
-
-  /** `PATCH /containers/groups/{name_or_id}` — update a container group. */
-  async updateContainerGroup(params: { name_or_id: string; body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("PATCH", "/containers/groups/{name_or_id}", {
-      pathParams: { name_or_id: params.name_or_id },
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `DELETE /containers/groups/{name_or_id}` — delete a container group. */
-  async deleteContainerGroup(params: { name_or_id: string; force?: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("DELETE", "/containers/groups/{name_or_id}", {
-      pathParams: { name_or_id: params.name_or_id },
-      query: { force: params.force },
-      options,
-    });
-  }
-
-  /** `POST /containers/groups/{name_or_id}/maproute` — map a public route. */
-  async mapContainerGroupRoute(params: { name_or_id: string; body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/groups/{name_or_id}/maproute", {
-      pathParams: { name_or_id: params.name_or_id },
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `POST /containers/groups/{name_or_id}/unmaproute` — unmap a public route. */
-  async unmapContainerGroupRoute(params: { name_or_id: string; body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/containers/groups/{name_or_id}/unmaproute", {
-      pathParams: { name_or_id: params.name_or_id },
-      body: params.body,
-      options,
-    });
-  }
-
-  // --- API info, quota and authentication -----------------------------------
-
-  /** `GET /containers/messages` — system messages for the user. */
-  async listMessages(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/containers/messages", { options });
-  }
-
-  /** `GET /containers/quota` — organization and space quota. */
-  async getQuota(options: RequestOptions = {}): Promise<ContainersQuota> {
-    return this.request<ContainersQuota>("GET", "/containers/quota", { options });
-  }
-
-  /** `PUT /containers/quota` — update the space quota. */
-  async updateQuota(params: { body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("PUT", "/containers/quota", { body: params.body, options });
-  }
-
-  /** `GET /containers/usage` — container sizes, quota limit and usage. */
-  async getUsage(options: RequestOptions = {}): Promise<ContainersUsage> {
-    return this.request<ContainersUsage>("GET", "/containers/usage", { options });
-  }
-
-  /** `GET /containers/version` — latest API and microservice versions. */
-  async getVersion(options: RequestOptions = {}): Promise<ContainersVersion> {
-    return this.request<ContainersVersion>("GET", "/containers/version", { options });
-  }
-
-  /** `GET /tlskey` — retrieve the TLS certificate. */
-  async getTlsKey(options: RequestOptions = {}): Promise<Certificate> {
-    return this.request<Certificate>("GET", "/tlskey", { options });
-  }
-
-  /** `PUT /tlskey/refresh` — refresh the TLS certificate. */
-  async refreshTlsKey(options: RequestOptions = {}): Promise<Certificate> {
-    return this.request<Certificate>("PUT", "/tlskey/refresh", { options });
-  }
-
-  // --- Private registry namespaces ------------------------------------------
-
-  /** `GET /registry/namespaces` — namespace of the organization. */
-  async getNamespace(options: RequestOptions = {}): Promise<Namespace> {
-    return this.request<Namespace>("GET", "/registry/namespaces", { options });
-  }
-
-  /** `GET /registry/namespaces/{namespace}` — check namespace availability. */
-  async checkNamespace(params: { namespace: string }, options: RequestOptions = {}): Promise<Namespace> {
-    return this.request<Namespace>("GET", "/registry/namespaces/{namespace}", {
-      pathParams: { namespace: params.namespace },
-      options,
-    });
-  }
-
-  /** `PUT /registry/namespaces/{namespace}` — set the namespace. */
-  async setNamespace(params: { namespace: string }, options: RequestOptions = {}): Promise<Namespace> {
-    return this.request<Namespace>("PUT", "/registry/namespaces/{namespace}", {
-      pathParams: { namespace: params.namespace },
-      options,
-    });
-  }
-
-  // --- Volumes and file shares ----------------------------------------------
-
-  /** `POST /volumes/create` — create a volume in a space. */
-  async createVolume(params: { name: string; fsName?: string }, options: RequestOptions = {}): Promise<Volume> {
-    return this.request<Volume>("POST", "/volumes/create", {
-      query: { name: params.name, fsName: params.fsName },
-      options,
-    });
-  }
-
-  /** `GET /volumes/json` — list all volumes of a space. */
-  async listVolumes(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/volumes/json", { options });
-  }
-
-  /** `GET /volumes/{name}/json` — inspect a volume. */
-  async inspectVolume(params: { name: string }, options: RequestOptions = {}): Promise<Volume> {
-    return this.request<Volume>("GET", "/volumes/{name}/json", {
-      pathParams: { name: params.name },
-      options,
-    });
-  }
-
-  /** `DELETE /volumes/{name}` — delete a volume. */
-  async deleteVolume(params: { name: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("DELETE", "/volumes/{name}", { pathParams: { name: params.name }, options });
-  }
-
-  /** `POST /volumes/{name}` — share a volume with another space. */
-  async shareVolume(params: { name: string; body: JsonObject }, options: RequestOptions = {}): Promise<Volume> {
-    return this.request<Volume>("POST", "/volumes/{name}", {
-      pathParams: { name: params.name },
-      body: params.body,
-      options,
-    });
-  }
-
-  /** `POST /volumes/fs/create` — create a file share in a space. */
-  async createFileShare(params: { body: JsonObject }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("POST", "/volumes/fs/create", { body: params.body, options });
-  }
-
-  /** `GET /volumes/fs/json` — list file shares in a space. */
-  async listFileShares(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/volumes/fs/json", { options });
-  }
-
-  /** `GET /volumes/fs/flavors/json` — list available file share sizes. */
-  async listFileShareFlavors(options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/volumes/fs/flavors/json", { options });
-  }
-
-  /** `GET /volumes/fs/{name}/json` — inspect a file share. */
-  async inspectFileShare(params: { name: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("GET", "/volumes/fs/{name}/json", {
-      pathParams: { name: params.name },
-      options,
-    });
-  }
-
-  /** `DELETE /volumes/fs/{name}` — delete a file share. */
-  async deleteFileShare(params: { name: string }, options: RequestOptions = {}): Promise<JsonResult> {
-    return this.request("DELETE", "/volumes/fs/{name}", { pathParams: { name: params.name }, options });
-  }
-
-  private buildHeaders(method: string, config: RequestConfig): Headers {
+  private buildHeaders(method: string, body: RequestBody | undefined, contentType: string | undefined): Headers {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
       headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
@@ -664,8 +317,8 @@ export class OrchidClient {
       headers.set("X-Auth-Project-Id", sanitizeHeaderValue(this.projectId));
     }
     headers.set("Accept", "application/json");
-    if (config.body !== undefined) {
-      headers.set("Content-Type", serializeBody(config.body, config.contentType).type);
+    if (body !== undefined) {
+      headers.set("Content-Type", serializeBody(body, contentType).type);
     }
     if (method !== "GET" && method !== "HEAD") {
       headers.set("X-CSRF-Token", "orchid-sdk");
@@ -699,35 +352,39 @@ export class OrchidClient {
     return redactSecret(redactSecret(raw, this.authToken), this.projectId);
   }
 
-  private async request<T = JsonResult>(
+  private async request<T>(
     method: string,
     template: string,
-    config: RequestConfig = {}
+    config: {
+      pathParams?: Record<string, string>;
+      query?: Record<string, QueryValue>;
+      body?: RequestBody;
+      contentType?: string;
+      options?: RequestOptions;
+    }
   ): Promise<T> {
     const url = this.buildUrl(template, config.pathParams, config.query);
-    let lastError: unknown = null;
+    const signal = config.options?.signal;
     let retries = 0;
     let refreshed = false;
-    let attempt = 0;
 
     while (retries <= this.maxRetries) {
-      attempt += 1;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      config.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const serialized = config.body === undefined ? undefined : serializeBody(config.body, config.contentType);
         const init: RequestInit = {
           method,
-          headers: this.buildHeaders(method, config),
+          headers: this.buildHeaders(method, config.body, config.contentType),
           signal: controller.signal,
         };
-        if (config.body !== undefined) {
-          init.body = serializeBody(config.body, config.contentType).value;
+        if (serialized !== undefined) {
+          init.body = serialized.value;
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
@@ -736,7 +393,11 @@ export class OrchidClient {
           try {
             await this.refreshToken();
           } catch (error) {
-            throw new ApiError(this.errorMessage(method, template, 401), 401, error instanceof Error ? error.message : null);
+            throw new ApiError(
+              this.errorMessage(method, template, 401),
+              401,
+              error instanceof Error ? error.message : null
+            );
           }
           continue;
         }
@@ -747,10 +408,9 @@ export class OrchidClient {
         }
         throw new ApiError(this.errorMessage(method, template, response.status), response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || config.options?.signal?.aborted) {
+        if (error instanceof ApiError || signal?.aborted) {
           throw error;
         }
-        lastError = error;
         if (retries < this.maxRetries) {
           retries += 1;
           await sleep(this.baseDelayMs * retries);
@@ -758,21 +418,19 @@ export class OrchidClient {
         }
         throw error instanceof Error
           ? new Error(redactSecret(error.message, this.authToken))
-          : new Error(`Request failed after ${attempt} attempt(s)`);
+          : new Error(`Request failed: ${method} ${template}`);
       } finally {
         clearTimeout(timer);
-        config.options?.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    throw lastError instanceof Error
-      ? new Error(redactSecret(lastError.message, this.authToken))
-      : new Error(`Request failed: ${method} ${template}`);
+    throw new Error(`Request failed: ${method} ${template}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After") ?? "";
-    const seconds = /^\d{1,4}$/.test(header.trim()) ? Number(header.trim()) : 0;
+    const header = (response.headers.get("Retry-After") ?? "").trim();
+    const seconds = /^\d{1,4}$/.test(header) ? Number(header) : 0;
     const backoff = this.baseDelayMs * Math.min(2 ** (attempt - 1), 32);
     const jitter = Math.floor(Math.random() * Math.max(this.baseDelayMs, 1));
     return Math.min(seconds > 0 ? seconds * 1000 : backoff + jitter, 30_000);

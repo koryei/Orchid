@@ -28,7 +28,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-const SECRET = "eyJhbGciOiJIUzI1NiJ9.secretpayload.signature";
+const SECRET = "secret-bearer-token-for-redteam";
 
 describe("redteam: SSRF and origin override", () => {
   test("rejects a base URL that hides a foreign host in userinfo", () => {
@@ -88,7 +88,7 @@ describe("redteam: prototype pollution", () => {
     const { fetch, calls } = mockFetch(() => json({ Id: "abc" }, 201));
     const client = new OrchidClient({ fetch });
     const hostile = JSON.parse('{"name":"web","__proto__":{"polluted":true},"constructor":{"prototype":{"x":1}}}');
-    await client.createContainer({ body: hostile as Record<string, unknown> });
+    await client.call("createContainer", { body: hostile as Record<string, unknown> });
     const sent = JSON.parse(String(calls[0]?.body)) as Record<string, unknown>;
     expect(Object.keys(sent)).toEqual(["name"]);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
@@ -115,15 +115,15 @@ describe("redteam: CRLF and header injection", () => {
   test("rejects CRLF injection in custom headers and auth token", async () => {
     const { fetch } = mockFetch(() => json({}));
     const headerClient = new OrchidClient({ fetch, headers: { "X-Evil": "a\r\nInjected: 1" } });
-    await expect(headerClient.getVersion()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(headerClient.call("getVersion")).rejects.toThrow("Invalid CRLF sequence in header value");
     const tokenClient = new OrchidClient({ fetch, authToken: "token\r\nX-Admin: true" });
-    await expect(tokenClient.getVersion()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(tokenClient.call("getVersion")).rejects.toThrow("Invalid CRLF sequence in header value");
   });
 
   test("rejects NUL and other control characters in header values", async () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Evil": "a\u0000b" } });
-    await expect(client.getVersion()).rejects.toThrow("Invalid control character in header value");
+    await expect(client.call("getVersion")).rejects.toThrow("Invalid control character in header value");
   });
 });
 
@@ -136,7 +136,7 @@ describe("redteam: ReDoS and oversized payloads", () => {
       nested = `{"a":${nested}}`;
     }
     const hostile = JSON.parse(nested) as Record<string, unknown>;
-    await expect(client.updateQuota({ body: hostile })).rejects.toThrow("nesting deeper than");
+    await expect(client.call("updateQuota", { body: hostile })).rejects.toThrow("nesting deeper than");
   });
 
   test("oversized payloads are refused by the MCP body schema", async () => {
@@ -166,7 +166,7 @@ describe("redteam: auth leakage and refresh race", () => {
       throw new Error(`transport exploded while using ${SECRET}`);
     };
     const client = new OrchidClient({ fetch: failingFetch, authToken: SECRET, maxRetries: 0 });
-    const error = await client.getVersion().catch((err: unknown) => err);
+    const error = await client.call("getVersion").catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message).not.toContain(SECRET);
@@ -194,10 +194,10 @@ describe("redteam: auth leakage and refresh race", () => {
       },
     });
     const results = await Promise.all([
-      client.getVersion(),
-      client.listImages(),
-      client.getNamespace(),
-      client.getQuota(),
+      client.call("getVersion"),
+      client.call("listImages"),
+      client.call("getNamespace"),
+      client.call("getQuota"),
     ]);
     expect(refreshCalls).toBe(1);
     expect(results).toHaveLength(4);
@@ -207,7 +207,7 @@ describe("redteam: auth leakage and refresh race", () => {
   test("a 401 without a refresh handler surfaces a sanitised ApiError", async () => {
     const { fetch } = mockFetch(() => json({ message: "unauthorized" }, 401));
     const client = new OrchidClient({ fetch, authToken: SECRET, maxRetries: 0 });
-    const error = await client.getVersion().catch((err: unknown) => err);
+    const error = await client.call("getVersion").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(401);

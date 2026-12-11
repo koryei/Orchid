@@ -52,8 +52,8 @@ describe("OrchidClient", () => {
   test("sends auth headers and hits the version endpoint", async () => {
     const { fetch, calls } = mockFetch(() => json({ ApiVersion: "3.0.0", Version: "3.0.0" }));
     const client = new OrchidClient({ fetch, ...AUTH });
-    const version = await client.getVersion();
-    expect(version.ApiVersion).toBe("3.0.0");
+    const version = await client.call("getVersion");
+    expect(version).toEqual({ ApiVersion: "3.0.0", Version: "3.0.0" });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe("GET");
     expect(calls[0]?.url.toString()).toBe("https://containers-api.ng.bluemix.net/v3/containers/version");
@@ -65,16 +65,16 @@ describe("OrchidClient", () => {
   test("encodes path parameters and forwards query parameters", async () => {
     const { fetch, calls } = mockFetch(() => json({ NameOrId: "web", Status: "RUNNING" }));
     const client = createClient({ fetch, ...AUTH });
-    const status = await client.getContainerStatus({ id: "web container/1" });
-    expect(status.NameOrId).toBe("web");
+    const status = await client.call("getContainerStatus", { path: { id: "web container/1" } });
+    expect(status).toEqual({ NameOrId: "web", Status: "RUNNING" });
     expect(calls[0]?.url.pathname).toBe("/v3/containers/web%20container%2F1/status");
   });
 
   test("serializes JSON bodies and sets Content-Type", async () => {
     const { fetch, calls } = mockFetch(() => json({ Id: "abc", mem: 256 }, 201));
     const client = new OrchidClient({ fetch, ...AUTH });
-    const created = await client.createContainer({
-      name: "web",
+    const created = await client.call("createContainer", {
+      query: { name: "web" },
       body: { Image: "registry.ng.bluemix.net/ns/img", Memory: 256 },
     });
     expect(created).toEqual({ Id: "abc", mem: 256 });
@@ -91,16 +91,30 @@ describe("OrchidClient", () => {
   test("uses the tar content type when building an image", async () => {
     const { fetch, calls } = mockFetch(() => json({ stream: "Successfully built" }));
     const client = new OrchidClient({ fetch, ...AUTH });
-    await client.buildImage({ t: "registry.ng.bluemix.net/ns/img:1", body: "tarball-bytes", q: true });
+    await client.call("buildImage", { query: { t: "registry.ng.bluemix.net/ns/img:1", q: true }, body: "tarball-bytes" });
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/tar");
     expect(calls[0]?.url.searchParams.get("t")).toBe("registry.ng.bluemix.net/ns/img:1");
     expect(calls[0]?.url.searchParams.get("q")).toBe("true");
   });
 
+  test("drops query parameters the operation does not declare", async () => {
+    const { fetch, calls } = mockFetch(() => json([]));
+    const client = new OrchidClient({ fetch, ...AUTH });
+    await client.call("listImages", { query: { name: "ignored" } });
+    expect(calls[0]?.url.search).toBe("");
+    expect(client.queryParams("listImages")).toEqual([]);
+    expect(client.pathParams("inspectVolume")).toEqual(["name"]);
+  });
+
+  test("rejects unknown operations", async () => {
+    const client = new OrchidClient({ fetch: mockFetch(() => json({})).fetch });
+    await expect(client.call("doesNotExist")).rejects.toThrow("Unknown operation");
+  });
+
   test("handles empty 204 responses", async () => {
     const { fetch } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch, ...AUTH });
-    await expect(client.deleteContainer({ name_or_id: "web" })).resolves.toBeNull();
+    await expect(client.call("deleteContainer", { path: { name_or_id: "web" } })).resolves.toBeNull();
   });
 
   test("retries 429 responses honouring Retry-After before succeeding", async () => {
@@ -108,14 +122,14 @@ describe("OrchidClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json([])
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listImages()).resolves.toEqual([]);
+    await expect(client.call("listImages")).resolves.toEqual([]);
     expect(calls).toHaveLength(2);
   });
 
   test("retries 503 and then surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.listImages().catch((err: unknown) => err);
+    const error = await client.call("listImages").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -127,20 +141,20 @@ describe("OrchidClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "unauthorized" }, 401));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.getNamespace()).rejects.toThrow("HTTP 401");
+    await expect(client.call("getNamespace")).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.getTlsKey()).rejects.toThrow("Malformed JSON response");
+    await expect(client.call("getTlsKey")).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects headers containing CRLF sequences", async () => {
     const { fetch } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch, headers: { "X-Evil": "a\r\nInjected: 1" } });
-    await expect(client.getVersion()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(client.call("getVersion")).rejects.toThrow("Invalid CRLF sequence in header value");
   });
 
   test("rejects non-http protocols and missing path parameters", () => {
@@ -158,7 +172,7 @@ describe("OrchidClient", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.getVersion({ signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.call("getVersion", { signal: controller.signal })).rejects.toThrow("aborted");
   });
 });
 

@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  type CallInput,
   type Certificate,
   type ClientOptions,
   type ContainerStatus,
@@ -19,6 +20,8 @@ export {
   type RequestOptions,
   type Volume,
 } from "./client";
+
+export { ROUTES, pathParams, type Route } from "./routes";
 
 export {
   MCP_SERVER,
