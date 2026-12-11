@@ -61,3 +61,7 @@ export {
   scrubSecrets,
   type PayloadLimits,
 } from "./security.js";
+
+export { MAX_RETRY_WAIT_MS, parseRetryAfter, retryDelay } from "./retry.js";
+
+export { benchmark, type BenchmarkOptions, type BenchmarkResult } from "./retro.js";

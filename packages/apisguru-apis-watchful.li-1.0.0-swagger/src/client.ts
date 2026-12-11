@@ -6,6 +6,7 @@ import {
   sanitizeQuery,
   scrubSecrets,
 } from "./security.js";
+import { retryDelay } from "./retry.js";
 
 export interface EndpointSpec {
   readonly method: string;
@@ -318,6 +319,10 @@ const ABSOLUTE_URL = /^[a-z][a-z0-9+.-]*:/i;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 interface CallOptions {
   pathParams?: Record<string, string | number>;
   query?: Record<string, QueryValue>;
@@ -425,9 +430,9 @@ export class OrchidClient {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/$/, "");
     this.token = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeout = options.timeoutMs ?? 15_000;
-    this.retries = options.maxRetries ?? 2;
-    this.delay = options.baseDelayMs ?? 50;
+    this.timeout = options.timeoutMs !== undefined && options.timeoutMs > 0 ? options.timeoutMs : 15_000;
+    this.retries = Math.max(0, Math.trunc(options.maxRetries ?? 2));
+    this.delay = Math.max(1, options.baseDelayMs ?? 50);
     this.refreshFn = options.refreshAccessToken;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
@@ -506,50 +511,60 @@ export class OrchidClient {
     await this.refreshPromise;
   }
 
+  private buildHeaders(o: CallOptions, body: string | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      assertSafeHeader(key, value);
+      headers.set(key, value);
+    }
+    if (this.token !== undefined && !headers.has("Authorization")) {
+      const authorization = `Bearer ${this.token}`;
+      assertSafeHeader("Authorization", authorization);
+      headers.set("Authorization", authorization);
+    }
+    headers.set("Accept", o.accept ?? "application/json");
+    if (body !== undefined) headers.set("Content-Type", "application/json");
+    return headers;
+  }
+
   private async call(method: string, template: string, o: CallOptions = {}): Promise<unknown> {
     const url = this.buildUrl(template, o.pathParams, o.query);
+    const body =
+      o.body === undefined
+        ? undefined
+        : typeof o.body === "string"
+          ? o.body
+          : JSON.stringify(sanitizeJson(o.body));
     let last: unknown = null;
     let refreshed = false;
 
     for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+      if (isAborted(o.signal)) {
+        throw new Error(this.redact("Request aborted by caller"));
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout);
       const forwardAbort = (): void => controller.abort();
       o.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          assertSafeHeader(key, value);
-          headers.set(key, value);
-        }
-        if (this.token !== undefined && !headers.has("Authorization")) {
-          const authorization = `Bearer ${this.token}`;
-          assertSafeHeader("Authorization", authorization);
-          headers.set("Authorization", authorization);
-        }
-        headers.set("Accept", o.accept ?? "application/json");
-
-        let body: string | undefined;
-        if (o.body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          body = typeof o.body === "string" ? o.body : JSON.stringify(sanitizeJson(o.body));
-        }
-
+        const headers = this.buildHeaders(o, body);
         const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok, o.responseType ?? "json");
 
         if (response.ok) return parsed;
         if (response.status === 401 && this.refreshFn !== undefined && !refreshed) {
           refreshed = true;
-          await this.refresh();
+          try {
+            await this.refresh();
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new ApiError(this.redact(`Token refresh failed: ${reason}`), 401, parsed);
+          }
           attempt -= 1;
           continue;
         }
         if (RETRYABLE.has(response.status) && attempt < this.retries) {
-          const after = Number(response.headers.get("Retry-After") ?? "0");
-          const wait =
-            Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 2_000) : this.delay * (attempt + 1);
-          await sleep(wait);
+          await sleep(retryDelay(attempt, this.delay, response.headers.get("Retry-After")));
           continue;
         }
         throw new ApiError(
@@ -560,7 +575,7 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError) throw error;
         last = new Error(this.redact(error instanceof Error ? error.message : String(error)));
-        if (attempt < this.retries) {
+        if (attempt < this.retries && !isAborted(o.signal)) {
           await sleep(this.delay * (attempt + 1));
           continue;
         }
