@@ -39,6 +39,20 @@ export {
   type UkSearchResponse,
 } from "./client";
 
+export type { EndpointSpec as OperationSpec } from "./endpoints";
+
+export {
+  assertRelativePath,
+  assertSafePathParam,
+  pinnedUrl,
+  safeRecord,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
+
+export { boundedString, safeSegment, safeText, stripPoison } from "./strict-object";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,

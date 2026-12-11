@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type QueryParams } from "./client";
-import { obj } from "./strict-object";
+import { obj, safeSegment, safeText, stripPoison } from "./strict-object";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -55,17 +55,21 @@ function meta(operationId: string, name: string, description: string): ToolMeta 
   return { name, description, method: operation.method, path: operation.path, operationId };
 }
 
-const pid = z.union([z.string().min(1), z.number().int().positive()]);
-const vin = z.string().min(10).max(17);
-const strOpt = z.string().min(1).optional();
-const numOpt = z.number().optional();
+const pid = z.union([safeSegment, z.number().int().positive()]);
+const vin = z
+  .string()
+  .min(10)
+  .max(17)
+  .regex(/^[A-Za-z0-9]+$/);
+const strOpt = safeText.optional();
+const numOpt = z.number().finite().optional();
 const intOpt = z.number().int().optional();
 const boolOpt = z.boolean().optional();
 const sortOrder = z.enum(["asc", "desc", "ASC", "DESC"]).optional();
 const country = z.enum(["US", "CA", "UK"]);
 
 const paging = {
-  rows: z.number().int().min(0).optional(),
+  rows: z.number().int().min(0).max(1000).optional(),
   start: z.number().int().min(0).optional(),
   sort_by: strOpt,
   sort_order: sortOrder,
@@ -134,14 +138,14 @@ const listingFilters = {
 const mediaFilters = { append_api_key: boolOpt };
 
 const historyFilters = {
-  page: z.number().optional(),
+  page: z.number().int().min(0).optional(),
   include_duplicates: boolOpt,
   sort_order: sortOrder,
 };
 
 const autoCompleteFields = {
-  field: z.string().min(1),
-  input: z.string().min(1),
+  field: safeText,
+  input: safeText,
   year: strOpt,
   make: strOpt,
   model: strOpt,
@@ -179,7 +183,7 @@ const specFields = {
 };
 
 const rankBody = {
-  listing_ids: z.array(z.string().min(1)).min(1),
+  listing_ids: z.array(safeSegment).min(1).max(100),
   ranking_criteria: z
     .object({
       price: z.number().min(0).max(1).optional(),
@@ -195,13 +199,20 @@ const rankBody = {
     .optional(),
 };
 
+/** Remove secret-looking values from a message before it reaches a client. */
+function redact(message: string): string {
+  return message
+    .replace(/(api[_-]?key|token|authorization|bearer)(\s*[=:]\s*|\s+)[^\s,&;]+/gi, "$1=***")
+    .replace(/[\r\n\u0000]+/g, " ");
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
   return { content: [{ type: "text", text }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = error instanceof Error ? redact(error.message) : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -216,7 +227,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    parsed = schema.parse(stripPoison(input));
   } catch (error) {
     return errorResult(error);
   }
@@ -255,7 +266,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("getRecallHistory", "get_recall_history", "Get recall information for a VIN, optionally paged."),
-      obj({ vin, page: z.number().optional() }),
+      obj({ vin, page: z.number().int().min(0).optional() }),
       (i) => client.getRecallHistory(i.vin, { page: i.page })
     ),
     tool(
@@ -265,12 +276,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("setClientFilters", "set_client_filters", "Set client filters for a country from a CSV payload."),
-      obj({ country, csvfile: z.string().min(1) }),
+      obj({ country, csvfile: safeText }),
       (i) => client.setClientFilters(i.country, i.csvfile)
     ),
     tool(
       meta("crmCheck", "crm_check", "Check whether a VIN had a listing after a stipulated sale date (YYYYMMDD)."),
-      obj({ vin, sale_date: z.string().min(8).max(8) }),
+      obj({ vin, sale_date: z.string().regex(/^\d{8}$/) }),
       (i) => client.crmCheck(i.vin, i.sale_date)
     ),
     tool(
@@ -340,7 +351,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("getUkCarHistory", "get_uk_car_history", "Get online listing history for a UK car identified by VRM."),
-      obj({ vrm: z.string().min(1), ...historyFilters }),
+      obj({ vrm: safeSegment, ...historyFilters }),
       (i) =>
         client.getUkCarHistory(i.vrm, {
           page: i.page,
@@ -361,7 +372,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("getCachedImage", "get_cached_image", "Fetch the cached image of a listing."),
-      obj({ listingID: z.string().min(1), imageID: z.string().min(1) }),
+      obj({ listingID: safeSegment, imageID: safeSegment }),
       (i) => client.getCachedImage(i.listingID, i.imageID)
     ),
     tool(
@@ -639,7 +650,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("searchAndRankCar", "search_and_rank_car", "Rank active car listings using weighted ranking criteria."),
-      obj({ ...rankBody, page: z.number().optional() }),
+      obj({ ...rankBody, page: z.number().int().min(0).optional() }),
       (i) =>
         client.searchAndRankCar(
           { listing_ids: i.listing_ids, ranking_criteria: i.ranking_criteria },
@@ -658,7 +669,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("autoComplete", "auto_complete", "Auto-complete a car search input field."),
-      obj({ ...autoCompleteFields, seller_type: strOpt, include_non_vin_listings: z.enum(["true", "false"]).optional() }),
+      obj({
+        ...autoCompleteFields,
+        seller_type: strOpt,
+        include_non_vin_listings: z.enum(["true", "false"]).optional(),
+      }),
       (i) => client.autoComplete({ ...i })
     ),
     tool(
@@ -766,8 +781,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       meta("specsAutoComplete", "specs_auto_complete", "Auto-complete a field from the VIN decoder taxonomy."),
       obj({
         ...specFields,
-        field: z.string().min(1),
-        input: z.string().min(1),
+        field: safeText,
+        input: safeText,
         ignore_case: boolOpt,
         facet_min_count: numOpt,
       }),
@@ -775,7 +790,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     ),
     tool(
       meta("getTaxonomyTerms", "get_taxonomy_terms", "Get unique terms for fields from the VIN decoder taxonomy."),
-      obj({ field: z.string().min(1), ...specFields }),
+      obj({ field: safeText, ...specFields }),
       (i) => client.getTaxonomyTerms(i.field, { ...i })
     ),
     tool(
