@@ -29,6 +29,16 @@ export interface EndpointSpec {
 /** An app key/token pair, either literal or provided lazily per request. */
 export type AuthValue = string | (() => string | Promise<string>);
 
+/**
+ * How lazily provided credentials are resolved.
+ *
+ * `per-request` resolves the value independently for every attempt (the
+ * historical behaviour), while `single-flight` coalesces concurrent refreshes
+ * into exactly one call so a rotating OAuth token is fetched once no matter
+ * how many requests race for it.
+ */
+export type RefreshMode = "per-request" | "single-flight";
+
 /** Configuration for {@link LogisticsClient}. */
 export interface LogisticsClientConfig {
   baseUrl?: string;
@@ -39,6 +49,7 @@ export interface LogisticsClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   baseDelayMs?: number;
+  refreshMode?: RefreshMode;
 }
 
 /** Per-call overrides. */
@@ -197,16 +208,33 @@ export interface CallOptions extends RequestOptions {
 export class LogisticsClient {
   readonly baseUrl: string;
   private readonly config: LogisticsClientConfig;
+  private readonly pending: Map<string, Promise<string | undefined>> = new Map();
 
   constructor(config: LogisticsClientConfig = {}) {
     this.config = config;
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
   }
 
-  private async auth(value: AuthValue | undefined): Promise<string | undefined> {
-    if (value === undefined) return undefined;
-    const resolved = typeof value === "function" ? await value() : value;
-    return resolved.length > 0 ? resolved : undefined;
+  /**
+   * Resolve one credential.
+   *
+   * In `single-flight` mode concurrent callers share one in-flight promise per
+   * credential source, so a token refresh race can never issue two refreshes
+   * (and can never present a stale token to the API).
+   */
+  private auth(value: AuthValue | undefined, slot: string): Promise<string | undefined> {
+    if (value === undefined) return Promise.resolve(undefined);
+    if (typeof value !== "function") return Promise.resolve(value.length > 0 ? value : undefined);
+    if (this.config.refreshMode !== "single-flight") {
+      return Promise.resolve(value()).then((resolved) => (resolved.length > 0 ? resolved : undefined));
+    }
+    const inFlight = this.pending.get(slot);
+    if (inFlight !== undefined) return inFlight;
+    const started = Promise.resolve(value())
+      .then((resolved) => (resolved.length > 0 ? resolved : undefined))
+      .finally(() => this.pending.delete(slot));
+    this.pending.set(slot, started);
+    return started;
   }
 
   private buildUrl(endpoint: EndpointSpec, path?: PathParams, query?: QueryParams): string {
@@ -245,6 +273,9 @@ export class LogisticsClient {
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
 
     for (let attempt = 0; ; attempt += 1) {
+      if (options.signal?.aborted === true) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       const headers = new Headers();
       headers.set("Accept", "application/json");
       for (const source of [this.config.headers ?? {}, options.headers ?? {}]) {
@@ -252,8 +283,8 @@ export class LogisticsClient {
           headers.set(assertSafeHeaderName(name), assertSafeHeaderValue(value));
         }
       }
-      const appKey = await this.auth(this.config.appKey);
-      const appToken = await this.auth(this.config.appToken);
+      const appKey = await this.auth(this.config.appKey, "appKey");
+      const appToken = await this.auth(this.config.appToken, "appToken");
       if (appKey) headers.set("X-VTEX-API-AppKey", assertSafeHeaderValue(appKey));
       if (appToken) headers.set("X-VTEX-API-AppToken", assertSafeHeaderValue(appToken));
       if (payload !== undefined && !headers.has("Content-Type")) {

@@ -20,8 +20,10 @@ export type {
   PathParams,
   QueryParams,
   QueryValue,
+  RefreshMode,
   RequestOptions,
 } from "./client";
+export { TokenCache } from "./auth";
 export {
   MAX_PAYLOAD_DEPTH,
   MAX_PAYLOAD_ENTRIES,
