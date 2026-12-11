@@ -7,6 +7,10 @@
  * Every operation of the OpenAPI document is implemented here and declared in
  * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
  * `specs/valid/apisguru-apis-telegram.org-5.0.0-openapi.json`.
+ *
+ * Hardening (red-team round 1): origin pinning against SSRF host overrides,
+ * path-parameter traversal rejection, prototype-pollution-safe body/JSON
+ * handling, CRLF header rejection, and bot-token redaction from every error.
  */
 import type {
   BotCommand,
@@ -60,6 +64,8 @@ export interface TelegramClientOptions {
 
 const DEFAULT_BASE_URL = "https://api.telegram.org";
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const REDACTED = "[REDACTED]";
 
 /** Error thrown for any non-2xx response, Bot API error or transport failure. */
 export class TelegramApiError extends Error {
@@ -75,6 +81,24 @@ export class TelegramApiError extends Error {
     this.body = body;
     this.errorCode = errorCode;
   }
+}
+
+/** Removes every bot token occurrence (and any `/bot<id:secret>` prefix) from a message. */
+function redactToken(text: string, token?: string): string {
+  let out = text;
+  if (token && token.length > 0) {
+    out = out.split(token).join(REDACTED);
+  }
+  return out.replace(/\/bot\d+:[A-Za-z0-9_-]+/g, `/bot${REDACTED}`);
+}
+
+/**
+ * Serializes a value as JSON while dropping `__proto__`, `constructor` and
+ * `prototype` keys at every depth, so hostile payloads can never pollute an
+ * object graph on the receiving side.
+ */
+export function safeJsonStringify(value: unknown): string {
+  return JSON.stringify(value, (key, nested) => (POLLUTION_KEYS.has(key) ? undefined : nested));
 }
 
 function rejectHeaderInjection(value: string): string {
@@ -98,11 +122,45 @@ function assertSafePath(path: string): string {
   if (!/^\/[A-Za-z0-9_]+$/.test(path)) {
     throw new Error(`Unsafe Bot API path: ${path}`);
   }
+  const lowered = path.toLowerCase();
+  if (lowered.includes("..") || lowered.includes("%2e") || lowered.includes("%2f") || lowered.includes("%5c")) {
+    throw new Error(`Path traversal rejected: ${path}`);
+  }
   return path;
 }
 
 function isBlob(value: unknown): value is Blob {
   return typeof Blob !== "undefined" && value instanceof Blob;
+}
+
+/**
+ * Deep-clones `input`, dropping prototype-polluting keys at every depth.
+ * Binary payloads (`Blob`) are passed through untouched so multipart uploads
+ * keep working.
+ */
+function sanitize(value: unknown): unknown {
+  if (isBlob(value)) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(sanitize);
+  }
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value)) {
+      if (POLLUTION_KEYS.has(key)) {
+        continue;
+      }
+      Object.defineProperty(out, key, {
+        value: sanitize(nested),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  }
+  return value;
 }
 
 function encodeFormValue(value: unknown): string | Blob {
@@ -113,7 +171,7 @@ function encodeFormValue(value: unknown): string | Blob {
     return value;
   }
   if (typeof value === "object" && value !== null) {
-    return JSON.stringify(value);
+    return safeJsonStringify(value);
   }
   return String(value);
 }
@@ -144,19 +202,38 @@ function isRetryable(err: unknown): boolean {
   return err instanceof Error && err.name !== "AbortError";
 }
 
+interface RefreshState {
+  epoch: number;
+  pending: Promise<string> | null;
+}
+
+const refreshStates = new WeakMap<TelegramClient, RefreshState>();
+
 /**
  * Resolves a Bot API request URL: `<baseUrl>/bot<token><path>`.
- * Rejects any input that could escape the configured origin (SSRF).
+ * Rejects any input that could escape the configured origin (SSRF), including
+ * userinfo, protocol-relative and encoded-slash path overrides.
  */
 export function buildUrl(baseUrl: string, token: string, path: string): string {
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username || base.password) {
+    throw new Error("Refusing to send the bot token to a URL with embedded credentials");
+  }
+  if (base.hostname === "0.0.0.0" || base.hostname === "[::]") {
+    throw new Error(`Refusing to connect to the wildcard host: ${base.hostname}`);
+  }
+  const safeToken = assertSafeToken(token);
+  const safePath = assertSafePath(path);
   const basePath = base.pathname.replace(/\/+$/, "");
-  const url = new URL(`${base.origin}${basePath}/bot${assertSafeToken(token)}${assertSafePath(path)}`);
+  const url = new URL(`${base.origin}${basePath}/bot${safeToken}${safePath}`);
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
+  }
+  if (url.username || url.password || url.hostname !== base.hostname) {
+    throw new Error("Resolved URL escaped the configured host");
   }
   return url.toString();
 }
@@ -164,7 +241,7 @@ export function buildUrl(baseUrl: string, token: string, path: string): string {
 /** Typed client for the Telegram Bot API. */
 export class TelegramClient {
   readonly baseUrl: string;
-  private readonly token?: string;
+  private token?: string;
   private readonly headers: Record<string, string>;
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly maxRetries: number;
@@ -179,6 +256,48 @@ export class TelegramClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    refreshStates.set(this, { epoch: 0, pending: null });
+  }
+
+  /**
+   * Rotates the bot token.
+   *
+   * An explicit token is applied immediately (last write wins) and invalidates
+   * any rotation still in flight. A promise-returning refresh is de-duplicated:
+   * concurrent callers share a single in-flight rotation, and a rotation that
+   * resolves after a newer token was installed never overwrites it (epoch
+   * guard), so a stale token can never be re-installed.
+   */
+  refreshToken(next: string | (() => Promise<string>)): Promise<string> {
+    const state = refreshStates.get(this) ?? { epoch: 0, pending: null };
+    refreshStates.set(this, state);
+    if (typeof next === "string") {
+      try {
+        const safe = assertSafeToken(next);
+        this.token = safe;
+        state.epoch += 1;
+        return Promise.resolve(safe);
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (state.pending) {
+      return state.pending;
+    }
+    const epoch = state.epoch;
+    const resolve = async (): Promise<string> => {
+      const safe = assertSafeToken(await next());
+      if (state.epoch === epoch) {
+        this.token = safe;
+        state.epoch = epoch + 1;
+      }
+      return safe;
+    };
+    const pending = resolve().finally(() => {
+      state.pending = null;
+    });
+    state.pending = pending;
+    return pending;
   }
 
   /**
@@ -193,7 +312,7 @@ export class TelegramClient {
     const url = buildUrl(this.baseUrl, botToken, `/${method}`);
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.attempt<T>(url, body);
+        return await this.attempt<T>(url, body, botToken);
       } catch (err) {
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
@@ -207,16 +326,17 @@ export class TelegramClient {
     }
   }
 
-  private async attempt<T>(url: string, body?: Params): Promise<T> {
+  private async attempt<T>(url: string, body: Params | undefined, botToken: string): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
       headers.set(key, rejectHeaderInjection(value));
     }
     let payload: BodyInit | undefined;
     if (body !== undefined) {
-      if (hasBlob(body)) {
+      const clean = sanitize(body) as Params;
+      if (hasBlob(clean)) {
         const form = new FormData();
-        for (const [key, value] of Object.entries(body)) {
+        for (const [key, value] of Object.entries(clean)) {
           if (value !== undefined && value !== null) {
             form.append(key, encodeFormValue(value));
           }
@@ -224,7 +344,7 @@ export class TelegramClient {
         payload = form;
       } else {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(body);
+        payload = safeJsonStringify(clean);
       }
     }
     const controller = new AbortController();
@@ -244,13 +364,23 @@ export class TelegramClient {
         return (envelope && "result" in envelope ? envelope.result : parsed) as T;
       }
       const description =
-        typeof envelope?.description === "string" ? envelope.description : `HTTP ${response.status} for ${url}`;
+        typeof envelope?.description === "string"
+          ? redactToken(envelope.description, botToken)
+          : `HTTP ${response.status}`;
       const error = new TelegramApiError(description, response.status, parsed, envelope?.error_code);
       const retryAfter = Number(envelope?.parameters?.retry_after ?? response.headers.get("Retry-After") ?? "");
       if (Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
       }
       throw error;
+    } catch (err) {
+      if (err instanceof TelegramApiError) {
+        throw err;
+      }
+      const raw = err instanceof Error ? err.message : String(err);
+      const wrapped = new Error(redactToken(raw, botToken));
+      wrapped.name = err instanceof Error ? err.name : "Error";
+      throw wrapped;
     } finally {
       clearTimeout(timer);
     }
@@ -534,7 +664,7 @@ export class TelegramClient {
   }
 
   /** `POST /unpinChatMessage` - Unpins a message in a chat. */
-  unpinChatMessage(params: { chat_id: ChatId } & Params): Promise<boolean> {
+  unpinChatMessage(params: { chat_id: ChatId; message_id: number } & Params): Promise<boolean> {
     return this.call<boolean>("unpinChatMessage", params);
   }
 

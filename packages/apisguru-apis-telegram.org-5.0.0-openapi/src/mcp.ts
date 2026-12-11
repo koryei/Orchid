@@ -3,6 +3,11 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link TelegramClient}.
+ *
+ * Hardening (red-team round 1): free-form JSON arguments are validated against
+ * a depth-, node- and length-bounded Zod schema, and every handler enforces an
+ * iterative payload budget before parsing, so deeply nested or oversized
+ * hostile payloads are rejected without recursion or ReDoS.
  */
 import { z } from "zod";
 import { TelegramClient } from "./client";
@@ -25,6 +30,67 @@ interface ToolConfig<S extends z.ZodTypeAny> {
   handler: (input: z.infer<S>, client: TelegramClient) => Promise<unknown>;
 }
 
+/** Maximum nesting depth accepted for any MCP argument payload. */
+export const MAX_PAYLOAD_DEPTH = 12;
+/** Maximum total node count accepted for any MCP argument payload. */
+export const MAX_PAYLOAD_NODES = 4096;
+/** Maximum string length accepted for any free-form JSON string. */
+export const MAX_PAYLOAD_STRING = 8192;
+
+/**
+ * Iterative (non-recursive) budget check over an untrusted argument tree.
+ * Throws before any Zod parsing happens, bounding work on hostile input.
+ */
+export function assertPayloadBudget(value: unknown): void {
+  const stack: Array<{ node: unknown; depth: number }> = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_PAYLOAD_NODES) {
+      throw new Error(`MCP payload exceeds the ${MAX_PAYLOAD_NODES} node budget`);
+    }
+    if (item.depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error(`MCP payload exceeds the ${MAX_PAYLOAD_DEPTH} level depth budget`);
+    }
+    if (typeof item.node === "string" && item.node.length > MAX_PAYLOAD_STRING) {
+      throw new Error(`MCP payload string exceeds the ${MAX_PAYLOAD_STRING} character budget`);
+    }
+    if (Array.isArray(item.node)) {
+      for (const child of item.node) {
+        stack.push({ node: child, depth: item.depth + 1 });
+      }
+    } else if (typeof item.node === "object" && item.node !== null) {
+      for (const child of Object.values(item.node)) {
+        stack.push({ node: child, depth: item.depth + 1 });
+      }
+    }
+  }
+}
+
+const jsonScalar = z.union([z.string().max(MAX_PAYLOAD_STRING), z.number(), z.boolean(), z.null()]);
+
+const jsonValue1: z.ZodType<unknown> = z.union([jsonScalar, z.array(jsonScalar).max(64)]);
+const jsonValue2: z.ZodType<unknown> = z.union([
+  jsonScalar,
+  z.array(jsonValue1).max(64),
+  z.record(z.string().max(128), jsonValue1),
+]);
+const jsonValue3: z.ZodType<unknown> = z.union([
+  jsonScalar,
+  z.array(jsonValue2).max(64),
+  z.record(z.string().max(128), jsonValue2),
+]);
+const jsonValue4: z.ZodType<unknown> = z.union([
+  jsonScalar,
+  z.array(jsonValue3).max(64),
+  z.record(z.string().max(128), jsonValue3),
+]);
+const boundedObject: z.ZodType<Record<string, unknown>> = z.record(z.string().max(128), jsonValue4);
+
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
  * schema output, while the exported tool re-validates untrusted input.
@@ -36,17 +102,19 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: "POST",
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: TelegramClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: TelegramClient): Promise<unknown> => {
+      assertPayloadBudget(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
 
 // ---- shared parameter schemas ---------------------------------------------
 
-const chatId = z.union([z.number().int(), z.string().min(1)]).describe("Target chat id or @channelusername");
+const chatId = z.union([z.number().int(), z.string().min(1).max(256)]).describe("Target chat id or @channelusername");
 const userId = z.number().int().describe("Telegram user identifier");
 const messageId = z.number().int().describe("Message identifier inside the chat");
-const fileRef = z.string().min(1).describe("file_id, HTTP URL, or attach:// reference");
+const fileRef = z.string().min(1).max(MAX_PAYLOAD_STRING).describe("file_id, HTTP URL, or attach:// reference");
 const fileBlob = z.instanceof(Blob).describe("Binary file payload uploaded via multipart/form-data");
 const inputFile = z.union([fileRef, fileBlob]).describe("File id/URL string or uploaded binary file");
 const parseMode = z.enum(["Markdown", "MarkdownV2", "HTML"]).optional().describe("Entity parsing mode");
@@ -63,7 +131,18 @@ const messageEntity = z
   })
   .describe("Special entity inside message text");
 const entities = z.array(messageEntity).describe("Explicit message entities");
-const jsonObject = z.record(z.string(), z.unknown());
+const jsonObject: z.ZodType<Record<string, unknown>> = boundedObject.describe(
+  "Bounded JSON object (depth, node and string length limited)"
+);
+const safeUrl = z.string().max(2048).refine((value) => /^https?:\/\//i.test(value), {
+  message: "URL must use the http or https scheme",
+});
+const webhookUrl = z
+  .string()
+  .max(2048)
+  .refine((value) => value === "" || /^https:\/\//i.test(value), {
+    message: "Webhook URL must be empty or use the https scheme",
+  });
 const permissions = z
   .object({
     can_send_messages: z.boolean().optional(),
@@ -132,7 +211,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
         callback_query_id: z.string().min(1).describe("Unique identifier of the query to answer"),
         text: z.string().optional().describe("Notification text, 0-200 characters"),
         show_alert: z.boolean().optional().describe("Show an alert instead of a notification"),
-        url: z.string().optional().describe("Game URL opened by the client"),
+        url: safeUrl.optional().describe("Game URL opened by the client"),
         cache_time: z.number().int().nonnegative().optional(),
       })
       .strict(),
@@ -646,7 +725,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
         currency: z.string().length(3),
         prices: z.array(jsonObject).min(1),
         provider_data: z.string().optional(),
-        photo_url: z.string().optional(),
+        photo_url: safeUrl.optional(),
         photo_size: z.number().int().optional(),
         photo_width: z.number().int().optional(),
         photo_height: z.number().int().optional(),
@@ -931,7 +1010,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/setWebhook",
     inputSchema: z
       .object({
-        url: z.string().describe("HTTPS url to send updates to, empty string removes the webhook"),
+        url: webhookUrl.describe("HTTPS url to send updates to, empty string removes the webhook"),
         certificate: inputFile.optional(),
         ip_address: z.string().optional(),
         max_connections: z.number().int().min(1).max(100).optional(),
@@ -977,7 +1056,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: "unpin_chat_message",
     description: "Removes a message from the list of pinned messages in a chat.",
     path: "/unpinChatMessage",
-    inputSchema: z.object({ chat_id: chatId, message_id: messageId.optional() }).strict(),
+    inputSchema: z.object({ chat_id: chatId, message_id: messageId }).strict(),
     handler: (input, client) => client.unpinChatMessage(input),
   }),
   defineTool({
@@ -994,7 +1073,8 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
 
 /**
  * Invokes an MCP tool by name with untrusted arguments.
- * Throws when the tool is unknown or the arguments fail schema validation.
+ * Throws when the tool is unknown, the payload is over budget or the arguments
+ * fail schema validation.
  */
 export async function callMcpTool(name: string, args: unknown, client: TelegramClient): Promise<unknown> {
   const tool = MCP_TOOLS_BY_NAME.get(name);
