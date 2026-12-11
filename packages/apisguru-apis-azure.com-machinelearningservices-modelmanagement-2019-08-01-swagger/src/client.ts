@@ -12,124 +12,42 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/assets",
-    operationId: "Assets_ListQuery",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/assets",
-    operationId: "Assets_Create",
-  },
-  {
-    method: "DELETE",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/assets/{id}",
-    operationId: "Assets_Delete",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/assets/{id}",
-    operationId: "Assets_QueryById",
-  },
-  {
-    method: "PATCH",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/assets/{id}",
-    operationId: "Assets_Patch",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/images/{imageId}/profiles",
-    operationId: "Profiles_ListQuery",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/images/{imageId}/profiles",
-    operationId: "Profiles_Create",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/images/{imageId}/profiles/{id}",
-    operationId: "Profiles_QueryById",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models",
-    operationId: "MLModels_ListQuery",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models",
-    operationId: "MLModels_Register",
-  },
-  {
-    method: "DELETE",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models/{id}",
-    operationId: "MLModels_Delete",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models/{id}",
-    operationId: "MLModels_QueryById",
-  },
-  {
-    method: "PATCH",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models/{id}",
-    operationId: "MLModels_Patch",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/models/{id}/metrics",
-    operationId: "MLModels_GetMetrics",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/operations/{id}",
-    operationId: "Operations_Get",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services",
-    operationId: "Services_ListQuery",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services",
-    operationId: "Services_Create",
-  },
-  {
-    method: "DELETE",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}",
-    operationId: "Services_Delete",
-  },
-  {
-    method: "GET",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}",
-    operationId: "Services_QueryById",
-  },
-  {
-    method: "PATCH",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}",
-    operationId: "Services_Patch",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}/listkeys",
-    operationId: "Services_ListServiceKeys",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}/regenerateKeys",
-    operationId: "Services_RegenerateServiceKeys",
-  },
-  {
-    method: "POST",
-    path: "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}/providers/Microsoft.MachineLearningServices/workspaces/{workspace}/services/{id}/token",
-    operationId: "Services_GetServiceToken",
-  },
+const WS_TEMPLATE =
+  "/modelmanagement/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroup}" +
+  "/providers/Microsoft.MachineLearningServices/workspaces/{workspace}";
+
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/assets", "Assets_ListQuery"],
+  ["POST", "/assets", "Assets_Create"],
+  ["DELETE", "/assets/{id}", "Assets_Delete"],
+  ["GET", "/assets/{id}", "Assets_QueryById"],
+  ["PATCH", "/assets/{id}", "Assets_Patch"],
+  ["GET", "/images/{imageId}/profiles", "Profiles_ListQuery"],
+  ["POST", "/images/{imageId}/profiles", "Profiles_Create"],
+  ["GET", "/images/{imageId}/profiles/{id}", "Profiles_QueryById"],
+  ["GET", "/models", "MLModels_ListQuery"],
+  ["POST", "/models", "MLModels_Register"],
+  ["DELETE", "/models/{id}", "MLModels_Delete"],
+  ["GET", "/models/{id}", "MLModels_QueryById"],
+  ["PATCH", "/models/{id}", "MLModels_Patch"],
+  ["GET", "/models/{id}/metrics", "MLModels_GetMetrics"],
+  ["GET", "/operations/{id}", "Operations_Get"],
+  ["GET", "/services", "Services_ListQuery"],
+  ["POST", "/services", "Services_Create"],
+  ["DELETE", "/services/{id}", "Services_Delete"],
+  ["GET", "/services/{id}", "Services_QueryById"],
+  ["PATCH", "/services/{id}", "Services_Patch"],
+  ["POST", "/services/{id}/listkeys", "Services_ListServiceKeys"],
+  ["POST", "/services/{id}/regenerateKeys", "Services_RegenerateServiceKeys"],
+  ["POST", "/services/{id}/token", "Services_GetServiceToken"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path: WS_TEMPLATE + path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -541,34 +459,31 @@ export interface ModelMetricsParams extends ResourceScope {
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, readonly status: number, readonly body: unknown) {
     super(message);
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 const DEFAULT_BASE_URL = "https://azure.local";
-const WORKSPACE_PREFIX = "/modelmanagement/v1.0/subscriptions";
-const WORKSPACE_SUFFIX = "/providers/Microsoft.MachineLearningServices/workspaces";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const WS_HEAD = "/modelmanagement/v1.0/subscriptions/";
+const WS_MID = "/resourceGroups/";
+const WS_TAIL = "/providers/Microsoft.MachineLearningServices/workspaces/";
+const JSON_TYPE = "application/json";
+const PATCH_TYPE = "application/json-patch+json";
 
-function sanitizeHeaderValue(value: string): string {
+function seg(value: string): string {
+  if (!value) {
+    throw new Error("Missing required path parameter");
+  }
+  return encodeURIComponent(value);
+}
+
+function safeHeader(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -578,7 +493,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (!text) {
     return undefined;
   }
   try {
@@ -591,14 +506,9 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function compact(query: Record<string, QueryValue>): Record<string, QueryValue> {
-  const out: Record<string, QueryValue> = {};
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") {
-      out[key] = value;
-    }
-  }
-  return out;
+function retryDelay(response: Response, attempt: number, base: number): number {
+  const after = Number(response.headers.get("Retry-After") ?? 0);
+  return after > 0 ? Math.min(after * 1000, 2000) : base * (attempt + 1);
 }
 
 /**
@@ -610,30 +520,29 @@ function compact(query: Record<string, QueryValue>): Record<string, QueryValue> 
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly token: string | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly backoff: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.token = options.accessToken;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.backoff = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl;
+    const url = new URL(base.replace(/\/$/, "") + (path.startsWith("/") ? path : "/" + path));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new Error("Unsupported protocol: " + url.protocol);
     }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
@@ -649,94 +558,71 @@ export class OrchidClient {
   /** Workspace root path for a scope. */
   workspacePath(scope: WorkspaceScope): string {
     return (
-      `${WORKSPACE_PREFIX}/${encodeSegment(scope.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(scope.resourceGroup, "resourceGroup")}` +
-      `${WORKSPACE_SUFFIX}/${encodeSegment(scope.workspace, "workspace")}`
+      WS_HEAD +
+      seg(scope.subscriptionId) +
+      WS_MID +
+      seg(scope.resourceGroup) +
+      WS_TAIL +
+      seg(scope.workspace)
     );
   }
 
   /** `GET .../assets` — query the list of Assets in a workspace. */
-  async assetsListQuery(
+  assetsListQuery(
     params: AssetsListQueryParams,
     options: RequestOptions = {}
   ): Promise<PaginatedAssetList> {
-    return this.request<PaginatedAssetList>(
-      "GET",
-      `${this.workspacePath(params)}/assets`,
-      compact({
-        runId: params.runId,
-        name: params.name,
-        count: params.count,
-        $skipToken: params.skipToken,
-        tags: params.tags,
-        properties: params.properties,
-        orderby: params.orderby,
-      }),
-      undefined,
-      options
-    );
+    return this.request("GET", this.workspacePath(params) + "/assets", options, {
+      runId: params.runId,
+      name: params.name,
+      count: params.count,
+      $skipToken: params.skipToken,
+      tags: params.tags,
+      properties: params.properties,
+      orderby: params.orderby,
+    });
   }
 
   /** `POST .../assets` — create an Asset from the provided payload. */
-  async assetsCreate(
-    params: WorkspaceScope & { body: Asset },
-    options: RequestOptions = {}
-  ): Promise<Asset> {
-    return this.request<Asset>(
-      "POST",
-      `${this.workspacePath(params)}/assets`,
-      {},
-      params.body,
-      options
-    );
+  assetsCreate(params: WorkspaceScope & { body: Asset }, options: RequestOptions = {}): Promise<Asset> {
+    return this.request("POST", this.workspacePath(params) + "/assets", options, undefined, params.body);
   }
 
   /** `DELETE .../assets/{id}` — delete the specified Asset. */
-  async assetsDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `${this.workspacePath(params)}/assets/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  assetsDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", this.workspacePath(params) + "/assets/" + seg(params.id), options);
   }
 
   /** `GET .../assets/{id}` — get an Asset by Id. */
-  async assetsQueryById(params: ResourceScope, options: RequestOptions = {}): Promise<Asset> {
-    return this.request<Asset>(
-      "GET",
-      `${this.workspacePath(params)}/assets/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  assetsQueryById(params: ResourceScope, options: RequestOptions = {}): Promise<Asset> {
+    return this.request("GET", this.workspacePath(params) + "/assets/" + seg(params.id), options);
   }
 
   /** `PATCH .../assets/{id}` — patch a specific Asset. */
-  async assetsPatch(
+  assetsPatch(
     params: ResourceScope & { body: readonly JsonPatchOperation[] },
     options: RequestOptions = {}
   ): Promise<Asset> {
-    return this.request<Asset>(
+    return this.request(
       "PATCH",
-      `${this.workspacePath(params)}/assets/${encodeSegment(params.id, "id")}`,
-      {},
-      params.body,
+      this.workspacePath(params) + "/assets/" + seg(params.id),
       options,
-      "application/json-patch+json"
+      undefined,
+      params.body,
+      PATCH_TYPE
     );
   }
 
   /** `GET .../images/{imageId}/profiles` — list Image Profiles. */
-  async profilesListQuery(
+  profilesListQuery(
     params: ProfilesListQueryParams,
     options: RequestOptions = {}
   ): Promise<PaginatedProfileResponseList> {
-    return this.request<PaginatedProfileResponseList>(
+    return this.request(
       "GET",
-      `${this.workspacePath(params)}/images/${encodeSegment(params.imageId, "imageId")}/profiles`,
-      compact({
+      this.workspacePath(params) + "/images/" + seg(params.imageId) + "/profiles",
+      options,
+      {
         name: params.name,
         description: params.description,
         tags: params.tags,
@@ -744,282 +630,203 @@ export class OrchidClient {
         count: params.count,
         $skipToken: params.skipToken,
         orderBy: params.orderBy,
-      }),
-      undefined,
-      options
+      }
     );
   }
 
   /** `POST .../images/{imageId}/profiles` — create a Profile for an Image. */
-  async profilesCreate(
+  profilesCreate(
     params: ImageScope & { body: ProfileRequestBase },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
+    return this.request(
       "POST",
-      `${this.workspacePath(params)}/images/${encodeSegment(params.imageId, "imageId")}/profiles`,
-      {},
-      params.body,
-      options
+      this.workspacePath(params) + "/images/" + seg(params.imageId) + "/profiles",
+      options,
+      undefined,
+      params.body
     );
   }
 
   /** `GET .../images/{imageId}/profiles/{id}` — get the Profile for an Image. */
-  async profilesQueryById(params: ProfileScope, options: RequestOptions = {}): Promise<ProfileResponse> {
-    return this.request<ProfileResponse>(
+  profilesQueryById(params: ProfileScope, options: RequestOptions = {}): Promise<ProfileResponse> {
+    return this.request(
       "GET",
-      `${this.workspacePath(params)}/images/${encodeSegment(params.imageId, "imageId")}` +
-        `/profiles/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
+      this.workspacePath(params) + "/images/" + seg(params.imageId) + "/profiles/" + seg(params.id),
       options
     );
   }
 
   /** `GET .../models` — query the list of Models in a workspace. */
-  async mlModelsListQuery(
+  mlModelsListQuery(
     params: MlModelsListQueryParams,
     options: RequestOptions = {}
   ): Promise<PaginatedModelList> {
-    return this.request<PaginatedModelList>(
-      "GET",
-      `${this.workspacePath(params)}/models`,
-      compact({
-        name: params.name,
-        framework: params.framework,
-        description: params.description,
-        count: params.count,
-        $skipToken: params.skipToken,
-        tags: params.tags,
-        properties: params.properties,
-        runId: params.runId,
-        orderBy: params.orderBy,
-      }),
-      undefined,
-      options
-    );
+    return this.request("GET", this.workspacePath(params) + "/models", options, {
+      name: params.name,
+      framework: params.framework,
+      description: params.description,
+      count: params.count,
+      $skipToken: params.skipToken,
+      tags: params.tags,
+      properties: params.properties,
+      runId: params.runId,
+      orderBy: params.orderBy,
+    });
   }
 
   /** `POST .../models` — register a model. */
-  async mlModelsRegister(
-    params: WorkspaceScope & { body: Model },
-    options: RequestOptions = {}
-  ): Promise<Model> {
-    return this.request<Model>(
-      "POST",
-      `${this.workspacePath(params)}/models`,
-      {},
-      params.body,
-      options
-    );
+  mlModelsRegister(params: WorkspaceScope & { body: Model }, options: RequestOptions = {}): Promise<Model> {
+    return this.request("POST", this.workspacePath(params) + "/models", options, undefined, params.body);
   }
 
   /** `DELETE .../models/{id}` — delete the specified Model. */
-  async mlModelsDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `${this.workspacePath(params)}/models/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  mlModelsDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", this.workspacePath(params) + "/models/" + seg(params.id), options);
   }
 
   /** `GET .../models/{id}` — gets a model by id. */
-  async mlModelsQueryById(params: ResourceScope, options: RequestOptions = {}): Promise<Model> {
-    return this.request<Model>(
-      "GET",
-      `${this.workspacePath(params)}/models/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  mlModelsQueryById(params: ResourceScope, options: RequestOptions = {}): Promise<Model> {
+    return this.request("GET", this.workspacePath(params) + "/models/" + seg(params.id), options);
   }
 
   /** `PATCH .../models/{id}` — patch a specific model. */
-  async mlModelsPatch(
+  mlModelsPatch(
     params: ResourceScope & { body: readonly JsonPatchOperation[] },
     options: RequestOptions = {}
   ): Promise<Model> {
-    return this.request<Model>(
+    return this.request(
       "PATCH",
-      `${this.workspacePath(params)}/models/${encodeSegment(params.id, "id")}`,
-      {},
-      params.body,
+      this.workspacePath(params) + "/models/" + seg(params.id),
       options,
-      "application/json-patch+json"
+      undefined,
+      params.body,
+      PATCH_TYPE
     );
   }
 
   /** `GET .../models/{id}/metrics` — retrieve the metrics for a Model. */
-  async mlModelsGetMetrics(
+  mlModelsGetMetrics(
     params: ModelMetricsParams,
     options: RequestOptions = {}
   ): Promise<ModelOperationalState> {
-    return this.request<ModelOperationalState>(
-      "GET",
-      `${this.workspacePath(params)}/models/${encodeSegment(params.id, "id")}/metrics`,
-      compact({ startDate: params.startDate, endDate: params.endDate }),
-      undefined,
-      options
-    );
+    return this.request("GET", this.workspacePath(params) + "/models/" + seg(params.id) + "/metrics", options, {
+      startDate: params.startDate,
+      endDate: params.endDate,
+    });
   }
 
   /** `GET .../operations/{id}` — get the status of an async operation. */
-  async operationsGet(
-    params: ResourceScope,
-    options: RequestOptions = {}
-  ): Promise<AsyncOperationStatus> {
-    return this.request<AsyncOperationStatus>(
-      "GET",
-      `${this.workspacePath(params)}/operations/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  operationsGet(params: ResourceScope, options: RequestOptions = {}): Promise<AsyncOperationStatus> {
+    return this.request("GET", this.workspacePath(params) + "/operations/" + seg(params.id), options);
   }
 
   /** `GET .../services` — query the list of Services in a workspace. */
-  async servicesListQuery(
+  servicesListQuery(
     params: ServicesListQueryParams,
     options: RequestOptions = {}
   ): Promise<PaginatedServiceList> {
-    return this.request<PaginatedServiceList>(
-      "GET",
-      `${this.workspacePath(params)}/services`,
-      compact({
-        imageId: params.imageId,
-        imageName: params.imageName,
-        modelId: params.modelId,
-        modelName: params.modelName,
-        name: params.name,
-        count: params.count,
-        computeType: params.computeType,
-        $skipToken: params.skipToken,
-        tags: params.tags,
-        properties: params.properties,
-        expand: params.expand,
-        orderby: params.orderby,
-      }),
-      undefined,
-      options
-    );
+    return this.request("GET", this.workspacePath(params) + "/services", options, {
+      imageId: params.imageId,
+      imageName: params.imageName,
+      modelId: params.modelId,
+      modelName: params.modelName,
+      name: params.name,
+      count: params.count,
+      computeType: params.computeType,
+      $skipToken: params.skipToken,
+      tags: params.tags,
+      properties: params.properties,
+      expand: params.expand,
+      orderby: params.orderby,
+    });
   }
 
   /** `POST .../services` — create a Service with the specified payload. */
-  async servicesCreate(
+  servicesCreate(
     params: WorkspaceScope & { body: CreateServiceRequest },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.workspacePath(params)}/services`,
-      {},
-      params.body,
-      options
-    );
+    return this.request("POST", this.workspacePath(params) + "/services", options, undefined, params.body);
   }
 
   /** `DELETE .../services/{id}` — delete a specific Service. */
-  async servicesDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}`,
-      {},
-      undefined,
-      options
-    );
+  servicesDelete(params: ResourceScope, options: RequestOptions = {}): Promise<void> {
+    return this.request("DELETE", this.workspacePath(params) + "/services/" + seg(params.id), options);
   }
 
   /** `GET .../services/{id}` — get a Service by Id. */
-  async servicesQueryById(
+  servicesQueryById(
     params: ServiceQueryByIdParams,
     options: RequestOptions = {}
   ): Promise<ServiceResponseBase> {
-    return this.request<ServiceResponseBase>(
-      "GET",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}`,
-      compact({ expand: params.expand }),
-      undefined,
-      options
-    );
+    return this.request("GET", this.workspacePath(params) + "/services/" + seg(params.id), options, {
+      expand: params.expand,
+    });
   }
 
   /** `PATCH .../services/{id}` — patch a specific Service. */
-  async servicesPatch(
+  servicesPatch(
     params: ResourceScope & { body: readonly JsonPatchOperation[] },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
+    return this.request(
       "PATCH",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}`,
-      {},
-      params.body,
+      this.workspacePath(params) + "/services/" + seg(params.id),
       options,
-      "application/json-patch+json"
+      undefined,
+      params.body,
+      PATCH_TYPE
     );
   }
 
   /** `POST .../services/{id}/listkeys` — gets a list of Service keys. */
-  async servicesListServiceKeys(params: ResourceScope, options: RequestOptions = {}): Promise<AuthKeys> {
-    return this.request<AuthKeys>(
-      "POST",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}/listkeys`,
-      {},
-      undefined,
-      options
-    );
+  servicesListServiceKeys(params: ResourceScope, options: RequestOptions = {}): Promise<AuthKeys> {
+    return this.request("POST", this.workspacePath(params) + "/services/" + seg(params.id) + "/listkeys", options);
   }
 
   /** `POST .../services/{id}/regenerateKeys` — regenerate and return the Service keys. */
-  async servicesRegenerateServiceKeys(
+  servicesRegenerateServiceKeys(
     params: ResourceScope & { body: RegenerateServiceKeysRequest },
     options: RequestOptions = {}
   ): Promise<AuthKeys> {
-    return this.request<AuthKeys>(
+    return this.request(
       "POST",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}/regenerateKeys`,
-      {},
-      params.body,
-      options
+      this.workspacePath(params) + "/services/" + seg(params.id) + "/regenerateKeys",
+      options,
+      undefined,
+      params.body
     );
   }
 
   /** `POST .../services/{id}/token` — gets an access token for calling the service. */
-  async servicesGetServiceToken(params: ResourceScope, options: RequestOptions = {}): Promise<AuthToken> {
-    return this.request<AuthToken>(
-      "POST",
-      `${this.workspacePath(params)}/services/${encodeSegment(params.id, "id")}/token`,
-      {},
-      undefined,
-      options
-    );
+  servicesGetServiceToken(params: ResourceScope, options: RequestOptions = {}): Promise<AuthToken> {
+    return this.request("POST", this.workspacePath(params) + "/services/" + seg(params.id) + "/token", options);
   }
 
   private async request<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions,
-    contentType = "application/json"
+    options: RequestOptions = {},
+    query?: Record<string, QueryValue>,
+    body?: unknown,
+    contentType = JSON_TYPE
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers.set(key, safeHeader(value));
         }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        headers.set("Accept", JSON_TYPE);
+        if (this.token !== undefined) {
+          headers.set("Authorization", "Bearer " + safeHeader(this.token));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -1028,45 +835,31 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const status = response.status;
+        const retryable = status === 429 || (status > 501 && status < 505);
+        if (retryable && attempt < this.retries) {
+          await sleep(retryDelay(response, attempt, this.backoff));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError("HTTP " + status + " for " + method + " " + path, status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        if (attempt < this.retries) {
+          await sleep(this.backoff * (attempt + 1));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
