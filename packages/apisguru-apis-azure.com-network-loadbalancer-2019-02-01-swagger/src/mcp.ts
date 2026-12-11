@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
+  sanitizePayload,
   type BackendAddressPool,
   type ClientOptions,
   type FrontendIPConfiguration,
@@ -55,6 +57,11 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-loadbalancer-2019-02-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const MAX_INPUT_CHARS = 262_144;
+const MAX_STRING = 1_024;
+const MAX_ARRAY = 256;
+const FORBIDDEN_KEY_PATTERN = /^(?:__proto__|constructor|prototype)$/;
+const UNSAFE_CHARS_PATTERN = /[\r\n\u0000]/;
 
 const SUBSCRIPTION_PREFIX = "/subscriptions/{subscriptionId}";
 const PROVIDERS_PREFIX =
@@ -78,57 +85,87 @@ const PATH_OUTBOUND_RULE = `${LB_PREFIX}/outboundRules/{outboundRuleName}`;
 const PATH_PROBES = `${LB_PREFIX}/probes`;
 const PATH_PROBE = `${LB_PREFIX}/probes/{probeName}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe(
-    "The subscription credentials which uniquely identify the Microsoft Azure subscription"
-  );
+/** A single path segment: no traversal, no separators, no control characters. */
+const SEGMENT_PATTERN = /^(?!.*(?:\.\.|[/\\]))[A-Za-z0-9._~()!$-]+$/;
 
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the resource group");
+function segmentSchema(label: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(256)
+    .regex(SEGMENT_PATTERN, `Invalid ${label}`)
+    .describe(`The name of the ${label}`);
+}
 
-const loadBalancerNameSchema = z.string().min(1).describe("The name of the load balancer");
+/** A bounded free-form string that can never carry CRLF or header payloads. */
+function plainSchema(label: string): z.ZodString {
+  return z
+    .string()
+    .max(MAX_STRING)
+    .regex(/^[^\r\n\u0000]*$/, `Unsafe characters in ${label}`)
+    .describe(label);
+}
+
+/** A bounded string map that refuses prototype pollution keys. */
+const tagsSchema = z
+  .record(
+    z
+      .string()
+      .max(128)
+      .regex(/^[^\r\n\u0000]*$/, "Unsafe tag key")
+      .regex(/^(?!__proto__$|constructor$|prototype$).*$/, "Dangerous tag key"),
+    z.string().max(MAX_STRING)
+  )
+  .refine((tags) => Object.keys(tags).length <= MAX_ARRAY, "Too many tags")
+  .describe("Resource tags");
+
+const subscriptionIdSchema = segmentSchema("subscription").describe(
+  "The subscription credentials which uniquely identify the Microsoft Azure subscription"
+);
+const resourceGroupNameSchema = segmentSchema("resource group");
+const loadBalancerNameSchema = segmentSchema("load balancer");
 
 const apiVersionSchema = z
   .string()
-  .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/, "Invalid api-version")
   .optional()
   .describe("Client API version, defaults to 2019-02-01");
 
-const expandSchema = z.string().optional().describe("Expands referenced resources");
+const expandSchema = plainSchema("Expands referenced resources").optional();
 
 const tagsBodySchema = z
   .object({
-    tags: z.record(z.string()).optional().describe("Resource tags"),
+    tags: tagsSchema.optional(),
   })
   .strict()
   .describe("Tags object for patch operations");
 
 const subResourceSchema = z
   .object({
-    id: z.string().optional(),
+    id: plainSchema("Resource id").optional(),
   })
   .strict();
 
 const loadBalancerBodySchema = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    etag: z.string().optional(),
+    id: plainSchema("Resource id").optional(),
+    location: plainSchema("Resource location").optional(),
+    name: plainSchema("Resource name").optional(),
+    type: plainSchema("Resource type").optional(),
+    tags: tagsSchema.optional(),
+    etag: plainSchema("Resource etag").optional(),
     sku: z.object({ name: z.enum(["Basic", "Standard"]).optional() }).strict().optional(),
     properties: z
       .object({
-        backendAddressPools: z.array(subResourceSchema).optional(),
-        frontendIPConfigurations: z.array(subResourceSchema).optional(),
-        inboundNatPools: z.array(subResourceSchema).optional(),
-        inboundNatRules: z.array(subResourceSchema).optional(),
-        loadBalancingRules: z.array(subResourceSchema).optional(),
-        outboundRules: z.array(subResourceSchema).optional(),
-        probes: z.array(subResourceSchema).optional(),
-        resourceGuid: z.string().optional(),
+        backendAddressPools: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        frontendIPConfigurations: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        inboundNatPools: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        inboundNatRules: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        loadBalancingRules: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        outboundRules: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        probes: z.array(subResourceSchema).max(MAX_ARRAY).optional(),
+        resourceGuid: plainSchema("Resource guid").optional(),
       })
       .strict()
       .optional(),
@@ -138,17 +175,17 @@ const loadBalancerBodySchema = z
 
 const inboundNatRuleBodySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    etag: z.string().optional(),
+    id: plainSchema("Resource id").optional(),
+    name: plainSchema("Resource name").optional(),
+    etag: plainSchema("Resource etag").optional(),
     properties: z
       .object({
-        backendPort: z.number().int().optional(),
+        backendPort: z.number().int().min(0).max(65_535).optional(),
         enableFloatingIP: z.boolean().optional(),
         enableTcpReset: z.boolean().optional(),
         frontendIPConfiguration: subResourceSchema.optional(),
-        frontendPort: z.number().int().optional(),
-        idleTimeoutInMinutes: z.number().int().optional(),
+        frontendPort: z.number().int().min(0).max(65_535).optional(),
+        idleTimeoutInMinutes: z.number().int().min(0).max(1_440).optional(),
         protocol: z.enum(["Udp", "Tcp", "All"]).optional(),
       })
       .strict()
@@ -177,54 +214,61 @@ const resourceGroupSchema = z.object(resourceGroupShape).strict();
 const loadBalancerSchema = z.object(loadBalancerShape).strict();
 const getLoadBalancerSchema = z.object({ ...loadBalancerShape, expand: expandSchema }).strict();
 const updateTagsSchema = z.object({ ...loadBalancerShape, body: tagsBodySchema }).strict();
-const createOrUpdateSchema = z.object({ ...loadBalancerShape, body: loadBalancerBodySchema }).strict();
+const createOrUpdateSchema = z
+  .object({ ...loadBalancerShape, body: loadBalancerBodySchema })
+  .strict();
 const backendAddressPoolSchema = z
   .object({
     ...loadBalancerShape,
-    backendAddressPoolName: z.string().min(1).describe("The name of the backend address pool"),
+    backendAddressPoolName: segmentSchema("backend address pool"),
   })
   .strict();
 const frontendIPConfigurationSchema = z
   .object({
     ...loadBalancerShape,
-    frontendIPConfigurationName: z
-      .string()
-      .min(1)
-      .describe("The name of the frontend IP configuration"),
+    frontendIPConfigurationName: segmentSchema("frontend IP configuration"),
   })
   .strict();
 const getInboundNatRuleSchema = z
   .object({
     ...loadBalancerShape,
-    inboundNatRuleName: z.string().min(1).describe("The name of the inbound nat rule"),
+    inboundNatRuleName: segmentSchema("inbound nat rule"),
     expand: expandSchema,
   })
   .strict();
 const createInboundNatRuleSchema = z
   .object({
     ...loadBalancerShape,
-    inboundNatRuleName: z.string().min(1).describe("The name of the inbound nat rule"),
+    inboundNatRuleName: segmentSchema("inbound nat rule"),
     body: inboundNatRuleBodySchema,
   })
   .strict();
 const loadBalancingRuleSchema = z
   .object({
     ...loadBalancerShape,
-    loadBalancingRuleName: z.string().min(1).describe("The name of the load balancing rule"),
+    loadBalancingRuleName: segmentSchema("load balancing rule"),
   })
   .strict();
 const outboundRuleSchema = z
   .object({
     ...loadBalancerShape,
-    outboundRuleName: z.string().min(1).describe("The name of the outbound rule"),
+    outboundRuleName: segmentSchema("outbound rule"),
   })
   .strict();
 const probeSchema = z
   .object({
     ...loadBalancerShape,
-    probeName: z.string().min(1).describe("The name of the probe"),
+    probeName: segmentSchema("probe"),
   })
   .strict();
+
+/** Reject oversized raw input before any schema work happens. */
+function boundedInput(input: unknown): unknown {
+  if (typeof input === "string" && input.length > MAX_INPUT_CHARS) {
+    throw new Error("Input rejected: too large");
+  }
+  return input;
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -235,7 +279,7 @@ function textResult(data: unknown): McpToolResult {
   } else {
     text = JSON.stringify(data);
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -244,11 +288,11 @@ function errorResult(error: unknown): McpToolResult {
       (issue) => `${issue.path.join(".") || "input"}: ${issue.message}`
     );
     return {
-      content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }],
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
       isError: true,
     };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -263,7 +307,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    parsed = schema.parse(sanitizePayload(boundedInput(input)));
   } catch (error) {
     return errorResult(error);
   }
