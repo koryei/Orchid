@@ -36,6 +36,13 @@ export {
 export { MAX_JSON_DEPTH, assertSafeInput, redactSecret, sanitizeJsonValue } from "./guards";
 
 export {
+  SingleFlightTokenSource,
+  createTokenSource,
+  type TokenFetcher,
+  type TokenSourceOptions,
+} from "./token";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
