@@ -1,6 +1,6 @@
 /**
- * Resource entity types and path templates for the Azure API Center
- * resource manager (`Microsoft.ApiCenter`, API version `2024-03-15-preview`).
+ * Resource entity types for the Azure API Center resource manager
+ * (`Microsoft.ApiCenter`, API version `2024-03-15-preview`).
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -10,41 +10,12 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUB = "{subscriptionId}";
-const RG = "{resourceGroupName}";
-const SERVICE = `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.ApiCenter/services`;
-const SVC = `${SERVICE}/{serviceName}`;
-const WS = `${SVC}/workspaces/{workspaceName}`;
-const API = `${WS}/apis/{apiName}`;
-const VERSION = `${API}/versions/{versionName}`;
-
-/** Every path template defined in the OpenAPI document. */
-export const PATHS = {
-  operations: "/providers/Microsoft.ApiCenter/operations",
-  deletedBySubscription: `/subscriptions/${SUB}/providers/Microsoft.ApiCenter/deletedServices`,
-  servicesBySubscription: `/subscriptions/${SUB}/providers/Microsoft.ApiCenter/services`,
-  deletedByGroup: `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.ApiCenter/deletedServices`,
-  deletedItem: `/subscriptions/${SUB}/resourceGroups/${RG}/providers/Microsoft.ApiCenter/deletedServices/{deletedServiceName}`,
-  servicesByGroup: SERVICE,
-  serviceItem: SVC,
-  exportSchema: `${SVC}/exportMetadataSchema`,
-  schemas: `${SVC}/metadataSchemas`,
-  schemaItem: `${SVC}/metadataSchemas/{metadataSchemaName}`,
-  workspaces: `${SVC}/workspaces`,
-  workspaceItem: WS,
-  apis: `${WS}/apis`,
-  apiItem: API,
-  deployments: `${API}/deployments`,
-  deploymentItem: `${API}/deployments/{deploymentName}`,
-  versions: `${API}/versions`,
-  versionItem: VERSION,
-  definitions: `${VERSION}/definitions`,
-  definitionItem: `${VERSION}/definitions/{definitionName}`,
-  exportSpecification: `${VERSION}/definitions/{definitionName}/exportSpecification`,
-  importSpecification: `${VERSION}/definitions/{definitionName}/importSpecification`,
-  environments: `${WS}/environments`,
-  environmentItem: `${WS}/environments/{environmentName}`,
-} as const;
+/** One operation entry of the OpenAPI document. */
+export interface OperationSpec {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+}
 
 /** Human descriptions of every path parameter used by the API. */
 export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
@@ -342,63 +313,3 @@ export interface EnvironmentListResult {
   readonly value: readonly Environment[];
   readonly nextLink?: string;
 }
-
-/** One operation entry of the OpenAPI document. */
-export interface OperationSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** 100% of the operations defined in the OpenAPI document, in spec order. */
-export const OPERATIONS: readonly OperationSpec[] = [
-  { method: "GET", path: PATHS.operations, operationId: "Operations_List" },
-  { method: "GET", path: PATHS.deletedBySubscription, operationId: "DeletedServices_ListBySubscription" },
-  { method: "GET", path: PATHS.servicesBySubscription, operationId: "Services_ListBySubscription" },
-  { method: "GET", path: PATHS.deletedByGroup, operationId: "DeletedServices_List" },
-  { method: "GET", path: PATHS.deletedItem, operationId: "DeletedServices_Get" },
-  { method: "DELETE", path: PATHS.deletedItem, operationId: "DeletedServices_Delete" },
-  { method: "GET", path: PATHS.servicesByGroup, operationId: "Services_ListByResourceGroup" },
-  { method: "GET", path: PATHS.serviceItem, operationId: "Services_Get" },
-  { method: "PUT", path: PATHS.serviceItem, operationId: "Services_CreateOrUpdate" },
-  { method: "PATCH", path: PATHS.serviceItem, operationId: "Services_Update" },
-  { method: "DELETE", path: PATHS.serviceItem, operationId: "Services_Delete" },
-  { method: "POST", path: PATHS.exportSchema, operationId: "Services_ExportMetadataSchema" },
-  { method: "GET", path: PATHS.schemas, operationId: "MetadataSchemas_List" },
-  { method: "GET", path: PATHS.schemaItem, operationId: "MetadataSchemas_Get" },
-  { method: "PUT", path: PATHS.schemaItem, operationId: "MetadataSchemas_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.schemaItem, operationId: "MetadataSchemas_Delete" },
-  { method: "HEAD", path: PATHS.schemaItem, operationId: "MetadataSchemas_Head" },
-  { method: "GET", path: PATHS.workspaces, operationId: "Workspaces_List" },
-  { method: "GET", path: PATHS.workspaceItem, operationId: "Workspaces_Get" },
-  { method: "PUT", path: PATHS.workspaceItem, operationId: "Workspaces_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.workspaceItem, operationId: "Workspaces_Delete" },
-  { method: "HEAD", path: PATHS.workspaceItem, operationId: "Workspaces_Head" },
-  { method: "GET", path: PATHS.apis, operationId: "Apis_List" },
-  { method: "GET", path: PATHS.apiItem, operationId: "Apis_Get" },
-  { method: "PUT", path: PATHS.apiItem, operationId: "Apis_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.apiItem, operationId: "Apis_Delete" },
-  { method: "HEAD", path: PATHS.apiItem, operationId: "Apis_Head" },
-  { method: "GET", path: PATHS.deployments, operationId: "Deployments_List" },
-  { method: "GET", path: PATHS.deploymentItem, operationId: "Deployments_Get" },
-  { method: "PUT", path: PATHS.deploymentItem, operationId: "Deployments_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.deploymentItem, operationId: "Deployments_Delete" },
-  { method: "HEAD", path: PATHS.deploymentItem, operationId: "Deployments_Head" },
-  { method: "GET", path: PATHS.versions, operationId: "ApiVersions_List" },
-  { method: "GET", path: PATHS.versionItem, operationId: "ApiVersions_Get" },
-  { method: "PUT", path: PATHS.versionItem, operationId: "ApiVersions_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.versionItem, operationId: "ApiVersions_Delete" },
-  { method: "HEAD", path: PATHS.versionItem, operationId: "ApiVersions_Head" },
-  { method: "GET", path: PATHS.definitions, operationId: "ApiDefinitions_List" },
-  { method: "GET", path: PATHS.definitionItem, operationId: "ApiDefinitions_Get" },
-  { method: "PUT", path: PATHS.definitionItem, operationId: "ApiDefinitions_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.definitionItem, operationId: "ApiDefinitions_Delete" },
-  { method: "HEAD", path: PATHS.definitionItem, operationId: "ApiDefinitions_Head" },
-  { method: "POST", path: PATHS.exportSpecification, operationId: "ApiDefinitions_ExportSpecification" },
-  { method: "POST", path: PATHS.importSpecification, operationId: "ApiDefinitions_ImportSpecification" },
-  { method: "GET", path: PATHS.environments, operationId: "Environments_List" },
-  { method: "GET", path: PATHS.environmentItem, operationId: "Environments_Get" },
-  { method: "PUT", path: PATHS.environmentItem, operationId: "Environments_CreateOrUpdate" },
-  { method: "DELETE", path: PATHS.environmentItem, operationId: "Environments_Delete" },
-  { method: "HEAD", path: PATHS.environmentItem, operationId: "Environments_Head" },
-];

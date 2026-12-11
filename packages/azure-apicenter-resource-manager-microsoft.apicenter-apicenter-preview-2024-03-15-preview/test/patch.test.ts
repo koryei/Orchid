@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { OrchidClient, type FetchLike } from "../src/client";
-import { PATHS } from "../src/types";
+import { PATHS } from "../src/endpoints";
 
 const SCOPE = {
   subscriptionId: "00000000-0000-0000-0000-000000000000",

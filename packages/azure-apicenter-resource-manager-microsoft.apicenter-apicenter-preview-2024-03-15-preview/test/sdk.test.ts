@@ -8,8 +8,8 @@ import {
   type FetchLike,
   type HeadResult,
 } from "../src/client";
+import { ROWS } from "../src/endpoints";
 import { MCP_TOOLS, createMcpServer, createMcpTools, toolName } from "../src/mcp";
-import { OPERATIONS } from "../src/types";
 
 interface Recorded {
   url: string;
@@ -58,7 +58,7 @@ const WORKSPACE_SCOPE = { ...SERVICE_SCOPE, workspaceName: WORKSPACE };
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
     expect(SDK_ENDPOINTS).toHaveLength(49);
-    expect(SDK_ENDPOINTS).toHaveLength(OPERATIONS.length);
+    expect(SDK_ENDPOINTS).toHaveLength(ROWS.length);
     const keys = new Set(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`));
     expect(keys.size).toBe(49);
     expect(keys.has("GET /providers/Microsoft.ApiCenter/operations")).toBe(true);
@@ -68,6 +68,17 @@ describe("SDK endpoint manifest", () => {
       )
     ).toBe(true);
     expect(SDK_ENDPOINTS.every((entry) => entry.operationId.length > 0)).toBe(true);
+  });
+
+  test("every table row is wired to a callable resource method", () => {
+    const client = createClient({ fetch: async () => json({ value: [] }) });
+    for (const [, , operationId] of ROWS) {
+      const [group, member] = operationId.split("_") as [string, string];
+      const key = group.charAt(0).toLowerCase() + group.slice(1);
+      const method = member.charAt(0).toLowerCase() + member.slice(1);
+      const resource = (client as unknown as Record<string, Record<string, unknown>>)[key];
+      expect(typeof resource?.[method]).toBe("function");
+    }
   });
 
   test("fillPath encodes segments and rejects missing parameters", () => {
@@ -210,7 +221,7 @@ describe("MCP server", () => {
   test("exposes one strict-schema tool per OpenAPI operation", () => {
     expect(MCP_TOOLS).toHaveLength(49);
     const keys = new Set(MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`));
-    expect(keys).toEqual(new Set(OPERATIONS.map((op) => `${op.method} ${op.path}`)));
+    expect(keys).toEqual(new Set(ROWS.map(([method, path]) => `${method} ${path}`)));
     for (const tool of MCP_TOOLS) {
       expect(typeof tool.inputSchema.safeParse).toBe("function");
       expect(typeof tool.handler).toBe("function");

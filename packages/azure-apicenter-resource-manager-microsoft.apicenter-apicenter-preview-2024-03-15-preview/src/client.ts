@@ -3,45 +3,81 @@
  * (`Microsoft.ApiCenter`, API version `2024-03-15-preview`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is described once in the compact `ROWS` table, and the
+ * resource methods are wired from that table in the constructor.
  */
-import type { OperationRequest, QueryValue } from "./operation";
+import { ROWS } from "./endpoints";
 import {
-  OPERATIONS,
-  PATHS,
-  type Api,
-  type ApiDefinition,
-  type ApiDefinitionListResult,
-  type ApiListResult,
-  type ApiSpecExportResult,
-  type ApiSpecImportRequest,
-  type ApiVersion,
-  type ApiVersionListResult,
-  type DeletedService,
-  type DeletedServiceListResult,
-  type Deployment,
-  type DeploymentListResult,
-  type EndpointSpec,
-  type Environment,
-  type EnvironmentListResult,
-  type MetadataSchema,
-  type MetadataSchemaExportRequest,
-  type MetadataSchemaExportResult,
-  type MetadataSchemaListResult,
-  type OperationListResult,
-  type Service,
-  type ServiceListResult,
-  type ServiceUpdate,
-  type Workspace,
-  type WorkspaceListResult,
+  fillPath,
+  type ApiScope,
+  type CallParams,
+  type DefinitionScope,
+  type DeletedServiceScope,
+  type DeploymentScope,
+  type EntityOptions,
+  type EnvironmentScope,
+  type ListParams,
+  type MetadataSchemaScope,
+  type OperationRequest,
+  type QueryValue,
+  type ServiceScope,
+  type SubscriptionScope,
+  type VersionScope,
+  type WorkspaceScope,
+} from "./operation";
+import type {
+  Api,
+  ApiDefinition,
+  ApiDefinitionListResult,
+  ApiListResult,
+  ApiSpecExportResult,
+  ApiSpecImportRequest,
+  ApiVersion,
+  ApiVersionListResult,
+  DeletedService,
+  DeletedServiceListResult,
+  Deployment,
+  DeploymentListResult,
+  EndpointSpec,
+  Environment,
+  EnvironmentListResult,
+  MetadataSchema,
+  MetadataSchemaExportRequest,
+  MetadataSchemaExportResult,
+  MetadataSchemaListResult,
+  OperationListResult,
+  Service,
+  ServiceListResult,
+  ServiceUpdate,
+  Workspace,
+  WorkspaceListResult,
 } from "./types";
 
-export type { OperationRequest, QueryValue };
+export type {
+  ApiScope,
+  CallParams,
+  DefinitionScope,
+  DeletedServiceScope,
+  DeploymentScope,
+  EntityOptions,
+  EnvironmentScope,
+  ListParams,
+  MetadataSchemaScope,
+  OperationRequest,
+  QueryValue,
+  ServiceScope,
+  SubscriptionScope,
+  VersionScope,
+  WorkspaceScope,
+};
+export type { EndpointSpec };
+export { fillPath };
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((operation) => ({
-  method: operation.method,
-  path: operation.path,
-  operationId: operation.operationId,
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
 }));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -71,83 +107,6 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
-
-/** Shared per-call options. */
-export interface CallParams {
-  /** Overrides the client `api-version`. */
-  apiVersion?: string;
-  /** Aborts the in-flight request. */
-  signal?: AbortSignal;
-}
-
-/** Options of paged list operations (`$filter` support). */
-export interface ListParams extends CallParams {
-  /** OData filter expression. */
-  filter?: string;
-}
-
-/** Options of operations returning the `ETag` response header. */
-export interface EntityOptions extends CallParams {
-  /** `If-Match` header for optimistic concurrency. */
-  ifMatch?: string;
-  /** `If-None-Match` header for optimistic concurrency. */
-  ifNoneMatch?: string;
-}
-
-/** Scope of a subscription-level operation. */
-export interface SubscriptionScope {
-  readonly subscriptionId: string;
-}
-
-/** Scope of a resource-group-level operation. */
-export interface ResourceGroupScope extends SubscriptionScope {
-  readonly resourceGroupName: string;
-}
-
-/** Scope of a service-level operation. */
-export interface ServiceScope extends ResourceGroupScope {
-  readonly serviceName: string;
-}
-
-/** Scope of a workspace-level operation. */
-export interface WorkspaceScope extends ServiceScope {
-  readonly workspaceName: string;
-}
-
-/** Scope of an API-level operation. */
-export interface ApiScope extends WorkspaceScope {
-  readonly apiName: string;
-}
-
-/** Scope of a deployment-level operation. */
-export interface DeploymentScope extends ApiScope {
-  readonly deploymentName: string;
-}
-
-/** Scope of an API version-level operation. */
-export interface VersionScope extends ApiScope {
-  readonly versionName: string;
-}
-
-/** Scope of an API definition-level operation. */
-export interface DefinitionScope extends VersionScope {
-  readonly definitionName: string;
-}
-
-/** Scope of an environment-level operation. */
-export interface EnvironmentScope extends WorkspaceScope {
-  readonly environmentName: string;
-}
-
-/** Scope of a soft-deleted service operation. */
-export interface DeletedServiceScope extends ResourceGroupScope {
-  readonly deletedServiceName: string;
-}
-
-/** Scope of a metadata schema operation. */
-export interface MetadataSchemaScope extends ServiceScope {
-  readonly metadataSchemaName: string;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -199,16 +158,181 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Replace every `{name}` placeholder in a path template with its encoded value. */
-export function fillPath(template: string, params: object = {}): string {
-  const values = params as Record<string, unknown>;
-  return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const value = values[name];
-    if (typeof value !== "string" || value.length === 0) {
-      throw new Error(`Missing required path parameter: ${name}`);
-    }
-    return encodeURIComponent(value);
-  });
+/** Arguments accepted by every generated resource method. */
+interface Params extends CallParams {
+  filter?: string;
+  ifMatch?: string;
+  ifNoneMatch?: string;
+}
+
+/** One generated resource method. */
+type Fn = (params: Params, body?: unknown) => Promise<unknown>;
+
+/** A resource: methods keyed by their lower-camel operation member name. */
+type Resource = Record<string, Fn>;
+
+/** Split `Group_Member` into the resource key and the method name. */
+function split(operationId: string): [string, string] {
+  const underscore = operationId.indexOf("_");
+  const group = operationId.slice(0, underscore);
+  const member = operationId.slice(underscore + 1);
+  return [
+    group.charAt(0).toLowerCase() + group.slice(1),
+    member.charAt(0).toLowerCase() + member.slice(1),
+  ];
+}
+
+/** `/providers/Microsoft.ApiCenter/operations` operations. */
+export interface OperationsResource {
+  /** List the operations for the provider. */
+  list(params?: ListParams): Promise<OperationListResult>;
+}
+
+/** Soft-deleted service operations. */
+export interface DeletedServicesResource {
+  /** Lists services within an Azure subscription. */
+  listBySubscription(params: SubscriptionScope & ListParams): Promise<DeletedServiceListResult>;
+  /** Lists soft-deleted services. */
+  list(params: { readonly resourceGroupName: string } & SubscriptionScope & ListParams): Promise<DeletedServiceListResult>;
+  /** Returns details of the soft-deleted service. */
+  get(params: DeletedServiceScope & EntityOptions): Promise<DeletedService>;
+  /** Permanently deletes specified service. */
+  delete(params: DeletedServiceScope & CallParams): Promise<void>;
+}
+
+/** API Center service operations. */
+export interface ServicesResource {
+  /** Lists services within an Azure subscription. */
+  listBySubscription(params: SubscriptionScope & ListParams): Promise<ServiceListResult>;
+  /** Returns a collection of services within the resource group. */
+  listByResourceGroup(params: SubscriptionScope & { readonly resourceGroupName: string } & ListParams): Promise<ServiceListResult>;
+  /** Returns details of the service. */
+  get(params: ServiceScope & EntityOptions): Promise<Service>;
+  /** Creates new or updates existing API Center service. */
+  createOrUpdate(params: ServiceScope & CallParams, body: Service): Promise<Service>;
+  /** Updates existing service. */
+  update(params: ServiceScope & EntityOptions, body: ServiceUpdate): Promise<Service>;
+  /** Deletes specified service. */
+  delete(params: ServiceScope & CallParams): Promise<void>;
+  /** Exports the effective metadata schema. */
+  exportMetadataSchema(
+    params: ServiceScope & CallParams,
+    body: MetadataSchemaExportRequest
+  ): Promise<MetadataSchemaExportResult>;
+}
+
+/** Metadata schema operations. */
+export interface MetadataSchemasResource {
+  /** Returns a collection of metadata schemas. */
+  list(params: ServiceScope & ListParams): Promise<MetadataSchemaListResult>;
+  /** Returns details of the metadata schema. */
+  get(params: MetadataSchemaScope & EntityOptions): Promise<MetadataSchema>;
+  /** Creates new or updates existing metadata schema. */
+  createOrUpdate(
+    params: MetadataSchemaScope & EntityOptions,
+    body: MetadataSchema
+  ): Promise<MetadataSchema>;
+  /** Deletes specified metadata schema. */
+  delete(params: MetadataSchemaScope & CallParams): Promise<void>;
+  /** Checks if specified metadata schema exists. */
+  head(params: MetadataSchemaScope & CallParams): Promise<HeadResult>;
+}
+
+/** Workspace operations. */
+export interface WorkspacesResource {
+  /** Returns a collection of workspaces. */
+  list(params: ServiceScope & ListParams): Promise<WorkspaceListResult>;
+  /** Returns details of the workspace. */
+  get(params: WorkspaceScope & EntityOptions): Promise<Workspace>;
+  /** Creates new or updates existing workspace. */
+  createOrUpdate(params: WorkspaceScope & EntityOptions, body: Workspace): Promise<Workspace>;
+  /** Deletes specified workspace. */
+  delete(params: WorkspaceScope & CallParams): Promise<void>;
+  /** Checks if specified workspace exists. */
+  head(params: WorkspaceScope & CallParams): Promise<HeadResult>;
+}
+
+/** API operations. */
+export interface ApisResource {
+  /** Returns a collection of APIs. */
+  list(params: WorkspaceScope & ListParams): Promise<ApiListResult>;
+  /** Returns details of the API. */
+  get(params: ApiScope & EntityOptions): Promise<Api>;
+  /** Creates new or updates existing API. */
+  createOrUpdate(params: ApiScope & EntityOptions, body: Api): Promise<Api>;
+  /** Deletes specified API. */
+  delete(params: ApiScope & CallParams): Promise<void>;
+  /** Checks if specified API exists. */
+  head(params: ApiScope & CallParams): Promise<HeadResult>;
+}
+
+/** Deployment operations. */
+export interface DeploymentsResource {
+  /** Returns a collection of API deployments. */
+  list(params: ApiScope & ListParams): Promise<DeploymentListResult>;
+  /** Returns details of the API deployment. */
+  get(params: DeploymentScope & EntityOptions): Promise<Deployment>;
+  /** Creates new or updates existing API deployment. */
+  createOrUpdate(params: DeploymentScope & EntityOptions, body: Deployment): Promise<Deployment>;
+  /** Deletes API deployment. */
+  delete(params: DeploymentScope & CallParams): Promise<void>;
+  /** Checks if specified API deployment exists. */
+  head(params: DeploymentScope & CallParams): Promise<HeadResult>;
+}
+
+/** API version operations. */
+export interface ApiVersionsResource {
+  /** Returns a collection of API versions. */
+  list(params: ApiScope & ListParams): Promise<ApiVersionListResult>;
+  /** Returns details of the API version. */
+  get(params: VersionScope & EntityOptions): Promise<ApiVersion>;
+  /** Creates new or updates existing API version. */
+  createOrUpdate(params: VersionScope & EntityOptions, body: ApiVersion): Promise<ApiVersion>;
+  /** Deletes specified API version. */
+  delete(params: VersionScope & CallParams): Promise<void>;
+  /** Checks if specified API version exists. */
+  head(params: VersionScope & CallParams): Promise<HeadResult>;
+}
+
+/** API definition operations. */
+export interface ApiDefinitionsResource {
+  /** Returns a collection of API definitions. */
+  list(params: VersionScope & ListParams): Promise<ApiDefinitionListResult>;
+  /** Returns details of the API definition. */
+  get(params: DefinitionScope & EntityOptions): Promise<ApiDefinition>;
+  /** Creates new or updates existing API definition. */
+  createOrUpdate(
+    params: DefinitionScope & EntityOptions,
+    body: ApiDefinition
+  ): Promise<ApiDefinition>;
+  /** Deletes specified API definition. */
+  delete(params: DefinitionScope & CallParams): Promise<void>;
+  /** Checks if specified API definition exists. */
+  head(params: DefinitionScope & CallParams): Promise<HeadResult>;
+  /** Exports the API specification. */
+  exportSpecification(params: DefinitionScope & CallParams): Promise<ApiSpecExportResult>;
+  /** Imports the API specification. */
+  importSpecification(
+    params: DefinitionScope & CallParams,
+    body: ApiSpecImportRequest
+  ): Promise<void>;
+}
+
+/** Environment operations. */
+export interface EnvironmentsResource {
+  /** Returns a collection of environments. */
+  list(params: WorkspaceScope & ListParams): Promise<EnvironmentListResult>;
+  /** Returns details of the environment. */
+  get(params: EnvironmentScope & EntityOptions): Promise<Environment>;
+  /** Creates new or updates existing environment. */
+  createOrUpdate(
+    params: EnvironmentScope & EntityOptions,
+    body: Environment
+  ): Promise<Environment>;
+  /** Deletes the environment. */
+  delete(params: EnvironmentScope & CallParams): Promise<void>;
+  /** Checks if specified environment exists. */
+  head(params: EnvironmentScope & CallParams): Promise<HeadResult>;
 }
 
 /**
@@ -221,16 +345,16 @@ export function fillPath(template: string, params: object = {}): string {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  readonly operations: OperationsResource;
-  readonly deletedServices: DeletedServicesResource;
-  readonly services: ServicesResource;
-  readonly metadataSchemas: MetadataSchemasResource;
-  readonly workspaces: WorkspacesResource;
-  readonly apis: ApisResource;
-  readonly deployments: DeploymentsResource;
-  readonly apiVersions: ApiVersionsResource;
-  readonly apiDefinitions: ApiDefinitionsResource;
-  readonly environments: EnvironmentsResource;
+  declare readonly operations: OperationsResource;
+  declare readonly deletedServices: DeletedServicesResource;
+  declare readonly services: ServicesResource;
+  declare readonly metadataSchemas: MetadataSchemasResource;
+  declare readonly workspaces: WorkspacesResource;
+  declare readonly apis: ApisResource;
+  declare readonly deployments: DeploymentsResource;
+  declare readonly apiVersions: ApiVersionsResource;
+  declare readonly apiDefinitions: ApiDefinitionsResource;
+  declare readonly environments: EnvironmentsResource;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -247,16 +371,20 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.operations = new OperationsResource(this);
-    this.deletedServices = new DeletedServicesResource(this);
-    this.services = new ServicesResource(this);
-    this.metadataSchemas = new MetadataSchemasResource(this);
-    this.workspaces = new WorkspacesResource(this);
-    this.apis = new ApisResource(this);
-    this.deployments = new DeploymentsResource(this);
-    this.apiVersions = new ApiVersionsResource(this);
-    this.apiDefinitions = new ApiDefinitionsResource(this);
-    this.environments = new EnvironmentsResource(this);
+    const resources: Record<string, Resource> = {};
+    for (const [method, path, operationId] of ROWS) {
+      const [group, member] = split(operationId);
+      const resource = (resources[group] ??= {});
+      resource[member] = (params = {}, body) =>
+        this.execute(method, path, {
+          pathParams: params,
+          query: { "api-version": params.apiVersion, $filter: params.filter },
+          headers: { "If-Match": params.ifMatch, "If-None-Match": params.ifNoneMatch },
+          body,
+          signal: params.signal,
+        });
+    }
+    Object.assign(this, resources);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -388,549 +516,4 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
-}
-
-function listQuery(params: ListParams): Record<string, QueryValue> {
-  return { $filter: params.filter, "api-version": params.apiVersion };
-}
-
-function callQuery(params: CallParams): Record<string, QueryValue> {
-  return { "api-version": params.apiVersion };
-}
-
-function entityHeaders(params: EntityOptions): Record<string, string | undefined> {
-  return { "If-Match": params.ifMatch, "If-None-Match": params.ifNoneMatch };
-}
-
-/** `/providers/Microsoft.ApiCenter/operations` operations. */
-export class OperationsResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** List the operations for the provider. */
-  list(params: ListParams = {}): Promise<OperationListResult> {
-    return this.client.execute("GET", PATHS.operations, {
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<OperationListResult>;
-  }
-}
-
-/** Soft-deleted service operations. */
-export class DeletedServicesResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Lists services within an Azure subscription. */
-  listBySubscription(params: SubscriptionScope & ListParams): Promise<DeletedServiceListResult> {
-    return this.client.execute("GET", PATHS.deletedBySubscription, {
-      pathParams: { subscriptionId: params.subscriptionId },
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<DeletedServiceListResult>;
-  }
-
-  /** Lists soft-deleted services. */
-  list(params: ResourceGroupScope & ListParams): Promise<DeletedServiceListResult> {
-    return this.client.execute("GET", PATHS.deletedByGroup, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<DeletedServiceListResult>;
-  }
-
-  /** Returns details of the soft-deleted service. */
-  get(params: DeletedServiceScope & EntityOptions): Promise<DeletedService> {
-    return this.client.execute("GET", PATHS.deletedItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<DeletedService>;
-  }
-
-  /** Permanently deletes specified service. */
-  async delete(params: DeletedServiceScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.deletedItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-}
-
-/** API Center service operations. */
-export class ServicesResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Lists services within an Azure subscription. */
-  listBySubscription(params: SubscriptionScope & ListParams): Promise<ServiceListResult> {
-    return this.client.execute("GET", PATHS.servicesBySubscription, {
-      pathParams: { subscriptionId: params.subscriptionId },
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<ServiceListResult>;
-  }
-
-  /** Returns a collection of services within the resource group. */
-  listByResourceGroup(params: ResourceGroupScope & ListParams): Promise<ServiceListResult> {
-    return this.client.execute("GET", PATHS.servicesByGroup, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<ServiceListResult>;
-  }
-
-  /** Returns details of the service. */
-  get(params: ServiceScope & EntityOptions): Promise<Service> {
-    return this.client.execute("GET", PATHS.serviceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<Service>;
-  }
-
-  /** Creates new or updates existing API Center service. */
-  createOrUpdate(params: ServiceScope & CallParams, body: Service): Promise<Service> {
-    return this.client.execute("PUT", PATHS.serviceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Service>;
-  }
-
-  /** Updates existing service. */
-  update(params: ServiceScope & EntityOptions, body: ServiceUpdate): Promise<Service> {
-    return this.client.execute("PATCH", PATHS.serviceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Service>;
-  }
-
-  /** Deletes specified service. */
-  async delete(params: ServiceScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.serviceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Exports the effective metadata schema. */
-  exportMetadataSchema(
-    params: ServiceScope & CallParams,
-    body: MetadataSchemaExportRequest
-  ): Promise<MetadataSchemaExportResult> {
-    return this.client.execute("POST", PATHS.exportSchema, {
-      pathParams: params,
-      query: callQuery(params),
-      body,
-      signal: params.signal,
-    }) as Promise<MetadataSchemaExportResult>;
-  }
-}
-
-/** Metadata schema operations. */
-export class MetadataSchemasResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of metadata schemas. */
-  list(params: ServiceScope & ListParams): Promise<MetadataSchemaListResult> {
-    return this.client.execute("GET", PATHS.schemas, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<MetadataSchemaListResult>;
-  }
-
-  /** Returns details of the metadata schema. */
-  get(params: MetadataSchemaScope & EntityOptions): Promise<MetadataSchema> {
-    return this.client.execute("GET", PATHS.schemaItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<MetadataSchema>;
-  }
-
-  /** Creates new or updates existing metadata schema. */
-  createOrUpdate(
-    params: MetadataSchemaScope & EntityOptions,
-    body: MetadataSchema
-  ): Promise<MetadataSchema> {
-    return this.client.execute("PUT", PATHS.schemaItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<MetadataSchema>;
-  }
-
-  /** Deletes specified metadata schema. */
-  async delete(params: MetadataSchemaScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.schemaItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified metadata schema exists. */
-  head(params: MetadataSchemaScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.schemaItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-}
-
-/** Workspace operations. */
-export class WorkspacesResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of workspaces. */
-  list(params: ServiceScope & ListParams): Promise<WorkspaceListResult> {
-    return this.client.execute("GET", PATHS.workspaces, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<WorkspaceListResult>;
-  }
-
-  /** Returns details of the workspace. */
-  get(params: WorkspaceScope & EntityOptions): Promise<Workspace> {
-    return this.client.execute("GET", PATHS.workspaceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<Workspace>;
-  }
-
-  /** Creates new or updates existing workspace. */
-  createOrUpdate(params: WorkspaceScope & EntityOptions, body: Workspace): Promise<Workspace> {
-    return this.client.execute("PUT", PATHS.workspaceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Workspace>;
-  }
-
-  /** Deletes specified workspace. */
-  async delete(params: WorkspaceScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.workspaceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified workspace exists. */
-  head(params: WorkspaceScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.workspaceItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-}
-
-/** API operations. */
-export class ApisResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of APIs. */
-  list(params: WorkspaceScope & ListParams): Promise<ApiListResult> {
-    return this.client.execute("GET", PATHS.apis, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<ApiListResult>;
-  }
-
-  /** Returns details of the API. */
-  get(params: ApiScope & EntityOptions): Promise<Api> {
-    return this.client.execute("GET", PATHS.apiItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<Api>;
-  }
-
-  /** Creates new or updates existing API. */
-  createOrUpdate(params: ApiScope & EntityOptions, body: Api): Promise<Api> {
-    return this.client.execute("PUT", PATHS.apiItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Api>;
-  }
-
-  /** Deletes specified API. */
-  async delete(params: ApiScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.apiItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified API exists. */
-  head(params: ApiScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.apiItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-}
-
-/** Deployment operations. */
-export class DeploymentsResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of API deployments. */
-  list(params: ApiScope & ListParams): Promise<DeploymentListResult> {
-    return this.client.execute("GET", PATHS.deployments, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<DeploymentListResult>;
-  }
-
-  /** Returns details of the API deployment. */
-  get(params: DeploymentScope & EntityOptions): Promise<Deployment> {
-    return this.client.execute("GET", PATHS.deploymentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<Deployment>;
-  }
-
-  /** Creates new or updates existing API deployment. */
-  createOrUpdate(params: DeploymentScope & EntityOptions, body: Deployment): Promise<Deployment> {
-    return this.client.execute("PUT", PATHS.deploymentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Deployment>;
-  }
-
-  /** Deletes API deployment. */
-  async delete(params: DeploymentScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.deploymentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified API deployment exists. */
-  head(params: DeploymentScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.deploymentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-}
-
-/** API version operations. */
-export class ApiVersionsResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of API versions. */
-  list(params: ApiScope & ListParams): Promise<ApiVersionListResult> {
-    return this.client.execute("GET", PATHS.versions, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<ApiVersionListResult>;
-  }
-
-  /** Returns details of the API version. */
-  get(params: VersionScope & EntityOptions): Promise<ApiVersion> {
-    return this.client.execute("GET", PATHS.versionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<ApiVersion>;
-  }
-
-  /** Creates new or updates existing API version. */
-  createOrUpdate(params: VersionScope & EntityOptions, body: ApiVersion): Promise<ApiVersion> {
-    return this.client.execute("PUT", PATHS.versionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<ApiVersion>;
-  }
-
-  /** Deletes specified API version. */
-  async delete(params: VersionScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.versionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified API version exists. */
-  head(params: VersionScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.versionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-}
-
-/** API definition operations. */
-export class ApiDefinitionsResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of API definitions. */
-  list(params: VersionScope & ListParams): Promise<ApiDefinitionListResult> {
-    return this.client.execute("GET", PATHS.definitions, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<ApiDefinitionListResult>;
-  }
-
-  /** Returns details of the API definition. */
-  get(params: DefinitionScope & EntityOptions): Promise<ApiDefinition> {
-    return this.client.execute("GET", PATHS.definitionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<ApiDefinition>;
-  }
-
-  /** Creates new or updates existing API definition. */
-  createOrUpdate(
-    params: DefinitionScope & EntityOptions,
-    body: ApiDefinition
-  ): Promise<ApiDefinition> {
-    return this.client.execute("PUT", PATHS.definitionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<ApiDefinition>;
-  }
-
-  /** Deletes specified API definition. */
-  async delete(params: DefinitionScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.definitionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified API definition exists. */
-  head(params: DefinitionScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.definitionItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
-
-  /** Exports the API specification. */
-  exportSpecification(params: DefinitionScope & CallParams): Promise<ApiSpecExportResult> {
-    return this.client.execute("POST", PATHS.exportSpecification, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<ApiSpecExportResult>;
-  }
-
-  /** Imports the API specification. */
-  async importSpecification(
-    params: DefinitionScope & CallParams,
-    body: ApiSpecImportRequest
-  ): Promise<void> {
-    await this.client.execute("POST", PATHS.importSpecification, {
-      pathParams: params,
-      query: callQuery(params),
-      body,
-      signal: params.signal,
-    });
-  }
-}
-
-/** Environment operations. */
-export class EnvironmentsResource {
-  constructor(private readonly client: OrchidClient) {}
-
-  /** Returns a collection of environments. */
-  list(params: WorkspaceScope & ListParams): Promise<EnvironmentListResult> {
-    return this.client.execute("GET", PATHS.environments, {
-      pathParams: params,
-      query: listQuery(params),
-      signal: params.signal,
-    }) as Promise<EnvironmentListResult>;
-  }
-
-  /** Returns details of the environment. */
-  get(params: EnvironmentScope & EntityOptions): Promise<Environment> {
-    return this.client.execute("GET", PATHS.environmentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      signal: params.signal,
-    }) as Promise<Environment>;
-  }
-
-  /** Creates new or updates existing environment. */
-  createOrUpdate(
-    params: EnvironmentScope & EntityOptions,
-    body: Environment
-  ): Promise<Environment> {
-    return this.client.execute("PUT", PATHS.environmentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      headers: entityHeaders(params),
-      body,
-      signal: params.signal,
-    }) as Promise<Environment>;
-  }
-
-  /** Deletes the environment. */
-  async delete(params: EnvironmentScope & CallParams): Promise<void> {
-    await this.client.execute("DELETE", PATHS.environmentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    });
-  }
-
-  /** Checks if specified environment exists. */
-  head(params: EnvironmentScope & CallParams): Promise<HeadResult> {
-    return this.client.execute("HEAD", PATHS.environmentItem, {
-      pathParams: params,
-      query: callQuery(params),
-      signal: params.signal,
-    }) as Promise<HeadResult>;
-  }
 }

@@ -1,29 +1,46 @@
 export {
   ApiError,
-  ApiDefinitionsResource,
-  ApiVersionsResource,
-  ApisResource,
-  DeletedServicesResource,
-  DeploymentsResource,
-  EnvironmentsResource,
-  MetadataSchemasResource,
-  OperationsResource,
   OrchidClient,
   SDK_ENDPOINTS,
-  ServicesResource,
-  WorkspacesResource,
   createClient,
   fillPath,
+  type ApiDefinitionsResource,
+  type ApiVersionsResource,
+  type ApisResource,
+  type ClientOptions,
+  type DeletedServicesResource,
+  type DeploymentsResource,
+  type EnvironmentsResource,
+  type FetchLike,
+  type HeadResult,
+  type MetadataSchemasResource,
+  type OperationsResource,
+  type ServicesResource,
+  type WorkspacesResource,
+} from "./client";
+
+export { PATHS, ROWS, type Row } from "./endpoints";
+
+export {
+  MCP_SERVER,
+  MCP_TOOLS,
+  createMcpServer,
+  createMcpTools,
+  toolName,
+  type McpServer,
+  type McpTextContent,
+  type McpTool,
+  type McpToolResult,
+} from "./mcp";
+
+export {
   type ApiScope,
   type CallParams,
-  type ClientOptions,
   type DefinitionScope,
   type DeletedServiceScope,
   type DeploymentScope,
   type EntityOptions,
   type EnvironmentScope,
-  type FetchLike,
-  type HeadResult,
   type ListParams,
   type MetadataSchemaScope,
   type OperationRequest,
@@ -33,23 +50,10 @@ export {
   type SubscriptionScope,
   type VersionScope,
   type WorkspaceScope,
-} from "./client";
+} from "./operation";
 
 export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
-
-export {
-  OPERATIONS,
   PARAM_DESCRIPTIONS,
-  PATHS,
   type Api,
   type ApiDefinition,
   type ApiDefinitionListResult,
