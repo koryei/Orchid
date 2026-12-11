@@ -393,9 +393,18 @@ const DEFAULT_API_VERSION = "2018-02-01";
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const AUTH_STATUS = new Set([401, 403]);
 
+/** Traversal markers, backslashes, control characters and percent-encoded separators are refused. */
+const UNSAFE_PATH_SEQUENCE = /\.\.|\\|[\u0000-\u001f\u007f]|%(?:2e|2f|5c|00|0a|0d)/i;
+
+/** Prototype-pollution keys refused anywhere inside a request payload. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Maximum nesting depth accepted for a request payload. */
+const MAX_DEPTH = 32;
+
 export function sanitizePathParam(value: string): string {
   const raw = String(value);
-  if (raw.length === 0 || raw.includes("..") || raw.includes("\\") || /[\r\n\u0000]/.test(raw) || /%2e/i.test(raw)) {
+  if (raw.length === 0 || UNSAFE_PATH_SEQUENCE.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return raw
@@ -414,6 +423,56 @@ export function buildPath(template: string, params: Record<string, string>): str
   });
   const normalized = resolved.replace(/\/{2,}/g, "/");
   return normalized.startsWith("/") ? normalized : `/${normalized}`;
+}
+
+/**
+ * Rejects prototype-polluting payloads and absurdly nested documents.
+ * Iterative on purpose: a deeply nested hostile payload cannot overflow the stack.
+ */
+export function assertSafePayload(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    const { node, depth } = current;
+    if (depth > MAX_DEPTH) {
+      throw new Error(`Payload nesting exceeds ${MAX_DEPTH} levels`);
+    }
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: depth + 1 });
+      }
+      continue;
+    }
+    for (const key of Object.keys(node)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe payload key: ${key}`);
+      }
+      stack.push({ node: (node as Record<string, unknown>)[key], depth: depth + 1 });
+    }
+  }
+}
+
+/** Rejects header names/values that could smuggle a second header line. */
+export function assertSafeHeader(name: string, value: string): void {
+  if (name.length === 0 || /[^\w!#$%&'*+.^`|~-]/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
+  }
+}
+
+/** Strips credentials so they can never reach an error message or a log. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/(Bearer|Basic)\s+[^\s"',;]+/gi, "$1 <redacted>")
+    .replace(/(access_token=)[^&"\s]+/gi, "$1<redacted>");
 }
 
 function requireValue(name: string, value: string): string {
@@ -502,8 +561,14 @@ export class ResourceManagementClient {
         if (!fresh || typeof fresh.accessToken !== "string" || fresh.accessToken.length === 0) {
           throw new Error("Token provider returned an empty access token");
         }
+        if (/[\r\n\u0000]/.test(fresh.accessToken)) {
+          throw new Error("Invalid CRLF sequence in access token");
+        }
         this.token = fresh;
         return fresh;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Token acquisition failed: ${redactSecrets(reason)}`);
       } finally {
         this.inflightToken = undefined;
       }
@@ -517,8 +582,7 @@ export class ResourceManagementClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const url = new URL(`${base.origin}${basePath}${path}`);
+    const url = new URL(`${base.origin}${path}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -534,9 +598,7 @@ export class ResourceManagementClient {
   private async buildHeaders(payload: string | undefined, forced: boolean): Promise<Headers> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      if (/[\r\n]/.test(value)) {
-        throw new Error("Invalid CRLF sequence in header value");
-      }
+      assertSafeHeader(key, value);
       headers.set(key, value);
     }
     if (this.tokenProvider) {
@@ -557,6 +619,9 @@ export class ResourceManagementClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(buildPath(template, pathParams), query);
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = new Error("Request failed");
     let authAttempts = 0;
@@ -616,6 +681,9 @@ export class ResourceManagementClient {
         }
         if (aborted) {
           throw new ApiError(`Request timed out after ${this.timeoutMs}ms`, 0, lastError);
+        }
+        if (error instanceof Error && !(error instanceof ApiError)) {
+          throw new Error(redactSecrets(error.message));
         }
         throw error;
       } finally {

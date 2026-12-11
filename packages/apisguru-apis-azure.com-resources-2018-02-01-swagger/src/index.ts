@@ -2,8 +2,11 @@ export {
   ResourceManagementClient,
   ApiError,
   SDK_ENDPOINTS,
+  assertSafeHeader,
+  assertSafePayload,
   buildPath,
   createClient,
+  redactSecrets,
   sanitizePathParam,
   type AliasPathType,
   type AliasType,
@@ -62,3 +65,11 @@ export {
 } from "./client.js";
 
 export { MCP_TOOLS, createTools, findTool, type McpTool } from "./mcp.js";
+
+export {
+  HARDENED_MCP_TOOLS,
+  MAX_INPUT_CHARS,
+  assertSafeToolInput,
+  findHardenedTool,
+  guardTool,
+} from "./mcp-guard.js";
