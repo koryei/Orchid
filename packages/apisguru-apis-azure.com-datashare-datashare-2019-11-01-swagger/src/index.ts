@@ -16,6 +16,8 @@ export {
   type TriggerParams,
 } from "./client";
 
+export { GuardedClient, createGuardedClient } from "./guarded-client";
+
 export {
   MCP_SERVER, MCP_TOOLS, createMcpServer, createMcpTools,
   type McpServer, type McpTextContent, type McpTool, type McpToolResult,
