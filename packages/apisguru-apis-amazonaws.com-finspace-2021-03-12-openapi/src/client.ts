@@ -150,6 +150,11 @@ function cleanHeaders(input: Record<string, string>): Record<string, string> {
   return clean;
 }
 
+/** Reads a possibly absent signal without narrowing it for later checks. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 /**
  * Client for the Amazon FinSpace API.
  *
@@ -278,11 +283,18 @@ export class FinSpaceClient {
     const payload = options.body === undefined ? undefined : safeJsonStringify(options.body, JSON_DEPTH);
     const extra = cleanHeaders(options.headers ?? {});
     const external = options.signal ?? this.signal;
+    if (isAborted(external)) {
+      throw new Error(redactSecrets(`Request aborted before sending ${operationId}`));
+    }
     let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
@@ -313,12 +325,20 @@ export class FinSpaceClient {
         if (error instanceof FinSpaceApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
+        const aborted = controller.signal.aborted;
+        const reason =
+          timedOut && !isAborted(external)
+            ? `timed out after ${this.timeoutMs}ms`
+            : aborted
+              ? "aborted"
+              : error instanceof Error
+                ? error.message
+                : String(error);
+        if (attempt < this.maxRetries && !(aborted && isAborted(external))) {
           await sleep(backoffMs(attempt, null));
           continue;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(redactSecrets(`Request failed for ${operationId}: ${message}`));
+        throw new Error(redactSecrets(`Request failed for ${operationId}: ${reason}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
