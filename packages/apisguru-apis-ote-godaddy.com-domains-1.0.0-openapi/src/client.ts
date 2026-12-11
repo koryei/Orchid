@@ -20,10 +20,12 @@ export interface EndpointSpec {
 export type QueryScalar = string | number | boolean;
 export type QueryValue = QueryScalar | readonly QueryScalar[] | undefined | null;
 export type QueryParams = { readonly [key: string]: QueryValue };
+export type PathParams = { readonly [key: string]: string };
+export type HeaderMap = { readonly [key: string]: string };
 
 export interface RequestOptions {
   readonly query?: QueryParams;
-  readonly headers?: { readonly [key: string]: string };
+  readonly headers?: HeaderMap;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
@@ -35,39 +37,36 @@ export interface ClientConfig {
   readonly accessToken?: string;
   readonly shopperId?: string;
   readonly fetch?: FetchLike;
-  readonly headers?: { readonly [key: string]: string };
+  readonly headers?: HeaderMap;
   readonly timeoutMs?: number;
   readonly maxRetries?: number;
   readonly baseDelayMs?: number;
 }
 
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-  readonly retryAfterSec: number | undefined;
-
-  constructor(message: string, status: number, body: unknown, retryAfterSec?: number) {
-    super(message);
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+    readonly retryAfterSec?: number
+  ) {
+    super(`HTTP ${status}`);
     this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-    this.retryAfterSec = retryAfterSec;
   }
 }
 
 const DEFAULT_BASE_URL = "https://api.ote-godaddy.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
+const RETRYABLE = [429, 502, 503, 504];
+const UNSAFE = /[\r\n\0]/;
 
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
+function safeHeader(name: string, value: string): string {
+  if (UNSAFE.test(value)) throw new Error(`Unsafe header ${name}`);
   return value;
 }
 
-function encodePathSegment(name: string, value: string): string {
-  if (value.length === 0) throw new Error(`Empty path parameter: ${name}`);
-  if (value.includes("..") || value.includes("/") || value.includes("\\") || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter ${name}: ${value}`);
+function segment(name: string, value: string): string {
+  if (value.length === 0) throw new Error(`Empty path parameter ${name}`);
+  if (value.includes("..") || /[\\/]/.test(value) || UNSAFE.test(value)) {
+    throw new Error(`Unsafe path parameter ${name}`);
   }
   return encodeURIComponent(value);
 }
@@ -85,30 +84,22 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function buildUrl(
-  baseUrl: string,
-  pathTemplate: string,
-  pathParams?: { readonly [key: string]: string },
-  query?: QueryParams
-): URL {
+export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: PathParams, query?: QueryParams): URL {
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
+    throw new Error(`Unsupported protocol ${base.protocol}`);
   }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
-    if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathSegment(key, value);
+    if (value === undefined) throw new Error(`Missing path parameter ${key}`);
+    return segment(key, value);
   });
-  const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null) continue;
       if (Array.isArray(value)) {
-        const joined = (value as readonly QueryScalar[]).map((item) => String(item)).join(",");
+        const joined = (value as readonly QueryScalar[]).map(String).join(",");
         if (joined.length > 0) url.searchParams.set(key, joined);
       } else {
         url.searchParams.set(key, String(value as QueryScalar));
@@ -118,136 +109,120 @@ export function buildUrl(
   return url;
 }
 
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/domains", operationId: "list" },
-  { method: "GET", path: "/v1/domains/agreements", operationId: "getAgreement" },
-  { method: "GET", path: "/v1/domains/available", operationId: "available" },
-  { method: "POST", path: "/v1/domains/available", operationId: "availableBulk" },
-  { method: "POST", path: "/v1/domains/contacts/validate", operationId: "ContactsValidate" },
-  { method: "POST", path: "/v1/domains/purchase", operationId: "purchase" },
-  { method: "GET", path: "/v1/domains/purchase/schema/{tld}", operationId: "schema" },
-  { method: "POST", path: "/v1/domains/purchase/validate", operationId: "validate" },
-  { method: "GET", path: "/v1/domains/suggest", operationId: "suggest" },
-  { method: "GET", path: "/v1/domains/tlds", operationId: "tlds" },
-  { method: "DELETE", path: "/v1/domains/{domain}", operationId: "cancel" },
-  { method: "GET", path: "/v1/domains/{domain}", operationId: "get" },
-  { method: "PATCH", path: "/v1/domains/{domain}", operationId: "update" },
-  { method: "PATCH", path: "/v1/domains/{domain}/contacts", operationId: "updateContacts" },
-  { method: "DELETE", path: "/v1/domains/{domain}/privacy", operationId: "cancelPrivacy" },
-  { method: "POST", path: "/v1/domains/{domain}/privacy/purchase", operationId: "purchasePrivacy" },
-  { method: "PATCH", path: "/v1/domains/{domain}/records", operationId: "recordAdd" },
-  { method: "PUT", path: "/v1/domains/{domain}/records", operationId: "recordReplace" },
-  { method: "PUT", path: "/v1/domains/{domain}/records/{type}", operationId: "recordReplaceType" },
-  { method: "DELETE", path: "/v1/domains/{domain}/records/{type}/{name}", operationId: "recordDeleteTypeName" },
-  { method: "GET", path: "/v1/domains/{domain}/records/{type}/{name}", operationId: "recordGet" },
-  { method: "PUT", path: "/v1/domains/{domain}/records/{type}/{name}", operationId: "recordReplaceTypeName" },
-  { method: "POST", path: "/v1/domains/{domain}/renew", operationId: "renew" },
-  { method: "POST", path: "/v1/domains/{domain}/transfer", operationId: "transferIn" },
-  { method: "POST", path: "/v1/domains/{domain}/verifyRegistrantEmail", operationId: "verifyEmail" },
-  { method: "DELETE", path: "/v2/customers/{customerId}/domains/forwards/{fqdn}", operationId: "domainsForwardsDelete" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/forwards/{fqdn}", operationId: "domainsForwardsGet" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/forwards/{fqdn}", operationId: "domainsForwardsPost" },
-  { method: "PUT", path: "/v2/customers/{customerId}/domains/forwards/{fqdn}", operationId: "domainsForwardsPut" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/notifications", operationId: "getNextNotification" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/notifications/optIn", operationId: "getOptedInNotificationTypes" },
-  { method: "PUT", path: "/v2/customers/{customerId}/domains/notifications/optIn", operationId: "optInNotifications" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/notifications/schemas/{type}", operationId: "getNotificationSchema" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/notifications/{notificationId}/acknowledge", operationId: "acknowledgeNotification" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/register", operationId: "register" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/register/schema/{tld}", operationId: "registerSchema" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/register/validate", operationId: "registerValidate" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/{domain}", operationId: "getV2" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/{domain}/actions", operationId: "listActions" },
-  { method: "DELETE", path: "/v2/customers/{customerId}/domains/{domain}/actions/{type}", operationId: "cancelAction" },
-  { method: "GET", path: "/v2/customers/{customerId}/domains/{domain}/actions/{type}", operationId: "getAction" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/redeem", operationId: "redeem" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/renew", operationId: "renewV2" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transfer", operationId: "transferInV2" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferInAccept", operationId: "transferInAccept" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferInCancel", operationId: "transferInCancel" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferInRestart", operationId: "transferInRestart" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferInRetry", operationId: "transferInRetry" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferOut", operationId: "transferOut" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferOutAccept", operationId: "transferOutAccept" },
-  { method: "POST", path: "/v2/customers/{customerId}/domains/{domain}/transferOutReject", operationId: "transferOutReject" },
-  { method: "GET", path: "/v2/domains/maintenances", operationId: "listMaintenances" },
-  { method: "GET", path: "/v2/domains/maintenances/{maintenanceId}", operationId: "getMaintenance" },
-];
+const ROUTES = `GET /v1/domains list
+GET /v1/domains/agreements getAgreement
+GET /v1/domains/available available
+POST /v1/domains/available availableBulk
+POST /v1/domains/contacts/validate ContactsValidate
+POST /v1/domains/purchase purchase
+GET /v1/domains/purchase/schema/{tld} schema
+POST /v1/domains/purchase/validate validate
+GET /v1/domains/suggest suggest
+GET /v1/domains/tlds tlds
+DELETE /v1/domains/{domain} cancel
+GET /v1/domains/{domain} get
+PATCH /v1/domains/{domain} update
+PATCH /v1/domains/{domain}/contacts updateContacts
+DELETE /v1/domains/{domain}/privacy cancelPrivacy
+POST /v1/domains/{domain}/privacy/purchase purchasePrivacy
+PATCH /v1/domains/{domain}/records recordAdd
+PUT /v1/domains/{domain}/records recordReplace
+PUT /v1/domains/{domain}/records/{type} recordReplaceType
+DELETE /v1/domains/{domain}/records/{type}/{name} recordDeleteTypeName
+GET /v1/domains/{domain}/records/{type}/{name} recordGet
+PUT /v1/domains/{domain}/records/{type}/{name} recordReplaceTypeName
+POST /v1/domains/{domain}/renew renew
+POST /v1/domains/{domain}/transfer transferIn
+POST /v1/domains/{domain}/verifyRegistrantEmail verifyEmail
+DELETE /v2/customers/{customerId}/domains/forwards/{fqdn} domainsForwardsDelete
+GET /v2/customers/{customerId}/domains/forwards/{fqdn} domainsForwardsGet
+POST /v2/customers/{customerId}/domains/forwards/{fqdn} domainsForwardsPost
+PUT /v2/customers/{customerId}/domains/forwards/{fqdn} domainsForwardsPut
+GET /v2/customers/{customerId}/domains/notifications getNextNotification
+GET /v2/customers/{customerId}/domains/notifications/optIn getOptedInNotificationTypes
+PUT /v2/customers/{customerId}/domains/notifications/optIn optInNotifications
+GET /v2/customers/{customerId}/domains/notifications/schemas/{type} getNotificationSchema
+POST /v2/customers/{customerId}/domains/notifications/{notificationId}/acknowledge acknowledgeNotification
+POST /v2/customers/{customerId}/domains/register register
+GET /v2/customers/{customerId}/domains/register/schema/{tld} registerSchema
+POST /v2/customers/{customerId}/domains/register/validate registerValidate
+GET /v2/customers/{customerId}/domains/{domain} getV2
+GET /v2/customers/{customerId}/domains/{domain}/actions listActions
+DELETE /v2/customers/{customerId}/domains/{domain}/actions/{type} cancelAction
+GET /v2/customers/{customerId}/domains/{domain}/actions/{type} getAction
+POST /v2/customers/{customerId}/domains/{domain}/redeem redeem
+POST /v2/customers/{customerId}/domains/{domain}/renew renewV2
+POST /v2/customers/{customerId}/domains/{domain}/transfer transferInV2
+POST /v2/customers/{customerId}/domains/{domain}/transferInAccept transferInAccept
+POST /v2/customers/{customerId}/domains/{domain}/transferInCancel transferInCancel
+POST /v2/customers/{customerId}/domains/{domain}/transferInRestart transferInRestart
+POST /v2/customers/{customerId}/domains/{domain}/transferInRetry transferInRetry
+POST /v2/customers/{customerId}/domains/{domain}/transferOut transferOut
+POST /v2/customers/{customerId}/domains/{domain}/transferOutAccept transferOutAccept
+POST /v2/customers/{customerId}/domains/{domain}/transferOutReject transferOutReject
+GET /v2/domains/maintenances listMaintenances
+GET /v2/domains/maintenances/{maintenanceId} getMaintenance`;
+
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.split("\n").map((line) => {
+  const [method, path, operationId] = line.split(" ") as [HttpMethod, string, string];
+  return { method, path, operationId };
+});
 
 export class GoDaddyDomainsClient {
   readonly baseUrl: string;
-  private readonly fetchImpl: FetchLike;
-  private readonly defaultHeaders: { readonly [key: string]: string };
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly f: FetchLike;
+  private readonly h: HeaderMap;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly d: number;
 
   constructor(config: ClientConfig = {}) {
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
-    this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
-    this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
-    this.baseDelayMs = config.baseDelayMs ?? 50;
+    this.f = config.fetch ?? ((input, init) => fetch(input, init));
+    this.t = config.timeoutMs ?? 15_000;
+    this.r = config.maxRetries ?? 2;
+    this.d = config.baseDelayMs ?? 50;
 
     const headers: { [key: string]: string } = { Accept: "application/json" };
-    for (const [key, value] of Object.entries(config.headers ?? {})) {
-      headers[key] = assertSafeHeader(key, value);
-    }
+    for (const [key, value] of Object.entries(config.headers ?? {})) headers[key] = safeHeader(key, value);
     if (config.accessToken) {
-      headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.accessToken)}`;
+      headers.Authorization = `Bearer ${safeHeader("Authorization", config.accessToken)}`;
     } else if (config.apiKey && config.apiSecret) {
-      const credential = `${assertSafeHeader("apiKey", config.apiKey)}:${assertSafeHeader("apiSecret", config.apiSecret)}`;
-      headers.Authorization = `sso-key ${credential}`;
+      headers.Authorization = `sso-key ${safeHeader("apiKey", config.apiKey)}:${safeHeader("apiSecret", config.apiSecret)}`;
     }
-    if (config.shopperId) headers["X-Shopper-Id"] = assertSafeHeader("X-Shopper-Id", config.shopperId);
-    this.defaultHeaders = headers;
+    if (config.shopperId) headers["X-Shopper-Id"] = safeHeader("X-Shopper-Id", config.shopperId);
+    this.h = headers;
   }
 
-  async send(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: { readonly [key: string]: string },
-    options?: RequestOptions
-  ): Promise<unknown> {
-    const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
+  async send(method: HttpMethod, pathTemplate: string, pathParams?: PathParams, options?: RequestOptions): Promise<unknown> {
+    const url = `${buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query)}`;
     let attempt = 0;
     for (;;) {
-      const headers = new Headers(this.defaultHeaders);
-      for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
-      }
+      const headers = new Headers(this.h);
+      for (const [key, value] of Object.entries(options?.headers ?? {})) headers.set(key, safeHeader(key, value));
       let body: string | undefined;
       if (options?.body !== undefined) {
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(options.body);
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      if (options?.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener("abort", () => controller.abort(), { once: true });
-      }
+      const timer = setTimeout(() => controller.abort(), this.t);
+      const outer = options?.signal;
+      if (outer) outer.aborted ? controller.abort() : outer.addEventListener("abort", () => controller.abort(), { once: true });
       try {
-        const response = await this.fetchImpl(url.toString(), { method, headers, body, signal: controller.signal });
+        const response = await this.f(url, { method, headers, body, signal: controller.signal });
         const text = await response.text();
         if (response.ok || response.status === 203) return parseBody(text);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("retry-after") ?? "0");
-          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
-          await sleep(delay);
+        const retryAfter = Number(response.headers.get("retry-after") ?? "0");
+        if (RETRYABLE.includes(response.status) && attempt < this.r) {
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.d * 2 ** attempt);
           attempt += 1;
           continue;
         }
-        throw new ApiError(
-          `GoDaddy request failed with status ${response.status}`,
-          response.status,
-          parseBody(text),
-          Number(response.headers.get("retry-after") ?? "0") || undefined
-        );
+        throw new ApiError(response.status, parseBody(text), retryAfter || undefined);
       } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
-        await sleep(this.baseDelayMs * 2 ** attempt);
+        if (error instanceof ApiError || attempt >= this.r) throw error;
+        await sleep(this.d * 2 ** attempt);
         attempt += 1;
       } finally {
         clearTimeout(timer);
@@ -255,13 +230,34 @@ export class GoDaddyDomainsClient {
     }
   }
 
-  private async call<T>(
+  private req<T>(
     method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: { readonly [key: string]: string },
-    options?: RequestOptions
+    path: string,
+    pathParams?: PathParams,
+    query?: QueryParams,
+    body?: unknown,
+    shopperId?: string
   ): Promise<T> {
-    return (await this.send(method, pathTemplate, pathParams, options)) as T;
+    return this.send(method, path, pathParams, {
+      query,
+      body,
+      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
+    }) as Promise<T>;
+  }
+
+  private rid<T>(
+    method: HttpMethod,
+    path: string,
+    pathParams: PathParams,
+    requestId?: string,
+    query?: QueryParams,
+    body?: unknown
+  ): Promise<T> {
+    return this.send(method, path, pathParams, {
+      query,
+      body,
+      headers: requestId ? { "X-Request-Id": requestId } : undefined,
+    }) as Promise<T>;
   }
 
   listDomains(params?: {
@@ -272,16 +268,7 @@ export class GoDaddyDomainsClient {
     readonly includes?: readonly string[];
     readonly modifiedDate?: string;
   }): Promise<DomainSummary[]> {
-    return this.call<DomainSummary[]>("GET", "/v1/domains", undefined, {
-      query: {
-        statuses: params?.statuses,
-        statusGroups: params?.statusGroups,
-        limit: params?.limit,
-        marker: params?.marker,
-        includes: params?.includes,
-        modifiedDate: params?.modifiedDate,
-      },
-    });
+    return this.req<DomainSummary[]>("GET", "/v1/domains", undefined, params as QueryParams);
   }
 
   getAgreements(params: {
@@ -290,10 +277,10 @@ export class GoDaddyDomainsClient {
     readonly forTransfer?: boolean;
     readonly marketId?: string;
   }): Promise<LegalAgreement[]> {
-    return this.call<LegalAgreement[]>("GET", "/v1/domains/agreements", undefined, {
+    return this.send("GET", "/v1/domains/agreements", undefined, {
       query: { tlds: params.tlds, privacy: params.privacy, forTransfer: params.forTransfer },
       headers: params.marketId ? { "X-Market-Id": params.marketId } : undefined,
-    });
+    }) as Promise<LegalAgreement[]>;
   }
 
   checkAvailability(params: {
@@ -301,20 +288,18 @@ export class GoDaddyDomainsClient {
     readonly checkType?: string;
     readonly forTransfer?: boolean;
   }): Promise<DomainAvailableResponse> {
-    return this.call<DomainAvailableResponse>("GET", "/v1/domains/available", undefined, {
-      query: { domain: params.domain, checkType: params.checkType, forTransfer: params.forTransfer },
-    });
+    return this.req<DomainAvailableResponse>("GET", "/v1/domains/available", undefined, params);
   }
 
   checkAvailabilityBulk(domains: readonly string[], checkType?: string): Promise<DomainAvailableBulk> {
-    return this.call<DomainAvailableBulk>("POST", "/v1/domains/available", undefined, {
-      query: { checkType },
-      body: domains,
-    });
+    return this.req<DomainAvailableBulk>("POST", "/v1/domains/available", undefined, { checkType }, domains);
   }
 
-  validateContacts(payload: unknown, params?: { readonly marketId?: string; readonly privateLabelId?: number }): Promise<unknown> {
-    return this.call<unknown>("POST", "/v1/domains/contacts/validate", undefined, {
+  validateContacts(
+    payload: unknown,
+    params?: { readonly marketId?: string; readonly privateLabelId?: number }
+  ): Promise<unknown> {
+    return this.send("POST", "/v1/domains/contacts/validate", undefined, {
       query: { marketId: params?.marketId },
       headers: params?.privateLabelId === undefined ? undefined : { "X-Private-Label-Id": String(params.privateLabelId) },
       body: payload,
@@ -322,18 +307,15 @@ export class GoDaddyDomainsClient {
   }
 
   purchaseDomain(payload: unknown, shopperId?: string): Promise<DomainPurchaseResponse> {
-    return this.call<DomainPurchaseResponse>("POST", "/v1/domains/purchase", undefined, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<DomainPurchaseResponse>("POST", "/v1/domains/purchase", undefined, undefined, payload, shopperId);
   }
 
   getPurchaseSchema(tld: string): Promise<JsonSchema> {
-    return this.call<JsonSchema>("GET", "/v1/domains/purchase/schema/{tld}", { tld });
+    return this.req<JsonSchema>("GET", "/v1/domains/purchase/schema/{tld}", { tld });
   }
 
   validatePurchase(payload: unknown): Promise<unknown> {
-    return this.call<unknown>("POST", "/v1/domains/purchase/validate", undefined, { body: payload });
+    return this.req<unknown>("POST", "/v1/domains/purchase/validate", undefined, undefined, payload);
   }
 
   suggestDomains(params?: {
@@ -348,88 +330,78 @@ export class GoDaddyDomainsClient {
     readonly waitMs?: number;
     readonly shopperId?: string;
   }): Promise<DomainSuggestion[]> {
-    return this.call<DomainSuggestion[]>("GET", "/v1/domains/suggest", undefined, {
-      query: {
-        query: params?.query,
-        country: params?.country,
-        city: params?.city,
-        sources: params?.sources,
-        tlds: params?.tlds,
-        lengthMax: params?.lengthMax,
-        lengthMin: params?.lengthMin,
-        limit: params?.limit,
-        waitMs: params?.waitMs,
-      },
-      headers: params?.shopperId ? { "X-Shopper-Id": params.shopperId } : undefined,
-    });
+    const shopper = params?.shopperId;
+    return this.req<DomainSuggestion[]>(
+      "GET",
+      "/v1/domains/suggest",
+      undefined,
+      params as QueryParams,
+      undefined,
+      shopper
+    );
   }
 
   listTlds(): Promise<TldSummary[]> {
-    return this.call<TldSummary[]>("GET", "/v1/domains/tlds");
+    return this.req<TldSummary[]>("GET", "/v1/domains/tlds");
   }
 
   cancelDomain(domain: string): Promise<void> {
-    return this.call<void>("DELETE", "/v1/domains/{domain}", { domain });
+    return this.req<void>("DELETE", "/v1/domains/{domain}", { domain });
   }
 
   getDomain(domain: string, shopperId?: string): Promise<DomainDetail> {
-    return this.call<DomainDetail>("GET", "/v1/domains/{domain}", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-    });
+    return this.req<DomainDetail>("GET", "/v1/domains/{domain}", { domain }, undefined, undefined, shopperId);
   }
 
   updateDomain(domain: string, payload: DomainUpdate, shopperId?: string): Promise<void> {
-    return this.call<void>("PATCH", "/v1/domains/{domain}", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<void>("PATCH", "/v1/domains/{domain}", { domain }, undefined, payload, shopperId);
   }
 
   updateContacts(domain: string, payload: DomainContacts, shopperId?: string): Promise<void> {
-    return this.call<void>("PATCH", "/v1/domains/{domain}/contacts", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<void>("PATCH", "/v1/domains/{domain}/contacts", { domain }, undefined, payload, shopperId);
   }
 
   cancelPrivacy(domain: string, shopperId?: string): Promise<void> {
-    return this.call<void>("DELETE", "/v1/domains/{domain}/privacy", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-    });
+    return this.req<void>("DELETE", "/v1/domains/{domain}/privacy", { domain }, undefined, undefined, shopperId);
   }
 
   purchasePrivacy(domain: string, payload: unknown, shopperId?: string): Promise<DomainPurchaseResponse> {
-    return this.call<DomainPurchaseResponse>("POST", "/v1/domains/{domain}/privacy/purchase", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<DomainPurchaseResponse>(
+      "POST",
+      "/v1/domains/{domain}/privacy/purchase",
+      { domain },
+      undefined,
+      payload,
+      shopperId
+    );
   }
 
   addRecords(domain: string, records: readonly DNSRecord[], shopperId?: string): Promise<void> {
-    return this.call<void>("PATCH", "/v1/domains/{domain}/records", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: records,
-    });
+    return this.req<void>("PATCH", "/v1/domains/{domain}/records", { domain }, undefined, records, shopperId);
   }
 
   replaceRecords(domain: string, records: readonly DNSRecord[], shopperId?: string): Promise<void> {
-    return this.call<void>("PUT", "/v1/domains/{domain}/records", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: records,
-    });
+    return this.req<void>("PUT", "/v1/domains/{domain}/records", { domain }, undefined, records, shopperId);
   }
 
-  replaceRecordsByType(domain: string, type: string, records: readonly DNSRecordCreate[], shopperId?: string): Promise<void> {
-    return this.call<void>("PUT", "/v1/domains/{domain}/records/{type}", { domain, type }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: records,
-    });
+  replaceRecordsByType(
+    domain: string,
+    type: string,
+    records: readonly DNSRecordCreate[],
+    shopperId?: string
+  ): Promise<void> {
+    return this.req<void>("PUT", "/v1/domains/{domain}/records/{type}", { domain, type }, undefined, records, shopperId);
   }
 
   deleteRecordsByTypeName(domain: string, type: string, name: string, shopperId?: string): Promise<void> {
-    return this.call<void>("DELETE", "/v1/domains/{domain}/records/{type}/{name}", { domain, type, name }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-    });
+    return this.req<void>(
+      "DELETE",
+      "/v1/domains/{domain}/records/{type}/{name}",
+      { domain, type, name },
+      undefined,
+      undefined,
+      shopperId
+    );
   }
 
   getRecordsByTypeName(
@@ -438,10 +410,14 @@ export class GoDaddyDomainsClient {
     name: string,
     params?: { readonly offset?: number; readonly limit?: number; readonly shopperId?: string }
   ): Promise<DNSRecord[]> {
-    return this.call<DNSRecord[]>("GET", "/v1/domains/{domain}/records/{type}/{name}", { domain, type, name }, {
-      query: { offset: params?.offset, limit: params?.limit },
-      headers: params?.shopperId ? { "X-Shopper-Id": params.shopperId } : undefined,
-    });
+    return this.req<DNSRecord[]>(
+      "GET",
+      "/v1/domains/{domain}/records/{type}/{name}",
+      { domain, type, name },
+      { offset: params?.offset, limit: params?.limit },
+      undefined,
+      params?.shopperId
+    );
   }
 
   replaceRecordsByTypeName(
@@ -451,117 +427,149 @@ export class GoDaddyDomainsClient {
     records: readonly DNSRecordCreate[],
     shopperId?: string
   ): Promise<void> {
-    return this.call<void>("PUT", "/v1/domains/{domain}/records/{type}/{name}", { domain, type, name }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: records,
-    });
+    return this.req<void>(
+      "PUT",
+      "/v1/domains/{domain}/records/{type}/{name}",
+      { domain, type, name },
+      undefined,
+      records,
+      shopperId
+    );
   }
 
   renewDomain(domain: string, payload?: unknown, shopperId?: string): Promise<DomainPurchaseResponse> {
-    return this.call<DomainPurchaseResponse>("POST", "/v1/domains/{domain}/renew", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<DomainPurchaseResponse>("POST", "/v1/domains/{domain}/renew", { domain }, undefined, payload, shopperId);
   }
 
   transferIn(domain: string, payload: unknown, shopperId?: string): Promise<DomainPurchaseResponse> {
-    return this.call<DomainPurchaseResponse>("POST", "/v1/domains/{domain}/transfer", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-      body: payload,
-    });
+    return this.req<DomainPurchaseResponse>(
+      "POST",
+      "/v1/domains/{domain}/transfer",
+      { domain },
+      undefined,
+      payload,
+      shopperId
+    );
   }
 
   verifyRegistrantEmail(domain: string, shopperId?: string): Promise<void> {
-    return this.call<void>("POST", "/v1/domains/{domain}/verifyRegistrantEmail", { domain }, {
-      headers: shopperId ? { "X-Shopper-Id": shopperId } : undefined,
-    });
+    return this.req<void>("POST", "/v1/domains/{domain}/verifyRegistrantEmail", { domain }, undefined, undefined, shopperId);
   }
 
   deleteForwarding(customerId: string, fqdn: string): Promise<void> {
-    return this.call<void>("DELETE", "/v2/customers/{customerId}/domains/forwards/{fqdn}", { customerId, fqdn });
+    return this.req<void>("DELETE", "/v2/customers/{customerId}/domains/forwards/{fqdn}", { customerId, fqdn });
   }
 
   getForwarding(customerId: string, fqdn: string, includeSubs?: boolean): Promise<DomainForwarding[]> {
-    return this.call<DomainForwarding[]>("GET", "/v2/customers/{customerId}/domains/forwards/{fqdn}", { customerId, fqdn }, {
-      query: { includeSubs },
-    });
+    return this.req<DomainForwarding[]>(
+      "GET",
+      "/v2/customers/{customerId}/domains/forwards/{fqdn}",
+      { customerId, fqdn },
+      { includeSubs }
+    );
   }
 
   createForwarding(customerId: string, fqdn: string, payload: DomainForwardingCreate): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/forwards/{fqdn}", { customerId, fqdn }, { body: payload });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/forwards/{fqdn}",
+      { customerId, fqdn },
+      undefined,
+      payload
+    );
   }
 
   putForwarding(customerId: string, fqdn: string, payload: DomainForwardingCreate): Promise<void> {
-    return this.call<void>("PUT", "/v2/customers/{customerId}/domains/forwards/{fqdn}", { customerId, fqdn }, { body: payload });
+    return this.req<void>(
+      "PUT",
+      "/v2/customers/{customerId}/domains/forwards/{fqdn}",
+      { customerId, fqdn },
+      undefined,
+      payload
+    );
   }
 
   getNextNotification(customerId: string, requestId?: string): Promise<DomainNotification> {
-    return this.call<DomainNotification>("GET", "/v2/customers/{customerId}/domains/notifications", { customerId }, {
-      headers: requestId ? { "X-Request-Id": requestId } : undefined,
-    });
+    return this.rid<DomainNotification>("GET", "/v2/customers/{customerId}/domains/notifications", { customerId }, requestId);
   }
 
   getOptedInNotificationTypes(customerId: string, requestId?: string): Promise<DomainNotification[]> {
-    return this.call<DomainNotification[]>(
+    return this.rid<DomainNotification[]>(
       "GET",
       "/v2/customers/{customerId}/domains/notifications/optIn",
       { customerId },
-      { headers: requestId ? { "X-Request-Id": requestId } : undefined }
+      requestId
     );
   }
 
   optInNotificationTypes(customerId: string, types: readonly string[], requestId?: string): Promise<void> {
-    return this.call<void>("PUT", "/v2/customers/{customerId}/domains/notifications/optIn", { customerId }, {
-      query: { types },
-      headers: requestId ? { "X-Request-Id": requestId } : undefined,
-    });
+    return this.rid<void>(
+      "PUT",
+      "/v2/customers/{customerId}/domains/notifications/optIn",
+      { customerId },
+      requestId,
+      { types }
+    );
   }
 
   getNotificationSchema(customerId: string, type: string, requestId?: string): Promise<JsonSchema> {
-    return this.call<JsonSchema>(
+    return this.rid<JsonSchema>(
       "GET",
       "/v2/customers/{customerId}/domains/notifications/schemas/{type}",
       { customerId, type },
-      { headers: requestId ? { "X-Request-Id": requestId } : undefined }
+      requestId
     );
   }
 
   acknowledgeNotification(customerId: string, notificationId: string, requestId?: string): Promise<void> {
-    return this.call<void>(
+    return this.rid<void>(
       "POST",
       "/v2/customers/{customerId}/domains/notifications/{notificationId}/acknowledge",
       { customerId, notificationId },
-      { headers: requestId ? { "X-Request-Id": requestId } : undefined }
+      requestId
     );
   }
 
   registerDomain(customerId: string, payload: DomainPurchaseV2, requestId?: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/register", { customerId }, {
-      headers: requestId ? { "X-Request-Id": requestId } : undefined,
-      body: payload,
-    });
+    return this.rid<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/register",
+      { customerId },
+      requestId,
+      undefined,
+      payload
+    );
   }
 
   getRegisterSchema(customerId: string, tld: string): Promise<JsonSchema> {
-    return this.call<JsonSchema>("GET", "/v2/customers/{customerId}/domains/register/schema/{tld}", { customerId, tld });
+    return this.req<JsonSchema>("GET", "/v2/customers/{customerId}/domains/register/schema/{tld}", { customerId, tld });
   }
 
   validateRegistration(customerId: string, payload: DomainPurchaseV2): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/register/validate", { customerId }, { body: payload });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/register/validate",
+      { customerId },
+      undefined,
+      payload
+    );
   }
 
   getDomainV2(customerId: string, domain: string, includes?: readonly string[]): Promise<DomainDetailV2> {
-    return this.call<DomainDetailV2>("GET", "/v2/customers/{customerId}/domains/{domain}", { customerId, domain }, {
-      query: { includes },
-    });
+    return this.req<DomainDetailV2>(
+      "GET",
+      "/v2/customers/{customerId}/domains/{domain}",
+      { customerId, domain },
+      { includes }
+    );
   }
 
   listActions(customerId: string, domain: string): Promise<Action[]> {
-    return this.call<Action[]>("GET", "/v2/customers/{customerId}/domains/{domain}/actions", { customerId, domain });
+    return this.req<Action[]>("GET", "/v2/customers/{customerId}/domains/{domain}/actions", { customerId, domain });
   }
 
   cancelAction(customerId: string, domain: string, type: string): Promise<void> {
-    return this.call<void>("DELETE", "/v2/customers/{customerId}/domains/{domain}/actions/{type}", {
+    return this.req<void>("DELETE", "/v2/customers/{customerId}/domains/{domain}/actions/{type}", {
       customerId,
       domain,
       type,
@@ -569,7 +577,7 @@ export class GoDaddyDomainsClient {
   }
 
   getAction(customerId: string, domain: string, type: string): Promise<Action> {
-    return this.call<Action>("GET", "/v2/customers/{customerId}/domains/{domain}/actions/{type}", {
+    return this.req<Action>("GET", "/v2/customers/{customerId}/domains/{domain}/actions/{type}", {
       customerId,
       domain,
       type,
@@ -577,63 +585,89 @@ export class GoDaddyDomainsClient {
   }
 
   redeemDomain(customerId: string, domain: string, payload?: unknown): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/redeem", { customerId, domain }, {
-      body: payload,
-    });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/{domain}/redeem",
+      { customerId, domain },
+      undefined,
+      payload
+    );
   }
 
   renewDomainV2(customerId: string, domain: string, payload: unknown): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/renew", { customerId, domain }, {
-      body: payload,
-    });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/{domain}/renew",
+      { customerId, domain },
+      undefined,
+      payload
+    );
   }
 
   transferInV2(customerId: string, domain: string, payload: unknown): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transfer", { customerId, domain }, {
-      body: payload,
-    });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/{domain}/transfer",
+      { customerId, domain },
+      undefined,
+      payload
+    );
   }
 
   acceptTransferIn(customerId: string, domain: string, payload: DomainTransferAuthCode): Promise<void> {
-    return this.call<void>(
+    return this.req<void>(
       "POST",
       "/v2/customers/{customerId}/domains/{domain}/transferInAccept",
       { customerId, domain },
-      { body: payload }
+      undefined,
+      payload
     );
   }
 
   cancelTransferIn(customerId: string, domain: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferInCancel", { customerId, domain });
+    return this.req<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferInCancel", { customerId, domain });
   }
 
   restartTransferIn(customerId: string, domain: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferInRestart", { customerId, domain });
+    return this.req<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferInRestart", {
+      customerId,
+      domain,
+    });
   }
 
   retryTransferIn(customerId: string, domain: string, payload: DomainTransferAuthCode): Promise<void> {
-    return this.call<void>(
+    return this.req<void>(
       "POST",
       "/v2/customers/{customerId}/domains/{domain}/transferInRetry",
       { customerId, domain },
-      { body: payload }
+      undefined,
+      payload
     );
   }
 
   transferOut(customerId: string, domain: string, registrar: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferOut", { customerId, domain }, {
-      query: { registrar },
-    });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/{domain}/transferOut",
+      { customerId, domain },
+      { registrar }
+    );
   }
 
   acceptTransferOut(customerId: string, domain: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferOutAccept", { customerId, domain });
+    return this.req<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferOutAccept", {
+      customerId,
+      domain,
+    });
   }
 
   rejectTransferOut(customerId: string, domain: string, reason?: string): Promise<void> {
-    return this.call<void>("POST", "/v2/customers/{customerId}/domains/{domain}/transferOutReject", { customerId, domain }, {
-      query: { reason },
-    });
+    return this.req<void>(
+      "POST",
+      "/v2/customers/{customerId}/domains/{domain}/transferOutReject",
+      { customerId, domain },
+      { reason }
+    );
   }
 
   listMaintenances(params?: {
@@ -642,18 +676,11 @@ export class GoDaddyDomainsClient {
     readonly startsAtAfter?: string;
     readonly limit?: number;
   }): Promise<Maintenance> {
-    return this.call<Maintenance>("GET", "/v2/domains/maintenances", undefined, {
-      query: {
-        status: params?.status,
-        modifiedAtAfter: params?.modifiedAtAfter,
-        startsAtAfter: params?.startsAtAfter,
-        limit: params?.limit,
-      },
-    });
+    return this.req<Maintenance>("GET", "/v2/domains/maintenances", undefined, params);
   }
 
   getMaintenance(maintenanceId: string): Promise<MaintenanceDetail> {
-    return this.call<MaintenanceDetail>("GET", "/v2/domains/maintenances/{maintenanceId}", { maintenanceId });
+    return this.req<MaintenanceDetail>("GET", "/v2/domains/maintenances/{maintenanceId}", { maintenanceId });
   }
 }
 
