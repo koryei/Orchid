@@ -28,6 +28,30 @@ export {
   type TagsObject,
 } from "./client";
 
+export { OrchidHttpClient } from "./http";
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_KEYS,
+  MAX_BODY_NODES,
+  MAX_BODY_STRING_LENGTH,
+  MAX_HEADER_VALUE_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_QUERY_VALUE_LENGTH,
+  assertSafeBaseUrl,
+  assertSafeJson,
+  assertSameOrigin,
+  isPrototypeKey,
+  redactError,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  sanitizeQueryKey,
+  sanitizeQueryValue,
+  type JsonLimits,
+} from "./security";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,

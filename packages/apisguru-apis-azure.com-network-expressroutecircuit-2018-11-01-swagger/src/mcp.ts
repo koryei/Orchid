@@ -8,6 +8,7 @@ import {
   type ExpressRouteCircuitConnection,
   type ExpressRouteCircuitPeering,
 } from "./client";
+import { assertSafeJson, isPrototypeKey, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -44,28 +45,64 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-expressroutecircuit-2018-11-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The Azure subscription identifier.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
-const circuitName = z.string().min(1).describe("The name of the express route circuit.");
-const authorizationName = z.string().min(1).describe("The name of the authorization.");
-const peeringName = z.string().min(1).describe("The name of the peering.");
-const connectionName = z.string().min(1).describe("The name of the express route circuit connection.");
-const devicePath = z.string().min(1).describe("The path of the device.");
+/** Longest accepted path parameter (matches the SDK validator). */
+const MAX_PARAM_LENGTH = 256;
+
+/** Longest accepted free-text string inside an MCP input. */
+const MAX_TEXT_LENGTH = 65_536;
+
+/** Deepest accepted MCP input structure. */
+const MAX_INPUT_DEPTH = 16;
+
+/** Largest accepted number of values inside an MCP input. */
+const MAX_INPUT_NODES = 20_000;
+
+/** Largest accepted number of tag entries. */
+const MAX_TAGS = 128;
+
+const paramName = (description: string): z.ZodString =>
+  z.string().min(1).max(MAX_PARAM_LENGTH).describe(description);
+
+const freeText = z.string().max(MAX_TEXT_LENGTH);
+
+function safeTags(value: Record<string, string> | undefined): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  const keys = Object.keys(value);
+  return keys.length <= MAX_TAGS && keys.every((key) => !isPrototypeKey(key));
+}
+
+const tagsRecord = z
+  .record(z.string().max(1024))
+  .refine(safeTags, "tags must be bounded and free of prototype keys")
+  .optional();
+
+const subscriptionId = paramName("The Azure subscription identifier.");
+const resourceGroupName = paramName("The name of the resource group.");
+const circuitName = paramName("The name of the express route circuit.");
+const authorizationName = paramName("The name of the authorization.");
+const peeringName = paramName("The name of the peering.");
+const connectionName = paramName("The name of the express route circuit connection.");
+const devicePath = paramName("The path of the device.");
 
 const tagsObject = z
   .object({
-    tags: z.record(z.string()).optional().describe("Resource tags."),
+    tags: tagsRecord.describe("Resource tags."),
   })
   .strict();
 
 const circuitBody = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
+    type: freeText.optional(),
+    location: freeText.optional(),
+    etag: freeText.optional(),
+    tags: tagsRecord,
     sku: z
       .object({
-        name: z.string().optional(),
+        name: freeText.optional(),
         tier: z.enum(["Standard", "Premium", "Basic"]).optional(),
         family: z.enum(["UnlimitedData", "MeteredData"]).optional(),
       })
@@ -76,18 +113,18 @@ const circuitBody = z
         allowClassicOperations: z.boolean().optional(),
         allowGlobalReach: z.boolean().optional(),
         bandwidthInGbps: z.number().optional(),
-        circuitProvisioningState: z.string().optional(),
-        gatewayManagerEtag: z.string().optional(),
-        serviceProviderNotes: z.string().optional(),
-        serviceKey: z.string().optional(),
+        circuitProvisioningState: freeText.optional(),
+        gatewayManagerEtag: freeText.optional(),
+        serviceProviderNotes: freeText.optional(),
+        serviceKey: freeText.optional(),
         serviceProviderProvisioningState: z
           .enum(["NotProvisioned", "Provisioning", "Provisioned", "Deprovisioning"])
           .optional(),
         serviceProviderProperties: z
           .object({
             bandwidthInMbps: z.number().int().optional(),
-            peeringLocation: z.string().optional(),
-            serviceProviderName: z.string().optional(),
+            peeringLocation: freeText.optional(),
+            serviceProviderName: freeText.optional(),
           })
           .strict()
           .optional(),
@@ -99,11 +136,11 @@ const circuitBody = z
 
 const authorizationBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
     properties: z
       .object({
-        authorizationKey: z.string().optional(),
+        authorizationKey: freeText.optional(),
         authorizationUseStatus: z.enum(["Available", "InUse"]).optional(),
       })
       .strict()
@@ -113,19 +150,19 @@ const authorizationBody = z
 
 const peeringBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
     properties: z
       .object({
         azureASN: z.number().int().optional(),
-        gatewayManagerEtag: z.string().optional(),
+        gatewayManagerEtag: freeText.optional(),
         peerASN: z.number().int().min(1).max(4294967295).optional(),
         peeringType: z.enum(["AzurePublicPeering", "AzurePrivatePeering", "MicrosoftPeering"]).optional(),
-        primaryAzurePort: z.string().optional(),
-        primaryPeerAddressPrefix: z.string().optional(),
-        secondaryAzurePort: z.string().optional(),
-        secondaryPeerAddressPrefix: z.string().optional(),
-        sharedKey: z.string().optional(),
+        primaryAzurePort: freeText.optional(),
+        primaryPeerAddressPrefix: freeText.optional(),
+        secondaryAzurePort: freeText.optional(),
+        secondaryPeerAddressPrefix: freeText.optional(),
+        sharedKey: freeText.optional(),
         state: z.enum(["Disabled", "Enabled"]).optional(),
         vlanId: z.number().int().optional(),
       })
@@ -136,14 +173,14 @@ const peeringBody = z
 
 const connectionBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: freeText.optional(),
+    name: freeText.optional(),
     properties: z
       .object({
-        addressPrefix: z.string().optional(),
-        authorizationKey: z.string().optional(),
-        expressRouteCircuitPeering: z.object({ id: z.string().optional() }).strict().optional(),
-        peerExpressRouteCircuitPeering: z.object({ id: z.string().optional() }).strict().optional(),
+        addressPrefix: freeText.optional(),
+        authorizationKey: freeText.optional(),
+        expressRouteCircuitPeering: z.object({ id: freeText.optional() }).strict().optional(),
+        peerExpressRouteCircuitPeering: z.object({ id: freeText.optional() }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -152,14 +189,15 @@ const connectionBody = z
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -169,6 +207,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafeJson(input, { maxDepth: MAX_INPUT_DEPTH, maxNodes: MAX_INPUT_NODES });
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const detail = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
@@ -538,7 +581,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const found = tools.find((entry) => entry.name === name);
       if (!found) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return found.handler(input);
     },
