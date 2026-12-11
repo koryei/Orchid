@@ -6,6 +6,7 @@ export {
   AirflowApiError,
   ENDPOINTS,
   SDK_ENDPOINTS,
+  TokenManager,
   buildUrl,
   pathParamNames,
 } from "./client";
@@ -18,6 +19,20 @@ export type {
   QueryParamValue,
   QueryParams,
   SdkEndpoint,
+  TokenProvider,
 } from "./client";
-export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "./mcp";
+export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PATH_PARAM_LENGTH,
+  assertHeaderName,
+  assertHeaderValue,
+  assertSafeJson,
+  assertSafePathValue,
+  findUnsafeJson,
+  findUnsafePathValue,
+  isForbiddenKey,
+  redactUrl,
+} from "./security";
+export { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool, redactSecrets } from "./mcp";
 export type { McpTool } from "./mcp";

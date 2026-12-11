@@ -6,6 +6,14 @@
  * the OpenAPI `(METHOD, path)` pairs. Pure Web Standards only: `fetch`, `URL`,
  * `Headers`, `AbortController`.
  */
+import {
+  assertHeaderName,
+  assertHeaderValue,
+  assertSafeJson,
+  assertSafePathValue,
+  isForbiddenKey,
+  redactUrl,
+} from "./security";
 
 /** HTTP methods supported by the Airflow REST API. */
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
@@ -46,12 +54,17 @@ export interface OperationArgs {
   signal?: AbortSignal;
 }
 
+/** Supplies a fresh access token; may be async and is de-duplicated per flight. */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Configuration for {@link AirflowClient}. */
 export interface AirflowClientOptions {
   /** API root; defaults to `http://localhost:8080/api/v1` (the Airflow webserver default). */
   baseUrl?: string;
   /** Bearer token, sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Rotating bearer token source; takes precedence over `token` when set. */
+  getToken?: TokenProvider;
   /** Basic-auth credentials, sent as `Authorization: Basic <base64>`. */
   username?: string;
   password?: string;
@@ -67,7 +80,10 @@ export interface AirflowClientOptions {
   timeoutMs?: number;
 }
 
-/** Error thrown for every non-2xx response or exhausted retry. */
+/**
+ * Error thrown for every non-2xx response or exhausted retry. Messages are
+ * always credential-free: URLs are redacted before they are embedded.
+ */
 export class AirflowApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -198,26 +214,6 @@ export const SDK_ENDPOINTS: readonly SdkEndpoint[] = ENDPOINTS.map((def) => ({
   operationId: def.operationId,
 }));
 
-function assertHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-function encodePathValue(raw: string, name: string): string {
-  if (raw.length === 0) {
-    throw new Error(`Path parameter "${name}" must not be empty`);
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error(`Path parameter "${name}" must not contain CR or LF`);
-  }
-  if (raw.split(/[/\\]/).some((segment) => segment === "..")) {
-    throw new Error(`Path parameter "${name}" must not contain traversal segments`);
-  }
-  return encodeURIComponent(raw);
-}
-
 /**
  * Resolves a templated path against the configured base URL, rejecting input
  * that could escape the configured origin.
@@ -232,12 +228,15 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username || base.password) {
+    throw new Error("Refusing to use a base URL containing credentials");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodePathValue(String(value), name);
+    return assertSafePathValue(String(value), name);
   });
   const basePath = base.pathname.replace(/\/+$/, "");
   const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
@@ -248,6 +247,9 @@ export function buildUrl(
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined) continue;
+      if (isForbiddenKey(key)) {
+        throw new Error(`Refusing query parameter "${key}": prototype pollution vector`);
+      }
       if (Array.isArray(value)) {
         for (const item of value) {
           url.searchParams.append(key, String(item));
@@ -285,9 +287,66 @@ function basicAuthHeader(username: string, password: string): string {
   return `Basic ${encoded}`;
 }
 
+function headerBag(source: Record<string, string> | undefined): [string, string][] {
+  if (!source) return [];
+  return Object.entries(source).map(([name, value]) => [assertHeaderName(name), assertHeaderValue(value)]);
+}
+
+/**
+ * Serialises token refreshes: concurrent callers share one in-flight refresh,
+ * so a burst of 401s can never mint (or leak) more than one token at a time.
+ */
+export class TokenManager {
+  private readonly provider: TokenProvider;
+  private current?: string;
+  private inflight?: Promise<string>;
+  private refreshes = 0;
+
+  constructor(provider: TokenProvider, initial?: string) {
+    this.provider = provider;
+    this.current = initial;
+  }
+
+  /** Number of provider invocations performed so far. */
+  get refreshCount(): number {
+    return this.refreshes;
+  }
+
+  /** The cached token, refreshed at most once per concurrent flight. */
+  async get(force = false): Promise<string> {
+    if (!force && this.current !== undefined) {
+      return this.current;
+    }
+    if (this.inflight) {
+      return this.inflight;
+    }
+    this.refreshes += 1;
+    this.inflight = Promise.resolve()
+      .then(() => this.provider())
+      .then((token) => {
+        const value = assertHeaderValue(token);
+        if (value.length === 0) {
+          throw new Error("Token provider returned an empty token");
+        }
+        this.current = value;
+        return value;
+      })
+      .finally(() => {
+        this.inflight = undefined;
+      });
+    return this.inflight;
+  }
+
+  /** Drops the cached token so the next {@link get} refreshes it. */
+  invalidate(): void {
+    this.current = undefined;
+  }
+}
+
 /** Typed client for the Apache Airflow stable REST API. */
 export class AirflowClient {
   readonly baseUrl: string;
+  readonly tokens?: TokenManager;
   private readonly authorization?: string;
   private readonly headers: Record<string, string>;
   private readonly fetchFn: typeof globalThis.fetch;
@@ -297,8 +356,11 @@ export class AirflowClient {
 
   constructor(options: AirflowClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    if (options.getToken) {
+      this.tokens = new TokenManager(options.getToken, options.token);
+    }
     this.authorization =
-      options.token !== undefined
+      options.token !== undefined && !options.getToken
         ? `Bearer ${options.token}`
         : options.username !== undefined
           ? basicAuthHeader(options.username, options.password ?? "")
@@ -310,13 +372,27 @@ export class AirflowClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
   }
 
-  /** Low-level JSON transport with retries, timeouts and abort support. */
+  /**
+   * Low-level JSON transport with retries, timeouts and abort support. A 401
+   * on a token-managed client invalidates the cached token and re-authorizes
+   * once, so a concurrent burst still performs a single refresh flight.
+   */
   async request<T = JsonValue>(method: string, pathTemplate: string, args: OperationArgs = {}): Promise<T> {
+    if (args.body !== undefined && typeof args.body === "object") {
+      assertSafeJson(args.body);
+    }
     const url = buildUrl(this.baseUrl, pathTemplate, args.pathParams, args.query);
+    let reauthorized = false;
     for (let attempt = 0; ; attempt++) {
       try {
         return (await this.attempt(method, url, args)) as T;
       } catch (err) {
+        if (err instanceof AirflowApiError && err.status === 401 && this.tokens && !reauthorized) {
+          reauthorized = true;
+          this.tokens.invalidate();
+          await this.tokens.get();
+          continue;
+        }
         if (attempt >= this.maxRetries || !isRetryable(err)) {
           throw err;
         }
@@ -331,16 +407,16 @@ export class AirflowClient {
 
   private async attempt(method: string, url: string, args: OperationArgs): Promise<JsonValue> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, assertHeaderValue(value));
+    for (const [key, value] of headerBag(this.headers)) {
+      headers.set(key, value);
     }
-    if (args.headers) {
-      for (const [key, value] of Object.entries(args.headers)) {
-        headers.set(key, assertHeaderValue(value));
-      }
+    for (const [key, value] of headerBag(args.headers)) {
+      headers.set(key, value);
     }
-    if (this.authorization) {
-      headers.set("Authorization", assertHeaderValue(this.authorization));
+    const bearer = this.tokens ? await this.tokens.get() : undefined;
+    const authorization = bearer !== undefined ? `Bearer ${bearer}` : this.authorization;
+    if (authorization !== undefined) {
+      headers.set("Authorization", assertHeaderValue(authorization));
     }
     headers.set("Accept", "application/json");
     let payload: BodyInit | undefined;
@@ -363,7 +439,11 @@ export class AirflowClient {
       if (response.ok) {
         return parsed;
       }
-      const error = new AirflowApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const error = new AirflowApiError(
+        `HTTP ${response.status} for ${method} ${redactUrl(url)}`,
+        response.status,
+        parsed
+      );
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 30_000);
