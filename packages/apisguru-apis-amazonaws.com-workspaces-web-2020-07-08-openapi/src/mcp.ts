@@ -36,10 +36,63 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-amazonaws.com-workspaces-web-2020-07-08-openapi";
 const SERVER_VERSION = "2020-07-08";
 
+/** Maximum serialized size of a tool input (bytes of JSON text). */
+const MAX_INPUT_CHARS = 262_144;
+/** Maximum nesting depth accepted for a tool input. */
+const MAX_INPUT_DEPTH = 12;
+/** Maximum length of a tool error message returned to the caller. */
+const MAX_ERROR_CHARS = 400;
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+
+function redact(text: string): string {
+  const cleaned = text
+    .replace(/(Authorization|X-Amz-Security-Token|X-Amz-Credential)(\s*[:=]\s*)\S+/gi, "$1$2[REDACTED]")
+    .replace(/\b(AKIA|ASIA)[A-Z0-9]{12,}\b/g, "[REDACTED]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
+  return cleaned.length > MAX_ERROR_CHARS ? `${cleaned.slice(0, MAX_ERROR_CHARS)}[truncated]` : cleaned;
+}
+
+function measureDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_INPUT_DEPTH) {
+    return depth;
+  }
+  if (value === null || typeof value !== "object") {
+    return depth;
+  }
+  let deepest = depth;
+  for (const item of Array.isArray(value) ? value : Object.values(value as Record<string, unknown>)) {
+    const child = measureDepth(item, depth + 1);
+    if (child > deepest) {
+      deepest = child;
+    }
+  }
+  return deepest;
+}
+
+/** Reject oversized or pathologically nested tool input before Zod parses it. */
+function assertBoundedInput(input: unknown): void {
+  if (measureDepth(input) > MAX_INPUT_DEPTH) {
+    throw new Error("MCP input rejected: nesting depth exceeded");
+  }
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    throw new Error("MCP input rejected: not serializable");
+  }
+  if (serialized.length > MAX_INPUT_CHARS) {
+    throw new Error("MCP input rejected: payload too large");
+  }
+}
+
 const arnSchema = z
   .string()
   .min(20)
   .max(2048)
+  .refine((value) => !CONTROL_CHARS.test(value), "ARN must not contain control characters")
+  .refine((value) => !value.includes("..") && !value.includes("\\"), "ARN must not contain traversal sequences")
   .describe("The Amazon Resource Name (ARN) of the resource");
 
 const maxResultsSchema = z
@@ -81,14 +134,34 @@ const tagsSchema = z
   .optional()
   .describe("The tags to add to the resource");
 
-const stringMapSchema = z
-  .record(z.string())
+/** String map that refuses prototype-polluting and oversized keys. */
+function safeStringMapSchema(label: string, maxEntries: number, maxValueLength: number) {
+  return z
+    .record(z.string().max(maxValueLength))
+    .superRefine((value, ctx) => {
+      const keys = Object.keys(value);
+      if (keys.length > maxEntries) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label} has too many entries` });
+      }
+      for (const key of keys) {
+        if (UNSAFE_KEYS.has(key) || CONTROL_CHARS.test(key)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${label} contains an unsafe key` });
+        }
+      }
+    });
+}
+
+const stringMapSchema = safeStringMapSchema("additionalEncryptionContext", 50, 1024)
   .optional()
   .describe("A map of string keys to string values");
 
+const identityProviderDetailsSchema = safeStringMapSchema("identityProviderDetails", 50, 2048).describe(
+  "The identity provider details keyed by provider configuration name"
+);
+
 const ipRuleSchema = z
   .object({
-    ipRange: z.string().describe("A single IP address or an IP address range in CIDR notation"),
+    ipRange: z.string().max(256).describe("A single IP address or an IP address range in CIDR notation"),
     description: z.string().min(1).max(256).optional().describe("The description of the IP rule"),
   })
   .strict();
@@ -108,8 +181,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -121,6 +195,7 @@ async function run<Schema extends z.ZodTypeAny>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertBoundedInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -132,21 +207,21 @@ async function run<Schema extends z.ZodTypeAny>(
   }
 }
 
-interface ToolMeta {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
 function makeTool<Schema extends z.ZodTypeAny>(
-  meta: ToolMeta,
+  name: string,
+  description: string,
+  method: string,
+  path: string,
+  operationId: string,
   schema: Schema,
   execute: (input: z.infer<Schema>) => Promise<unknown>
 ): McpTool<Schema> {
   return {
-    ...meta,
+    name,
+    description,
+    method,
+    path,
+    operationId,
     inputSchema: schema,
     handler: (input) => run(schema, input, execute),
   };
@@ -159,81 +234,65 @@ const portalPageSchema = z.object({ portalArn: arnSchema, ...pagination }).stric
 export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] {
   return [
     makeTool(
-      {
-        name: "associate_browser_settings",
-        description: "Associate a browser settings resource with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/browserSettings#browserSettingsArn",
-        operationId: "AssociateBrowserSettings",
-      },
+      "associate_browser_settings",
+      "Associate a browser settings resource with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/browserSettings#browserSettingsArn",
+      "AssociateBrowserSettings",
       z.object({ portalArn: arnSchema, browserSettingsArn: arnSchema }).strict(),
       (input) => client.associateBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "associate_ip_access_settings",
-        description: "Associate an IP access settings resource with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/ipAccessSettings#ipAccessSettingsArn",
-        operationId: "AssociateIpAccessSettings",
-      },
+      "associate_ip_access_settings",
+      "Associate an IP access settings resource with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/ipAccessSettings#ipAccessSettingsArn",
+      "AssociateIpAccessSettings",
       z.object({ portalArn: arnSchema, ipAccessSettingsArn: arnSchema }).strict(),
       (input) => client.associateIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "associate_network_settings",
-        description: "Associate a network settings resource with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/networkSettings#networkSettingsArn",
-        operationId: "AssociateNetworkSettings",
-      },
+      "associate_network_settings",
+      "Associate a network settings resource with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/networkSettings#networkSettingsArn",
+      "AssociateNetworkSettings",
       z.object({ portalArn: arnSchema, networkSettingsArn: arnSchema }).strict(),
       (input) => client.associateNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "associate_trust_store",
-        description: "Associate a trust store with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/trustStores#trustStoreArn",
-        operationId: "AssociateTrustStore",
-      },
+      "associate_trust_store",
+      "Associate a trust store with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/trustStores#trustStoreArn",
+      "AssociateTrustStore",
       z.object({ portalArn: arnSchema, trustStoreArn: arnSchema }).strict(),
       (input) => client.associateTrustStore(input)
     ),
     makeTool(
-      {
-        name: "associate_user_access_logging_settings",
-        description: "Associate user access logging settings with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/userAccessLoggingSettings#userAccessLoggingSettingsArn",
-        operationId: "AssociateUserAccessLoggingSettings",
-      },
-      z
-        .object({ portalArn: arnSchema, userAccessLoggingSettingsArn: arnSchema })
-        .strict(),
+      "associate_user_access_logging_settings",
+      "Associate user access logging settings with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/userAccessLoggingSettings#userAccessLoggingSettingsArn",
+      "AssociateUserAccessLoggingSettings",
+      z.object({ portalArn: arnSchema, userAccessLoggingSettingsArn: arnSchema }).strict(),
       (input) => client.associateUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "associate_user_settings",
-        description: "Associate a user settings resource with a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}/userSettings#userSettingsArn",
-        operationId: "AssociateUserSettings",
-      },
+      "associate_user_settings",
+      "Associate a user settings resource with a web portal.",
+      "PUT",
+      "/portals/{portalArn}/userSettings#userSettingsArn",
+      "AssociateUserSettings",
       z.object({ portalArn: arnSchema, userSettingsArn: arnSchema }).strict(),
       (input) => client.associateUserSettings(input)
     ),
     makeTool(
-      {
-        name: "create_browser_settings",
-        description: "Create a browser settings resource that controls browser behaviour for a portal.",
-        method: "POST",
-        path: "/browserSettings",
-        operationId: "CreateBrowserSettings",
-      },
+      "create_browser_settings",
+      "Create a browser settings resource that controls browser behaviour for a portal.",
+      "POST",
+      "/browserSettings",
+      "CreateBrowserSettings",
       z
         .object({
           browserPolicy: z
@@ -250,29 +309,23 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "list_browser_settings",
-        description: "Retrieve a paginated list of browser settings.",
-        method: "GET",
-        path: "/browserSettings",
-        operationId: "ListBrowserSettings",
-      },
+      "list_browser_settings",
+      "Retrieve a paginated list of browser settings.",
+      "GET",
+      "/browserSettings",
+      "ListBrowserSettings",
       z.object({ ...pagination }).strict(),
       (input) => client.listBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "create_identity_provider",
-        description: "Create an identity provider resource that is then associated with a web portal.",
-        method: "POST",
-        path: "/identityProviders",
-        operationId: "CreateIdentityProvider",
-      },
+      "create_identity_provider",
+      "Create an identity provider resource that is then associated with a web portal.",
+      "POST",
+      "/identityProviders",
+      "CreateIdentityProvider",
       z
         .object({
-          identityProviderDetails: z
-            .record(z.string())
-            .describe("The identity provider details keyed by provider configuration name"),
+          identityProviderDetails: identityProviderDetailsSchema,
           identityProviderName: z.string().min(1).max(32).describe("The identity provider name"),
           identityProviderType: z
             .enum(["SAML", "Facebook", "Google", "LoginWithAmazon", "SignInWithApple", "OIDC"])
@@ -284,13 +337,11 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createIdentityProvider(input)
     ),
     makeTool(
-      {
-        name: "create_ip_access_settings",
-        description: "Create an IP access settings resource that can be associated with a web portal.",
-        method: "POST",
-        path: "/ipAccessSettings",
-        operationId: "CreateIpAccessSettings",
-      },
+      "create_ip_access_settings",
+      "Create an IP access settings resource that can be associated with a web portal.",
+      "POST",
+      "/ipAccessSettings",
+      "CreateIpAccessSettings",
       z
         .object({
           ipRules: ipRulesSchema,
@@ -305,24 +356,20 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "list_ip_access_settings",
-        description: "Retrieve a paginated list of IP access settings.",
-        method: "GET",
-        path: "/ipAccessSettings",
-        operationId: "ListIpAccessSettings",
-      },
+      "list_ip_access_settings",
+      "Retrieve a paginated list of IP access settings.",
+      "GET",
+      "/ipAccessSettings",
+      "ListIpAccessSettings",
       z.object({ ...pagination }).strict(),
       (input) => client.listIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "create_network_settings",
-        description: "Create a network settings resource defining how streaming instances connect to your VPC.",
-        method: "POST",
-        path: "/networkSettings",
-        operationId: "CreateNetworkSettings",
-      },
+      "create_network_settings",
+      "Create a network settings resource defining how streaming instances connect to your VPC.",
+      "POST",
+      "/networkSettings",
+      "CreateNetworkSettings",
       z
         .object({
           securityGroupIds: z.array(z.string().min(1).max(128)).min(1).max(5),
@@ -335,24 +382,20 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "list_network_settings",
-        description: "Retrieve a paginated list of network settings.",
-        method: "GET",
-        path: "/networkSettings",
-        operationId: "ListNetworkSettings",
-      },
+      "list_network_settings",
+      "Retrieve a paginated list of network settings.",
+      "GET",
+      "/networkSettings",
+      "ListNetworkSettings",
       z.object({ ...pagination }).strict(),
       (input) => client.listNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "create_portal",
-        description: "Create a web portal.",
-        method: "POST",
-        path: "/portals",
-        operationId: "CreatePortal",
-      },
+      "create_portal",
+      "Create a web portal.",
+      "POST",
+      "/portals",
+      "CreatePortal",
       z
         .object({
           additionalEncryptionContext: stringMapSchema,
@@ -369,27 +412,27 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createPortal(input)
     ),
     makeTool(
-      {
-        name: "list_portals",
-        description: "Retrieve a paginated list of web portals.",
-        method: "GET",
-        path: "/portals",
-        operationId: "ListPortals",
-      },
+      "list_portals",
+      "Retrieve a paginated list of web portals.",
+      "GET",
+      "/portals",
+      "ListPortals",
       z.object({ ...pagination }).strict(),
       (input) => client.listPortals(input)
     ),
     makeTool(
-      {
-        name: "create_trust_store",
-        description: "Create a trust store containing certificate authority certificates.",
-        method: "POST",
-        path: "/trustStores",
-        operationId: "CreateTrustStore",
-      },
+      "create_trust_store",
+      "Create a trust store containing certificate authority certificates.",
+      "POST",
+      "/trustStores",
+      "CreateTrustStore",
       z
         .object({
-          certificateList: z.array(z.string()).describe("A list of CA certificates for the trust store"),
+          certificateList: z
+            .array(z.string().min(1).max(8192))
+            .min(1)
+            .max(20)
+            .describe("A list of CA certificates for the trust store"),
           clientToken: clientTokenSchema,
           tags: tagsSchema,
         })
@@ -397,24 +440,20 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createTrustStore(input)
     ),
     makeTool(
-      {
-        name: "list_trust_stores",
-        description: "Retrieve a paginated list of trust stores.",
-        method: "GET",
-        path: "/trustStores",
-        operationId: "ListTrustStores",
-      },
+      "list_trust_stores",
+      "Retrieve a paginated list of trust stores.",
+      "GET",
+      "/trustStores",
+      "ListTrustStores",
       z.object({ ...pagination }).strict(),
       (input) => client.listTrustStores(input)
     ),
     makeTool(
-      {
-        name: "create_user_access_logging_settings",
-        description: "Create a user access logging settings resource that can be associated with a web portal.",
-        method: "POST",
-        path: "/userAccessLoggingSettings",
-        operationId: "CreateUserAccessLoggingSettings",
-      },
+      "create_user_access_logging_settings",
+      "Create a user access logging settings resource that can be associated with a web portal.",
+      "POST",
+      "/userAccessLoggingSettings",
+      "CreateUserAccessLoggingSettings",
       z
         .object({
           kinesisStreamArn: z
@@ -429,24 +468,20 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "list_user_access_logging_settings",
-        description: "Retrieve a paginated list of user access logging settings.",
-        method: "GET",
-        path: "/userAccessLoggingSettings",
-        operationId: "ListUserAccessLoggingSettings",
-      },
+      "list_user_access_logging_settings",
+      "Retrieve a paginated list of user access logging settings.",
+      "GET",
+      "/userAccessLoggingSettings",
+      "ListUserAccessLoggingSettings",
       z.object({ ...pagination }).strict(),
       (input) => client.listUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "create_user_settings",
-        description: "Create a user settings resource controlling data transfer for a portal.",
-        method: "POST",
-        path: "/userSettings",
-        operationId: "CreateUserSettings",
-      },
+      "create_user_settings",
+      "Create a user settings resource controlling data transfer for a portal.",
+      "POST",
+      "/userSettings",
+      "CreateUserSettings",
       z
         .object({
           copyAllowed: enabledSchema,
@@ -463,46 +498,38 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.createUserSettings(input)
     ),
     makeTool(
-      {
-        name: "list_user_settings",
-        description: "Retrieve a paginated list of user settings.",
-        method: "GET",
-        path: "/userSettings",
-        operationId: "ListUserSettings",
-      },
+      "list_user_settings",
+      "Retrieve a paginated list of user settings.",
+      "GET",
+      "/userSettings",
+      "ListUserSettings",
       z.object({ ...pagination }).strict(),
       (input) => client.listUserSettings(input)
     ),
     makeTool(
-      {
-        name: "delete_browser_settings",
-        description: "Delete browser settings.",
-        method: "DELETE",
-        path: "/browserSettings/{browserSettingsArn}",
-        operationId: "DeleteBrowserSettings",
-      },
+      "delete_browser_settings",
+      "Delete browser settings.",
+      "DELETE",
+      "/browserSettings/{browserSettingsArn}",
+      "DeleteBrowserSettings",
       z.object({ browserSettingsArn: arnSchema }).strict(),
       (input) => client.deleteBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "get_browser_settings",
-        description: "Get browser settings.",
-        method: "GET",
-        path: "/browserSettings/{browserSettingsArn}",
-        operationId: "GetBrowserSettings",
-      },
+      "get_browser_settings",
+      "Get browser settings.",
+      "GET",
+      "/browserSettings/{browserSettingsArn}",
+      "GetBrowserSettings",
       z.object({ browserSettingsArn: arnSchema }).strict(),
       (input) => client.getBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "update_browser_settings",
-        description: "Update browser settings.",
-        method: "PATCH",
-        path: "/browserSettings/{browserSettingsArn}",
-        operationId: "UpdateBrowserSettings",
-      },
+      "update_browser_settings",
+      "Update browser settings.",
+      "PATCH",
+      "/browserSettings/{browserSettingsArn}",
+      "UpdateBrowserSettings",
       z
         .object({
           browserSettingsArn: arnSchema,
@@ -513,40 +540,34 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "delete_identity_provider",
-        description: "Delete the identity provider.",
-        method: "DELETE",
-        path: "/identityProviders/{identityProviderArn}",
-        operationId: "DeleteIdentityProvider",
-      },
+      "delete_identity_provider",
+      "Delete the identity provider.",
+      "DELETE",
+      "/identityProviders/{identityProviderArn}",
+      "DeleteIdentityProvider",
       z.object({ identityProviderArn: arnSchema }).strict(),
       (input) => client.deleteIdentityProvider(input)
     ),
     makeTool(
-      {
-        name: "get_identity_provider",
-        description: "Get the identity provider.",
-        method: "GET",
-        path: "/identityProviders/{identityProviderArn}",
-        operationId: "GetIdentityProvider",
-      },
+      "get_identity_provider",
+      "Get the identity provider.",
+      "GET",
+      "/identityProviders/{identityProviderArn}",
+      "GetIdentityProvider",
       z.object({ identityProviderArn: arnSchema }).strict(),
       (input) => client.getIdentityProvider(input)
     ),
     makeTool(
-      {
-        name: "update_identity_provider",
-        description: "Update the identity provider.",
-        method: "PATCH",
-        path: "/identityProviders/{identityProviderArn}",
-        operationId: "UpdateIdentityProvider",
-      },
+      "update_identity_provider",
+      "Update the identity provider.",
+      "PATCH",
+      "/identityProviders/{identityProviderArn}",
+      "UpdateIdentityProvider",
       z
         .object({
           identityProviderArn: arnSchema,
           clientToken: clientTokenSchema,
-          identityProviderDetails: z.record(z.string()).optional(),
+          identityProviderDetails: safeStringMapSchema("identityProviderDetails", 50, 2048).optional(),
           identityProviderName: z.string().min(1).max(32).optional(),
           identityProviderType: z
             .enum(["SAML", "Facebook", "Google", "LoginWithAmazon", "SignInWithApple", "OIDC"])
@@ -556,35 +577,29 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateIdentityProvider(input)
     ),
     makeTool(
-      {
-        name: "delete_ip_access_settings",
-        description: "Delete IP access settings.",
-        method: "DELETE",
-        path: "/ipAccessSettings/{ipAccessSettingsArn}",
-        operationId: "DeleteIpAccessSettings",
-      },
+      "delete_ip_access_settings",
+      "Delete IP access settings.",
+      "DELETE",
+      "/ipAccessSettings/{ipAccessSettingsArn}",
+      "DeleteIpAccessSettings",
       z.object({ ipAccessSettingsArn: arnSchema }).strict(),
       (input) => client.deleteIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "get_ip_access_settings",
-        description: "Get the IP access settings.",
-        method: "GET",
-        path: "/ipAccessSettings/{ipAccessSettingsArn}",
-        operationId: "GetIpAccessSettings",
-      },
+      "get_ip_access_settings",
+      "Get the IP access settings.",
+      "GET",
+      "/ipAccessSettings/{ipAccessSettingsArn}",
+      "GetIpAccessSettings",
       z.object({ ipAccessSettingsArn: arnSchema }).strict(),
       (input) => client.getIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "update_ip_access_settings",
-        description: "Update IP access settings.",
-        method: "PATCH",
-        path: "/ipAccessSettings/{ipAccessSettingsArn}",
-        operationId: "UpdateIpAccessSettings",
-      },
+      "update_ip_access_settings",
+      "Update IP access settings.",
+      "PATCH",
+      "/ipAccessSettings/{ipAccessSettingsArn}",
+      "UpdateIpAccessSettings",
       z
         .object({
           ipAccessSettingsArn: arnSchema,
@@ -597,35 +612,29 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "delete_network_settings",
-        description: "Delete network settings.",
-        method: "DELETE",
-        path: "/networkSettings/{networkSettingsArn}",
-        operationId: "DeleteNetworkSettings",
-      },
+      "delete_network_settings",
+      "Delete network settings.",
+      "DELETE",
+      "/networkSettings/{networkSettingsArn}",
+      "DeleteNetworkSettings",
       z.object({ networkSettingsArn: arnSchema }).strict(),
       (input) => client.deleteNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "get_network_settings",
-        description: "Get the network settings.",
-        method: "GET",
-        path: "/networkSettings/{networkSettingsArn}",
-        operationId: "GetNetworkSettings",
-      },
+      "get_network_settings",
+      "Get the network settings.",
+      "GET",
+      "/networkSettings/{networkSettingsArn}",
+      "GetNetworkSettings",
       z.object({ networkSettingsArn: arnSchema }).strict(),
       (input) => client.getNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "update_network_settings",
-        description: "Update network settings.",
-        method: "PATCH",
-        path: "/networkSettings/{networkSettingsArn}",
-        operationId: "UpdateNetworkSettings",
-      },
+      "update_network_settings",
+      "Update network settings.",
+      "PATCH",
+      "/networkSettings/{networkSettingsArn}",
+      "UpdateNetworkSettings",
       z
         .object({
           networkSettingsArn: arnSchema,
@@ -638,35 +647,29 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "delete_portal",
-        description: "Delete a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}",
-        operationId: "DeletePortal",
-      },
+      "delete_portal",
+      "Delete a web portal.",
+      "DELETE",
+      "/portals/{portalArn}",
+      "DeletePortal",
       portalOnlySchema,
       (input) => client.deletePortal(input)
     ),
     makeTool(
-      {
-        name: "get_portal",
-        description: "Get the web portal.",
-        method: "GET",
-        path: "/portals/{portalArn}",
-        operationId: "GetPortal",
-      },
+      "get_portal",
+      "Get the web portal.",
+      "GET",
+      "/portals/{portalArn}",
+      "GetPortal",
       portalOnlySchema,
       (input) => client.getPortal(input)
     ),
     makeTool(
-      {
-        name: "update_portal",
-        description: "Update a web portal.",
-        method: "PUT",
-        path: "/portals/{portalArn}",
-        operationId: "UpdatePortal",
-      },
+      "update_portal",
+      "Update a web portal.",
+      "PUT",
+      "/portals/{portalArn}",
+      "UpdatePortal",
       z
         .object({
           portalArn: arnSchema,
@@ -677,75 +680,63 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updatePortal(input)
     ),
     makeTool(
-      {
-        name: "delete_trust_store",
-        description: "Delete the trust store.",
-        method: "DELETE",
-        path: "/trustStores/{trustStoreArn}",
-        operationId: "DeleteTrustStore",
-      },
+      "delete_trust_store",
+      "Delete the trust store.",
+      "DELETE",
+      "/trustStores/{trustStoreArn}",
+      "DeleteTrustStore",
       z.object({ trustStoreArn: arnSchema }).strict(),
       (input) => client.deleteTrustStore(input)
     ),
     makeTool(
-      {
-        name: "get_trust_store",
-        description: "Get the trust store.",
-        method: "GET",
-        path: "/trustStores/{trustStoreArn}",
-        operationId: "GetTrustStore",
-      },
+      "get_trust_store",
+      "Get the trust store.",
+      "GET",
+      "/trustStores/{trustStoreArn}",
+      "GetTrustStore",
       z.object({ trustStoreArn: arnSchema }).strict(),
       (input) => client.getTrustStore(input)
     ),
     makeTool(
-      {
-        name: "update_trust_store",
-        description: "Update the trust store.",
-        method: "PATCH",
-        path: "/trustStores/{trustStoreArn}",
-        operationId: "UpdateTrustStore",
-      },
+      "update_trust_store",
+      "Update the trust store.",
+      "PATCH",
+      "/trustStores/{trustStoreArn}",
+      "UpdateTrustStore",
       z
         .object({
           trustStoreArn: arnSchema,
-          certificatesToAdd: z.array(z.string()).optional(),
-          certificatesToDelete: z.array(z.string().min(64).max(64)).optional(),
+          certificatesToAdd: z.array(z.string().min(1).max(8192)).max(20).optional(),
+          certificatesToDelete: z.array(z.string().min(64).max(64)).max(20).optional(),
           clientToken: clientTokenSchema,
         })
         .strict(),
       (input) => client.updateTrustStore(input)
     ),
     makeTool(
-      {
-        name: "delete_user_access_logging_settings",
-        description: "Delete user access logging settings.",
-        method: "DELETE",
-        path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
-        operationId: "DeleteUserAccessLoggingSettings",
-      },
+      "delete_user_access_logging_settings",
+      "Delete user access logging settings.",
+      "DELETE",
+      "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
+      "DeleteUserAccessLoggingSettings",
       z.object({ userAccessLoggingSettingsArn: arnSchema }).strict(),
       (input) => client.deleteUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "get_user_access_logging_settings",
-        description: "Get user access logging settings.",
-        method: "GET",
-        path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
-        operationId: "GetUserAccessLoggingSettings",
-      },
+      "get_user_access_logging_settings",
+      "Get user access logging settings.",
+      "GET",
+      "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
+      "GetUserAccessLoggingSettings",
       z.object({ userAccessLoggingSettingsArn: arnSchema }).strict(),
       (input) => client.getUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "update_user_access_logging_settings",
-        description: "Update the user access logging settings.",
-        method: "PATCH",
-        path: "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
-        operationId: "UpdateUserAccessLoggingSettings",
-      },
+      "update_user_access_logging_settings",
+      "Update the user access logging settings.",
+      "PATCH",
+      "/userAccessLoggingSettings/{userAccessLoggingSettingsArn}",
+      "UpdateUserAccessLoggingSettings",
       z
         .object({
           userAccessLoggingSettingsArn: arnSchema,
@@ -756,35 +747,29 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "delete_user_settings",
-        description: "Delete user settings.",
-        method: "DELETE",
-        path: "/userSettings/{userSettingsArn}",
-        operationId: "DeleteUserSettings",
-      },
+      "delete_user_settings",
+      "Delete user settings.",
+      "DELETE",
+      "/userSettings/{userSettingsArn}",
+      "DeleteUserSettings",
       z.object({ userSettingsArn: arnSchema }).strict(),
       (input) => client.deleteUserSettings(input)
     ),
     makeTool(
-      {
-        name: "get_user_settings",
-        description: "Get user settings.",
-        method: "GET",
-        path: "/userSettings/{userSettingsArn}",
-        operationId: "GetUserSettings",
-      },
+      "get_user_settings",
+      "Get user settings.",
+      "GET",
+      "/userSettings/{userSettingsArn}",
+      "GetUserSettings",
       z.object({ userSettingsArn: arnSchema }).strict(),
       (input) => client.getUserSettings(input)
     ),
     makeTool(
-      {
-        name: "update_user_settings",
-        description: "Update the user settings.",
-        method: "PATCH",
-        path: "/userSettings/{userSettingsArn}",
-        operationId: "UpdateUserSettings",
-      },
+      "update_user_settings",
+      "Update the user settings.",
+      "PATCH",
+      "/userSettings/{userSettingsArn}",
+      "UpdateUserSettings",
       z
         .object({
           userSettingsArn: arnSchema,
@@ -801,90 +786,74 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.updateUserSettings(input)
     ),
     makeTool(
-      {
-        name: "disassociate_browser_settings",
-        description: "Disassociate browser settings from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/browserSettings",
-        operationId: "DisassociateBrowserSettings",
-      },
+      "disassociate_browser_settings",
+      "Disassociate browser settings from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/browserSettings",
+      "DisassociateBrowserSettings",
       portalOnlySchema,
       (input) => client.disassociateBrowserSettings(input)
     ),
     makeTool(
-      {
-        name: "disassociate_ip_access_settings",
-        description: "Disassociate IP access settings from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/ipAccessSettings",
-        operationId: "DisassociateIpAccessSettings",
-      },
+      "disassociate_ip_access_settings",
+      "Disassociate IP access settings from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/ipAccessSettings",
+      "DisassociateIpAccessSettings",
       portalOnlySchema,
       (input) => client.disassociateIpAccessSettings(input)
     ),
     makeTool(
-      {
-        name: "disassociate_network_settings",
-        description: "Disassociate network settings from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/networkSettings",
-        operationId: "DisassociateNetworkSettings",
-      },
+      "disassociate_network_settings",
+      "Disassociate network settings from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/networkSettings",
+      "DisassociateNetworkSettings",
       portalOnlySchema,
       (input) => client.disassociateNetworkSettings(input)
     ),
     makeTool(
-      {
-        name: "disassociate_trust_store",
-        description: "Disassociate a trust store from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/trustStores",
-        operationId: "DisassociateTrustStore",
-      },
+      "disassociate_trust_store",
+      "Disassociate a trust store from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/trustStores",
+      "DisassociateTrustStore",
       portalOnlySchema,
       (input) => client.disassociateTrustStore(input)
     ),
     makeTool(
-      {
-        name: "disassociate_user_access_logging_settings",
-        description: "Disassociate user access logging settings from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/userAccessLoggingSettings",
-        operationId: "DisassociateUserAccessLoggingSettings",
-      },
+      "disassociate_user_access_logging_settings",
+      "Disassociate user access logging settings from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/userAccessLoggingSettings",
+      "DisassociateUserAccessLoggingSettings",
       portalOnlySchema,
       (input) => client.disassociateUserAccessLoggingSettings(input)
     ),
     makeTool(
-      {
-        name: "disassociate_user_settings",
-        description: "Disassociate user settings from a web portal.",
-        method: "DELETE",
-        path: "/portals/{portalArn}/userSettings",
-        operationId: "DisassociateUserSettings",
-      },
+      "disassociate_user_settings",
+      "Disassociate user settings from a web portal.",
+      "DELETE",
+      "/portals/{portalArn}/userSettings",
+      "DisassociateUserSettings",
       portalOnlySchema,
       (input) => client.disassociateUserSettings(input)
     ),
     makeTool(
-      {
-        name: "get_portal_service_provider_metadata",
-        description: "Get the service provider SAML metadata of a portal.",
-        method: "GET",
-        path: "/portalIdp/{portalArn}",
-        operationId: "GetPortalServiceProviderMetadata",
-      },
+      "get_portal_service_provider_metadata",
+      "Get the service provider SAML metadata of a portal.",
+      "GET",
+      "/portalIdp/{portalArn}",
+      "GetPortalServiceProviderMetadata",
       portalOnlySchema,
       (input) => client.getPortalServiceProviderMetadata(input)
     ),
     makeTool(
-      {
-        name: "get_trust_store_certificate",
-        description: "Get a trust store certificate by thumbprint.",
-        method: "GET",
-        path: "/trustStores/{trustStoreArn}/certificate#thumbprint",
-        operationId: "GetTrustStoreCertificate",
-      },
+      "get_trust_store_certificate",
+      "Get a trust store certificate by thumbprint.",
+      "GET",
+      "/trustStores/{trustStoreArn}/certificate#thumbprint",
+      "GetTrustStoreCertificate",
       z
         .object({
           trustStoreArn: arnSchema,
@@ -898,35 +867,29 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.getTrustStoreCertificate(input)
     ),
     makeTool(
-      {
-        name: "list_identity_providers",
-        description: "Retrieve a paginated list of identity providers for a web portal.",
-        method: "GET",
-        path: "/portals/{portalArn}/identityProviders",
-        operationId: "ListIdentityProviders",
-      },
+      "list_identity_providers",
+      "Retrieve a paginated list of identity providers for a web portal.",
+      "GET",
+      "/portals/{portalArn}/identityProviders",
+      "ListIdentityProviders",
       portalPageSchema,
       (input) => client.listIdentityProviders(input)
     ),
     makeTool(
-      {
-        name: "list_tags_for_resource",
-        description: "Retrieve the tags of a resource.",
-        method: "GET",
-        path: "/tags/{resourceArn}",
-        operationId: "ListTagsForResource",
-      },
+      "list_tags_for_resource",
+      "Retrieve the tags of a resource.",
+      "GET",
+      "/tags/{resourceArn}",
+      "ListTagsForResource",
       z.object({ resourceArn: arnSchema }).strict(),
       (input) => client.listTagsForResource(input)
     ),
     makeTool(
-      {
-        name: "tag_resource",
-        description: "Add or overwrite one or more tags for the specified resource.",
-        method: "POST",
-        path: "/tags/{resourceArn}",
-        operationId: "TagResource",
-      },
+      "tag_resource",
+      "Add or overwrite one or more tags for the specified resource.",
+      "POST",
+      "/tags/{resourceArn}",
+      "TagResource",
       z
         .object({
           resourceArn: arnSchema,
@@ -937,24 +900,20 @@ export function createMcpTools(client: WorkSpacesWebClient): readonly McpTool[] 
       (input) => client.tagResource(input)
     ),
     makeTool(
-      {
-        name: "list_trust_store_certificates",
-        description: "Retrieve a paginated list of trust store certificates.",
-        method: "GET",
-        path: "/trustStores/{trustStoreArn}/certificates",
-        operationId: "ListTrustStoreCertificates",
-      },
+      "list_trust_store_certificates",
+      "Retrieve a paginated list of trust store certificates.",
+      "GET",
+      "/trustStores/{trustStoreArn}/certificates",
+      "ListTrustStoreCertificates",
       z.object({ trustStoreArn: arnSchema, ...pagination }).strict(),
       (input) => client.listTrustStoreCertificates(input)
     ),
     makeTool(
-      {
-        name: "untag_resource",
-        description: "Remove one or more tags from the specified resource.",
-        method: "DELETE",
-        path: "/tags/{resourceArn}#tagKeys",
-        operationId: "UntagResource",
-      },
+      "untag_resource",
+      "Remove one or more tags from the specified resource.",
+      "DELETE",
+      "/tags/{resourceArn}#tagKeys",
+      "UntagResource",
       z
         .object({
           resourceArn: arnSchema,

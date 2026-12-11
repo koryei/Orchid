@@ -340,6 +340,9 @@ interface SendOptions {
 
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_BODY_DEPTH = 16;
 
 function defaultBaseUrl(region: string): string {
   return `https://workspaces-web.${region}.amazonaws.com`;
@@ -349,7 +352,41 @@ function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (/[\s\r\n]/.test(name) || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  return name;
+}
+
+function decodeFully(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+function hasTraversal(value: string): boolean {
+  if (value.includes("..") || value.includes("\\")) {
+    return true;
+  }
+  return decodeFully(value).split(/[/\\]/).some((segment) => segment === "..");
 }
 
 function encodePathParam(value: PathParam): string {
@@ -360,10 +397,58 @@ function encodePathParam(value: PathParam): string {
   if (/[\r\n]/.test(raw)) {
     throw new Error("Invalid CRLF sequence in path parameter");
   }
-  if (raw.includes("..") || raw.includes("\\")) {
+  if (CONTROL_CHARS.test(raw)) {
+    throw new Error("Invalid control character in path parameter");
+  }
+  if (hasTraversal(raw) || raw.startsWith(".")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+function sanitizeQueryKey(key: string): string {
+  if (UNSAFE_KEYS.has(key)) {
+    throw new Error(`Unsafe query parameter name: ${key}`);
+  }
+  if (CONTROL_CHARS.test(key)) {
+    throw new Error("Invalid control character in query parameter name");
+  }
+  return key;
+}
+
+function sanitizeQueryValue(value: string): string {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in query parameter value");
+  }
+  return value;
+}
+
+function sanitizeBody(value: unknown, depth = 0): unknown {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new Error("Request body nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeBody(item, depth + 1));
+  }
+  const source = value as Record<string, unknown>;
+  const target: Record<string, unknown> = {};
+  for (const key of Object.keys(source)) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    target[key] = sanitizeBody(source[key], depth + 1);
+  }
+  return target;
+}
+
+function redactSecrets(text: string): string {
+  return text
+    .replace(/(Authorization|X-Amz-Security-Token|X-Amz-Credential)(\s*[:=]\s*)\S+/gi, "$1$2[REDACTED]")
+    .replace(/\b(AKIA|ASIA)[A-Z0-9]{12,}\b/g, "[REDACTED]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -402,6 +487,12 @@ function errorCode(body: unknown): string {
 /**
  * Typed client for Amazon WorkSpaces Web.
  *
+ * All request material is validated before it reaches `fetch`: path
+ * parameters are single-segment encoded, header names/values reject CRLF and
+ * control characters, query keys reject prototype-pollution names, bodies are
+ * rebuilt as plain objects dropping unsafe keys, and the request origin is
+ * pinned to the configured API root (SSRF).
+ *
  * @example
  * const client = new WorkSpacesWebClient({ region: "eu-west-1" });
  * const { portalArn } = await client.createPortal({ displayName: "support" });
@@ -417,6 +508,7 @@ export class WorkSpacesWebClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private authInFlight: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.region = options.region ?? DEFAULT_REGION;
@@ -439,6 +531,12 @@ export class WorkSpacesWebClient {
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
     }
+    if (origin.username || origin.password) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(pathTemplate) || pathTemplate.startsWith("//")) {
+      throw new Error(`Unsafe path template: ${pathTemplate}`);
+    }
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
@@ -449,6 +547,9 @@ export class WorkSpacesWebClient {
     const hashIndex = resolved.indexOf("#");
     const pathPart = hashIndex >= 0 ? resolved.slice(0, hashIndex) : resolved;
     const hashPart = hashIndex >= 0 ? resolved.slice(hashIndex + 1) : "";
+    if (pathPart.includes("\\") || decodeFully(pathPart).split("/").includes("..")) {
+      throw new Error(`Unsafe path template: ${pathTemplate}`);
+    }
     const basePath = origin.pathname.replace(/\/+$/, "");
     const url = new URL(origin.origin);
     url.pathname = `${basePath}${pathPart.startsWith("/") ? pathPart : `/${pathPart}`}`;
@@ -462,12 +563,13 @@ export class WorkSpacesWebClient {
       if (value === undefined || value === null || value === "") {
         continue;
       }
+      const safeKey = sanitizeQueryKey(key);
       if (Array.isArray(value)) {
         for (const item of value) {
-          url.searchParams.append(key, String(item));
+          url.searchParams.append(safeKey, sanitizeQueryValue(String(item)));
         }
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(safeKey, sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -1303,9 +1405,24 @@ export class WorkSpacesWebClient {
     });
   }
 
+  private async authHeader(): Promise<string | undefined> {
+    if (!this.getAuthHeader) {
+      return undefined;
+    }
+    if (!this.authInFlight) {
+      this.authInFlight = Promise.resolve()
+        .then(() => this.getAuthHeader?.())
+        .finally(() => {
+          this.authInFlight = null;
+        });
+    }
+    return this.authInFlight;
+  }
+
   private async send<T>(method: string, path: string, init: SendOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
+    const payload =
+      init.body === undefined ? undefined : JSON.stringify(sanitizeBody(init.body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1315,18 +1432,24 @@ export class WorkSpacesWebClient {
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...(init.headers ?? {}) })) {
-          headers.set(key, sanitizeHeaderValue(value));
+        const merged: Record<string, string> = { ...this.headers, ...(init.headers ?? {}) };
+        for (const key of Object.keys(merged)) {
+          if (UNSAFE_KEYS.has(key)) {
+            throw new Error(`Unsafe header name: ${key}`);
+          }
+          const value = merged[key];
+          if (value === undefined) {
+            continue;
+          }
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.getAuthHeader) {
-          const auth = await this.getAuthHeader();
-          if (auth) {
-            headers.set("Authorization", sanitizeHeaderValue(auth));
-          }
+        const auth = await this.authHeader();
+        if (auth) {
+          headers.set("Authorization", sanitizeHeaderValue(auth));
         }
 
         const response = await this.fetchFn(url, {
@@ -1347,7 +1470,9 @@ export class WorkSpacesWebClient {
         }
         const code = errorCode(parsed);
         throw new ApiError(
-          `${method} ${path} failed with HTTP ${response.status}${code ? ` (${code})` : ""}`,
+          redactSecrets(
+            `${method} ${path} failed with HTTP ${response.status}${code ? ` (${code})` : ""}`
+          ),
           response.status,
           parsed,
           code
