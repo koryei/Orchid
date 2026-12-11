@@ -242,10 +242,14 @@ export interface ScopeAssignmentListParams extends ListParams {
   readonly scope: string;
 }
 
-const BASE_URL = "https://management.azure.com";
+const DEFAULT_BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-06-01";
 const MAX_PAGE_SIZE = 20;
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_BODY_DEPTH = 64;
+const TOKEN_PLACEHOLDER = "[redacted]";
 
 const OPERATIONS_PATH = "/providers/Microsoft.ManagedNetwork/operations";
 const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}";
@@ -308,23 +312,54 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Rejects a header value containing CR/LF (or a NUL) so a caller cannot inject
+ * extra header lines or split the request.
+ */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Rejects a header name that is not a plain RFC 7230 token. */
+function sanitizeHeaderName(name: string): string {
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Rejects dot segments, encoded dot segments and encoded slashes in a path value. */
+function assertNoTraversal(value: string, label: string): void {
+  const lowered = value.toLowerCase();
+  if (
+    lowered.includes("..") ||
+    lowered.includes("%2e") ||
+    lowered.includes("%2f") ||
+    lowered.includes("%5c") ||
+    lowered.includes("\\")
+  ) {
+    throw new Error(`Invalid path traversal segment in ${label}`);
+  }
 }
 
 function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in ${label}`);
+  }
+  assertNoTraversal(value, label);
   return encodeURIComponent(value);
 }
 
 /**
- * Scopes are sent verbatim (`x-ms-skip-url-encoding`), but traversal segments
- * and control characters are rejected so a caller cannot escape the ARM tree.
+ * Scopes are sent verbatim (`x-ms-skip-url-encoding`), but traversal segments,
+ * encoded traversal and control characters are rejected so a caller cannot
+ * escape the ARM tree.
  */
 function sanitizeScope(value: string): string {
   const trimmed = value.replace(/^\/+/, "").replace(/\/+$/, "");
@@ -334,6 +369,10 @@ function sanitizeScope(value: string): string {
   if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
     throw new Error("Invalid control character in scope");
   }
+  if (/[\\?#]/.test(trimmed)) {
+    throw new Error("Invalid character in scope");
+  }
+  assertNoTraversal(trimmed, "scope");
   for (const segment of trimmed.split("/")) {
     if (segment === ".." || segment === ".") {
       throw new Error("Invalid path traversal segment in scope");
@@ -352,6 +391,31 @@ function fillPath(template: string, params: Record<string, string>): string {
   });
 }
 
+/**
+ * Rejects `__proto__`, `constructor` and `prototype` keys anywhere in a parsed
+ * JSON document so a payload can never pollute an object prototype.
+ */
+function scanForbiddenKeys(value: unknown, depth = 0): void {
+  if (depth > MAX_BODY_DEPTH) {
+    throw new ApiError("Response body nesting too deep", 0, undefined);
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      scanForbiddenKeys(item, depth + 1);
+    }
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new ApiError("Prototype pollution key rejected", 0, undefined);
+    }
+    scanForbiddenKeys((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -362,14 +426,20 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_BODY_BYTES) {
+    throw new ApiError("Response body too large", ok ? 200 : 0, undefined);
+  }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, undefined);
     }
     return text;
   }
+  scanForbiddenKeys(parsed);
+  return parsed;
 }
 
 function listQuery(params: ListParams): Record<string, QueryValue> {
@@ -398,7 +468,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -416,15 +486,30 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Invalid query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  /** Redact the configured access token from an arbitrary message. */
+  redact(message: string): string {
+    const token = this.accessToken;
+    if (token === undefined || token.length === 0) {
+      return message;
+    }
+    return message.split(token).join(TOKEN_PLACEHOLDER);
   }
 
   /** `GET /providers/Microsoft.ManagedNetwork/operations` — list provider operations. */
@@ -704,6 +789,12 @@ export class OrchidClient {
   /** Follow an `x-ms-pageable` `nextLink` returned by any list operation. */
   async followNextLink<T>(nextLink: string, options: RequestOptions = {}): Promise<T> {
     const url = new URL(nextLink, this.baseUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -743,6 +834,22 @@ export class OrchidClient {
     });
   }
 
+  /** Build the full header set for one attempt, rejecting injection attempts. */
+  private buildHeaders(hasBody: boolean): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    }
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -751,6 +858,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    const serializedBody = body === undefined ? undefined : JSON.stringify(body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -758,18 +866,10 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const headers = this.buildHeaders(serializedBody !== undefined);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (serializedBody !== undefined) {
+          init.body = serializedBody;
         }
 
         const response = await this.fetchFn(url, init);
@@ -789,7 +889,7 @@ export class OrchidClient {
           throw error;
         }
         if (options.signal?.aborted === true || attempt >= this.maxRetries) {
-          throw error;
+          throw new Error(this.redact(error instanceof Error ? error.message : "Request failed"));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
@@ -802,7 +902,8 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    const header = response.headers.get("Retry-After") ?? "0";
+    const retryAfter = Number(header);
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
     }

@@ -62,46 +62,129 @@ const PEERING_PATH = `${PEERINGS_PATH}/{managedNetworkPeeringPolicyName}`;
 const SCOPES_PATH = "/{scope}/providers/Microsoft.ManagedNetwork/scopeAssignments";
 const SCOPE_PATH = `${SCOPES_PATH}/{scopeAssignmentName}`;
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
+const MAX_INPUT_DEPTH = 24;
+const MAX_INPUT_NODES = 1_000;
+const MAX_INPUT_STRING = 4_096;
+const MAX_ERROR_TEXT = 2_000;
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+
+const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/(bearer\s+)[^\s,;]+/gi, "$1[redacted]"],
+  [/((?:api[-_]?key|token|secret|password)["']?\s*[:=]\s*["']?)[^\s"',;}]+/gi, "$1[redacted]"],
+];
+
+/** Strip secrets and control characters from text that may reach a client. */
+function redactSecrets(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, MAX_ERROR_TEXT);
+}
+
+/** Bounded, iterative JSON shape check (no recursion, so nesting cannot exhaust the stack). */
+function isBoundedJson(value: unknown): boolean {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES || entry.depth > MAX_INPUT_DEPTH) {
+      return false;
+    }
+    const current = entry.value;
+    if (current === null || current === undefined) {
+      continue;
+    }
+    if (typeof current === "string") {
+      if (current.length > MAX_INPUT_STRING) {
+        return false;
+      }
+      continue;
+    }
+    if (typeof current === "number" || typeof current === "boolean") {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    if (typeof current === "object") {
+      for (const key of Object.keys(current)) {
+        if (key.length > MAX_INPUT_STRING) {
+          return false;
+        }
+        stack.push({ value: (current as Record<string, unknown>)[key], depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Detect `__proto__`, `constructor` or `prototype` keys anywhere in the payload. */
+function hasForbiddenKey(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  let nodes = 0;
+  while (stack.length > 0) {
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return true;
+    }
+    const current = stack.pop();
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+      continue;
+    }
+    for (const key of Object.keys(current)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        return true;
+      }
+      stack.push((current as Record<string, unknown>)[key]);
+    }
+  }
+  return false;
+}
+
+const boundedString = (max: number): z.ZodString => z.string().min(1).max(max);
+
+const apiVersionSchema = boundedString(64)
   .optional()
   .describe("Client API version query parameter, e.g. 2019-06-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
+const subscriptionIdSchema = boundedString(256).describe(
+  "Subscription credentials that uniquely identify the Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group");
+const resourceGroupNameSchema = boundedString(256).describe("The name of the resource group");
 
-const managedNetworkNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the Managed Network");
+const managedNetworkNameSchema = boundedString(256).describe("The name of the Managed Network");
 
-const managedNetworkGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the Managed Network Group");
+const managedNetworkGroupNameSchema = boundedString(256).describe(
+  "The name of the Managed Network Group"
+);
 
-const peeringPolicyNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the Managed Network Peering Policy");
+const peeringPolicyNameSchema = boundedString(256).describe(
+  "The name of the Managed Network Peering Policy"
+);
 
-const scopeSchema = z
-  .string()
-  .min(1)
-  .describe(
-    "The base resource of the scope assignment, e.g. subscriptions/{subscription-id} or " +
-      "subscriptions/{subscription-id}/resourceGroups/{resource-group-name}"
-  );
+const scopeSchema = boundedString(1_024).describe(
+  "The base resource of the scope assignment, e.g. subscriptions/{subscription-id} or " +
+    "subscriptions/{subscription-id}/resourceGroups/{resource-group-name}"
+);
 
-const scopeAssignmentNameSchema = z.string().min(1).describe("The name of the scope assignment");
+const scopeAssignmentNameSchema = boundedString(256).describe("The name of the scope assignment");
 
 const topSchema = z
   .number()
@@ -111,61 +194,15 @@ const topSchema = z
   .optional()
   .describe("May be used to limit the number of results in a page for list queries");
 
-const skiptokenSchema = z
-  .string()
-  .min(1)
+const skiptokenSchema = boundedString(2_048)
   .optional()
   .describe("Skiptoken from a previous nextLink response, to continue a partial result");
 
-const resourceIdSchema = z.object({ id: z.string().optional() });
-
-const tagsSchema = z.record(z.string());
-
-const managedNetworkSchema = z.object({
-  location: z.string().min(1),
-  tags: tagsSchema.optional(),
-  properties: z
-    .object({
-      scope: z
-        .object({
-          managementGroups: z.array(resourceIdSchema).optional(),
-          subnets: z.array(resourceIdSchema).optional(),
-          subscriptions: z.array(resourceIdSchema).optional(),
-          virtualNetworks: z.array(resourceIdSchema).optional(),
-        })
-        .optional(),
-    })
-    .optional(),
-});
-
-const managedNetworkUpdateSchema = z.object({ tags: tagsSchema.optional() });
-
-const managedNetworkGroupSchema = z.object({
-  kind: z.enum(["Connectivity"]).optional(),
-  properties: z
-    .object({
-      managementGroups: z.array(resourceIdSchema).optional(),
-      subnets: z.array(resourceIdSchema).optional(),
-      subscriptions: z.array(resourceIdSchema).optional(),
-      virtualNetworks: z.array(resourceIdSchema).optional(),
-    })
-    .optional(),
-});
-
-const peeringPolicySchema = z.object({
-  properties: z.object({
-    type: z.enum(["HubAndSpokeTopology", "MeshTopology"]),
-    hub: resourceIdSchema.optional(),
-    mesh: z.array(resourceIdSchema).optional(),
-    spokes: z.array(resourceIdSchema).optional(),
-  }),
-});
-
-const scopeAssignmentSchema = z.object({
-  properties: z
-    .object({ assignedManagedNetwork: z.string().optional() })
-    .optional(),
-});
+/** Request bodies are bounded JSON: unknown keys are forwarded, hostile shapes are refused. */
+const boundedBodySchema = z
+  .unknown()
+  .refine((value) => isBoundedJson(value), { message: "Body must be a bounded JSON value" })
+  .refine((value) => !hasForbiddenKey(value), { message: "Body contains a forbidden key" });
 
 const operationsListSchema = z.object({ apiVersion: apiVersionSchema }).strict();
 
@@ -200,7 +237,9 @@ const networkSchema = resourceGroupSchema
   .extend({ managedNetworkName: managedNetworkNameSchema })
   .strict();
 
-const groupSchema = networkSchema.extend({ managedNetworkGroupName: managedNetworkGroupNameSchema }).strict();
+const groupSchema = networkSchema
+  .extend({ managedNetworkGroupName: managedNetworkGroupNameSchema })
+  .strict();
 
 const peeringSchema = networkSchema
   .extend({ managedNetworkPeeringPolicyName: peeringPolicyNameSchema })
@@ -209,10 +248,24 @@ const peeringSchema = networkSchema
 const scopeSchemaObject = z.object({ scope: scopeSchema, apiVersion: apiVersionSchema }).strict();
 
 const scopeAssignmentSchemaObject = z
-  .object({ scope: scopeSchema, scopeAssignmentName: scopeAssignmentNameSchema, apiVersion: apiVersionSchema })
+  .object({
+    scope: scopeSchema,
+    scopeAssignmentName: scopeAssignmentNameSchema,
+    apiVersion: apiVersionSchema,
+  })
   .strict();
 
-const scopeListSchema = scopeSchemaObject.extend({ top: topSchema, skiptoken: skiptokenSchema }).strict();
+const scopeListSchema = scopeSchemaObject
+  .extend({ top: topSchema, skiptoken: skiptokenSchema })
+  .strict();
+
+const networkBodySchema = networkSchema.extend({ body: boundedBodySchema }).strict();
+const networkUpdateBodySchema = networkSchema.extend({ body: boundedBodySchema }).strict();
+const groupBodySchema = groupSchema.extend({ body: boundedBodySchema }).strict();
+const peeringBodySchema = peeringSchema.extend({ body: boundedBodySchema }).strict();
+const scopeAssignmentBodySchema = scopeAssignmentSchemaObject
+  .extend({ body: boundedBodySchema })
+  .strict();
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -223,20 +276,21 @@ function textResult(data: unknown): McpToolResult {
   } else {
     text = JSON.stringify(data);
   }
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text: redactSecrets(text) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -244,6 +298,18 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (!isBoundedJson(input)) {
+    return {
+      content: [{ type: "text", text: "Invalid input: payload is too large or too deeply nested" }],
+      isError: true,
+    };
+  }
+  if (hasForbiddenKey(input)) {
+    return {
+      content: [{ type: "text", text: "Invalid input: forbidden prototype key" }],
+      isError: true,
+    };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -329,16 +395,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: NETWORK_PATH,
       operationId: "ManagedNetworks_CreateOrUpdate",
-      inputSchema: networkSchema.extend({ body: managedNetworkSchema }).strict(),
+      inputSchema: networkBodySchema,
       handler: (input) =>
-        run(
-          networkSchema.extend({ body: managedNetworkSchema }).strict(),
-          input,
-          async (parsed): Promise<ManagedNetwork> =>
-            client.managedNetworksCreateOrUpdate(
-              parsed,
-              parsed.body as ManagedNetwork
-            )
+        run(networkBodySchema, input, async (parsed): Promise<ManagedNetwork> =>
+          client.managedNetworksCreateOrUpdate(parsed, parsed.body as ManagedNetwork)
         ),
     },
     {
@@ -347,13 +407,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: NETWORK_PATH,
       operationId: "ManagedNetworks_Update",
-      inputSchema: networkSchema.extend({ body: managedNetworkUpdateSchema }).strict(),
+      inputSchema: networkUpdateBodySchema,
       handler: (input) =>
-        run(
-          networkSchema.extend({ body: managedNetworkUpdateSchema }).strict(),
-          input,
-          async (parsed): Promise<ManagedNetwork> =>
-            client.managedNetworksUpdate(parsed, parsed.body as ManagedNetworkUpdate)
+        run(networkUpdateBodySchema, input, async (parsed): Promise<ManagedNetwork> =>
+          client.managedNetworksUpdate(parsed, parsed.body as ManagedNetworkUpdate)
         ),
     },
     {
@@ -403,13 +460,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: GROUP_PATH,
       operationId: "ManagedNetworkGroups_CreateOrUpdate",
-      inputSchema: groupSchema.extend({ body: managedNetworkGroupSchema }).strict(),
+      inputSchema: groupBodySchema,
       handler: (input) =>
-        run(
-          groupSchema.extend({ body: managedNetworkGroupSchema }).strict(),
-          input,
-          async (parsed): Promise<ManagedNetworkGroup> =>
-            client.managedNetworkGroupsCreateOrUpdate(parsed, parsed.body as ManagedNetworkGroup)
+        run(groupBodySchema, input, async (parsed): Promise<ManagedNetworkGroup> =>
+          client.managedNetworkGroupsCreateOrUpdate(parsed, parsed.body as ManagedNetworkGroup)
         ),
     },
     {
@@ -459,16 +513,13 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: PEERING_PATH,
       operationId: "ManagedNetworkPeeringPolicies_CreateOrUpdate",
-      inputSchema: peeringSchema.extend({ body: peeringPolicySchema }).strict(),
+      inputSchema: peeringBodySchema,
       handler: (input) =>
-        run(
-          peeringSchema.extend({ body: peeringPolicySchema }).strict(),
-          input,
-          async (parsed): Promise<ManagedNetworkPeeringPolicy> =>
-            client.managedNetworkPeeringPoliciesCreateOrUpdate(
-              parsed,
-              parsed.body as ManagedNetworkPeeringPolicy
-            )
+        run(peeringBodySchema, input, async (parsed): Promise<ManagedNetworkPeeringPolicy> =>
+          client.managedNetworkPeeringPoliciesCreateOrUpdate(
+            parsed,
+            parsed.body as ManagedNetworkPeeringPolicy
+          )
         ),
     },
     {
@@ -513,13 +564,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: SCOPE_PATH,
       operationId: "ScopeAssignments_CreateOrUpdate",
-      inputSchema: scopeAssignmentSchemaObject.extend({ body: scopeAssignmentSchema }).strict(),
+      inputSchema: scopeAssignmentBodySchema,
       handler: (input) =>
-        run(
-          scopeAssignmentSchemaObject.extend({ body: scopeAssignmentSchema }).strict(),
-          input,
-          async (parsed): Promise<ScopeAssignment> =>
-            client.scopeAssignmentsCreateOrUpdate(parsed, parsed.body as ScopeAssignment)
+        run(scopeAssignmentBodySchema, input, async (parsed): Promise<ScopeAssignment> =>
+          client.scopeAssignmentsCreateOrUpdate(parsed, parsed.body as ScopeAssignment)
         ),
     },
     {
@@ -553,7 +601,10 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },
