@@ -348,6 +348,7 @@ export interface ResourceTypeSku {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -721,15 +722,20 @@ export class OrchidClient {
   private async request<T>(method: string, path: string, init: RequestInit2 = {}): Promise<T> {
     const url = this.buildUrl(path, init.query);
     const options = init.options ?? {};
+    const callerSignal = options.signal;
     const payload = init.body === undefined ? undefined : JSON.stringify(sanitizeJson(init.body));
     let lastError: unknown = null;
     let refreshed = false;
+
+    if (callerSignal?.aborted) {
+      throw new Error(this.redact(`Request aborted: ${method} ${path}`));
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -759,7 +765,7 @@ export class OrchidClient {
           refreshed = true;
           try {
             await this.refresh();
-          } catch (refreshError) {
+          } catch {
             throw new ApiError(this.redact(`HTTP 401 for ${method} ${path}`), 401, parsed);
           }
           continue;
@@ -774,6 +780,10 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        // A caller-issued abort is terminal: retrying it would ignore the caller.
+        if (callerSignal?.aborted) {
+          throw new Error(this.redact(error instanceof Error ? error.message : `Request aborted: ${method} ${path}`));
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -784,7 +794,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -797,7 +807,7 @@ export class OrchidClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
