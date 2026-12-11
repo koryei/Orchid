@@ -8,7 +8,14 @@
  * single refresh promise shared by every concurrent caller, and
  * {@link createAuthorizedFetch} wires it into the SDK transport so a 401
  * triggers exactly one refresh and one replay per request.
+ *
+ * Credentials are untrusted input: they arrive from a metadata service or a
+ * token endpoint and are placed into HTTP headers. Every value is checked for
+ * control characters before it reaches {@link Headers}, and every error is
+ * redacted, so a hostile or malformed credential can neither inject a header
+ * nor leak the token through an exception message.
  */
+import { assertSafeHeader, sanitizeText } from "./sanitize";
 
 /** Temporary credentials attached to every signed request. */
 export interface Credentials {
@@ -33,6 +40,26 @@ export interface SingleFlightOptions {
 
 /** Refresh this long before the credentials actually expire. */
 export const DEFAULT_EXPIRY_SKEW_MS = 30_000;
+
+/**
+ * Refuses credentials carrying CR, LF, NUL or other control characters. The
+ * message names the offending field only, never the value, so a token can
+ * never reach a log line.
+ */
+export function assertSafeCredentials(credentials: Credentials): void {
+  for (const field of ["accessKeyId", "secretAccessKey", "sessionToken"] as const) {
+    const value = credentials[field];
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== "string" || /[\r\n\0\u0000-\u001f\u007f]/.test(value)) {
+      throw new Error(`Refusing credentials with control characters in ${field}`);
+    }
+  }
+  if (credentials.expiration !== undefined && !Number.isFinite(credentials.expiration)) {
+    throw new Error("Refusing credentials with a non-finite expiration");
+  }
+}
 
 /**
  * Caches credentials until they are near expiry and coalesces every
@@ -77,13 +104,15 @@ export class SingleFlightCredentials implements CredentialsProvider {
     this.refreshCount += 1;
     const attempt = started.then(
       (credentials) => {
+        assertSafeCredentials(credentials);
         this.cached = credentials;
         this.inflight = null;
         return credentials;
       },
       (error: unknown) => {
         this.inflight = null;
-        throw error;
+        const message = error instanceof Error ? sanitizeText(error.message) : "credential refresh failed";
+        throw new Error(message);
       }
     );
     this.inflight = attempt;
@@ -121,12 +150,18 @@ export function createAuthorizedFetch(
   const sessionTokenHeader = options.sessionTokenHeader ?? "X-Amz-Security-Token";
   const replay = options.replayOnUnauthorized ?? true;
 
+  // Fail fast on a hostile header name instead of letting Headers echo the
+  // credential value back inside a TypeError message.
+  assertSafeHeader(credentialHeader, "placeholder");
+  assertSafeHeader(sessionTokenHeader, "placeholder");
+
   const send = async (
     input: RequestInfo | URL,
     init: RequestInit | undefined,
     forceRefresh: boolean
   ): Promise<Response> => {
     const credentials = await provider.resolve(forceRefresh);
+    assertSafeCredentials(credentials);
     const headers = new Headers(init?.headers);
     headers.set(credentialHeader, credentials.accessKeyId);
     if (credentials.sessionToken === undefined) {

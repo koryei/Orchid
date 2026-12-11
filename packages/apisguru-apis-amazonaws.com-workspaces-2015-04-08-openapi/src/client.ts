@@ -1317,3 +1317,52 @@ for (const operationId of OPERATION_IDS) {
 export function createClient(config: WorkspacesClientConfig = {}): WorkspacesClient {
   return new WorkspacesClient(config);
 }
+
+// ---------------------------------------------------------------------------
+// Transport hardening
+//
+// Every operation method (and therefore every MCP tool handler) funnels
+// through `invoke`, so validation is installed exactly once, here:
+//   * the operation id must be one of the declared operations (no path
+//     traversal into an arbitrary target);
+//   * caller headers are checked for CRLF/control characters and may not
+//     override the transport-owned ones (no header injection, no retargeting);
+//   * JSON bodies are walked and refused if they carry prototype-polluting
+//     keys or absurd nesting (no `__proto__` pollution, no deep-nesting DoS);
+//   * error messages are redacted before they escape (no token leakage).
+// ---------------------------------------------------------------------------
+import { assertSafePathSegment, sanitizeHeaders, sanitizeJson, sanitizeText } from "./sanitize";
+
+const originalInvoke = WorkspacesClient.prototype.invoke;
+const KNOWN_OPERATIONS: ReadonlySet<string> = new Set<string>(OPERATION_IDS);
+
+WorkspacesClient.prototype.invoke = async function hardenedInvoke<T>(
+  this: WorkspacesClient,
+  operationId: string,
+  body?: JsonObject,
+  options?: RequestOptions
+): Promise<T> {
+  assertSafePathSegment(operationId, "operationId");
+  if (!KNOWN_OPERATIONS.has(operationId)) {
+    throw new Error(`Unknown operation: ${sanitizeText(operationId)}`);
+  }
+  const safeOptions: RequestOptions = {
+    headers: sanitizeHeaders(options?.headers),
+    signal: options?.signal,
+  };
+  const safeBody = body === undefined ? undefined : sanitizeJson(body);
+  try {
+    const result = await originalInvoke.call(this, operationId, safeBody, safeOptions);
+    return result as T;
+  } catch (error) {
+    if (error instanceof WorkspacesApiError) {
+      throw new WorkspacesApiError(
+        sanitizeText(error.message),
+        error.status,
+        error.body,
+        error.code
+      );
+    }
+    throw new Error(sanitizeText(error instanceof Error ? error.message : "request failed"));
+  }
+};

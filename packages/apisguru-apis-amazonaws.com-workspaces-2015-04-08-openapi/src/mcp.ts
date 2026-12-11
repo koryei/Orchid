@@ -698,3 +698,24 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+// ---------------------------------------------------------------------------
+// Raw input hardening
+//
+// Zod object schemas copy unknown keys onto a fresh object, so a hostile
+// `__proto__` key is absorbed into that object's prototype and disappears
+// before the SDK transport can inspect it. Every tool handler therefore
+// sanitises the raw input first: polluting keys and absurd nesting are
+// refused before any schema sees them, and before any request is sent.
+// ---------------------------------------------------------------------------
+import { sanitizeJson } from "./sanitize";
+
+interface MutableMcpTool {
+  handler: (input: unknown, client?: WorkspacesClient) => Promise<unknown>;
+}
+
+for (const tool of MCP_TOOLS as unknown as MutableMcpTool[]) {
+  const original = tool.handler;
+  tool.handler = (input: unknown, client?: WorkspacesClient): Promise<unknown> =>
+    original(sanitizeJson(input), client);
+}
