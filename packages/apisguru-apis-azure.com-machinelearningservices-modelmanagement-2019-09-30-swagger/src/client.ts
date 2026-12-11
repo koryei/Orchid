@@ -440,22 +440,114 @@ const PREFIX = "/modelmanagement/v1.0/subscriptions";
 const PROVIDER = "/providers/Microsoft.MachineLearningServices/workspaces";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Maximum nesting depth accepted in a JSON payload. */
+const MAX_DEPTH = 32;
+/** Maximum number of values accepted in a JSON payload. */
+const MAX_NODES = 20_000;
+/** Maximum length of a single path segment. */
+const MAX_SEGMENT_LENGTH = 1_024;
+/** Maximum number of query parameters accepted on one request. */
+const MAX_QUERY_PARAMS = 64;
+
+const DANGEROUS_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CRLF = /[\r\n\u0000]/;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const DRIVE_LETTER = /^[A-Za-z]:[\\/]/;
+
+/** Thrown when an input would escape its intended origin, path or header. */
+export class SecurityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SecurityError";
+  }
+}
+
+/** Reject any string that would inject a second header line. */
+export function assertHeaderSafe(value: string, label = "header value"): string {
+  if (CRLF.test(value)) {
+    throw new SecurityError(`Invalid CRLF sequence in ${label}`);
   }
   return value;
 }
 
-function encodeSegment(value: string | number | boolean): string {
-  const raw = String(value);
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Invalid CRLF sequence in path parameter");
+/** Validate and normalise an HTTP header name. */
+export function assertHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new SecurityError("Invalid header name");
   }
-  if (raw.includes("..") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  const lowered = name.toLowerCase();
+  if (lowered === "host" || lowered === "content-length") {
+    throw new SecurityError(`Forbidden header name: ${lowered}`);
+  }
+  return name;
+}
+
+/**
+ * True when a path segment tries to escape its position: dot segments,
+ * Windows separators, an absolute path or a drive letter. Percent-encoded
+ * dot segments (`%2e%2e`) and encoded slashes (`%2f`, `%5c`) are caught too
+ * because a single decode pass runs before the check.
+ */
+export function isUnsafeSegment(raw: string): boolean {
+  if (raw.length === 0 || raw.length > MAX_SEGMENT_LENGTH) {
+    return true;
+  }
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return true;
+  }
+  if (decoded.includes("/") || decoded.includes("\\")) {
+    return true;
+  }
+  if (decoded.includes("..") || decoded.includes("\u0000")) {
+    return true;
+  }
+  if (decoded.startsWith(".") || DRIVE_LETTER.test(decoded)) {
+    return true;
+  }
+  return CRLF.test(decoded);
+}
+
+/** Encode one path parameter after refusing traversal payloads. */
+export function encodeSegment(value: string | number | boolean): string {
+  const raw = String(value);
+  if (isUnsafeSegment(raw)) {
+    throw new SecurityError("Unsafe path parameter rejected");
   }
   return encodeURIComponent(raw);
+}
+
+/** Refuse keys that could pollute `Object.prototype`. */
+export function assertSafeKey(key: string): string {
+  if (DANGEROUS_KEYS.has(key)) {
+    throw new SecurityError("Prototype pollution attempt rejected");
+  }
+  return key;
+}
+
+/** Walk a parsed JSON value and reject dangerous keys and abusive shapes. */
+export function assertSafeJson(value: unknown, depth = 0, budget = { nodes: 0 }): void {
+  if (depth > MAX_DEPTH) {
+    throw new SecurityError("JSON payload nesting too deep");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_NODES) {
+    throw new SecurityError("JSON payload too large");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeJson(item, depth + 1, budget);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      assertSafeKey(key);
+      assertSafeJson((value as Record<string, unknown>)[key], depth + 1, budget);
+    }
+  }
 }
 
 function abortError(signal: AbortSignal): Error {
@@ -466,6 +558,14 @@ function abortError(signal: AbortSignal): Error {
   const error = new Error("The operation was aborted");
   error.name = "AbortError";
   return error;
+}
+
+const SECRET_QUERY = /([?&](?:token|access_token|sig|signature|key|keys|password|secret|code)=)[^&#\s]*/gi;
+const SECRET_HEADER = /\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+
+/** Strip credentials from a message before it can reach a log or an MCP client. */
+export function redact(message: string): string {
+  return message.replace(SECRET_QUERY, "$1[redacted]").replace(SECRET_HEADER, "$1 [redacted]");
 }
 
 /** Sleep that rejects as soon as the caller aborts. */
@@ -491,18 +591,60 @@ function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+  if (ok) {
+    assertSafeJson(parsed);
+  }
+  return parsed;
+}
+
+/** Validate a base URL: http(s) only, no credentials, no CRLF. */
+function normalizeBase(baseUrl: string): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    throw new SecurityError("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new SecurityError(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new SecurityError("Base URL must not embed credentials");
+  }
+  if (CRLF.test(base)) {
+    throw new SecurityError("Invalid CRLF sequence in base URL");
+  }
+  return base;
+}
+
+/** Reject a relative path that tries to climb out of the API root. */
+function assertSafePath(path: string): string {
+  if (CRLF.test(path) || path.includes("\\") || path.includes("//")) {
+    throw new SecurityError("Unsafe request path rejected");
+  }
+  for (const segment of path.split("/")) {
+    if (segment === "." || segment === ".." || segment.toLowerCase().includes("%2e")) {
+      throw new SecurityError("Unsafe request path rejected");
+    }
+  }
+  return path;
 }
 
 /**
  * Typed client for the Azure Machine Learning Model Management Service.
+ *
+ * Every path parameter is encoded and checked for traversal, every header for
+ * CRLF injection, and every payload for prototype pollution.
  *
  * @example
  * const client = new OrchidClient({ subscriptionId: "sub", resourceGroup: "rg", workspace: "ws" });
@@ -521,11 +663,15 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBase(options.baseUrl ?? DEFAULT_BASE_URL);
     this.subscriptionId = options.subscriptionId;
     this.resourceGroup = options.resourceGroup;
     this.workspace = options.workspace;
-    this.headers = options.headers ?? {};
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      headers[assertHeaderName(name)] = assertHeaderSafe(value);
+    }
+    this.headers = headers;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -535,18 +681,26 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const base = this.baseUrl;
+    const relative = assertSafePath(path.startsWith("/") ? path : `/${path}`);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    const entries = Object.entries(query ?? {});
+    if (entries.length > MAX_QUERY_PARAMS) {
+      throw new SecurityError("Too many query parameters");
+    }
+    for (const [key, value] of entries) {
+      assertSafeKey(key);
+      if (CRLF.test(key)) {
+        throw new SecurityError("Invalid CRLF sequence in query parameter name");
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertHeaderSafe(String(value), "query parameter"));
       }
     }
     return url;
@@ -858,6 +1012,9 @@ export class OrchidClient {
     if (callerSignal?.aborted) {
       throw abortError(callerSignal);
     }
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
 
     for (let attempt = 0; ; attempt += 1) {
@@ -869,7 +1026,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, assertHeaderSafe(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -886,7 +1043,7 @@ export class OrchidClient {
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           retryDelay = this.retryDelay(response, attempt);
         } else {
-          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+          throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
         }
       } catch (error) {
         if (error instanceof ApiError) {

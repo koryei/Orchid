@@ -9,7 +9,7 @@
  * const auth = createAuthenticatedFetch({ provider: oauthProvider });
  * const client = new OrchidClient({ fetch: auth, subscriptionId: "sub" });
  */
-import type { FetchLike } from "./client";
+import { SecurityError, assertHeaderSafe, redact, type FetchLike } from "./client";
 
 /** Context passed to a {@link TokenProvider} whenever a token is needed. */
 export interface TokenRequestContext {
@@ -34,6 +34,15 @@ export interface TokenSourceOptions {
 interface CachedToken {
   token: string;
   expiresAt: number;
+}
+
+/** Refuse a token that could break out of the Authorization header. */
+function assertUsableToken(token: string): string {
+  if (typeof token !== "string" || token.trim() === "") {
+    throw new SecurityError("Token provider returned an empty token");
+  }
+  assertHeaderSafe(token, "access token");
+  return token;
 }
 
 /**
@@ -92,7 +101,14 @@ export class SingleFlightTokenSource {
   }
 
   private async refresh(force: boolean): Promise<string> {
-    const token = await this.provider.getToken({ forceRefresh: force });
+    let raw: string;
+    try {
+      raw = await this.provider.getToken({ forceRefresh: force });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "token refresh failed";
+      throw new Error(redact(message));
+    }
+    const token = assertUsableToken(raw);
     this.refreshCount += 1;
     this.cached = { token, expiresAt: this.now() + this.ttlMs };
     return token;
@@ -115,6 +131,9 @@ export type AuthenticatedFetch = FetchLike & { readonly tokens: SingleFlightToke
 /**
  * Wrap a transport so every request carries `Authorization: Bearer <token>`
  * and a 401 response triggers one single-flight refresh followed by a retry.
+ *
+ * Tokens are never placed in an error message: failures are reported with the
+ * token value redacted.
  */
 export function createAuthenticatedFetch(options: AuthenticatedFetchOptions): AuthenticatedFetch {
   const transport = options.fetch ?? globalThis.fetch;
@@ -127,7 +146,7 @@ export function createAuthenticatedFetch(options: AuthenticatedFetchOptions): Au
     while (true) {
       const token = await tokens.acquire(rejected);
       const headers = new Headers(init?.headers);
-      headers.set("Authorization", `Bearer ${token}`);
+      headers.set("Authorization", `Bearer ${assertHeaderSafe(token, "access token")}`);
       const response = await transport(input, { ...init, headers });
       if (response.status !== 401 || attempt >= maxAuthRetries) {
         return response;
