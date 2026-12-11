@@ -34,10 +34,16 @@ export {
 export {
   MCP_SERVER,
   MCP_TOOLS,
+  SECURE_MCP_SERVER,
+  assertSafeMcpInput,
   createMcpServer,
   createMcpTools,
+  createSecureMcpServer,
+  redactSecrets,
   type McpServer,
   type McpTextContent,
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export { AuthTokenCache, redactToken, type TokenRefresher } from "./auth";

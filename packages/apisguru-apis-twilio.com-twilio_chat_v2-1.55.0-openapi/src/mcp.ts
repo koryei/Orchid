@@ -787,3 +787,102 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new TwilioChatClient
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new TwilioChatClient());
+
+/** Maximum accepted length of one MCP string argument. */
+const MCP_MAX_STRING = 8192;
+/** Maximum accepted nesting depth of MCP arguments. */
+const MCP_MAX_DEPTH = 6;
+/** Maximum accepted number of values in MCP arguments. */
+const MCP_MAX_NODES = 500;
+/** Maximum accepted length of one MCP array argument. */
+const MCP_MAX_ARRAY = 200;
+/** Keys that would pollute a prototype if copied into a request map. */
+const MCP_UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/**
+ * Remove credentials from text that is about to leave the process (tool
+ * output, error messages, logs). Never echoes the matched secret back.
+ */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/Basic\s+[A-Za-z0-9+/=]+/g, "Basic [REDACTED]")
+    .replace(/(\b(?:auth[_-]?token|api[_-]?key|secret|password)=)[^&\s"']+/gi, "$1[REDACTED]");
+}
+
+/**
+ * Reject oversized, over-nested or prototype-polluting MCP arguments before
+ * they reach a Zod schema, the SDK or the network.
+ */
+export function assertSafeMcpInput(value: unknown, depth = 0, budget = { nodes: MCP_MAX_NODES }): void {
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw new Error("MCP input exceeds the maximum allowed size");
+  }
+  if (depth > MCP_MAX_DEPTH) {
+    throw new Error("MCP input exceeds the maximum allowed depth");
+  }
+  if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > MCP_MAX_STRING) {
+      throw new Error("MCP input string too long");
+    }
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new Error("MCP input number must be finite");
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MCP_MAX_ARRAY) {
+      throw new Error("MCP input array too long");
+    }
+    for (const item of value) {
+      assertSafeMcpInput(item, depth + 1, budget);
+    }
+    return;
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (MCP_UNSAFE_KEYS.has(key) || /[\r\n\0]/.test(key)) {
+        throw new Error(`Unsafe MCP input key rejected: ${key.replace(/[^\w$]/g, "?")}`);
+      }
+      assertSafeMcpInput(record[key], depth + 1, budget);
+    }
+    return;
+  }
+  throw new Error("Unsupported MCP input value");
+}
+
+/**
+ * Semantic MCP server hardened against hostile input: arguments are size,
+ * depth and prototype checked, and every outgoing text block is redacted.
+ */
+export function createSecureMcpServer(client: TwilioChatClient): McpServer {
+  const inner = createMcpServer(client);
+  const callTool = async (name: string, input: unknown): Promise<McpToolResult> => {
+    try {
+      assertSafeMcpInput(input);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid MCP input";
+      return { content: [{ type: "text", text: redactSecrets(message) }], isError: true };
+    }
+    const result = await inner.callTool(name, input);
+    const content = result.content.map((entry) => ({ type: entry.type, text: redactSecrets(entry.text) }));
+    return result.isError === true ? { content, isError: true } : { content };
+  };
+  return {
+    name: inner.name,
+    version: inner.version,
+    tools: inner.tools,
+    listTools: () => inner.listTools(),
+    callTool,
+  };
+}
+
+/** Default hardened server instance (100% of OpenAPI operations). */
+export const SECURE_MCP_SERVER: McpServer = createSecureMcpServer(new TwilioChatClient());

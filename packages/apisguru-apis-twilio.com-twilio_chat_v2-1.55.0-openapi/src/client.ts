@@ -6,6 +6,12 @@
  * Operations are table driven: the OpenAPI method/path pairs live in one
  * compact table and the typed convenience methods are generated from it, so
  * every endpoint stays in sync with a single source of truth.
+ *
+ * Every value that reaches the wire is sanitised first: path parameters are
+ * rejected when they can escape the resource path, query/form/header keys are
+ * rejected when they could pollute a prototype, header names and values are
+ * validated against CRLF injection, and the resolved URL must keep the origin
+ * of the configured base URL (SSRF / origin override protection).
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -363,7 +369,12 @@ export interface PageParams {
   PageToken?: string;
 }
 
-/** Error thrown for non-2xx responses or malformed payloads. */
+/**
+ * Error thrown for non-2xx responses or malformed payloads.
+ *
+ * The message never contains the auth token or the Authorization header: only
+ * the HTTP status, the method and the endpoint path are reported.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -379,8 +390,44 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://chat.twilio.com";
 const RETRYABLE_STATUS = [429, 502, 503, 504];
 
+/** Maximum accepted length of a path parameter, query value or header value. */
+const MAX_VALUE_LENGTH = 1024;
+/** Maximum nesting depth accepted in structured input. */
+const MAX_DEPTH = 8;
+/** Maximum number of nodes accepted in structured input. */
+const MAX_NODES = 2000;
+/** Maximum keys accepted in one query/form/header map. */
+const MAX_KEYS = 200;
+
+/** Keys that would pollute an object prototype when copied into a map. */
+const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/** Header name grammar (RFC 7230 token). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** Control characters that must never appear in a header value. */
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+/** Characters that let a path parameter escape its segment. */
+const UNSAFE_PATH = /[/\\?#]|\.\.|%2e|%2f|%5c|%00/i;
+
+function assertSafeKey(key: string, where: string): string {
+  if (key.length === 0 || key.length > MAX_VALUE_LENGTH) {
+    throw new Error(`Invalid ${where} name length`);
+  }
+  if (UNSAFE_KEYS.has(key) || /[\r\n\0]/.test(key)) {
+    throw new Error(`Unsafe ${where} name rejected: ${key.replace(/[^\w$]/g, "?")}`);
+  }
+  return key;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name) || UNSAFE_KEYS.has(name.toLowerCase())) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (!HEADER_VALUE.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
@@ -391,10 +438,77 @@ function sanitizePathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (raw.length > MAX_VALUE_LENGTH) {
+    throw new Error("Path parameter too long");
+  }
+  if (UNSAFE_PATH.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
+}
+
+/** Reject hostile nesting and prototype keys before a value is copied or encoded. */
+function assertSafeInput(value: unknown, where: string, depth = 0, budget = { nodes: MAX_NODES }): void {
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw new Error("Input exceeds the maximum allowed size");
+  }
+  if (depth > MAX_DEPTH) {
+    throw new Error("Input exceeds the maximum allowed depth");
+  }
+  if (value === null || value === undefined) {
+    return;
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_VALUE_LENGTH) {
+      throw new Error("Input value too long");
+    }
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new Error("Non-finite number rejected");
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeInput(item, where, depth + 1, budget);
+    }
+    return;
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      assertSafeKey(key, where);
+      assertSafeInput(record[key], where, depth + 1, budget);
+    }
+    return;
+  }
+  throw new Error("Unsupported input value");
+}
+
+/** Resolve an endpoint path against the base URL without ever leaving its origin. */
+function resolveUrl(base: URL, path: string, pathParams: Record<string, PathValue>): URL {
+  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
+    throw new Error("Endpoint path must be an absolute path on the configured origin");
+  }
+  const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const value = pathParams[key];
+    if (value === undefined) {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    return sanitizePathParam(value);
+  });
+  const basePath = base.pathname.replace(/\/+$/, "");
+  const url = new URL(`${base.origin}${basePath}${resolved}`);
+  if (url.origin !== base.origin || !url.pathname.startsWith(`${basePath}${url.pathname.slice(basePath.length)}`)) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+  if (url.pathname.includes("..")) {
+    throw new Error("Path traversal detected (SSRF blocked)");
+  }
+  return url;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -418,8 +532,14 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 function encodeForm(body: FormBody): string {
+  const entries = Object.entries(body);
+  if (entries.length > MAX_KEYS) {
+    throw new Error("Form body has too many fields");
+  }
+  assertSafeInput(body, "form");
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(body)) {
+  for (const [key, value] of entries) {
+    assertSafeKey(key, "form");
     for (const item of Array.isArray(value) ? value : [value]) {
       if (item !== undefined && item !== null) {
         params.append(key, String(item));
@@ -476,27 +596,36 @@ export class TwilioChatClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
-      }
-      return sanitizePathParam(value);
-    });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Base URL must not embed credentials");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (item !== undefined && item !== null && item !== "") {
-          url.searchParams.append(key, String(item));
+    const url = resolveUrl(base, path, pathParams);
+    if (query !== undefined) {
+      assertSafeInput(query, "query");
+      const entries = Object.entries(query);
+      if (entries.length > MAX_KEYS) {
+        throw new Error("Query has too many parameters");
+      }
+      for (const [key, value] of entries) {
+        assertSafeKey(key, "query");
+        for (const item of Array.isArray(value) ? value : [value]) {
+          if (item !== undefined && item !== null && item !== "") {
+            url.searchParams.append(key, String(item));
+          }
         }
       }
     }
     return url;
+  }
+
+  /** Redact credentials from any text that could end up in a log or error. */
+  redact(message: string): string {
+    let out = message;
+    if (this.auth !== undefined && this.auth.length > 0) {
+      out = out.split(`Basic ${this.auth}`).join("Basic [REDACTED]");
+      out = out.split(this.auth).join("[REDACTED]");
+    }
+    return out.replace(/Basic\s+[A-Za-z0-9+/=]+/g, "Basic [REDACTED]");
   }
 
   /**
@@ -505,6 +634,14 @@ export class TwilioChatClient {
    */
   async request<T>(method: string, path: string, init: RequestInit2 = {}, options: RequestOptions = {}): Promise<T> {
     const url = this.buildUrl(path, init.pathParams, init.query);
+    const formBody = init.form === undefined ? undefined : encodeForm(init.form);
+    const extraHeaders: [string, string][] = [];
+    for (const [key, value] of Object.entries(this.headers)) {
+      extraHeaders.push([sanitizeHeaderName(key), sanitizeHeaderValue(value)]);
+    }
+    for (const [key, value] of Object.entries(init.header ?? {})) {
+      extraHeaders.push([sanitizeHeaderName(key), sanitizeHeaderValue(String(value))]);
+    }
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -512,20 +649,17 @@ export class TwilioChatClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(init.header ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
         if (this.auth !== undefined) {
           headers.set("Authorization", `Basic ${this.auth}`);
         }
         headers.set("Accept", "application/json");
-        const requestInit: RequestInit = { method, headers, signal: controller.signal };
-        if (init.form !== undefined) {
+        for (const [key, value] of extraHeaders) {
+          headers.set(key, value);
+        }
+        const requestInit: RequestInit = { method: method.toUpperCase(), headers, signal: controller.signal };
+        if (formBody !== undefined) {
           headers.set("Content-Type", "application/x-www-form-urlencoded");
-          requestInit.body = encodeForm(init.form);
+          requestInit.body = formBody;
         }
 
         const response = await this.fetchFn(url, requestInit);
@@ -540,7 +674,7 @@ export class TwilioChatClient {
           await sleep(retryDelay(response, attempt, this.baseDelayMs));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.redact(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;
@@ -716,12 +850,7 @@ export interface TwilioChatClient {
     options?: RequestOptions
   ): Promise<ListResult<UserBinding>>;
   deleteUserBinding(ServiceSid: string, UserSid: string, Sid: string, options?: RequestOptions): Promise<void>;
-  fetchUserBinding(
-    ServiceSid: string,
-    UserSid: string,
-    Sid: string,
-    options?: RequestOptions
-  ): Promise<UserBinding>;
+  fetchUserBinding(ServiceSid: string, UserSid: string, Sid: string, options?: RequestOptions): Promise<UserBinding>;
   listUserChannel(
     ServiceSid: string,
     UserSid: string,
