@@ -273,7 +273,7 @@ export interface ClientOptions {
   /** Default `api-version` query parameter value. */
   apiVersion?: string;
   /** Bearer token sent in the `Authorization` header. */
-  accessToken?: string | (() => string | Promise<string>);
+  accessToken?: string | (() => string | undefined | Promise<string | undefined>);
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -430,7 +430,7 @@ function timeQuery(range: TimeRangeParams | undefined): Record<string, QueryValu
 }
 
 /** Tails that accept the optional `startTime`/`endTime`/`timeGrain` window. */
-const RANGE_TAIL = /\/execute$|\/detectors\/\{detectorName\}$/;
+const RANGE_TAIL = /\/execute$|\/detectors\/\{detectorName}$/;
 
 /** Typed surface installed on {@link OrchidClient} from the route table. */
 interface OrchidApi {
@@ -505,6 +505,20 @@ interface OrchidApi {
     range?: TimeRangeParams,
     options?: RequestOptions
   ): Promise<DiagnosticDetectorResponse>;
+}
+
+/** Error raised when the per-attempt timeout fires: named `AbortError`, never retried silently. */
+function timeoutError(): Error {
+  const error = new Error("AbortError");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Error raised when the caller aborts: no further retries are attempted. */
+function callerAbortError(): Error {
+  const error = new Error("aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 /**
@@ -619,10 +633,13 @@ export class OrchidClient {
       this.c = token;
       return token;
     })();
+    const pending = this.p;
     try {
-      return await this.p;
+      return await pending;
     } finally {
-      this.p = null;
+      if (this.p === pending) {
+        this.p = null;
+      }
     }
   }
 
@@ -639,8 +656,15 @@ export class OrchidClient {
     let token: string | undefined;
 
     for (let attempt = 0; attempt <= this.m; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw callerAbortError();
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.t);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.t);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -673,12 +697,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (options.signal?.aborted) {
+          throw callerAbortError();
+        }
+        lastError = timedOut ? timeoutError() : error;
         if (attempt < this.m) {
           await sleep(this.d * (attempt + 1));
           continue;
         }
-        throw redactError(error, [token ?? ""]);
+        throw redactError(lastError, [token ?? ""]);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
