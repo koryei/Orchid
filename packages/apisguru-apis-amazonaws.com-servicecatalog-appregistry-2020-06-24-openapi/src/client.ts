@@ -6,7 +6,23 @@
  * AbortController. Every operation mirrors one (method, path) pair from the
  * OpenAPI document at
  * `specs/valid/apisguru-apis-amazonaws.com-servicecatalog-appregistry-2020-06-24-openapi.json`.
+ *
+ * Every caller supplied value is routed through the guards in `./guards`, so a
+ * path parameter cannot traverse, a header cannot inject CRLF, a body cannot
+ * pollute a prototype and an error message cannot leak a credential.
  */
+import {
+  GUARD_PREFIX,
+  assertPlainValue,
+  encodeJsonBody,
+  encodePathValue,
+  encodeQueryValue,
+  hasTraversal,
+  isForbiddenKey,
+  redact,
+  redactDeep,
+  safeHeader,
+} from "./guards";
 
 /** Loose JSON object shape used for free-form payloads and responses. */
 export interface JsonObject {
@@ -63,7 +79,10 @@ export type PathParams = Record<string, string>;
 
 /**
  * Substitutes `{name}` placeholders in `template` with percent-encoded values.
- * Throws when a placeholder has no value.
+ *
+ * Values go through {@link encodePathValue}, which escapes `.` runs, slashes and
+ * already-encoded sequences, so `../`, `%2e%2e/` and `%2f` cannot introduce a new
+ * path segment. Throws when a placeholder has no value or a value is hostile.
  */
 export function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
@@ -71,29 +90,35 @@ export function fillPath(template: string, params: PathParams): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    if (hasTraversal(value)) {
+      throw new Error(`${GUARD_PREFIX}: path parameter may not traverse`);
+    }
+    return encodePathValue(value);
   });
 }
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined` and
- * empty string values are dropped; array values are repeated.
+ * empty string values are dropped; array values are repeated. Keys that could
+ * pollute a prototype are skipped and every value is percent-encoded, so CRLF
+ * sequences can never reach the request line.
  */
 export function appendQuery(path: string, params: Record<string, QueryValue>): string {
-  const search = new URLSearchParams();
+  const pairs: string[] = [];
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
+    if (value === undefined || value === "" || isForbiddenKey(key)) {
       continue;
     }
+    const encodedKey = encodeQueryValue(key);
     if (typeof value === "object") {
       for (const item of value) {
-        search.append(key, item);
+        pairs.push(`${encodedKey}=${encodeQueryValue(item)}`);
       }
     } else {
-      search.append(key, String(value));
+      pairs.push(`${encodedKey}=${encodeQueryValue(String(value))}`);
     }
   }
-  const query = search.toString();
+  const query = pairs.join("&");
   if (query.length === 0) {
     return path;
   }
@@ -105,17 +130,26 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * userinfo-bearing or backslash-smuggled paths that would escape the base
+ * origin (SSRF guard).
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (
+    relative.startsWith("//") ||
+    relative.includes("\\") ||
+    relative.includes("@") ||
+    /[\u0000-\u001f\u007f]/.test(relative)
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (url.username !== "" || url.password !== "") {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
@@ -460,8 +494,13 @@ function parseBody(text: string): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
-  } catch {
+    const parsed: unknown = JSON.parse(text);
+    assertPlainValue(parsed, "response body");
+    return parsed;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(GUARD_PREFIX)) {
+      throw error;
+    }
     return text;
   }
 }
@@ -499,11 +538,15 @@ export class AppRegistryClient {
     this.baseUrl = (
       config.baseUrl ?? `https://servicecatalog-appregistry.${region}.amazonaws.com`
     ).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json",
-      ...config.headers,
     };
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      const safe = safeHeader(name, value);
+      headers[safe.name] = safe.value;
+    }
+    this.defaultHeaders = headers;
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -515,6 +558,21 @@ export class AppRegistryClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
+  /** Every credential this client knows about, for output redaction. */
+  private secrets(options?: RequestOptions): string[] {
+    const found: string[] = [];
+    const collect = (headers: Record<string, string> | undefined): void => {
+      for (const [name, value] of Object.entries(headers ?? {})) {
+        if (name.toLowerCase() === "authorization") {
+          found.push(value.replace(/^Bearer\s+/i, ""));
+        }
+      }
+    };
+    collect(this.defaultHeaders);
+    collect(options?.headers);
+    return found;
+  }
+
   private async request<T>(
     operationId: string,
     method: string,
@@ -523,7 +581,11 @@ export class AppRegistryClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : encodeJsonBody(body);
+    const extraHeaders = Object.entries(options?.headers ?? {}).map(([name, value]) =>
+      safeHeader(name, value)
+    );
+    const secrets = this.secrets(options);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -534,11 +596,8 @@ export class AppRegistryClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          if (/[\r\n]/.test(value)) {
-            throw new Error("Invalid CRLF sequence in header value");
-          }
-          headers.set(key, value);
+        for (const header of extraHeaders) {
+          headers.set(header.name, header.value);
         }
         const response = await this.fetchImpl(url, {
           method,
@@ -556,20 +615,24 @@ export class AppRegistryClient {
           continue;
         }
         throw new AppRegistryApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          redact(`HTTP ${response.status} for ${operationId}`, secrets),
           response.status,
-          parsed
+          redactDeep(parsed, secrets)
         );
       } catch (error) {
-        lastError = error;
+        const safe =
+          error instanceof AppRegistryApiError
+            ? error
+            : new Error(redact(error instanceof Error ? error.message : "request failed", secrets));
+        lastError = safe;
         if (error instanceof AppRegistryApiError) {
-          throw error;
+          throw safe;
         }
         if (attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw safe;
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

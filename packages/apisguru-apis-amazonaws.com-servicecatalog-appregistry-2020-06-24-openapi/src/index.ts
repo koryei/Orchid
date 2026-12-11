@@ -63,6 +63,26 @@ export type {
   UpdateAttributeGroupResponse,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  GUARD_PREFIX,
+  MAX_DEPTH,
+  MAX_NODES,
+  MAX_PAYLOAD,
+  MAX_STRING,
+  REDACTED,
+  assertPlainValue,
+  encodeJsonBody,
+  encodePathValue,
+  encodeQueryValue,
+  hasTraversal,
+  isForbiddenKey,
+  redact,
+  redactDeep,
+  safeHeader,
+  sanitizeObject,
+  singleFlight,
+} from "./guards";
+
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, parseToolInput } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

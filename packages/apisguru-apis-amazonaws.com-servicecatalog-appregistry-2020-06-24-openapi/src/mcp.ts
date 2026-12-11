@@ -3,6 +3,11 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * The tool boundary is hostile input by definition: every handler validates the
+ * payload against a bounded schema (no unbounded string, array or nesting, so a
+ * ReDoS or memory-exhaustion payload is refused in constant work) and then
+ * re-checks the parsed value for prototype pollution before the SDK sees it.
  */
 import { z } from "zod";
 import {
@@ -16,6 +21,7 @@ import {
   type UpdateApplicationRequest,
   type UpdateAttributeGroupRequest,
 } from "./client";
+import { GUARD_PREFIX, assertPlainValue, sanitizeObject } from "./guards";
 
 const applicationSchema = z
   .string()
@@ -57,7 +63,8 @@ const tagKeySchema = z
 const tagValueSchema = z.string().max(256).describe("Tag value of up to 256 characters.");
 
 const tagsSchema = z
-  .record(z.string(), tagValueSchema)
+  .record(tagKeySchema, tagValueSchema)
+  .refine((tags) => Object.keys(tags).length <= 50, { message: "at most 50 tags" })
   .describe("Key-value pairs to associate with the resource (at most 50).");
 
 const nextTokenSchema = z
@@ -93,10 +100,61 @@ const clientTokenSchema = z
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)
   .describe("A unique, caller-supplied idempotency token.");
 
+/** Maximum accepted length of the free-form attributes JSON string. */
+export const MAX_ATTRIBUTES = 8000;
+/** Maximum accepted nesting depth inside the attributes JSON string. */
+export const MAX_ATTRIBUTES_DEPTH = 8;
+
+/**
+ * Checks that an attributes string is small, shallow, well-formed JSON with no
+ * prototype-bearing key. Iterative parsing keeps the work linear and bounded, so
+ * a deeply nested or oversized string cannot exhaust the stack or the heap.
+ */
+function boundedAttributes(value: string): boolean {
+  if (value.length > MAX_ATTRIBUTES) {
+    return false;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return false;
+  }
+  try {
+    assertPlainValue(parsed, "attributes");
+  } catch {
+    return false;
+  }
+  let depth = 0;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: parsed, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    depth = Math.max(depth, entry.depth);
+    if (depth > MAX_ATTRIBUTES_DEPTH) {
+      return false;
+    }
+    const current = entry.value;
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+    } else if (current !== null && typeof current === "object") {
+      for (const item of Object.values(current)) {
+        stack.push({ value: item, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
 const attributesSchema = z
   .string()
   .min(1)
-  .max(8000)
+  .max(MAX_ATTRIBUTES)
+  .refine(boundedAttributes, { message: "attributes must be shallow, plain JSON" })
   .describe("A JSON string of nested key-value pairs describing the application.");
 
 const tagKeysSchema = z
@@ -144,6 +202,20 @@ export function getSharedClient(): AppRegistryClient {
   return sharedClient;
 }
 
+/**
+ * Validates `input` against `schema`, then refuses anything that survived with
+ * a prototype-polluting key or a non-plain shape. The returned value is a
+ * sanitized copy, never the caller's object.
+ */
+export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
+  const parsed = schema.parse(input) as unknown;
+  assertPlainValue(parsed, "tool input");
+  if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+    return sanitizeObject(parsed as Record<string, unknown>) as z.infer<S>;
+  }
+  return parsed as z.infer<S>;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -152,7 +224,14 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: AppRegistryClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      if (input !== null && typeof input === "object" && !Array.isArray(input)) {
+        for (const key of Object.keys(input)) {
+          if (key === "__proto__" || key === "constructor" || key === "prototype") {
+            throw new Error(`${GUARD_PREFIX}: tool input contains a forbidden key`);
+          }
+        }
+      }
+      const parsed = parseToolInput(spec.inputSchema, input);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active);
     },
