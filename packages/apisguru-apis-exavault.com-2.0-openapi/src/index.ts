@@ -95,3 +95,28 @@ export type {
 export { MCP_TOOLS, callTool, createToolContext, jsonValueSchema, listTools } from "./mcp.js";
 
 export type { McpTool, McpToolContext } from "./mcp.js";
+
+export {
+  DANGEROUS_KEYS,
+  PAYLOAD_LIMITS,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePayload,
+  assertSafeQueryValue,
+  encodePathSegment,
+  redactSecrets,
+} from "./security.js";
+
+export {
+  SENSITIVE_HEADERS,
+  SecureExaVaultClient,
+  assertSafePathname,
+  createSecureClient,
+  createSecureFetch,
+  createSecureToolContext,
+  createSingleFlightToken,
+  hardenClientConfig,
+  secureTools,
+} from "./secure.js";
+
+export type { SecureClientOptions, TokenRefresher } from "./secure.js";

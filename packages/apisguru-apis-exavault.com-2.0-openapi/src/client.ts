@@ -5,6 +5,7 @@
  * `AbortController`, `Blob`), so the same code runs in browsers, Bun, Deno and
  * Node 18+ without polyfills.
  */
+import { assertSafeBaseUrl, assertSafeHeader, assertSafeQueryValue, encodePathSegment } from "./security.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 
@@ -381,25 +382,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://accountname.exavault.com/api/v2";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
-
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
-  return value;
-}
-
-function encodePathSegment(value: string): string {
-  if (
-    value.length === 0 ||
-    value.includes("..") ||
-    value.includes("/") ||
-    value.includes("\\") ||
-    UNSAFE_CHARS.test(value)
-  ) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
 
 function parseBody(text: string): unknown {
   if (text.length === 0) return undefined;
@@ -414,16 +396,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Builds a request URL from the configured base, a path template and optional
+ * path/query parameters. The base URL is origin-checked (SSRF guard) and every
+ * path segment is traversal-checked before it is encoded.
+ */
 export function buildUrl(
   baseUrl: string,
   pathTemplate: string,
   pathParams?: { readonly [key: string]: string | number },
   query?: QueryParams
 ): URL {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = assertSafeBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
@@ -436,10 +420,11 @@ export function buildUrl(
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value === undefined || value === null) continue;
+      assertSafeQueryValue(key);
       if (Array.isArray(value)) {
-        for (const item of value) url.searchParams.append(key, String(item));
+        for (const item of value) url.searchParams.append(key, assertSafeQueryValue(String(item)));
       } else {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(String(value)));
       }
     }
   }
@@ -519,7 +504,7 @@ export class ExaVaultClient {
   private readonly baseDelayMs: number;
 
   constructor(config: ClientConfig = {}) {
-    this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL).toString();
     this.fetchImpl = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = config.timeoutMs ?? 30_000;
     this.maxRetries = config.maxRetries ?? 2;

@@ -46,19 +46,32 @@ import {
   type UserListQuery,
   type WebhookLogQuery,
 } from "./client.js";
+import { assertSafePayload } from "./security.js";
+
+const MAX_TEXT_LENGTH = 65_536;
+const MAX_COLLECTION_LENGTH = 1_000;
+
+const text = (max: number = MAX_TEXT_LENGTH) => z.string().max(max);
 
 const jsonSchema: z.ZodType<Json> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonSchema), z.record(jsonSchema)])
+  z.union([
+    z.string().max(MAX_TEXT_LENGTH),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonSchema).max(MAX_COLLECTION_LENGTH),
+    z.record(jsonSchema),
+  ])
 );
 
 const idInt = z.number().int().describe("Numeric record identifier.");
-const idStr = z.string().min(1).describe("String record identifier.");
-const include = z.string().optional().describe("Comma separated list of related records to include in the response.");
+const idStr = text(256).min(1).describe("String record identifier.");
+const include = text(1_024).optional().describe("Comma separated list of related records to include in the response.");
 
 const pageShape = {
   offset: z.number().int().min(0).optional().describe("Records to skip before returning results."),
-  limit: z.number().int().min(1).optional().describe("Maximum number of records to return."),
-  sort: z.string().optional().describe("Comma separated sort fields; prefix with '-' for descending order."),
+  limit: z.number().int().min(1).max(MAX_COLLECTION_LENGTH).optional().describe("Maximum number of records to return."),
+  sort: text(1_024).optional().describe("Comma separated sort fields; prefix with '-' for descending order."),
 };
 
 const permissionsSchema = z
@@ -89,21 +102,22 @@ const accountUpdateSchema = z
   .object({
     accountOnboarding: z.boolean().optional(),
     allowedIpRanges: z
-      .array(z.object({ ipStart: z.string().optional(), ipEnd: z.string().optional() }).strict())
+      .array(z.object({ ipStart: text(64).optional(), ipEnd: text(64).optional() }).strict())
+      .max(MAX_COLLECTION_LENGTH)
       .optional(),
     brandingSettings: z
       .object({
-        companyName: z.string().optional(),
-        customEmail: z.string().optional(),
-        theme: z.string().optional(),
+        companyName: text(256).optional(),
+        customEmail: text(320).optional(),
+        theme: text(256).optional(),
       })
       .strict()
       .optional(),
     complexPasswords: z.boolean().optional(),
     customSignature: z.string().optional(),
     emailContent: z.string().optional(),
-    emailSubject: z.string().optional(),
-    externalDomain: z.string().optional(),
+    emailSubject: text(998).optional(),
+    externalDomain: text(253).optional(),
     quota: z
       .object({
         noticeEnabled: z.boolean().optional(),
@@ -121,12 +135,12 @@ const accountUpdateSchema = z
 const notificationBodySchema = z
   .object({
     type: z.enum(["file", "folder"]),
-    resource: z.string().min(1),
+    resource: text().min(1),
     action: z.enum(["upload", "download", "delete", "all"]),
-    usernames: z.array(z.string()),
+    usernames: z.array(text(256)).max(MAX_COLLECTION_LENGTH),
     sendEmail: z.boolean(),
     message: z.string().optional(),
-    recipients: z.array(z.string()).optional(),
+    recipients: z.array(text(320)).max(MAX_COLLECTION_LENGTH).optional(),
   })
   .strict();
 
@@ -134,29 +148,29 @@ const updateNotificationSchema = z
   .object({
     action: z.enum(["upload", "download", "delete", "all"]).optional(),
     message: z.string().optional(),
-    recipients: z.array(z.string()).optional(),
+    recipients: z.array(text(320)).max(MAX_COLLECTION_LENGTH).optional(),
     sendEmail: z.boolean().optional(),
-    usernames: z.array(z.string()).optional(),
+    usernames: z.array(text(256)).max(MAX_COLLECTION_LENGTH).optional(),
   })
   .strict();
 
-const shareRecipientSchema = z.object({ email: z.string().optional(), type: z.string().optional() }).strict();
+const shareRecipientSchema = z.object({ email: text(320).optional(), type: text(64).optional() }).strict();
 
 const shareBodyShape = {
-  name: z.string().min(1).describe("Name of the share, visible to recipients."),
+  name: text(256).min(1).describe("Name of the share, visible to recipients."),
   accessMode: accessModeSchema.optional(),
   embed: z.boolean().optional(),
-  expiration: z.string().optional().describe("Expiration timestamp in ISO-8601 format."),
+  expiration: text(64).optional().describe("Expiration timestamp in ISO-8601 format."),
   fileDropCreateFolders: z.boolean().optional(),
   hasNotification: z.boolean().optional(),
   isPublic: z.boolean().optional(),
-  messageBody: z.string().nullable().optional(),
-  messageSubject: z.string().optional(),
-  notificationEmails: z.array(z.string()).optional(),
-  password: z.string().nullable().optional(),
-  recipients: z.array(shareRecipientSchema).optional(),
+  messageBody: z.string().max(MAX_TEXT_LENGTH).nullable().optional(),
+  messageSubject: text(998).optional(),
+  notificationEmails: z.array(text(320)).max(MAX_COLLECTION_LENGTH).optional(),
+  password: z.string().max(1_024).nullable().optional(),
+  recipients: z.array(shareRecipientSchema).max(MAX_COLLECTION_LENGTH).optional(),
   requireEmail: z.boolean().optional(),
-  resources: z.array(z.string()).optional(),
+  resources: z.array(text()).max(MAX_COLLECTION_LENGTH).optional(),
 };
 
 const addShareSchema = z
@@ -191,8 +205,8 @@ const webhookTriggersSchema = z
 
 const addWebhookSchema = z
   .object({
-    endpointUrl: z.string().min(1),
-    resource: z.string().optional(),
+    endpointUrl: text(2_048).min(1),
+    resource: text().optional(),
     responseVersion: z.enum(["v1", "v2"]).optional(),
     triggers: webhookTriggersSchema.optional(),
   })
@@ -200,16 +214,16 @@ const addWebhookSchema = z
 
 const addUserSchema = z
   .object({
-    username: z.string().min(1),
-    homeResource: z.string().min(1),
-    email: z.string().min(1),
-    password: z.string().min(1),
+    username: text(256).min(1),
+    homeResource: text().min(1),
+    email: text(320).min(1),
+    password: z.string().min(1).max(1_024),
     role: z.enum(["user", "admin"]),
     permissions: permissionsSchema,
-    timeZone: z.string().min(1),
-    expiration: z.string().optional(),
+    timeZone: text(64).min(1),
+    expiration: text(64).optional(),
     locked: z.boolean().optional(),
-    nickname: z.string().optional(),
+    nickname: text(256).optional(),
     onboarding: z.boolean().optional(),
     welcomeEmail: z.boolean().optional(),
   })
@@ -217,17 +231,17 @@ const addUserSchema = z
 
 const updateUserSchema = z
   .object({
-    email: z.string().optional(),
-    expiration: z.string().optional(),
-    homeResource: z.string().optional(),
+    email: text(320).optional(),
+    expiration: text(64).optional(),
+    homeResource: text().optional(),
     locked: z.boolean().optional(),
-    nickname: z.string().optional(),
+    nickname: text(256).optional(),
     onboarding: z.boolean().optional(),
-    password: z.string().optional(),
+    password: z.string().max(1_024).optional(),
     permissions: permissionsSchema.optional(),
     role: z.enum(["user", "admin"]).optional(),
-    timeZone: z.string().optional(),
-    username: z.string().optional(),
+    timeZone: text(64).optional(),
+    username: text(256).optional(),
   })
   .strict();
 
@@ -239,7 +253,7 @@ const formUpdateSchema = z
         z
           .object({
             id: z.number().int().optional(),
-            name: z.string().optional(),
+            name: text(256).optional(),
             order: z.number().int().optional(),
             settings: z
               .object({
@@ -253,9 +267,10 @@ const formUpdateSchema = z
           })
           .strict()
       )
+      .max(MAX_COLLECTION_LENGTH)
       .optional(),
     formDescription: z.string().optional(),
-    submitButtonText: z.string().optional(),
+    submitButtonText: text(256).optional(),
     successMessage: z.string().optional(),
   })
   .strict();
@@ -295,7 +310,9 @@ function defineTool<TInput, TOutput>(definition: ToolDefinition<TInput, TOutput>
     operationId: definition.operationId,
     inputSchema: definition.inputSchema,
     handler: async (input, context) => {
+      assertSafePayload(input);
       const parsed = definition.inputSchema.parse(input);
+      assertSafePayload(parsed);
       return definition.handler(parsed, context);
     },
   };
@@ -344,12 +361,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getSessionLogs",
     inputSchema: z
       .object({
-        startDate: z.string().optional(),
-        endDate: z.string().optional(),
-        ipAddress: z.string().optional(),
-        username: z.string().optional(),
-        path: z.string().optional(),
-        type: z.string().optional(),
+        startDate: text(64).optional(),
+        endDate: text(64).optional(),
+        ipAddress: text(64).optional(),
+        username: text(256).optional(),
+        path: text().optional(),
+        type: text(64).optional(),
         ...pageShape,
       })
       .strict(),
@@ -363,13 +380,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getWebhookLogs",
     inputSchema: z
       .object({
-        startDate: z.string().optional(),
-        endDate: z.string().optional(),
-        endpointUrl: z.string().optional(),
-        event: z.string().optional(),
+        startDate: text(64).optional(),
+        endDate: text(64).optional(),
+        endpointUrl: text(2_048).optional(),
+        event: text(64).optional(),
         statusCode: z.number().int().optional(),
-        resourcePath: z.string().optional(),
-        username: z.string().optional(),
+        resourcePath: text().optional(),
+        username: text(256).optional(),
         ...pageShape,
       })
       .strict(),
@@ -391,7 +408,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/email-lists",
     operationId: "addEmailList",
     inputSchema: z
-      .object({ name: z.string().min(1), emails: z.array(z.string()).describe("Email addresses in the list.") })
+      .object({
+        name: text(256).min(1),
+        emails: z.array(text(320)).max(MAX_COLLECTION_LENGTH).describe("Email addresses in the list."),
+      })
       .strict(),
     handler: (input: AddEmailListBody, { client }) => client.addEmailList(input),
   }),
@@ -420,7 +440,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PATCH",
     path: "/email-lists/{id}",
     operationId: "updateEmailListById",
-    inputSchema: z.object({ id: idInt, name: z.string().optional(), emails: z.array(z.string()).optional() }).strict(),
+    inputSchema: z
+      .object({
+        id: idInt,
+        name: text(256).optional(),
+        emails: z.array(text(320)).max(MAX_COLLECTION_LENGTH).optional(),
+      })
+      .strict(),
     handler: (input: UpdateEmailListBody & IdInput, { client }) => {
       const { id, ...body } = input;
       return client.updateEmailListById(id, body);
@@ -432,7 +458,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/email/referral",
     operationId: "sendReferralEmail",
-    inputSchema: z.object({ emails: z.array(z.string()), message: z.string() }).strict(),
+    inputSchema: z
+      .object({
+        emails: z.array(text(320)).max(MAX_COLLECTION_LENGTH),
+        message: z.string().max(MAX_TEXT_LENGTH),
+      })
+      .strict(),
     handler: (input: SendReferralEmailBody, { client }) => client.sendReferralEmail(input),
   }),
   defineTool({
@@ -441,7 +472,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/email/welcome/{username}",
     operationId: "sendWelcomeEmail",
-    inputSchema: z.object({ username: z.string().min(1) }).strict(),
+    inputSchema: z.object({ username: text(256).min(1) }).strict(),
     handler: (input: { username: string }, { client }) => client.sendWelcomeEmail(input.username),
   }),
   defineTool({
@@ -450,7 +481,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/forms",
     operationId: "getFormByShareHash",
-    inputSchema: z.object({ shareHash: z.string().min(1), include: z.enum(["share"]).optional() }).strict(),
+    inputSchema: z.object({ shareHash: text(256).min(1), include: z.enum(["share"]).optional() }).strict(),
     handler: (input: FormByShareHashQuery, { client }) => client.getFormByShareHash(input),
   }),
   defineTool({
@@ -503,8 +534,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         type: z.enum(["file", "folder", "shared_folder", "send_receipt", "share_receipt", "file_drop"]).optional(),
         offset: z.number().int().min(0).optional(),
-        sort: z.string().optional(),
-        limit: z.number().int().min(1).optional(),
+        sort: text(1_024).optional(),
+        limit: z.number().int().min(1).max(MAX_COLLECTION_LENGTH).optional(),
         include: z.enum(["resource", "share", "user"]).optional(),
         action: z.enum(["connect", "download", "upload", "delete", "all"]).optional(),
       })
@@ -569,7 +600,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/resources",
     operationId: "deleteResources",
-    inputSchema: z.object({ resources: z.array(z.string()).min(1) }).strict(),
+    inputSchema: z.object({ resources: z.array(text()).min(1).max(MAX_COLLECTION_LENGTH) }).strict(),
     handler: (input: DeleteResourcesBody, { client }) => client.deleteResources(input),
   }),
   defineTool({
@@ -578,7 +609,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/resources",
     operationId: "getResourceInfo",
-    inputSchema: z.object({ resource: z.string().min(1), include }).strict(),
+    inputSchema: z.object({ resource: text().min(1), include }).strict(),
     handler: (input: ResourceQuery, { client }) => client.getResourceInfo(input),
   }),
   defineTool({
@@ -588,7 +619,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     path: "/resources",
     operationId: "addFolder",
     inputSchema: z
-      .object({ path: z.string().optional(), name: z.string().optional(), parentResource: z.string().optional() })
+      .object({ path: text().optional(), name: text(256).optional(), parentResource: text().optional() })
       .strict(),
     handler: (input: AddFolderBody, { client }) => client.addFolder(input),
   }),
@@ -600,9 +631,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "compressFiles",
     inputSchema: z
       .object({
-        resources: z.array(z.string()).min(1),
-        archiveName: z.string().optional(),
-        parentResource: z.string().optional(),
+        resources: z.array(text()).min(1).max(MAX_COLLECTION_LENGTH),
+        archiveName: text(256).optional(),
+        parentResource: text().optional(),
       })
       .strict(),
     handler: (input: CompressFilesBody, { client }) => client.compressFiles(input),
@@ -613,7 +644,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/resources/copy",
     operationId: "copyResources",
-    inputSchema: z.object({ resources: z.array(z.string()).min(1), parentResource: z.string().min(1) }).strict(),
+    inputSchema: z
+      .object({
+        resources: z.array(text()).min(1).max(MAX_COLLECTION_LENGTH),
+        parentResource: text().min(1),
+      })
+      .strict(),
     handler: (input: CopyResourcesBody, { client }) => client.copyResources(input),
   }),
   defineTool({
@@ -624,8 +660,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "download",
     inputSchema: z
       .object({
-        "resources[]": z.array(z.string()).min(1).describe("Paths of files or folders to download."),
-        downloadArchiveName: z.string().optional(),
+        "resources[]": z
+          .array(text())
+          .min(1)
+          .max(MAX_COLLECTION_LENGTH)
+          .describe("Paths of files or folders to download."),
+        downloadArchiveName: text(256).optional(),
       })
       .strict(),
     handler: (input: DownloadQuery, { client }) => client.download(input),
@@ -636,7 +676,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/resources/extract",
     operationId: "extractFiles",
-    inputSchema: z.object({ resource: z.string().min(1), parentResource: z.string().min(1) }).strict(),
+    inputSchema: z.object({ resource: text().min(1), parentResource: text().min(1) }).strict(),
     handler: (input: ExtractFilesBody, { client }) => client.extractFiles(input),
   }),
   defineTool({
@@ -647,9 +687,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "listResources",
     inputSchema: z
       .object({
-        resource: z.string().min(1),
-        name: z.string().optional(),
-        type: z.string().optional(),
+        resource: text().min(1),
+        name: text(256).optional(),
+        type: text(64).optional(),
         include,
         ...pageShape,
       })
@@ -662,7 +702,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/resources/list/{id}",
     operationId: "listResourceContents",
-    inputSchema: z.object({ id: idInt, type: z.string().optional(), include, ...pageShape }).strict(),
+    inputSchema: z.object({ id: idInt, type: text(64).optional(), include, ...pageShape }).strict(),
     handler: (input: ListQuery & IdInput, { client }) => {
       const { id, ...query } = input;
       return client.listResourceContents(id, query);
@@ -674,7 +714,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/resources/move",
     operationId: "moveResources",
-    inputSchema: z.object({ resources: z.array(z.string()).min(1), parentResource: z.string().min(1) }).strict(),
+    inputSchema: z
+      .object({
+        resources: z.array(text()).min(1).max(MAX_COLLECTION_LENGTH),
+        parentResource: text().min(1),
+      })
+      .strict(),
     handler: (input: MoveResourcesBody, { client }) => client.moveResources(input),
   }),
   defineTool({
@@ -685,7 +730,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getPreviewImage",
     inputSchema: z
       .object({
-        resource: z.string().min(1),
+        resource: text().min(1),
         size: z.enum(["small", "medium", "large"]),
         width: z.number().int().optional(),
         height: z.number().int().optional(),
@@ -702,10 +747,10 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "uploadFile",
     inputSchema: z
       .object({
-        path: z.string().min(1),
+        path: text().min(1),
         fileSize: z.number().int().min(0),
-        content: z.string().describe("Text content of the file to upload."),
-        filename: z.string().optional(),
+        content: z.string().max(MAX_TEXT_LENGTH).describe("Text content of the file to upload."),
+        filename: text(256).optional(),
         resume: z.boolean().optional(),
         allowOverwrite: z.boolean().optional(),
         offsetBytes: z.number().int().min(0).optional(),
@@ -741,7 +786,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "PATCH",
     path: "/resources/{id}",
     operationId: "updateResourceById",
-    inputSchema: z.object({ id: idInt, name: z.string().min(1) }).strict(),
+    inputSchema: z.object({ id: idInt, name: text(256).min(1) }).strict(),
     handler: (input: UpdateResourceByIdBody & IdInput, { client }) => {
       const { id, ...body } = input;
       return client.updateResourceById(id, body);
@@ -761,11 +806,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
         scope: z.enum(["all", "active", "currentUser"]).optional(),
         type: z.enum(["receive", "shared_folder", "send"]).optional(),
         include,
-        name: z.string().optional(),
-        recipient: z.string().optional(),
-        message: z.string().optional(),
-        username: z.string().optional(),
-        search: z.string().optional(),
+        name: text(256).optional(),
+        recipient: text(320).optional(),
+        message: z.string().max(MAX_TEXT_LENGTH).optional(),
+        username: text(256).optional(),
+        search: text(1_024).optional(),
       })
       .strict(),
     handler: (input: ShareListQuery, { client }) => client.listShares(input),
@@ -826,9 +871,9 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "getSSHKeysList",
     inputSchema: z
       .object({
-        userId: z.string().optional(),
-        limit: z.number().int().optional(),
-        offset: z.number().int().optional(),
+        userId: text(64).optional(),
+        limit: z.number().int().max(MAX_COLLECTION_LENGTH).optional(),
+        offset: z.number().int().min(0).optional(),
       })
       .strict(),
     handler: (input: SSHKeyListQuery, { client }) => client.getSSHKeysList(input),
@@ -839,7 +884,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/ssh-keys",
     operationId: "addSSHKey",
-    inputSchema: z.object({ userId: z.number().int(), publicKey: z.string().min(1) }).strict(),
+    inputSchema: z.object({ userId: z.number().int(), publicKey: text(16_384).min(1) }).strict(),
     handler: (input: AddSSHKeyBody, { client }) => client.addSSHKey(input),
   }),
   defineTool({
@@ -868,13 +913,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "listUsers",
     inputSchema: z
       .object({
-        username: z.string().optional(),
-        homeResource: z.string().optional(),
-        nickname: z.string().optional(),
-        email: z.string().optional(),
-        role: z.string().optional(),
+        username: text(256).optional(),
+        homeResource: text().optional(),
+        nickname: text(256).optional(),
+        email: text(320).optional(),
+        role: text(64).optional(),
         status: z.number().int().optional(),
-        search: z.string().optional(),
+        search: text(1_024).optional(),
         ...pageShape,
         include,
       })
@@ -954,7 +999,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/webhooks/resend/{activityId}",
     operationId: "resendWebhookActivityEntry",
-    inputSchema: z.object({ activityId: z.string().min(1) }).strict(),
+    inputSchema: z.object({ activityId: text(256).min(1) }).strict(),
     handler: (input: { activityId: string }, { client }) => client.resendWebhookActivityEntry(input.activityId),
   }),
   defineTool({
