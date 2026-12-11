@@ -2,10 +2,10 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactBody,
   type AccountParams,
   type AccountSasParameters,
   type BlobRestoreParameters,
-  type BlobRestoreStatus,
   type CheckNameAvailabilityResult,
   type ClientOptions,
   type ListAccountSasResponse,
@@ -27,6 +27,7 @@ import {
   type StorageSkuListResult,
   type UsageListResult,
 } from "./client";
+import { guardTool } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -68,6 +69,11 @@ const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.S
 const ACCOUNTS_PATH =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Storage/storageAccounts";
 const ACCOUNT_PATH = `${ACCOUNTS_PATH}/{accountName}`;
+const POLICY_PATH = `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`;
+const CONNECTION_PATH = `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`;
+
+/** A path-safe name: no traversal segments, slashes, CRLF or control characters. */
+const PATH_SAFE = /^(?!.*\.\.)[^/\\\u0000-\u001f\u007f]+$/;
 
 const subscriptionIdSchema = z
   .string()
@@ -81,6 +87,7 @@ const resourceGroupNameSchema = z
   .min(1)
   .max(90)
   .regex(/^[-\w.()]+$/)
+  .regex(PATH_SAFE)
   .describe("The name of the resource group within the subscription (case insensitive)");
 
 const accountNameSchema = z
@@ -97,16 +104,22 @@ const managementPolicyNameSchema = z
 const privateEndpointConnectionNameSchema = z
   .string()
   .min(1)
+  .max(256)
+  .regex(PATH_SAFE)
   .describe("The name of the private endpoint connection associated with the storage account");
 
 const locationSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[A-Za-z0-9]+$/)
   .describe("The Azure location of the storage resource, for example eastus2");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9A-Za-z-]+$/)
   .optional()
   .describe("API version override (defaults to 2019-06-01)");
 
@@ -226,7 +239,7 @@ const kindSchema = z
   .enum(["Storage", "StorageV2", "BlobStorage", "FileStorage", "BlockBlobStorage"])
   .describe("The kind of storage account");
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
+const tagsSchema = z.record(z.string().max(512)).optional().describe("Resource tags");
 
 const checkNameBodySchema = z
   .object({
@@ -254,7 +267,7 @@ const createAccountSchema = z
       .object({
         identity: identitySchema.optional(),
         kind: kindSchema,
-        location: z.string().min(1).describe("The geo-location of the storage account"),
+        location: z.string().min(1).max(64).describe("The geo-location of the storage account"),
         properties: z.record(z.unknown()).optional().describe("The storage account properties"),
         sku: skuSchema,
         tags: tagsSchema,
@@ -289,14 +302,14 @@ const accountSasSchema = z
     accountName: accountNameSchema,
     parameters: z
       .object({
-        keyToSign: z.string().optional(),
-        signedExpiry: z.string().min(1).describe("The time at which the SAS becomes invalid"),
-        signedIp: z.string().optional().describe("An IP address or range accepted by the SAS"),
-        signedPermission: z.string().min(1).describe("The signed permissions, for example rwdlacup"),
+        keyToSign: z.string().max(256).optional(),
+        signedExpiry: z.string().min(1).max(64).describe("The time at which the SAS becomes invalid"),
+        signedIp: z.string().max(64).optional().describe("An IP address or range accepted by the SAS"),
+        signedPermission: z.string().min(1).max(16).describe("The signed permissions, for example rwdlacup"),
         signedProtocol: z.enum(["https,http", "https"]).optional(),
-        signedResourceTypes: z.string().min(1).describe("The signed resource types, for example sco"),
-        signedServices: z.string().min(1).describe("The signed services, for example bqtf"),
-        signedStart: z.string().optional().describe("The time at which the SAS becomes valid"),
+        signedResourceTypes: z.string().min(1).max(16).describe("The signed resource types, for example sco"),
+        signedServices: z.string().min(1).max(16).describe("The signed services, for example bqtf"),
+        signedStart: z.string().max(64).optional().describe("The time at which the SAS becomes valid"),
       })
       .strict(),
     apiVersion: apiVersionSchema,
@@ -310,24 +323,24 @@ const serviceSasSchema = z
     accountName: accountNameSchema,
     parameters: z
       .object({
-        canonicalizedResource: z.string().min(1).describe("The canonical path to the signed resource"),
-        endPk: z.string().optional(),
-        endRk: z.string().optional(),
-        keyToSign: z.string().optional(),
-        rscc: z.string().optional(),
-        rscd: z.string().optional(),
-        rsce: z.string().optional(),
-        rscl: z.string().optional(),
-        rsct: z.string().optional(),
-        signedExpiry: z.string().optional(),
+        canonicalizedResource: z.string().min(1).max(2048).describe("The canonical path to the signed resource"),
+        endPk: z.string().max(256).optional(),
+        endRk: z.string().max(256).optional(),
+        keyToSign: z.string().max(256).optional(),
+        rscc: z.string().max(256).optional(),
+        rscd: z.string().max(256).optional(),
+        rsce: z.string().max(256).optional(),
+        rscl: z.string().max(256).optional(),
+        rsct: z.string().max(256).optional(),
+        signedExpiry: z.string().max(64).optional(),
         signedIdentifier: z.string().max(64).optional(),
-        signedIp: z.string().optional(),
-        signedPermission: z.string().optional(),
+        signedIp: z.string().max(64).optional(),
+        signedPermission: z.string().max(16).optional(),
         signedProtocol: z.enum(["https,http", "https"]).optional(),
         signedResource: z.enum(["b", "c", "f", "s"]).optional(),
-        signedStart: z.string().optional(),
-        startPk: z.string().optional(),
-        startRk: z.string().optional(),
+        signedStart: z.string().max(64).optional(),
+        startPk: z.string().max(256).optional(),
+        startRk: z.string().max(256).optional(),
       })
       .strict(),
     apiVersion: apiVersionSchema,
@@ -336,12 +349,12 @@ const serviceSasSchema = z
 
 const managementPolicyBodySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: z.string().max(1024).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
     properties: z
       .object({
-        lastModifiedTime: z.string().optional(),
+        lastModifiedTime: z.string().max(64).optional(),
         policy: z.record(z.unknown()).describe("The lifecycle policy rules document"),
       })
       .strict(),
@@ -361,20 +374,20 @@ const managementPolicyPutSchema = z
 
 const privateLinkServiceConnectionStateSchema = z
   .object({
-    actionRequired: z.string().optional(),
-    description: z.string().optional(),
+    actionRequired: z.string().max(256).optional(),
+    description: z.string().max(1024).optional(),
     status: z.enum(["Pending", "Approved", "Rejected"]).optional(),
   })
   .strict();
 
 const privateEndpointConnectionBodySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: z.string().max(1024).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
     properties: z
       .object({
-        privateEndpoint: z.object({ id: z.string().optional() }).strict().optional(),
+        privateEndpoint: z.object({ id: z.string().max(1024).optional() }).strict().optional(),
         privateLinkServiceConnectionState: privateLinkServiceConnectionStateSchema,
         provisioningState: z.enum(["Succeeded", "Creating", "Deleting", "Failed"]).optional(),
       })
@@ -400,7 +413,7 @@ const regenerateKeySchema = z
     accountName: accountNameSchema,
     parameters: z
       .object({
-        keyName: z.string().min(1).describe("The key to regenerate: key1, key2, kerb1 or kerb2"),
+        keyName: z.string().min(1).max(16).describe("The key to regenerate: key1, key2, kerb1 or kerb2"),
       })
       .strict(),
     apiVersion: apiVersionSchema,
@@ -418,13 +431,14 @@ const restoreBlobRangesSchema = z
           .array(
             z
               .object({
-                startRange: z.string().describe("Blob start range; empty means account start"),
-                endRange: z.string().describe("Blob end range; empty means account end"),
+                startRange: z.string().max(1024).describe("Blob start range; empty means account start"),
+                endRange: z.string().max(1024).describe("Blob end range; empty means account end"),
               })
               .strict()
           )
-          .min(1),
-        timeToRestore: z.string().min(1).describe("Restore blobs to the specified time"),
+          .min(1)
+          .max(256),
+        timeToRestore: z.string().min(1).max(64).describe("Restore blobs to the specified time"),
       })
       .strict(),
     apiVersion: apiVersionSchema,
@@ -437,7 +451,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = String(redactBody(raw));
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -473,7 +488,7 @@ function accountParams(parsed: {
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
+  const tools: readonly McpTool[] = [
     {
       name: "operations_list",
       description: "Lists all of the available Storage REST API operations.",
@@ -649,11 +664,17 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           client.listKeys(accountParams(parsed), parsed.expand, { apiVersion: parsed.apiVersion })
         ),
     },
+  ];
+  return tools.map(guardTool).concat(managementTools(client).map(guardTool));
+}
+
+function managementTools(client: OrchidClient): readonly McpTool[] {
+  return [
     {
       name: "management_policies_delete",
       description: "Deletes the management policy associated with the specified storage account.",
       method: "DELETE",
-      path: `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
+      path: POLICY_PATH,
       operationId: "ManagementPolicies_Delete",
       inputSchema: managementPolicySchema,
       handler: (input) =>
@@ -670,7 +691,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "management_policies_get",
       description: "Gets the management policy associated with the specified storage account.",
       method: "GET",
-      path: `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
+      path: POLICY_PATH,
       operationId: "ManagementPolicies_Get",
       inputSchema: managementPolicySchema,
       handler: (input) =>
@@ -686,7 +707,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "management_policies_create_or_update",
       description: "Sets the management policy for the specified storage account.",
       method: "PUT",
-      path: `${ACCOUNT_PATH}/managementPolicies/{managementPolicyName}`,
+      path: POLICY_PATH,
       operationId: "ManagementPolicies_CreateOrUpdate",
       inputSchema: managementPolicyPutSchema,
       handler: (input) =>
@@ -702,7 +723,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "private_endpoint_connections_delete",
       description: "Deletes the specified private endpoint connection of a storage account.",
       method: "DELETE",
-      path: `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
+      path: CONNECTION_PATH,
       operationId: "PrivateEndpointConnections_Delete",
       inputSchema: privateEndpointConnectionSchema,
       handler: (input) =>
@@ -719,7 +740,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "private_endpoint_connections_get",
       description: "Gets the specified private endpoint connection associated with the storage account.",
       method: "GET",
-      path: `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
+      path: CONNECTION_PATH,
       operationId: "PrivateEndpointConnections_Get",
       inputSchema: privateEndpointConnectionSchema,
       handler: (input) =>
@@ -735,7 +756,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "private_endpoint_connections_put",
       description: "Updates the state of the specified private endpoint connection of a storage account.",
       method: "PUT",
-      path: `${ACCOUNT_PATH}/privateEndpointConnections/{privateEndpointConnectionName}`,
+      path: CONNECTION_PATH,
       operationId: "PrivateEndpointConnections_Put",
       inputSchema: privateEndpointPutSchema,
       handler: (input) =>
@@ -780,9 +801,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageAccounts_RestoreBlobRanges",
       inputSchema: restoreBlobRangesSchema,
       handler: (input) =>
-        run(restoreBlobRangesSchema, input, async (parsed): Promise<BlobRestoreStatus> => {
+        run(restoreBlobRangesSchema, input, async (parsed): Promise<BlobRestoreParameters> => {
           const body: BlobRestoreParameters = parsed.parameters;
-          return client.restoreBlobRanges(accountParams(parsed), body, { apiVersion: parsed.apiVersion });
+          await client.restoreBlobRanges(accountParams(parsed), body, { apiVersion: parsed.apiVersion });
+          return body;
         }),
     },
     {

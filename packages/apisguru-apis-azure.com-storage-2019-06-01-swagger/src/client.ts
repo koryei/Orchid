@@ -393,7 +393,85 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactBody(body);
+  }
+}
+
+const MAX_DEPTH = 64;
+const MAX_PAYLOAD_CHARS = 4 * 1024 * 1024;
+const SECRET_KEY = /token|secret|password|key|authorization|sas|credential|signature/i;
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_PATH = /\.\.|[/\\\u0000-\u001f\u007f]|%2e|%2f|%5c/i;
+const UNSAFE_HEADER_VALUE = /[\r\n\u0000]/;
+const UNSAFE_HEADER_NAME = /[^!#$%&'*+.^_`|~0-9A-Za-z-]/;
+const REDACTED = "[REDACTED]";
+
+function assertSafeStructure(value: unknown, key: string, depth: number): void {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe object key refused: ${key}`);
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeStructure(item, "", depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) {
+      assertSafeStructure(child, childKey, depth + 1);
+    }
+  }
+}
+
+/**
+ * Refuse prototype-pollution keys and absurdly deep payloads before serializing.
+ * Throws instead of silently dropping the hostile keys.
+ */
+export function assertSafePayload(value: unknown): void {
+  assertSafeStructure(value, "", 0);
+}
+
+function redact(value: unknown, key: string, depth: number): unknown {
+  if (depth > MAX_DEPTH) {
+    return REDACTED;
+  }
+  if (SECRET_KEY.test(key)) {
+    return REDACTED;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redact(item, key, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [childKey, child] of Object.entries(value as Record<string, unknown>)) {
+      out[childKey] = redact(child, childKey, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Strip credentials from an error body so tokens never leak into messages or logs. */
+export function redactBody(body: unknown): unknown {
+  if (typeof body === "string") {
+    return body.replace(/Bearer\s+[^\s"',}]+/gi, `Bearer ${REDACTED}`).slice(0, 512);
+  }
+  return redact(body, "", 0);
+}
+
+/** Validate a header name and value, refusing CRLF / NUL injection. */
+export function assertSafeHeader(name: string, value: string): void {
+  if (!name || UNSAFE_HEADER_NAME.test(name)) {
+    throw new Error(`Unsafe header name refused: ${name.slice(0, 32)}`);
+  }
+  if (UNSAFE_HEADER_VALUE.test(value)) {
+    throw new Error(`Unsafe header value refused for ${name}`);
+  }
+  if (/^authorization$/i.test(name) && !/^Bearer [^\s]+$/.test(value)) {
+    throw new Error("Malformed Authorization header refused");
   }
 }
 
@@ -407,11 +485,14 @@ function parse(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
+  if (text.length > MAX_PAYLOAD_CHARS) {
+    throw new ApiError("Response payload too large", status, undefined);
+  }
   try {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError("Malformed JSON response", status, text.slice(0, 256));
     }
     return text;
   }
@@ -434,6 +515,7 @@ export class OrchidClient {
   private readonly r: number;
   private readonly d: number;
   private readonly f: FetchLike;
+  private pending: Promise<string> | null = null;
 
   constructor(options: ClientOptions & { subscriptionId?: string } = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -445,6 +527,23 @@ export class OrchidClient {
     this.r = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
     this.f = options.fetch ?? globalThis.fetch;
+    for (const [name, value] of Object.entries(this.h)) {
+      assertSafeHeader(name, value);
+    }
+  }
+
+  /** Resolve the bearer token once, sharing one in-flight refresh across concurrent calls. */
+  private token(): Promise<string> {
+    const source = this.k;
+    if (typeof source !== "function") {
+      return Promise.resolve(source ?? "");
+    }
+    if (this.pending === null) {
+      this.pending = (async () => String(await source()))().finally(() => {
+        this.pending = null;
+      });
+    }
+    return this.pending;
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
@@ -455,22 +554,29 @@ export class OrchidClient {
     }
     const values = params as Record<string, PathValue>;
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = values[key] ?? (key === "subscriptionId" ? this.subscriptionId : undefined);
+      const value = Object.hasOwn(values, key)
+        ? values[key]
+        : key === "subscriptionId"
+          ? this.subscriptionId
+          : undefined;
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       const raw = String(value);
-      if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-        throw new Error(`Unsafe path parameter: ${raw}`);
+      if (UNSAFE_PATH.test(raw)) {
+        throw new Error(`Unsafe path parameter: ${key}`);
       }
       return encodeURIComponent(raw);
     });
     const root = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${root}${resolved.startsWith("/") ? "" : "/"}${resolved}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter refused: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -657,20 +763,33 @@ export class OrchidClient {
     query: Record<string, QueryValue> = {}
   ): Promise<T> {
     const url = this.buildUrl(path, params, { ...query, "api-version": options.apiVersion ?? this.v });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    if (body !== undefined) {
+      assertSafePayload(body);
+    }
+    let payload: string | undefined;
+    try {
+      payload = body === undefined ? undefined : JSON.stringify(body);
+    } catch {
+      throw new Error("Request body could not be serialized");
+    }
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
-        const headers = new Headers(this.h);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.h)) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = typeof this.k === "function" ? await this.k() : this.k;
+        const token = await this.token();
         if (token) {
+          assertSafeHeader("Authorization", `Bearer ${token}`);
           headers.set("Authorization", `Bearer ${token}`);
         }
         const response = await this.f(url, { method, headers, body: payload, signal: controller.signal });
