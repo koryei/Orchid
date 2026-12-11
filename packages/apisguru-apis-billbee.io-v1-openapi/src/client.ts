@@ -29,8 +29,8 @@ export type {
   InvoiceListQuery,
   JsonObject,
   OrdersQuery,
-  Paging,
   PathParams,
+  Paging,
   ProductsQuery,
   QueryParams,
   ReservedAmountQuery,
@@ -45,6 +45,27 @@ export const DEFAULT_BASE_URL = "https://api.billbee.io";
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "PUT", "DELETE"]);
 
+/** Keys that must never be copied onto a plain object (prototype pollution). */
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Query parameter names whose values are redacted from error messages. */
+const SENSITIVE_QUERY_KEY =
+  /^(?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|token|password|secret|client[-_]?secret|authorization)$/i;
+
+/** RFC 7230 token characters allowed in an HTTP header name. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** A single `.` or `..` path segment. */
+const DOT_SEGMENT = /^\.\.?$/;
+
+/**
+ * Returns false for keys that could mutate an object prototype when assigned.
+ * Used to sanitize untrusted JSON and query maps before they are copied.
+ */
+export function isSafeKey(key: string): boolean {
+  return !UNSAFE_KEYS.has(key);
+}
+
 /** Error thrown for non-2xx responses and transport failures. */
 export class BillbeeApiError extends Error {
   readonly status: number;
@@ -57,6 +78,13 @@ export class BillbeeApiError extends Error {
     this.status = status;
     this.body = body;
   }
+}
+
+function assertSafeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Refusing to send an invalid header name");
+  }
+  return name;
 }
 
 function assertSafeHeaderValue(value: string): string {
@@ -73,7 +101,11 @@ function encodePathValue(raw: string): string {
   if (/[\r\n]/.test(raw)) {
     throw new Error("Path parameter must not contain CR or LF");
   }
-  return encodeURIComponent(raw);
+  const encoded = encodeURIComponent(raw);
+  if (DOT_SEGMENT.test(encoded)) {
+    throw new Error("Path parameter must not be a dot segment");
+  }
+  return encoded;
 }
 
 function basicAuthHeader(username: string, password: string): string {
@@ -83,6 +115,21 @@ function basicAuthHeader(username: string, password: string): string {
     binary += String.fromCharCode(byte);
   }
   return `Basic ${btoa(binary)}`;
+}
+
+/** Strips credentials and token-like query values before a URL reaches a log or error. */
+function redactUrl(raw: string): string {
+  try {
+    const url = new URL(raw);
+    for (const key of [...url.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEY.test(key)) {
+        url.searchParams.set(key, "REDACTED");
+      }
+    }
+    return url.toString();
+  } catch {
+    return "[unparsable-url]";
+  }
 }
 
 /**
@@ -99,6 +146,9 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Base URL must not embed credentials");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -112,9 +162,12 @@ export function buildUrl(
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
+  if (basePath.length > 0 && url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`)) {
+    throw new Error("Resolved URL escaped the configured base path");
+  }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value === undefined) continue;
+      if (value === undefined || !isSafeKey(key)) continue;
       if (Array.isArray(value)) {
         for (const item of value) {
           url.searchParams.append(key, String(item));
@@ -153,7 +206,7 @@ function asArray(value: unknown): JsonObject[] {
 /** Typed client for the Billbee REST API v1. */
 export class BillbeeClient {
   readonly baseUrl: string;
-  private readonly apiKey?: string;
+  private apiKey?: string;
   private readonly username?: string;
   private readonly password?: string;
   private readonly headers: Record<string, string>;
@@ -161,6 +214,8 @@ export class BillbeeClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private readonly refreshAuth?: () => Promise<string | void> | string | void;
+  private refreshInFlight: Promise<void> | null = null;
 
   constructor(options: BillbeeClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -172,16 +227,23 @@ export class BillbeeClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 100;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.refreshAuth = options.refreshAuth;
   }
 
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T = JsonObject>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, opts.query);
     const upper = method.toUpperCase();
+    let refreshed = false;
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.attempt<T>(upper, url, opts);
       } catch (err) {
+        if (!refreshed && this.refreshAuth !== undefined && err instanceof BillbeeApiError && err.status === 401) {
+          refreshed = true;
+          await this.refreshAuthOnce();
+          continue;
+        }
         const retryable = err instanceof BillbeeApiError ? RETRYABLE_STATUS.has(err.status) : err instanceof Error;
         const idempotent = IDEMPOTENT_METHODS.has(upper) || (err instanceof BillbeeApiError && err.status === 429);
         if (attempt >= this.maxRetries || !retryable || !idempotent) {
@@ -196,14 +258,41 @@ export class BillbeeClient {
     }
   }
 
+  /**
+   * Runs the configured auth refresh hook at most once for all concurrent
+   * callers (single-flight), so parallel 401 responses cannot race a token
+   * refresh or leak a stale credential.
+   */
+  private async refreshAuthOnce(): Promise<void> {
+    const hook = this.refreshAuth;
+    if (hook === undefined) {
+      return;
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = Promise.resolve()
+        .then(() => hook())
+        .then((next) => {
+          if (typeof next === "string" && next.length > 0) {
+            this.apiKey = assertSafeHeaderValue(next);
+          }
+        })
+        .finally(() => {
+          this.refreshInFlight = null;
+        });
+    }
+    await this.refreshInFlight;
+  }
+
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, assertSafeHeaderValue(value));
+      if (!isSafeKey(key)) continue;
+      headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, assertSafeHeaderValue(value));
+        if (!isSafeKey(key)) continue;
+        headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
       }
     }
     if (this.apiKey) {
@@ -232,7 +321,11 @@ export class BillbeeClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new BillbeeApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const error = new BillbeeApiError(
+        `HTTP ${response.status} for ${method} ${redactUrl(url)}`,
+        response.status,
+        parsed
+      );
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 10_000);

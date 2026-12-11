@@ -35,6 +35,12 @@ export type RequestOptions = {
   signal?: AbortSignal;
 };
 
+/**
+ * Auth refresh hook. Called at most once per client for all concurrent 401
+ * responses; returning a string replaces the API key.
+ */
+export type AuthRefreshHook = () => Promise<string | void> | string | void;
+
 /** Construction options for {@link BillbeeClient}. */
 export type BillbeeClientOptions = {
   /** API root, defaults to `https://api.billbee.io`. */
@@ -55,6 +61,8 @@ export type BillbeeClientOptions = {
   baseDelayMs?: number;
   /** Per-attempt timeout in milliseconds, defaults to 30000. */
   timeoutMs?: number;
+  /** Optional single-flight credential refresh hook invoked on a 401 response. */
+  refreshAuth?: AuthRefreshHook;
 };
 
 /** A single OpenAPI operation exposed by this SDK. */

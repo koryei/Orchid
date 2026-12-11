@@ -3,9 +3,12 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link BillbeeClient}.
+ * Schemas bound string length, numeric range, payload size and nesting depth so
+ * hostile input cannot exhaust memory, recurse without limit or pollute a
+ * prototype.
  */
 import { z } from "zod";
-import { BillbeeClient } from "./client";
+import { BillbeeClient, isSafeKey } from "./client";
 import type { PathParams, QueryParams, QueryValue } from "./types";
 
 /** A single MCP tool exposing one Billbee API operation. */
@@ -26,13 +29,70 @@ interface ToolSpec {
   inputSchema: z.ZodTypeAny;
 }
 
+/** Maximum serialized size of an MCP tool argument object. */
+const MAX_INPUT_BYTES = 262_144;
+/** Maximum container nesting depth of an MCP tool argument object. */
+const MAX_INPUT_DEPTH = 24;
+/** JavaScript safe integer bound used by every numeric id schema. */
+const SAFE_INT = 9_007_199_254_740_991;
+
+/** Control characters rejected in identifier strings (CRLF / NUL injection). */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Returns the container nesting depth of a JSON-like value, capped early. */
+function jsonDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_INPUT_DEPTH) return depth;
+  if (Array.isArray(value)) {
+    let deepest = depth;
+    for (const item of value) {
+      deepest = Math.max(deepest, jsonDepth(item, depth + 1));
+      if (deepest > MAX_INPUT_DEPTH) return deepest;
+    }
+    return deepest;
+  }
+  if (value !== null && typeof value === "object") {
+    let deepest = depth;
+    for (const [key, item] of Object.entries(value)) {
+      if (!isSafeKey(key)) continue;
+      deepest = Math.max(deepest, jsonDepth(item, depth + 1));
+      if (deepest > MAX_INPUT_DEPTH) return deepest;
+    }
+    return deepest;
+  }
+  return depth;
+}
+
+/**
+ * Rejects oversized or deeply nested arguments before any schema work runs,
+ * so a hostile payload cannot trigger unbounded recursion or allocation.
+ */
+function isBoundedPayload(value: unknown): boolean {
+  if (jsonDepth(value) > MAX_INPUT_DEPTH) return false;
+  try {
+    const encoded = JSON.stringify(value);
+    return encoded === undefined || encoded.length <= MAX_INPUT_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 // ---- shared schema fragments ---------------------------------------------
 
-const intId = z.number().int().describe("Billbee internal numeric id");
-const strId = z.string().min(1).max(256).describe("Billbee identifier");
-const page = z.number().int().min(1).optional().describe("The current page to request starting with 1");
+const intId = z
+  .number()
+  .int()
+  .min(-SAFE_INT)
+  .max(SAFE_INT)
+  .describe("Billbee internal numeric id");
+const strId = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" })
+  .describe("Billbee identifier");
+const page = z.number().int().min(1).max(1_000_000).optional().describe("The current page to request starting with 1");
 const pageSize = z.number().int().min(1).max(250).optional().describe("The page size for the result list, 1 to 250");
-const dateTime = z.string().datetime().optional();
+const dateTime = z.string().datetime().max(64).optional();
 const articleTitleSource = z
   .number()
   .int()
@@ -40,9 +100,12 @@ const articleTitleSource = z
   .max(3)
   .optional()
   .describe("The source field for the article title: 0 = Order Position, 1 = Article Title, 2 = Article Invoice Text");
-const jsonBody = z.record(z.string(), z.unknown()).describe("JSON request body as documented by the Billbee API");
-const idList = z.array(z.number().int()).describe("List of Billbee ids");
-const imagesBody = z.array(z.record(z.string(), z.unknown())).describe("List of article image relation models");
+const jsonBody = z
+  .record(z.string(), z.unknown())
+  .refine(isBoundedPayload, { message: "payload is too large or too deeply nested" })
+  .describe("JSON request body as documented by the Billbee API");
+const idList = z.array(z.number().int()).max(1_000).describe("List of Billbee ids");
+const imagesBody = z.array(z.record(z.string(), z.unknown())).max(1_000).describe("List of article image relation models");
 const pagingShape = { page, pageSize };
 const noInput = z.object({}).strict();
 
@@ -54,6 +117,8 @@ const noInput = z.object({}).strict();
  * The handler validates untrusted input against the strict Zod schema, maps
  * `{placeholder}` keys of the path template to path parameters, forwards every
  * remaining key as a query parameter and sends `body` as the JSON payload.
+ * Validation failures never echo the rejected values, so secrets in a payload
+ * cannot leak into an error message.
  */
 function toTool(spec: ToolSpec): McpTool {
   const paramNames = [...spec.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
@@ -64,7 +129,18 @@ function toTool(spec: ToolSpec): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: async (args: unknown, client: BillbeeClient): Promise<unknown> => {
-      const input = spec.inputSchema.parse(args) as Record<string, unknown>;
+      if (!isBoundedPayload(args)) {
+        throw new Error(`Arguments for MCP tool ${spec.name} are too large or too deeply nested`);
+      }
+      const parsed = spec.inputSchema.safeParse(args);
+      if (!parsed.success) {
+        const fields = parsed.error.issues
+          .map((issue) => issue.path.join("."))
+          .filter((field) => field.length > 0)
+          .join(", ");
+        throw new Error(`Invalid arguments for MCP tool ${spec.name}${fields.length > 0 ? `: ${fields}` : ""}`);
+      }
+      const input: Record<string, unknown> = parsed.data;
       const pathParams: PathParams = {};
       for (const param of paramNames) {
         const value = input[param];
@@ -75,7 +151,7 @@ function toTool(spec: ToolSpec): McpTool {
       }
       const query: QueryParams = {};
       for (const [key, value] of Object.entries(input)) {
-        if (key === "body" || paramNames.includes(key) || value === undefined) continue;
+        if (key === "body" || paramNames.includes(key) || value === undefined || !isSafeKey(key)) continue;
         query[key] = value as QueryValue;
       }
       return client.request(spec.method, spec.path, { pathParams, query, body: input["body"] });
@@ -251,7 +327,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         maxDate: dateTime.describe("The newest date to include in the response"),
         page,
         pageSize,
-        typeId: z.array(z.number().int()).optional().describe("Filter for specific event types"),
+        typeId: z.array(z.number().int()).max(1_000).optional().describe("Filter for specific event types"),
         orderId: z.number().int().optional().describe("Filter for a specific order id"),
       })
       .strict(),
@@ -275,9 +351,9 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         maxOrderDate: dateTime,
         page,
         pageSize,
-        shopId: z.array(z.number().int()).optional().describe("Shop ids for which invoices should be included"),
-        orderStateId: z.array(z.number().int()).optional().describe("State ids to include in the response"),
-        tag: z.array(z.string()).optional().describe("Tags the order must have attached"),
+        shopId: z.array(z.number().int()).max(1_000).optional().describe("Shop ids for which invoices should be included"),
+        orderStateId: z.array(z.number().int()).max(1_000).optional().describe("State ids to include in the response"),
+        tag: z.array(z.string().max(256)).max(1_000).optional().describe("Tags the order must have attached"),
         minimumBillBeeOrderId: z.number().int().optional().describe("Lower bound for the Billbee order id"),
         modifiedAtMin: dateTime,
         modifiedAtMax: dateTime,
@@ -357,9 +433,9 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         maxInvoiceDate: dateTime,
         page,
         pageSize,
-        shopId: z.array(z.number().int()).optional(),
-        orderStateId: z.array(z.number().int()).optional(),
-        tag: z.array(z.string()).optional(),
+        shopId: z.array(z.number().int()).max(1_000).optional(),
+        orderStateId: z.array(z.number().int()).max(1_000).optional(),
+        tag: z.array(z.string().max(256)).max(1_000).optional(),
         minPayDate: dateTime,
         maxPayDate: dateTime,
         includePositions: z.boolean().optional(),
@@ -406,7 +482,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         id: intId.describe("The id of the order"),
         body: z
           .object({
-            TextToParse: z.string().optional().describe("The text to parse"),
+            TextToParse: z.string().max(65_536).optional().describe("The text to parse"),
             IsHtml: z.boolean().optional(),
             Trim: z.boolean().optional(),
             Language: z.string().min(2).max(5).optional().describe("ISO 639-1 target language"),
@@ -425,9 +501,9 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         id: intId.describe("The id of the order"),
         body: z
           .object({
-            Subject: z.array(z.record(z.string(), z.unknown())).optional(),
-            Body: z.array(z.record(z.string(), z.unknown())).optional(),
-            AlternativeMail: z.string().email().optional(),
+            Subject: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+            Body: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+            AlternativeMail: z.string().email().max(320).optional(),
             SendMode: z.number().int().min(0).max(4).optional(),
           })
           .strict(),
@@ -465,7 +541,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
         id: intId.describe("The id of the order"),
         body: z
           .object({
-            Name: z.string().min(1).optional().describe("Name of the event"),
+            Name: z.string().min(1).max(256).optional().describe("Name of the event"),
             DelayInMinutes: z.number().int().min(0).optional().describe("Delay until the rule is executed"),
           })
           .strict(),
@@ -551,8 +627,8 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     path: "/api/v1/products/reservedamount",
     inputSchema: z
       .object({
-        id: z.string().min(1).describe("The id or the sku of the article to query"),
-        lookupBy: z.string().min(1).optional().describe("Either the value id or sku to specify the meaning of id"),
+        id: z.string().min(1).max(256).describe("The id or the sku of the article to query"),
+        lookupBy: z.string().min(1).max(16).optional().describe("Either the value id or sku to specify the meaning of id"),
         stockId: z.number().int().optional().describe("Optional stock id if multi stock is enabled"),
       })
       .strict(),
@@ -583,7 +659,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     description: "Update the stock qty for multiple articles at once.",
     method: "POST",
     path: "/api/v1/products/updatestockmultiple",
-    inputSchema: z.object({ body: z.array(jsonBody).min(1) }).strict(),
+    inputSchema: z.object({ body: z.array(jsonBody).min(1).max(1_000) }).strict(),
   },
   {
     name: "article_delete_article",
@@ -600,7 +676,7 @@ const TOOL_SPECS: readonly ToolSpec[] = [
     inputSchema: z
       .object({
         id: strId.describe("The id or the sku of the article to query"),
-        lookupBy: z.string().min(1).optional().describe("Either id, ean or sku to specify the meaning of id"),
+        lookupBy: z.string().min(1).max(16).optional().describe("Either id, ean or sku to specify the meaning of id"),
       })
       .strict(),
   },
