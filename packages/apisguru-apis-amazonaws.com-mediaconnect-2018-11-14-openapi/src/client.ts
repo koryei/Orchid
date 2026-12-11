@@ -2,11 +2,9 @@
  * Zero-dependency TypeScript SDK for the AWS Elemental MediaConnect API
  * (2018-11-14).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation is a thin typed wrapper over one shared
- * transport that resolves the OpenAPI path template, query parameters and
- * optional JSON body described by
- * `specs/valid/apisguru-apis-amazonaws.com-mediaconnect-2018-11-14-openapi.json`.
+ * Table-driven by design: one compact row per OpenAPI operation plus a single
+ * generic transport. Uses only Web Standards (fetch, URL, URLSearchParams,
+ * Headers, AbortController).
  */
 import { appendQuery, fillPath, isMissingQueryValue, resolveSameOrigin, splitTemplate } from "./url";
 
@@ -21,6 +19,9 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
+
+/** Alias kept for consumers that prefer the `Sdk` prefix. */
+export type SdkEndpoint = EndpointSpec;
 
 /** Per-call options accepted by every SDK method. */
 export interface RequestOptions {
@@ -57,6 +58,17 @@ export const DEFAULT_BASE_URL = `https://mediaconnect.${DEFAULT_REGION}.amazonaw
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
+/** Input keys that travel as query parameters rather than path or body. */
+const QUERY_KEYS = new Set([
+  "maxResults",
+  "nextToken",
+  "MaxResults",
+  "NextToken",
+  "filterArn",
+  "force",
+  "tagKeys",
+]);
+
 /** Amazon resource name of a MediaConnect resource. */
 export type Arn = string;
 
@@ -68,137 +80,82 @@ export interface PaginationQuery {
   NextToken?: string;
 }
 
-interface CallOptions {
-  pathParams?: { [key: string]: string | number | boolean | undefined };
-  query?: object;
-  body?: JsonObject;
-  headers?: Record<string, string>;
-  signal?: AbortSignal;
-}
+type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
+
+type MethodOf<R extends string> = R extends `${infer M} ${string} ${string}` ? M : never;
+type IdOf<R extends string> = R extends `${string} ${string} ${infer I}` ? I : never;
+
+/**
+ * Every operation as one compact row: `METHOD /path/{param} OperationId`.
+ * Adding an operation here is all it takes to expose it in the SDK, the
+ * {@link SDK_ENDPOINTS} manifest and the MCP server.
+ */
+export const OPS = [
+  "POST /v1/bridges/{bridgeArn}/outputs AddBridgeOutputs",
+  "POST /v1/bridges/{bridgeArn}/sources AddBridgeSources",
+  "POST /v1/flows/{flowArn}/mediaStreams AddFlowMediaStreams",
+  "POST /v1/flows/{flowArn}/outputs AddFlowOutputs",
+  "POST /v1/flows/{flowArn}/source AddFlowSources",
+  "POST /v1/flows/{flowArn}/vpcInterfaces AddFlowVpcInterfaces",
+  "POST /v1/bridges CreateBridge",
+  "GET /v1/bridges ListBridges",
+  "POST /v1/flows CreateFlow",
+  "GET /v1/flows ListFlows",
+  "POST /v1/gateways CreateGateway",
+  "GET /v1/gateways ListGateways",
+  "DELETE /v1/bridges/{bridgeArn} DeleteBridge",
+  "GET /v1/bridges/{bridgeArn} DescribeBridge",
+  "PUT /v1/bridges/{bridgeArn} UpdateBridge",
+  "DELETE /v1/flows/{flowArn} DeleteFlow",
+  "GET /v1/flows/{flowArn} DescribeFlow",
+  "PUT /v1/flows/{flowArn} UpdateFlow",
+  "DELETE /v1/gateways/{gatewayArn} DeleteGateway",
+  "GET /v1/gateways/{gatewayArn} DescribeGateway",
+  "DELETE /v1/gateway-instances/{gatewayInstanceArn} DeregisterGatewayInstance",
+  "GET /v1/gateway-instances/{gatewayInstanceArn} DescribeGatewayInstance",
+  "PUT /v1/gateway-instances/{gatewayInstanceArn} UpdateGatewayInstance",
+  "GET /v1/offerings/{offeringArn} DescribeOffering",
+  "POST /v1/offerings/{offeringArn} PurchaseOffering",
+  "GET /v1/reservations/{reservationArn} DescribeReservation",
+  "POST /v1/flows/{flowArn}/entitlements GrantFlowEntitlements",
+  "GET /v1/entitlements ListEntitlements",
+  "GET /v1/gateway-instances ListGatewayInstances",
+  "GET /v1/offerings ListOfferings",
+  "GET /v1/reservations ListReservations",
+  "GET /tags/{resourceArn} ListTagsForResource",
+  "POST /tags/{resourceArn} TagResource",
+  "DELETE /v1/bridges/{bridgeArn}/outputs/{outputName} RemoveBridgeOutput",
+  "PUT /v1/bridges/{bridgeArn}/outputs/{outputName} UpdateBridgeOutput",
+  "DELETE /v1/bridges/{bridgeArn}/sources/{sourceName} RemoveBridgeSource",
+  "PUT /v1/bridges/{bridgeArn}/sources/{sourceName} UpdateBridgeSource",
+  "DELETE /v1/flows/{flowArn}/mediaStreams/{mediaStreamName} RemoveFlowMediaStream",
+  "PUT /v1/flows/{flowArn}/mediaStreams/{mediaStreamName} UpdateFlowMediaStream",
+  "DELETE /v1/flows/{flowArn}/outputs/{outputArn} RemoveFlowOutput",
+  "PUT /v1/flows/{flowArn}/outputs/{outputArn} UpdateFlowOutput",
+  "DELETE /v1/flows/{flowArn}/source/{sourceArn} RemoveFlowSource",
+  "PUT /v1/flows/{flowArn}/source/{sourceArn} UpdateFlowSource",
+  "DELETE /v1/flows/{flowArn}/vpcInterfaces/{vpcInterfaceName} RemoveFlowVpcInterface",
+  "DELETE /v1/flows/{flowArn}/entitlements/{entitlementArn} RevokeFlowEntitlement",
+  "PUT /v1/flows/{flowArn}/entitlements/{entitlementArn} UpdateFlowEntitlement",
+  "POST /v1/flows/start/{flowArn} StartFlow",
+  "POST /v1/flows/stop/{flowArn} StopFlow",
+  "DELETE /tags/{resourceArn}#tagKeys UntagResource",
+  "PUT /v1/bridges/{bridgeArn}/state UpdateBridgeState",
+] as const;
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1/bridges/{bridgeArn}/outputs", operationId: "AddBridgeOutputs" },
-  { method: "POST", path: "/v1/bridges/{bridgeArn}/sources", operationId: "AddBridgeSources" },
-  { method: "POST", path: "/v1/flows/{flowArn}/mediaStreams", operationId: "AddFlowMediaStreams" },
-  { method: "POST", path: "/v1/flows/{flowArn}/outputs", operationId: "AddFlowOutputs" },
-  { method: "POST", path: "/v1/flows/{flowArn}/source", operationId: "AddFlowSources" },
-  { method: "POST", path: "/v1/flows/{flowArn}/vpcInterfaces", operationId: "AddFlowVpcInterfaces" },
-  { method: "POST", path: "/v1/bridges", operationId: "CreateBridge" },
-  { method: "GET", path: "/v1/bridges", operationId: "ListBridges" },
-  { method: "POST", path: "/v1/flows", operationId: "CreateFlow" },
-  { method: "GET", path: "/v1/flows", operationId: "ListFlows" },
-  { method: "POST", path: "/v1/gateways", operationId: "CreateGateway" },
-  { method: "GET", path: "/v1/gateways", operationId: "ListGateways" },
-  { method: "DELETE", path: "/v1/bridges/{bridgeArn}", operationId: "DeleteBridge" },
-  { method: "GET", path: "/v1/bridges/{bridgeArn}", operationId: "DescribeBridge" },
-  { method: "PUT", path: "/v1/bridges/{bridgeArn}", operationId: "UpdateBridge" },
-  { method: "DELETE", path: "/v1/flows/{flowArn}", operationId: "DeleteFlow" },
-  { method: "GET", path: "/v1/flows/{flowArn}", operationId: "DescribeFlow" },
-  { method: "PUT", path: "/v1/flows/{flowArn}", operationId: "UpdateFlow" },
-  { method: "DELETE", path: "/v1/gateways/{gatewayArn}", operationId: "DeleteGateway" },
-  { method: "GET", path: "/v1/gateways/{gatewayArn}", operationId: "DescribeGateway" },
-  {
-    method: "DELETE",
-    path: "/v1/gateway-instances/{gatewayInstanceArn}",
-    operationId: "DeregisterGatewayInstance",
-  },
-  {
-    method: "GET",
-    path: "/v1/gateway-instances/{gatewayInstanceArn}",
-    operationId: "DescribeGatewayInstance",
-  },
-  {
-    method: "PUT",
-    path: "/v1/gateway-instances/{gatewayInstanceArn}",
-    operationId: "UpdateGatewayInstance",
-  },
-  { method: "GET", path: "/v1/offerings/{offeringArn}", operationId: "DescribeOffering" },
-  { method: "POST", path: "/v1/offerings/{offeringArn}", operationId: "PurchaseOffering" },
-  {
-    method: "GET",
-    path: "/v1/reservations/{reservationArn}",
-    operationId: "DescribeReservation",
-  },
-  {
-    method: "POST",
-    path: "/v1/flows/{flowArn}/entitlements",
-    operationId: "GrantFlowEntitlements",
-  },
-  { method: "GET", path: "/v1/entitlements", operationId: "ListEntitlements" },
-  { method: "GET", path: "/v1/gateway-instances", operationId: "ListGatewayInstances" },
-  { method: "GET", path: "/v1/offerings", operationId: "ListOfferings" },
-  { method: "GET", path: "/v1/reservations", operationId: "ListReservations" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "DELETE",
-    path: "/v1/bridges/{bridgeArn}/outputs/{outputName}",
-    operationId: "RemoveBridgeOutput",
-  },
-  {
-    method: "PUT",
-    path: "/v1/bridges/{bridgeArn}/outputs/{outputName}",
-    operationId: "UpdateBridgeOutput",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/bridges/{bridgeArn}/sources/{sourceName}",
-    operationId: "RemoveBridgeSource",
-  },
-  {
-    method: "PUT",
-    path: "/v1/bridges/{bridgeArn}/sources/{sourceName}",
-    operationId: "UpdateBridgeSource",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/flows/{flowArn}/mediaStreams/{mediaStreamName}",
-    operationId: "RemoveFlowMediaStream",
-  },
-  {
-    method: "PUT",
-    path: "/v1/flows/{flowArn}/mediaStreams/{mediaStreamName}",
-    operationId: "UpdateFlowMediaStream",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/flows/{flowArn}/outputs/{outputArn}",
-    operationId: "RemoveFlowOutput",
-  },
-  {
-    method: "PUT",
-    path: "/v1/flows/{flowArn}/outputs/{outputArn}",
-    operationId: "UpdateFlowOutput",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/flows/{flowArn}/source/{sourceArn}",
-    operationId: "RemoveFlowSource",
-  },
-  { method: "PUT", path: "/v1/flows/{flowArn}/source/{sourceArn}", operationId: "UpdateFlowSource" },
-  {
-    method: "DELETE",
-    path: "/v1/flows/{flowArn}/vpcInterfaces/{vpcInterfaceName}",
-    operationId: "RemoveFlowVpcInterface",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/flows/{flowArn}/entitlements/{entitlementArn}",
-    operationId: "RevokeFlowEntitlement",
-  },
-  {
-    method: "PUT",
-    path: "/v1/flows/{flowArn}/entitlements/{entitlementArn}",
-    operationId: "UpdateFlowEntitlement",
-  },
-  { method: "POST", path: "/v1/flows/start/{flowArn}", operationId: "StartFlow" },
-  { method: "POST", path: "/v1/flows/stop/{flowArn}", operationId: "StopFlow" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "PUT", path: "/v1/bridges/{bridgeArn}/state", operationId: "UpdateBridgeState" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map((row) => {
+  const [method, path, operationId] = row.split(" ");
+  return { method: method ?? "", path: path ?? "", operationId: operationId ?? "" };
+});
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+/** Method names derived from each operation id (lowercase first letter). */
+type OpName = Uncapitalize<IdOf<(typeof OPS)[number]>>;
+
+/** Generated per-operation method surface. */
+export type Api = {
+  [K in OpName]: (input?: JsonObject, options?: RequestOptions) => Promise<JsonObject>;
+};
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -228,10 +185,14 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the AWS Elemental MediaConnect API.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper.
+ * Every operation method is generated from {@link OPS}; transport concerns
+ * (origin locking, timeouts, abort signals, retry with backoff) live in one
+ * place.
  */
+export interface MediaConnectClient extends Api {
+  buildUrl(path: string, query?: object): string;
+}
+
 export class MediaConnectClient {
   private readonly baseUrl: string;
   private readonly defaultHeaders: Record<string, string>;
@@ -242,14 +203,25 @@ export class MediaConnectClient {
 
   constructor(config: MediaConnectClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://mediaconnect.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? `https://mediaconnect.${region}.amazonaws.com`).replace(
+      /\/+$/,
+      ""
+    );
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    const target = this as unknown as Record<
+      string,
+      (input?: JsonObject, options?: RequestOptions) => Promise<JsonObject>
+    >;
+    for (const op of SDK_ENDPOINTS) {
+      target[op.operationId.charAt(0).toLowerCase() + op.operationId.slice(1)] = (
+        input,
+        options
+      ) => this.send(op, input ?? {}, options);
+    }
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -257,21 +229,42 @@ export class MediaConnectClient {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
   }
 
-  private async request<T>(
-    method: string,
-    operationId: string,
-    template: string,
-    options: CallOptions = {}
-  ): Promise<T> {
-    const parts = splitTemplate(template);
-    const query = { ...(options.query ?? {}) } as Record<string, unknown>;
+  private async send(
+    op: EndpointSpec,
+    input: JsonObject,
+    options: RequestOptions = {}
+  ): Promise<JsonObject> {
+    const parts = splitTemplate(op.path);
+    const names = [...parts.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+    const pathParams: Record<string, string | number | boolean | undefined> = {};
+    const query: Record<string, unknown> = {};
+    const rest: JsonObject = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (names.includes(key)) {
+        pathParams[key] = value as string | number | boolean | undefined;
+      } else if (QUERY_KEYS.has(key)) {
+        query[key] = value;
+      } else {
+        rest[key] = value;
+      }
+    }
     for (const key of parts.fragmentKeys) {
       if (isMissingQueryValue(query[key])) {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
-    const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
-    const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
+    let body: JsonObject | undefined;
+    if (Object.keys(rest).length > 0) {
+      if (op.method === "GET" || op.method === "DELETE") {
+        Object.assign(query, rest);
+      } else if ("body" in rest && Object.keys(rest).length === 1) {
+        body = rest.body as JsonObject;
+      } else {
+        body = rest;
+      }
+    }
+    const url = this.buildUrl(fillPath(parts.path, pathParams), query);
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -289,21 +282,21 @@ export class MediaConnectClient {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: op.method,
           headers,
           body: payload,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed as T;
+          return (parsed ?? {}) as JsonObject;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
         throw new MediaConnectApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${op.operationId}`,
           response.status,
           parsed
         );
@@ -323,534 +316,6 @@ export class MediaConnectClient {
       }
     }
     throw lastError;
-  }
-
-  /** Adds outputs to an existing bridge. */
-  addBridgeOutputs(
-    input: { bridgeArn: Arn; outputs: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddBridgeOutputs", "/v1/bridges/{bridgeArn}/outputs", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      body: { outputs: input.outputs },
-      ...options,
-    });
-  }
-
-  /** Adds sources to an existing bridge. */
-  addBridgeSources(
-    input: { bridgeArn: Arn; sources: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddBridgeSources", "/v1/bridges/{bridgeArn}/sources", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      body: { sources: input.sources },
-      ...options,
-    });
-  }
-
-  /** Adds media streams to an existing flow. */
-  addFlowMediaStreams(
-    input: { flowArn: Arn; mediaStreams: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddFlowMediaStreams", "/v1/flows/{flowArn}/mediaStreams", {
-      pathParams: { flowArn: input.flowArn },
-      body: { mediaStreams: input.mediaStreams },
-      ...options,
-    });
-  }
-
-  /** Adds outputs to an existing flow (up to 50 per flow). */
-  addFlowOutputs(
-    input: { flowArn: Arn; outputs: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddFlowOutputs", "/v1/flows/{flowArn}/outputs", {
-      pathParams: { flowArn: input.flowArn },
-      body: { outputs: input.outputs },
-      ...options,
-    });
-  }
-
-  /** Adds sources to an existing flow. */
-  addFlowSources(
-    input: { flowArn: Arn; sources: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddFlowSources", "/v1/flows/{flowArn}/source", {
-      pathParams: { flowArn: input.flowArn },
-      body: { sources: input.sources },
-      ...options,
-    });
-  }
-
-  /** Adds VPC interfaces to an existing flow. */
-  addFlowVpcInterfaces(
-    input: { flowArn: Arn; vpcInterfaces: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "AddFlowVpcInterfaces", "/v1/flows/{flowArn}/vpcInterfaces", {
-      pathParams: { flowArn: input.flowArn },
-      body: { vpcInterfaces: input.vpcInterfaces },
-      ...options,
-    });
-  }
-
-  /** Creates a new bridge. The request must include one source. */
-  createBridge(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("POST", "CreateBridge", "/v1/bridges", { body, ...options });
-  }
-
-  /** Lists bridges, optionally filtered by ARN. */
-  listBridges(
-    query: PaginationQuery & { filterArn?: string } = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("GET", "ListBridges", "/v1/bridges", { query, ...options });
-  }
-
-  /** Creates a new flow. The request must include one source. */
-  createFlow(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("POST", "CreateFlow", "/v1/flows", { body, ...options });
-  }
-
-  /** Lists flows associated with the account. */
-  listFlows(query: PaginationQuery = {}, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "ListFlows", "/v1/flows", { query, ...options });
-  }
-
-  /** Creates a new gateway with at least one network (up to 4). */
-  createGateway(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("POST", "CreateGateway", "/v1/gateways", { body, ...options });
-  }
-
-  /** Lists gateways associated with the account. */
-  listGateways(query: PaginationQuery = {}, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "ListGateways", "/v1/gateways", { query, ...options });
-  }
-
-  /** Deletes a bridge. The bridge must be stopped first. */
-  deleteBridge(input: { bridgeArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteBridge", "/v1/bridges/{bridgeArn}", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      ...options,
-    });
-  }
-
-  /** Describes a bridge. */
-  describeBridge(input: { bridgeArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "DescribeBridge", "/v1/bridges/{bridgeArn}", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      ...options,
-    });
-  }
-
-  /** Updates a bridge. */
-  updateBridge(
-    input: { bridgeArn: Arn; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateBridge", "/v1/bridges/{bridgeArn}", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Deletes a flow. The flow must be stopped first. */
-  deleteFlow(input: { flowArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteFlow", "/v1/flows/{flowArn}", {
-      pathParams: { flowArn: input.flowArn },
-      ...options,
-    });
-  }
-
-  /** Describes a flow, including its source, outputs and entitlements. */
-  describeFlow(input: { flowArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "DescribeFlow", "/v1/flows/{flowArn}", {
-      pathParams: { flowArn: input.flowArn },
-      ...options,
-    });
-  }
-
-  /** Updates a flow. */
-  updateFlow(
-    input: { flowArn: Arn; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateFlow", "/v1/flows/{flowArn}", {
-      pathParams: { flowArn: input.flowArn },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Deletes a gateway after its instances and bridges are gone. */
-  deleteGateway(input: { gatewayArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("DELETE", "DeleteGateway", "/v1/gateways/{gatewayArn}", {
-      pathParams: { gatewayArn: input.gatewayArn },
-      ...options,
-    });
-  }
-
-  /** Describes a gateway, including its CIDR blocks and networks. */
-  describeGateway(input: { gatewayArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "DescribeGateway", "/v1/gateways/{gatewayArn}", {
-      pathParams: { gatewayArn: input.gatewayArn },
-      ...options,
-    });
-  }
-
-  /** Deregisters a gateway instance, optionally forcing past running bridges. */
-  deregisterGatewayInstance(
-    input: { gatewayInstanceArn: Arn; force?: boolean },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "DeregisterGatewayInstance",
-      "/v1/gateway-instances/{gatewayInstanceArn}",
-      {
-        pathParams: { gatewayInstanceArn: input.gatewayInstanceArn },
-        query: { force: input.force },
-        ...options,
-      }
-    );
-  }
-
-  /** Describes a gateway instance. */
-  describeGatewayInstance(
-    input: { gatewayInstanceArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("GET", "DescribeGatewayInstance", "/v1/gateway-instances/{gatewayInstanceArn}", {
-      pathParams: { gatewayInstanceArn: input.gatewayInstanceArn },
-      ...options,
-    });
-  }
-
-  /** Updates the configuration of a gateway instance. */
-  updateGatewayInstance(
-    input: { gatewayInstanceArn: Arn; bridgePlacement?: "AVAILABLE" | "LOCKED" },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "UpdateGatewayInstance",
-      "/v1/gateway-instances/{gatewayInstanceArn}",
-      {
-        pathParams: { gatewayInstanceArn: input.gatewayInstanceArn },
-        body: { bridgePlacement: input.bridgePlacement },
-        ...options,
-      }
-    );
-  }
-
-  /** Describes an offering. */
-  describeOffering(input: { offeringArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "DescribeOffering", "/v1/offerings/{offeringArn}", {
-      pathParams: { offeringArn: input.offeringArn },
-      ...options,
-    });
-  }
-
-  /** Purchases an offering, creating a reservation. */
-  purchaseOffering(
-    input: { offeringArn: Arn; reservationName: string; start: string },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "PurchaseOffering", "/v1/offerings/{offeringArn}", {
-      pathParams: { offeringArn: input.offeringArn },
-      body: { reservationName: input.reservationName, start: input.start },
-      ...options,
-    });
-  }
-
-  /** Describes a reservation. */
-  describeReservation(
-    input: { reservationArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("GET", "DescribeReservation", "/v1/reservations/{reservationArn}", {
-      pathParams: { reservationArn: input.reservationArn },
-      ...options,
-    });
-  }
-
-  /** Grants entitlements on an existing flow. */
-  grantFlowEntitlements(
-    input: { flowArn: Arn; entitlements: JsonObject[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "GrantFlowEntitlements", "/v1/flows/{flowArn}/entitlements", {
-      pathParams: { flowArn: input.flowArn },
-      body: { entitlements: input.entitlements },
-      ...options,
-    });
-  }
-
-  /** Lists entitlements granted to the account. */
-  listEntitlements(query: PaginationQuery = {}, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "ListEntitlements", "/v1/entitlements", { query, ...options });
-  }
-
-  /** Lists gateway instances, optionally filtered by gateway ARN. */
-  listGatewayInstances(
-    query: PaginationQuery & { filterArn?: string } = {},
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("GET", "ListGatewayInstances", "/v1/gateway-instances", {
-      query,
-      ...options,
-    });
-  }
-
-  /** Lists offerings available in the current region. */
-  listOfferings(query: PaginationQuery = {}, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "ListOfferings", "/v1/offerings", { query, ...options });
-  }
-
-  /** Lists reservations purchased by the account. */
-  listReservations(query: PaginationQuery = {}, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("GET", "ListReservations", "/v1/reservations", { query, ...options });
-  }
-
-  /** Lists all tags on a MediaConnect resource. */
-  listTagsForResource(
-    input: { resourceArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("GET", "ListTagsForResource", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: input.resourceArn },
-      ...options,
-    });
-  }
-
-  /** Associates tags with a MediaConnect resource. */
-  tagResource(
-    input: { resourceArn: Arn; tags: Record<string, string> },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("POST", "TagResource", "/tags/{resourceArn}", {
-      pathParams: { resourceArn: input.resourceArn },
-      body: { tags: input.tags },
-      ...options,
-    });
-  }
-
-  /** Removes an output from a bridge. */
-  removeBridgeOutput(
-    input: { bridgeArn: Arn; outputName: string },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "RemoveBridgeOutput", "/v1/bridges/{bridgeArn}/outputs/{outputName}", {
-      pathParams: { bridgeArn: input.bridgeArn, outputName: input.outputName },
-      ...options,
-    });
-  }
-
-  /** Updates an existing bridge output. */
-  updateBridgeOutput(
-    input: { bridgeArn: Arn; outputName: string; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateBridgeOutput", "/v1/bridges/{bridgeArn}/outputs/{outputName}", {
-      pathParams: { bridgeArn: input.bridgeArn, outputName: input.outputName },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Removes a source from a bridge. */
-  removeBridgeSource(
-    input: { bridgeArn: Arn; sourceName: string },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "RemoveBridgeSource", "/v1/bridges/{bridgeArn}/sources/{sourceName}", {
-      pathParams: { bridgeArn: input.bridgeArn, sourceName: input.sourceName },
-      ...options,
-    });
-  }
-
-  /** Updates an existing bridge source. */
-  updateBridgeSource(
-    input: { bridgeArn: Arn; sourceName: string; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateBridgeSource", "/v1/bridges/{bridgeArn}/sources/{sourceName}", {
-      pathParams: { bridgeArn: input.bridgeArn, sourceName: input.sourceName },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Removes an unassociated media stream from a flow. */
-  removeFlowMediaStream(
-    input: { flowArn: Arn; mediaStreamName: string },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "RemoveFlowMediaStream",
-      "/v1/flows/{flowArn}/mediaStreams/{mediaStreamName}",
-      {
-        pathParams: { flowArn: input.flowArn, mediaStreamName: input.mediaStreamName },
-        ...options,
-      }
-    );
-  }
-
-  /** Updates an existing media stream. */
-  updateFlowMediaStream(
-    input: { flowArn: Arn; mediaStreamName: string; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "UpdateFlowMediaStream",
-      "/v1/flows/{flowArn}/mediaStreams/{mediaStreamName}",
-      {
-        pathParams: { flowArn: input.flowArn, mediaStreamName: input.mediaStreamName },
-        body: input.body,
-        ...options,
-      }
-    );
-  }
-
-  /** Removes an output from a flow that has no entitlement. */
-  removeFlowOutput(
-    input: { flowArn: Arn; outputArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "RemoveFlowOutput", "/v1/flows/{flowArn}/outputs/{outputArn}", {
-      pathParams: { flowArn: input.flowArn, outputArn: input.outputArn },
-      ...options,
-    });
-  }
-
-  /** Updates an existing flow output. */
-  updateFlowOutput(
-    input: { flowArn: Arn; outputArn: Arn; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateFlowOutput", "/v1/flows/{flowArn}/outputs/{outputArn}", {
-      pathParams: { flowArn: input.flowArn, outputArn: input.outputArn },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Removes a source from a flow that has more than one source. */
-  removeFlowSource(
-    input: { flowArn: Arn; sourceArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "RemoveFlowSource", "/v1/flows/{flowArn}/source/{sourceArn}", {
-      pathParams: { flowArn: input.flowArn, sourceArn: input.sourceArn },
-      ...options,
-    });
-  }
-
-  /** Updates the source of a flow. */
-  updateFlowSource(
-    input: { flowArn: Arn; sourceArn: Arn; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateFlowSource", "/v1/flows/{flowArn}/source/{sourceArn}", {
-      pathParams: { flowArn: input.flowArn, sourceArn: input.sourceArn },
-      body: input.body,
-      ...options,
-    });
-  }
-
-  /** Removes an unreferenced VPC interface from a flow. */
-  removeFlowVpcInterface(
-    input: { flowArn: Arn; vpcInterfaceName: string },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "RemoveFlowVpcInterface",
-      "/v1/flows/{flowArn}/vpcInterfaces/{vpcInterfaceName}",
-      {
-        pathParams: { flowArn: input.flowArn, vpcInterfaceName: input.vpcInterfaceName },
-        ...options,
-      }
-    );
-  }
-
-  /** Revokes an entitlement from a flow. */
-  revokeFlowEntitlement(
-    input: { flowArn: Arn; entitlementArn: Arn },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "RevokeFlowEntitlement",
-      "/v1/flows/{flowArn}/entitlements/{entitlementArn}",
-      {
-        pathParams: { flowArn: input.flowArn, entitlementArn: input.entitlementArn },
-        ...options,
-      }
-    );
-  }
-
-  /** Updates an entitlement's description, subscribers and encryption. */
-  updateFlowEntitlement(
-    input: { flowArn: Arn; entitlementArn: Arn; body: JsonObject },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "UpdateFlowEntitlement",
-      "/v1/flows/{flowArn}/entitlements/{entitlementArn}",
-      {
-        pathParams: { flowArn: input.flowArn, entitlementArn: input.entitlementArn },
-        body: input.body,
-        ...options,
-      }
-    );
-  }
-
-  /** Starts a flow. */
-  startFlow(input: { flowArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("POST", "StartFlow", "/v1/flows/start/{flowArn}", {
-      pathParams: { flowArn: input.flowArn },
-      ...options,
-    });
-  }
-
-  /** Stops a flow. */
-  stopFlow(input: { flowArn: Arn }, options?: RequestOptions): Promise<JsonObject> {
-    return this.request("POST", "StopFlow", "/v1/flows/stop/{flowArn}", {
-      pathParams: { flowArn: input.flowArn },
-      ...options,
-    });
-  }
-
-  /** Deletes the given tag keys from a resource. */
-  untagResource(
-    input: { resourceArn: Arn; tagKeys: string[] },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("DELETE", "UntagResource", "/tags/{resourceArn}#tagKeys", {
-      pathParams: { resourceArn: input.resourceArn },
-      query: { tagKeys: input.tagKeys },
-      ...options,
-    });
-  }
-
-  /** Updates the bridge state. */
-  updateBridgeState(
-    input: { bridgeArn: Arn; desiredState: "ACTIVE" | "STANDBY" | "DELETED" },
-    options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request("PUT", "UpdateBridgeState", "/v1/bridges/{bridgeArn}/state", {
-      pathParams: { bridgeArn: input.bridgeArn },
-      body: { desiredState: input.desiredState },
-      ...options,
-    });
   }
 }
 
