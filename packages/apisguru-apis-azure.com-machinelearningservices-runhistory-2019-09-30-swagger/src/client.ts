@@ -1,7 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Machine Learning Run History API
- * (`apisguru-apis-azure.com-machinelearningservices-runhistory-2019-09-30-swagger`).
- *
+ * Zero-dependency TypeScript SDK for the Azure Machine Learning Run History API.
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
@@ -12,152 +10,58 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experimentids/{experimentId}",
-    operationId: "Experiments_GetById",
-  },
-  {
-    method: "PATCH",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experimentids/{experimentId}",
-    operationId: "Experiments_Update",
-  },
-  {
-    method: "DELETE",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experimentids/{experimentId}/tags",
-    operationId: "Experiments_DeleteTags",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}",
-    operationId: "Experiments_Get",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}",
-    operationId: "Experiments_Create",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/batch/events",
-    operationId: "Events_BatchPost",
-  },
-  {
-    method: "PATCH",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/batch/runs",
-    operationId: "Runs_BatchAddOrModify",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/metrics/{metricId}",
-    operationId: "RunMetrics_Get",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/metrics:query",
-    operationId: "RunMetrics_GetByQuery",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}",
-    operationId: "Runs_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}",
-    operationId: "Runs_Patch",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts",
-    operationId: "RunArtifacts_ListInContainer",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/artifacturi",
-    operationId: "RunArtifacts_GetSasUri",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/batch/metadata",
-    operationId: "RunArtifacts_BatchCreateEmptyArtifacts",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/contentinfo",
-    operationId: "RunArtifacts_GetContentInformation",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/metadata",
-    operationId: "RunArtifacts_GetById",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/path",
-    operationId: "RunArtifacts_ListInPath",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/artifacts/prefix/contentinfo",
-    operationId: "RunArtifacts_ListSasByPrefix",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/batch/metrics",
-    operationId: "RunMetrics_BatchPost",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/children",
-    operationId: "Runs_GetChild",
-  },
-  {
-    method: "GET",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/details",
-    operationId: "Runs_GetDetails",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/events",
-    operationId: "Events_Post",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/metrics",
-    operationId: "RunMetrics_Post",
-  },
-  {
-    method: "DELETE",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs/{runId}/tags",
-    operationId: "Runs_DeleteTags",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments/{experimentName}/runs:query",
-    operationId: "Runs_GetByQuery",
-  },
-  {
-    method: "POST",
-    path: "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}/experiments:query",
-    operationId: "Experiments_GetByQuery",
-  },
+const WS_PATH =
+  "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}";
+const EXPERIMENT_ID_PATH = `${WS_PATH}/experimentids/{experimentId}`;
+const EXPERIMENT_PATH = `${WS_PATH}/experiments/{experimentName}`;
+const RUN_PATH = `${EXPERIMENT_PATH}/runs/{runId}`;
+const ARTIFACT_PATH = `${RUN_PATH}/artifacts`;
+
+/** Compact route table: `[method, path template, operationId]`. */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", EXPERIMENT_ID_PATH, "Experiments_GetById"],
+  ["PATCH", EXPERIMENT_ID_PATH, "Experiments_Update"],
+  ["DELETE", `${EXPERIMENT_ID_PATH}/tags`, "Experiments_DeleteTags"],
+  ["GET", EXPERIMENT_PATH, "Experiments_Get"],
+  ["POST", EXPERIMENT_PATH, "Experiments_Create"],
+  ["POST", `${EXPERIMENT_PATH}/batch/events`, "Events_BatchPost"],
+  ["PATCH", `${EXPERIMENT_PATH}/batch/runs`, "Runs_BatchAddOrModify"],
+  ["GET", `${EXPERIMENT_PATH}/metrics/{metricId}`, "RunMetrics_Get"],
+  ["POST", `${EXPERIMENT_PATH}/metrics:query`, "RunMetrics_GetByQuery"],
+  ["GET", RUN_PATH, "Runs_Get"],
+  ["PATCH", RUN_PATH, "Runs_Patch"],
+  ["GET", ARTIFACT_PATH, "RunArtifacts_ListInContainer"],
+  ["GET", `${ARTIFACT_PATH}/artifacturi`, "RunArtifacts_GetSasUri"],
+  ["POST", `${ARTIFACT_PATH}/batch/metadata`, "RunArtifacts_BatchCreateEmptyArtifacts"],
+  ["GET", `${ARTIFACT_PATH}/contentinfo`, "RunArtifacts_GetContentInformation"],
+  ["GET", `${ARTIFACT_PATH}/metadata`, "RunArtifacts_GetById"],
+  ["GET", `${ARTIFACT_PATH}/path`, "RunArtifacts_ListInPath"],
+  ["GET", `${ARTIFACT_PATH}/prefix/contentinfo`, "RunArtifacts_ListSasByPrefix"],
+  ["POST", `${RUN_PATH}/batch/metrics`, "RunMetrics_BatchPost"],
+  ["GET", `${RUN_PATH}/children`, "Runs_GetChild"],
+  ["GET", `${RUN_PATH}/details`, "Runs_GetDetails"],
+  ["POST", `${RUN_PATH}/events`, "Events_Post"],
+  ["POST", `${RUN_PATH}/metrics`, "RunMetrics_Post"],
+  ["DELETE", `${RUN_PATH}/tags`, "Runs_DeleteTags"],
+  ["POST", `${EXPERIMENT_PATH}/runs:query`, "Runs_GetByQuery"],
+  ["POST", `${WS_PATH}/experiments:query`, "Experiments_GetByQuery"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
 /** Value accepted as a single query-string parameter. */
 export type QueryScalar = string | number | boolean | null | undefined;
-
 /** Value accepted as a query-string parameter (arrays expand to repeated keys). */
 export type QueryValue = QueryScalar | readonly (string | number)[];
-
 /** Value accepted as a path parameter. */
 export type PathValue = string | number | boolean;
-
 /** Dictionary of string values, as used by tags and properties. */
 export type StringDictionary = Record<string, string>;
 
@@ -364,16 +268,12 @@ export interface PaginatedResult<T> {
 
 /** A paginated list of ArtifactContentInformations. */
 export type PaginatedArtifactContentInformationList = PaginatedResult<ArtifactContentInformation>;
-
 /** A paginated list of Artifacts. */
 export type PaginatedArtifactList = PaginatedResult<Artifact>;
-
 /** A paginated list of Experiments. */
 export type PaginatedExperimentList = PaginatedResult<Experiment>;
-
 /** A paginated list of Runs. */
 export type PaginatedRunList = PaginatedResult<Run>;
-
 /** A paginated list of RunMetrics. */
 export type PaginatedRunMetricList = PaginatedResult<RunMetric>;
 
@@ -577,46 +477,28 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://azure.local";
-const WORKSPACE_PATH =
-  "/history/v1.0/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.MachineLearningServices/workspaces/{workspaceName}";
-const EXPERIMENT_ID_PATH = `${WORKSPACE_PATH}/experimentids/{experimentId}`;
-const EXPERIMENT_PATH = `${WORKSPACE_PATH}/experiments/{experimentName}`;
-const RUN_PATH = `${EXPERIMENT_PATH}/runs/{runId}`;
-const ARTIFACT_PATH = `${RUN_PATH}/artifacts`;
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const BASE_URL = "https://azure.local";
+const RETRYABLE = [429, 502, 503, 504];
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function safeHeader(value: string): string {
+  if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
   return value;
 }
 
-function sanitizePathParam(value: PathValue): string {
+function safeSegment(value: PathValue): string {
   const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
+  if (raw.includes("..") || /[/\\]/.test(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
   return encodeURIComponent(raw);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 function parseBody(text: string, ok: boolean, status: number): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
+  if (text.length === 0) return undefined;
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
+    if (ok) throw new ApiError("Malformed JSON response", status, text);
     return text;
   }
 }
@@ -631,18 +513,18 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 export class OrchidClient {
   readonly baseUrl: string;
   readonly subscriptionId: string;
-  private readonly accessToken: ClientOptions["accessToken"];
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly auth: ClientOptions["accessToken"];
+  private readonly headerMap: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.auth = options.accessToken;
+    this.headerMap = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -650,33 +532,25 @@ export class OrchidClient {
   }
 
   /** Build a same-origin URL for a known endpoint path template. */
-  buildUrl(
-    pathTemplate: string,
-    pathParams: Record<string, PathValue | undefined> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(template: string, pathParams: object = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = key === "subscriptionId" ? (pathParams[key] ?? this.subscriptionId) : pathParams[key];
-      if (value === undefined || value === "") {
-        throw new Error(`Missing required path parameter: ${key}`);
+    const params = pathParams as Record<string, PathValue | undefined>;
+    const resolved = (template.startsWith("/") ? template : `/${template}`).replace(
+      /\{([^}]+)\}/g,
+      (_match, key: string) => {
+        const value = key === "subscriptionId" ? (params[key] ?? this.subscriptionId) : params[key];
+        if (value === undefined || value === "") throw new Error(`Missing required path parameter: ${key}`);
+        return safeSegment(value);
       }
-      return sanitizePathParam(value);
-    });
-    const basePath = base.pathname.replace(/\/+$/, "");
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    );
+    const url = new URL(base.origin + base.pathname.replace(/\/+$/, "") + resolved);
+    if (url.origin !== base.origin) throw new Error("URL origin mismatch");
     for (const [key, value] of Object.entries(query)) {
       if (Array.isArray(value)) {
-        for (const item of value) {
-          url.searchParams.append(key, String(item));
-        }
+        for (const item of value) url.searchParams.append(key, String(item));
       } else if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -685,80 +559,55 @@ export class OrchidClient {
   }
 
   /** `GET .../experimentids/{experimentId}` — get details of an experiment by id. */
-  experimentsGetById(params: ExperimentIdParams, options: RequestOptions = {}): Promise<Experiment> {
-    return this.request<Experiment>("GET", EXPERIMENT_ID_PATH, { ...params }, {}, undefined, options);
+  experimentsGetById(params: ExperimentIdParams, options?: RequestOptions): Promise<Experiment> {
+    return this.request<Experiment>("GET", EXPERIMENT_ID_PATH, params, options);
   }
 
   /** `PATCH .../experimentids/{experimentId}` — update details of an experiment. */
-  experimentsUpdate(
-    params: ExperimentIdParams,
-    body: ModifyExperiment,
-    options: RequestOptions = {}
-  ): Promise<Experiment> {
-    return this.request<Experiment>("PATCH", EXPERIMENT_ID_PATH, { ...params }, {}, body, options);
+  experimentsUpdate(params: ExperimentIdParams, body: ModifyExperiment, options?: RequestOptions): Promise<Experiment> {
+    return this.request<Experiment>("PATCH", EXPERIMENT_ID_PATH, params, options, body);
   }
 
   /** `DELETE .../experimentids/{experimentId}/tags` — delete tags from an experiment. */
   experimentsDeleteTags(
     params: ExperimentIdParams,
     body: DeleteTagsCommand,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<Experiment> {
-    return this.request<Experiment>("DELETE", `${EXPERIMENT_ID_PATH}/tags`, { ...params }, {}, body, options);
+    return this.request<Experiment>("DELETE", `${EXPERIMENT_ID_PATH}/tags`, params, options, body);
   }
 
   /** `GET .../experiments/{experimentName}` — get details of an experiment by name. */
-  experimentsGet(params: ExperimentParams, options: RequestOptions = {}): Promise<Experiment> {
-    return this.request<Experiment>("GET", EXPERIMENT_PATH, { ...params }, {}, undefined, options);
+  experimentsGet(params: ExperimentParams, options?: RequestOptions): Promise<Experiment> {
+    return this.request<Experiment>("GET", EXPERIMENT_PATH, params, options);
   }
 
   /** `POST .../experiments/{experimentName}` — create an experiment. */
-  experimentsCreate(params: ExperimentParams, options: RequestOptions = {}): Promise<Experiment> {
-    return this.request<Experiment>("POST", EXPERIMENT_PATH, { ...params }, {}, undefined, options);
+  experimentsCreate(params: ExperimentParams, options?: RequestOptions): Promise<Experiment> {
+    return this.request<Experiment>("POST", EXPERIMENT_PATH, params, options);
   }
 
   /** `POST .../experiments/{experimentName}/batch/events` — batch post event data. */
   eventsBatchPost(
     params: ExperimentParams,
     body: BatchEventCommand,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<BatchEventCommandResult> {
-    return this.request<BatchEventCommandResult>(
-      "POST",
-      `${EXPERIMENT_PATH}/batch/events`,
-      { ...params },
-      {},
-      body,
-      options
-    );
+    return this.request<BatchEventCommandResult>("POST", `${EXPERIMENT_PATH}/batch/events`, params, options, body);
   }
 
   /** `PATCH .../experiments/{experimentName}/batch/runs` — add or modify a batch of runs. */
   runsBatchAddOrModify(
     params: ExperimentParams,
     body: BatchAddOrModifyRunRequest,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<BatchAddOrModifyRunResult> {
-    return this.request<BatchAddOrModifyRunResult>(
-      "PATCH",
-      `${EXPERIMENT_PATH}/batch/runs`,
-      { ...params },
-      {},
-      body,
-      options
-    );
+    return this.request<BatchAddOrModifyRunResult>("PATCH", `${EXPERIMENT_PATH}/batch/runs`, params, options, body);
   }
 
   /** `GET .../experiments/{experimentName}/metrics/{metricId}` — get metric details. */
-  runMetricsGet(params: MetricParams, options: RequestOptions = {}): Promise<RunMetric> {
-    return this.request<RunMetric>(
-      "GET",
-      `${EXPERIMENT_PATH}/metrics/{metricId}`,
-      { ...params },
-      {},
-      undefined,
-      options
-    );
+  runMetricsGet(params: MetricParams, options?: RequestOptions): Promise<RunMetric> {
+    return this.request<RunMetric>("GET", `${EXPERIMENT_PATH}/metrics/{metricId}`, params, options);
   }
 
   /** `POST .../experiments/{experimentName}/metrics:query` — query run metrics. */
@@ -766,74 +615,61 @@ export class OrchidClient {
     params: ExperimentParams,
     body: QueryParams,
     query: RunMetricQueryOptions = {},
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PaginatedRunMetricList> {
     return this.request<PaginatedRunMetricList>(
       "POST",
       `${EXPERIMENT_PATH}/metrics:query`,
-      { ...params },
+      params,
+      options,
+      body,
       {
         MergeStrategyType: query.mergeStrategyType,
         MergeStrategyOptions: query.mergeStrategyOptions,
         "MergeStrategySettings.Version": query.mergeStrategyVersion,
         "MergeStrategySettings.SelectMetrics": query.mergeStrategySelectMetrics,
-      },
-      body,
-      options
+      }
     );
   }
 
   /** `GET .../experiments/{experimentName}/runs/{runId}` — get run details. */
-  runsGet(params: RunParams, options: RequestOptions = {}): Promise<Run> {
-    return this.request<Run>("GET", RUN_PATH, { ...params }, {}, undefined, options);
+  runsGet(params: RunParams, options?: RequestOptions): Promise<Run> {
+    return this.request<Run>("GET", RUN_PATH, params, options);
   }
 
   /** `PATCH .../experiments/{experimentName}/runs/{runId}` — add or modify a run. */
-  runsPatch(params: RunParams, body: CreateRun, options: RequestOptions = {}): Promise<Run> {
-    return this.request<Run>("PATCH", RUN_PATH, { ...params }, {}, body, options);
+  runsPatch(params: RunParams, body: CreateRun, options?: RequestOptions): Promise<Run> {
+    return this.request<Run>("PATCH", RUN_PATH, params, options, body);
   }
 
   /** `GET .../runs/{runId}/artifacts` — list artifacts in the run container. */
   runArtifactsListInContainer(
     params: RunParams,
     query: ArtifactQuery = {},
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PaginatedArtifactList> {
-    return this.request<PaginatedArtifactList>(
-      "GET",
-      ARTIFACT_PATH,
-      { ...params },
-      { continuationToken: query.continuationToken },
-      undefined,
-      options
-    );
+    return this.request<PaginatedArtifactList>("GET", ARTIFACT_PATH, params, options, undefined, {
+      continuationToken: query.continuationToken,
+    });
   }
 
   /** `GET .../runs/{runId}/artifacts/artifacturi` — get the URI of an artifact. */
-  runArtifactsGetSasUri(params: RunParams, query: ArtifactQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.request<string>(
-      "GET",
-      `${ARTIFACT_PATH}/artifacturi`,
-      { ...params },
-      { path: query.path },
-      undefined,
-      options
-    );
+  runArtifactsGetSasUri(params: RunParams, query: ArtifactQuery = {}, options?: RequestOptions): Promise<string> {
+    return this.request<string>("GET", `${ARTIFACT_PATH}/artifacturi`, params, options, undefined, { path: query.path });
   }
 
   /** `POST .../runs/{runId}/artifacts/batch/metadata` — create a batch of empty artifacts. */
   runArtifactsBatchCreateEmptyArtifacts(
     params: RunParams,
     body: ArtifactPathList,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<BatchArtifactContentInformationResult> {
     return this.request<BatchArtifactContentInformationResult>(
       "POST",
       `${ARTIFACT_PATH}/batch/metadata`,
-      { ...params },
-      {},
-      body,
-      options
+      params,
+      options,
+      body
     );
   }
 
@@ -841,220 +677,138 @@ export class OrchidClient {
   runArtifactsGetContentInformation(
     params: RunParams,
     query: ArtifactQuery = {},
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<ArtifactContentInformation> {
-    return this.request<ArtifactContentInformation>(
-      "GET",
-      `${ARTIFACT_PATH}/contentinfo`,
-      { ...params },
-      { path: query.path },
-      undefined,
-      options
-    );
+    return this.request<ArtifactContentInformation>("GET", `${ARTIFACT_PATH}/contentinfo`, params, options, undefined, {
+      path: query.path,
+    });
   }
 
   /** `GET .../runs/{runId}/artifacts/metadata` — get an artifact by id. */
-  runArtifactsGetById(params: RunParams, query: ArtifactQuery = {}, options: RequestOptions = {}): Promise<Artifact> {
-    return this.request<Artifact>(
-      "GET",
-      `${ARTIFACT_PATH}/metadata`,
-      { ...params },
-      { path: query.path },
-      undefined,
-      options
-    );
+  runArtifactsGetById(params: RunParams, query: ArtifactQuery = {}, options?: RequestOptions): Promise<Artifact> {
+    return this.request<Artifact>("GET", `${ARTIFACT_PATH}/metadata`, params, options, undefined, { path: query.path });
   }
 
   /** `GET .../runs/{runId}/artifacts/path` — list artifacts in a path. */
   runArtifactsListInPath(
     params: RunParams,
     query: ArtifactQuery = {},
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PaginatedArtifactList> {
-    return this.request<PaginatedArtifactList>(
-      "GET",
-      `${ARTIFACT_PATH}/path`,
-      { ...params },
-      { path: query.path, continuationToken: query.continuationToken },
-      undefined,
-      options
-    );
+    return this.request<PaginatedArtifactList>("GET", `${ARTIFACT_PATH}/path`, params, options, undefined, {
+      path: query.path,
+      continuationToken: query.continuationToken,
+    });
   }
 
   /** `GET .../runs/{runId}/artifacts/prefix/contentinfo` — list SAS URIs by prefix. */
   runArtifactsListSasByPrefix(
     params: RunParams,
     query: ArtifactQuery = {},
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PaginatedArtifactContentInformationList> {
     return this.request<PaginatedArtifactContentInformationList>(
       "GET",
       `${ARTIFACT_PATH}/prefix/contentinfo`,
-      { ...params },
-      { path: query.path, continuationToken: query.continuationToken },
+      params,
+      options,
       undefined,
-      options
+      { path: query.path, continuationToken: query.continuationToken }
     );
   }
 
   /** `POST .../runs/{runId}/batch/metrics` — post a batch of metrics. */
-  runMetricsBatchPost(params: RunParams, body: BatchMetric, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${RUN_PATH}/batch/metrics`, { ...params }, {}, body, options);
+  runMetricsBatchPost(params: RunParams, body: BatchMetric, options?: RequestOptions): Promise<void> {
+    return this.request<void>("POST", `${RUN_PATH}/batch/metrics`, params, options, body);
   }
 
   /** `GET .../runs/{runId}/children` — list child runs. */
-  runsGetChild(
-    params: RunParams,
-    query: RunChildrenQuery = {},
-    options: RequestOptions = {}
-  ): Promise<PaginatedRunList> {
-    return this.request<PaginatedRunList>(
-      "GET",
-      `${RUN_PATH}/children`,
-      { ...params },
-      {
-        $filter: query.filter,
-        $continuationtoken: query.continuationToken,
-        $orderby: query.orderBy,
-        $sortorder: query.sortOrder,
-        $top: query.top,
-        $count: query.count,
-      },
-      undefined,
-      options
-    );
+  runsGetChild(params: RunParams, query: RunChildrenQuery = {}, options?: RequestOptions): Promise<PaginatedRunList> {
+    return this.request<PaginatedRunList>("GET", `${RUN_PATH}/children`, params, options, undefined, {
+      $filter: query.filter,
+      $continuationtoken: query.continuationToken,
+      $orderby: query.orderBy,
+      $sortorder: query.sortOrder,
+      $top: query.top,
+      $count: query.count,
+    });
   }
 
   /** `GET .../runs/{runId}/details` — get run details. */
-  runsGetDetails(params: RunParams, options: RequestOptions = {}): Promise<RunDetails> {
-    return this.request<RunDetails>("GET", `${RUN_PATH}/details`, { ...params }, {}, undefined, options);
+  runsGetDetails(params: RunParams, options?: RequestOptions): Promise<RunDetails> {
+    return this.request<RunDetails>("GET", `${RUN_PATH}/details`, params, options);
   }
 
   /** `POST .../runs/{runId}/events` — post an event. */
-  eventsPost(params: RunParams, body: BaseEvent, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${RUN_PATH}/events`, { ...params }, {}, body, options);
+  eventsPost(params: RunParams, body: BaseEvent, options?: RequestOptions): Promise<void> {
+    return this.request<void>("POST", `${RUN_PATH}/events`, params, options, body);
   }
 
   /** `POST .../runs/{runId}/metrics` — post a metric. */
-  runMetricsPost(params: RunParams, body: Metric, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("POST", `${RUN_PATH}/metrics`, { ...params }, {}, body, options);
+  runMetricsPost(params: RunParams, body: Metric, options?: RequestOptions): Promise<void> {
+    return this.request<void>("POST", `${RUN_PATH}/metrics`, params, options, body);
   }
 
   /** `DELETE .../runs/{runId}/tags` — delete tags from a run. */
-  runsDeleteTags(params: RunParams, body: readonly string[], options: RequestOptions = {}): Promise<Run> {
-    return this.request<Run>("DELETE", `${RUN_PATH}/tags`, { ...params }, {}, body, options);
+  runsDeleteTags(params: RunParams, body: readonly string[], options?: RequestOptions): Promise<Run> {
+    return this.request<Run>("DELETE", `${RUN_PATH}/tags`, params, options, body);
   }
 
   /** `POST .../experiments/{experimentName}/runs:query` — query runs of an experiment. */
-  runsGetByQuery(
-    params: ExperimentParams,
-    body: QueryParams,
-    options: RequestOptions = {}
-  ): Promise<PaginatedRunList> {
-    return this.request<PaginatedRunList>(
-      "POST",
-      `${EXPERIMENT_PATH}/runs:query`,
-      { ...params },
-      {},
-      body,
-      options
-    );
+  runsGetByQuery(params: ExperimentParams, body: QueryParams, options?: RequestOptions): Promise<PaginatedRunList> {
+    return this.request<PaginatedRunList>("POST", `${EXPERIMENT_PATH}/runs:query`, params, options, body);
   }
 
   /** `POST .../experiments:query` — query experiments of a workspace. */
   experimentsGetByQuery(
     params: WorkspaceParams,
     body: QueryParams,
-    options: RequestOptions = {}
+    options?: RequestOptions
   ): Promise<PaginatedExperimentList> {
-    return this.request<PaginatedExperimentList>(
-      "POST",
-      `${WORKSPACE_PATH}/experiments:query`,
-      { ...params },
-      {},
-      body,
-      options
-    );
-  }
-
-  private async resolveToken(): Promise<string | undefined> {
-    if (typeof this.accessToken === "function") {
-      return await this.accessToken();
-    }
-    return this.accessToken;
+    return this.request<PaginatedExperimentList>("POST", `${WS_PATH}/experiments:query`, params, options, body);
   }
 
   private async request<T>(
     method: string,
-    pathTemplate: string,
-    pathParams: Record<string, PathValue | undefined>,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    template: string,
+    params: object,
+    options: RequestOptions = {},
+    body?: unknown,
+    query: Record<string, QueryValue> = {}
   ): Promise<T> {
-    const url = this.buildUrl(pathTemplate, pathParams, query);
+    const url = this.buildUrl(template, params, query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
-
+    const { signal } = options;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        for (const [key, value] of Object.entries(this.headerMap)) headers.set(key, safeHeader(value));
         headers.set("Accept", "application/json");
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        const token = await this.resolveToken();
-        if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
-        }
-
+        if (payload !== undefined) headers.set("Content-Type", "application/json");
+        const token = typeof this.auth === "function" ? await this.auth() : this.auth;
+        if (token) headers.set("Authorization", safeHeader(`Bearer ${token}`));
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const parsed = parseBody(await response.text(), response.ok, response.status);
+        if (response.ok) return parsed as T;
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
+          const after = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        if (error instanceof ApiError || attempt >= this.maxRetries) throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    throw new Error(`Request failed: ${method} ${template}`);
   }
 }
 
