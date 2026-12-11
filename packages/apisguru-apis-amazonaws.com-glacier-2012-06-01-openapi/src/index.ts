@@ -52,3 +52,36 @@ export type {
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";
+
+export {
+  HardenedGlacierClient,
+  createHardenedClient,
+  guardedFetch,
+} from "./hardened";
+
+export type { HardenedClientConfig } from "./hardened";
+
+export { callToolHardened, requireTool, validateToolInput } from "./mcp-guard";
+
+export {
+  AuthTokenProvider,
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  UnsafeInputError,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryKey,
+  assertSafeQueryValue,
+  assertSameOrigin,
+  collectSecrets,
+  isForbiddenKey,
+  jsonSafetyProblem,
+  redactSecrets,
+  redactUrl,
+  safeErrorMessage,
+  sanitizeTransportError,
+} from "./security";
+
+export type { JsonSafetyOptions, TokenFetcher } from "./security";
