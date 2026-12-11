@@ -8,6 +8,13 @@
  * `specs/valid/apisguru-apis-amazonaws.com-kms-2014-11-01-openapi.json`.
  */
 import { resolveSameOrigin } from "./url";
+import {
+  assertSafeJson,
+  redactSecrets,
+  safeErrorMessage,
+  safeJsonStringify,
+  setHeader,
+} from "./guard";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -44,7 +51,7 @@ export class KmsApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "KmsApiError";
     this.status = status;
     this.body = body;
@@ -712,8 +719,18 @@ export const OPERATION_IDS = [
 /** An operation id supported by this SDK. */
 export type KmsOperation = (typeof OPERATION_IDS)[number];
 
+const OPERATION_SET: ReadonlySet<string> = new Set<string>(OPERATION_IDS);
+
+/** Returns true when `operationId` is a KMS operation this SDK implements. */
+export function isOperationId(operationId: string): operationId is KmsOperation {
+  return OPERATION_SET.has(operationId);
+}
+
 /** Returns the OpenAPI path for an operation id. */
 export function targetPath(operationId: string): string {
+  if (!isOperationId(operationId)) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
   return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
 }
 
@@ -761,10 +778,11 @@ type OperationMethod = (
 /**
  * Client for the AWS Key Management Service API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place; the 50 endpoint methods are installed on the prototype from
- * {@link OPERATION_IDS} so the bundle carries a single compact route table
- * instead of 50 near-identical wrappers.
+ * Transport concerns (origin locking, header validation, payload hardening,
+ * timeouts, abort signals, retry with backoff) live in one place; the 50
+ * endpoint methods are installed on the prototype from {@link OPERATION_IDS}
+ * so the bundle carries a single compact route table instead of 50
+ * near-identical wrappers.
  */
 export class KmsClient {
   private readonly baseUrl: string;
@@ -790,11 +808,15 @@ export class KmsClient {
   constructor(config: KmsClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? regionEndpoint(region)).replace(/\/+$/, "");
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    this.defaultHeaders = { Accept: "application/json" };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    for (const [name, value] of Object.entries(config.headers ?? {})) {
+      setHeader(new Headers(), name, value);
+      this.defaultHeaders[name] = value;
+    }
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
@@ -808,8 +830,9 @@ export class KmsClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(targetPath(operationId));
-    const payload = JSON.stringify(body);
+    const payload = safeJsonStringify(body);
     const external = options?.signal ?? this.signal;
+    const extraHeaders = options?.headers ?? {};
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -817,11 +840,14 @@ export class KmsClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        headers.set("Content-Type", JSON_CONTENT_TYPE);
-        headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.defaultHeaders)) {
+          setHeader(headers, key, value);
+        }
+        setHeader(headers, "Content-Type", JSON_CONTENT_TYPE);
+        setHeader(headers, "X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
+        for (const [key, value] of Object.entries(extraHeaders)) {
+          setHeader(headers, key, value);
         }
         const response = await this.fetchImpl(url, {
           method: "POST",
@@ -846,7 +872,7 @@ export class KmsClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        throw new Error(safeErrorMessage(error, `Request failed for ${operationId}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -854,6 +880,12 @@ export class KmsClient {
     }
     throw new KmsApiError(`Retries exhausted for ${operationId}`, 0, undefined);
   }
+}
+
+/** Guards a request payload before it is handed to a client method. */
+export function assertRequestPayload(body: JsonObject): JsonObject {
+  assertSafeJson(body);
+  return body;
 }
 
 /** Typed operation surface installed on {@link KmsClient} at load time. */

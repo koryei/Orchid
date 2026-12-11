@@ -3,6 +3,9 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Hostile input is screened before a schema ever sees it: prototype-polluting
+ * keys, absurd nesting and oversized strings are refused, and schema failures
+ * are summarised into a short, credential-free message.
  */
 import { z } from "zod";
 import {
@@ -12,6 +15,12 @@ import {
   type JsonObject,
   type KmsOperation,
 } from "./client";
+import {
+  MAX_SCHEMA_ERRORS,
+  assertSafeJson,
+  isForbiddenKey,
+  truncate,
+} from "./guard";
 
 const KEY_ID = z
   .string()
@@ -558,6 +567,22 @@ const OPERATION_META: Record<KmsOperation, ToolMeta> = {
   },
 };
 
+/** One endpoint row: the operation id plus the schema fields it accepts. */
+interface EndpointRow {
+  readonly operationId: KmsOperation;
+  readonly schema: z.ZodObject<z.ZodRawShape>;
+  readonly summary: string;
+}
+
+const ENDPOINT_ROWS: ReadonlyArray<EndpointRow> = OPERATION_IDS.map((operationId) => {
+  const meta = OPERATION_META[operationId];
+  return { operationId, schema: z.object(meta.shape).strict(), summary: meta.summary };
+});
+
+const ROW_BY_ID: ReadonlyMap<string, EndpointRow> = new Map(
+  ENDPOINT_ROWS.map((row) => [row.operationId, row])
+);
+
 /** Converts camelCase tool input into the PascalCase KMS JSON body. */
 export function toRequestBody(input: JsonObject): JsonObject {
   const body: JsonObject = {};
@@ -630,6 +655,52 @@ const OPERATION_CALLS: Record<KmsOperation, JsonCall> = {
   VerifyMac: (c, b) => call(c.verifyMac.bind(c), b),
 };
 
+/**
+ * Converts schema issues into one bounded message. Issue paths and codes are
+ * short fixed strings, so a hostile payload cannot inflate the message and
+ * nothing from the rejected value is echoed back.
+ */
+export function summarizeIssues(issues: ReadonlyArray<z.ZodIssue>): string {
+  const parts = issues.slice(0, MAX_SCHEMA_ERRORS).map((issue) => {
+    const where = issue.path.map((segment) => String(segment)).join(".");
+    return `${where.length === 0 ? "input" : truncate(where, 96)}: ${issue.code}`;
+  });
+  const extra = issues.length > MAX_SCHEMA_ERRORS ? ` (+${issues.length - MAX_SCHEMA_ERRORS} more)` : "";
+  return `Invalid MCP tool input (${issues.length} issue${issues.length === 1 ? "" : "s"}): ${parts.join("; ")}${extra}`;
+}
+
+/** Removes prototype-polluting keys from a nested plain-object value. */
+export function sanitizeInput(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeInput);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (isForbiddenKey(key)) {
+      continue;
+    }
+    out[key] = sanitizeInput(child);
+  }
+  return out;
+}
+
+/** Validates raw tool input, refusing hostile payloads before schema parsing. */
+export function parseToolInput<Schema extends z.ZodTypeAny>(
+  schema: Schema,
+  input: unknown
+): z.output<Schema> {
+  const clean = sanitizeInput(input);
+  assertSafeJson(clean);
+  const result = schema.safeParse(clean);
+  if (!result.success) {
+    throw new Error(summarizeIssues(result.error.issues));
+  }
+  return result.data as z.output<Schema>;
+}
+
 let sharedClient: KmsClient | null = null;
 
 /** Lazily created default client used when a handler gets no explicit one. */
@@ -640,16 +711,16 @@ export function getSharedClient(): KmsClient {
   return sharedClient;
 }
 
-function buildTool(operationId: KmsOperation): McpTool {
-  const meta = OPERATION_META[operationId];
+function buildTool(row: EndpointRow): McpTool {
+  const { operationId, schema, summary } = row;
   return {
     name: operationId,
-    description: `${meta.summary} Calls POST ${targetPath(operationId)}.`,
+    description: `${summary} Calls POST ${targetPath(operationId)}.`,
     method: "POST",
     path: targetPath(operationId),
-    inputSchema: z.object(meta.shape).strict(),
+    inputSchema: schema,
     handler: (input: unknown, client?: KmsClient): Promise<unknown> => {
-      const parsed = z.object(meta.shape).strict().parse(input) as JsonObject;
+      const parsed = parseToolInput(schema, input) as JsonObject;
       const active = client ?? getSharedClient();
       return OPERATION_CALLS[operationId](active, toRequestBody(parsed));
     },
@@ -657,7 +728,7 @@ function buildTool(operationId: KmsOperation): McpTool {
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: ReadonlyArray<McpTool> = OPERATION_IDS.map(buildTool);
+export const MCP_TOOLS: ReadonlyArray<McpTool> = ENDPOINT_ROWS.map(buildTool);
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
@@ -670,9 +741,13 @@ export async function callTool(
   input: JsonObject,
   client?: KmsClient
 ): Promise<unknown> {
-  const tool = findTool(name);
+  const row = ROW_BY_ID.get(name);
+  if (row === undefined) {
+    throw new Error(`Unknown MCP tool: ${truncate(name)}`);
+  }
+  const tool = findTool(row.operationId);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error(`Unknown MCP tool: ${truncate(name)}`);
   }
   return tool.handler(input, client);
 }
