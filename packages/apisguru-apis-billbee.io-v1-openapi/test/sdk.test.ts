@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BillbeeApiError, BillbeeClient, SDK_ENDPOINTS, buildUrl } from "../src/client";
+import { BillbeeApiError, BillbeeClient, ROUTES, SDK_ENDPOINTS, buildUrl } from "../src/client";
 import { MCP_TOOLS, MCP_TOOLS_BY_NAME, callMcpTool } from "../src/mcp";
 
 interface RecordedCall {
@@ -68,7 +68,7 @@ describe("BillbeeClient transport", () => {
   test("serializes a JSON body and interpolates numeric path parameters", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { Data: { Id: 42 } }));
     const client = makeClient(fetch);
-    const result = await client.orderApiUpdateState(42, { NewStateId: 3 });
+    const result = await client.orderApiUpdateState({ pathParams: { id: 42 }, body: { NewStateId: 3 } });
     expect(result).toEqual({ Data: { Id: 42 } });
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.url).toBe("https://api.billbee.io/api/v1/orders/42/orderstate");
@@ -79,7 +79,9 @@ describe("BillbeeClient transport", () => {
   test("repeats array query parameters once per element", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(200, { Data: [] }));
     const client = makeClient(fetch);
-    await client.orderApiGetList({ page: 2, pageSize: 50, tag: ["a", "b"], excludeTags: true });
+    await client.orderApiGetList({
+      query: { page: 2, pageSize: 50, tag: ["a", "b"], excludeTags: true },
+    });
     const url = calls[0]?.url ?? "";
     expect(url).toContain("page=2");
     expect(url).toContain("pageSize=50");
@@ -92,7 +94,7 @@ describe("BillbeeClient transport", () => {
   test("returns an empty object for a 204 No Content response", async () => {
     const { fetch } = mockTransport(() => new Response(null, { status: 204 }));
     const client = makeClient(fetch);
-    await expect(client.articleDeleteImage(7)).resolves.toEqual({});
+    await expect(client.articleDeleteImage({ pathParams: { imageId: 7 } })).resolves.toEqual({});
   });
 
   test("wraps an array payload through the list helper", async () => {
@@ -124,7 +126,7 @@ describe("BillbeeClient transport", () => {
   test("does not retry a POST on 500", async () => {
     const { fetch, calls } = mockTransport(() => jsonResponse(500, { Message: "boom" }));
     const client = makeClient(fetch, { maxRetries: 3, baseDelayMs: 1 });
-    const err = await client.searchSearch({ Term: "x" }).catch((e: unknown) => e);
+    const err = await client.searchSearch({ body: { Term: "x" } }).catch((e: unknown) => e);
     expect(err instanceof BillbeeApiError).toBe(true);
     expect((err as BillbeeApiError).status).toBe(500);
     expect(calls).toHaveLength(1);
@@ -133,7 +135,7 @@ describe("BillbeeClient transport", () => {
   test("exposes the parsed error body on failure", async () => {
     const { fetch } = mockTransport(() => jsonResponse(404, { Message: "Order not found", ErrorCode: 4 }));
     const client = makeClient(fetch);
-    const err = await client.orderApiGet(1).catch((e: unknown) => e);
+    const err = await client.orderApiGet({ pathParams: { id: 1 } }).catch((e: unknown) => e);
     expect(err instanceof BillbeeApiError).toBe(true);
     expect((err as BillbeeApiError).status).toBe(404);
     expect((err as BillbeeApiError).body).toEqual({ Message: "Order not found", ErrorCode: 4 });
@@ -189,6 +191,25 @@ describe("buildUrl", () => {
   });
 });
 
+describe("route table", () => {
+  test("every route row is a method, a path template and a payload shape", () => {
+    for (const [name, [method, routePath, list]] of Object.entries(ROUTES)) {
+      expect(name.length).toBeGreaterThan(0);
+      expect(["GET", "POST", "PUT", "PATCH", "DELETE"]).toContain(method);
+      expect(routePath.startsWith("/api/v1/")).toBe(true);
+      expect(typeof list).toBe("boolean");
+    }
+  });
+
+  test("generates one callable method per route row", () => {
+    const client = new BillbeeClient({ fetch: globalThis.fetch });
+    const methods = client as unknown as Record<string, unknown>;
+    for (const name of Object.keys(ROUTES)) {
+      expect(typeof methods[name]).toBe("function");
+    }
+  });
+});
+
 describe("MCP tools", () => {
   test("exposes one tool per SDK endpoint with schema, handler and description", () => {
     expect(MCP_TOOLS.length).toBe(SDK_ENDPOINTS.length);
@@ -239,7 +260,7 @@ describe("MCP tools", () => {
     const tool = MCP_TOOLS_BY_NAME.get("customer_addresses_get_one");
     expect(tool).toBeDefined();
     expect(tool?.inputSchema.safeParse({}).success).toBe(false);
-    expect(tool?.inputSchema.safeParse({ id: "abc" }).success).toBe(false);
+    expect(tool?.inputSchema.safeParse({ id: true }).success).toBe(false);
     expect(tool?.inputSchema.safeParse({ id: 1, extra: true }).success).toBe(false);
     expect(tool?.inputSchema.safeParse({ id: 1 }).success).toBe(true);
   });

@@ -4,40 +4,37 @@
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController`, `TextEncoder`, `btoa`. No runtime npm dependencies.
  *
- * Every operation lives in one compact route table consumed by a single
- * generic method, which keeps the minified bundle small while preserving full
- * typing on the public surface. {@link SDK_ENDPOINTS} declares every operation
- * with 100% parity against
+ * Every one of the 76 documented operations is one short row of the
+ * {@link ROUTES} table. A single generic method resolves a row into a request,
+ * so there is no per-endpoint boilerplate: the typed method surface (see
+ * {@link BillbeeClient}) is derived from the table itself and attached with one
+ * loop. {@link SDK_ENDPOINTS} declares every operation with 100% parity against
  * `specs/valid/apisguru-apis-billbee.io-v1-openapi.json`.
  */
 import type {
   BillbeeClientOptions,
-  EventsQuery,
-  InvoiceListQuery,
   JsonObject,
-  OrdersQuery,
   PathParams,
-  Paging,
-  ProductsQuery,
   QueryParams,
-  ReservedAmountQuery,
   RequestOptions,
   SdkEndpoint,
-  ShipmentsQuery,
 } from "./types";
 
 export type {
+  AuthRefreshHook,
   BillbeeClientOptions,
   EventsQuery,
   InvoiceListQuery,
+  Json,
   JsonObject,
   OrdersQuery,
-  PathParams,
   Paging,
+  PathParams,
   ProductsQuery,
   QueryParams,
-  ReservedAmountQuery,
+  QueryValue,
   RequestOptions,
+  ReservedAmountQuery,
   SdkEndpoint,
   ShipmentsQuery,
 } from "./types";
@@ -151,7 +148,7 @@ export function buildUrl(
   if (base.username.length > 0 || base.password.length > 0) {
     throw new Error("base url carries credentials");
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (match, name: string) => {
+  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
       throw new Error(`missing path param ${name}`);
@@ -187,8 +184,15 @@ function sleep(ms: number): Promise<void> {
 
 // ---- route table ---------------------------------------------------------
 
-/** One operation: the HTTP method followed by its path template. */
-type Route = readonly [method: string, path: string];
+/** `[method, pathTemplate, returnsArray]` for one operation. */
+export type Route = readonly [method: string, path: string, list: boolean];
+
+/** Arguments accepted by a generated operation method. */
+export type RouteArgs = {
+  pathParams?: PathParams;
+  query?: QueryParams;
+  body?: unknown;
+};
 
 const A = "/api/v1";
 const P = `${A}/products`;
@@ -196,87 +200,106 @@ const O = `${A}/orders`;
 const C = `${A}/customers`;
 const S = `${A}/shipment`;
 const W = `${A}/webhooks`;
+const g = (path: string): Route => ["GET", path, false];
+const p = (path: string): Route => ["POST", path, false];
+const u = (path: string): Route => ["PUT", path, false];
 
-const ROUTES = {
-  automaticProvisioningCreateAccount: ["POST", `${A}/automaticprovision/createaccount`],
-  automaticProvisioningTermsInfo: ["GET", `${A}/automaticprovision/termsinfo`],
-  cloudStorageApiGetList: ["GET", `${A}/cloudstorages`],
-  customerAddressesGetAll: ["GET", `${A}/customer-addresses`],
-  customerAddressesCreate: ["POST", `${A}/customer-addresses`],
-  customerAddressesGetOne: ["GET", `${A}/customer-addresses/{id}`],
-  customerAddressesUpdate: ["PUT", `${A}/customer-addresses/{id}`],
-  customerGetAll: ["GET", C],
-  customerCreate: ["POST", C],
-  customerGetCustomerAddress: ["GET", `${C}/addresses/{id}`],
-  customerPatchAddress: ["PATCH", `${C}/addresses/{id}`],
-  customerUpdateAddress: ["PUT", `${C}/addresses/{id}`],
-  customerGetOne: ["GET", `${C}/{id}`],
-  customerUpdate: ["PUT", `${C}/{id}`],
-  customerGetCustomerAddresses: ["GET", `${C}/{id}/addresses`],
-  customerAddCustomerAddress: ["POST", `${C}/{id}/addresses`],
-  customerGetCustomerOrders: ["GET", `${C}/{id}/orders`],
-  enumApiGetOrderStates: ["GET", `${A}/enums/orderstates`],
-  enumApiGetPaymentTypes: ["GET", `${A}/enums/paymenttypes`],
-  enumApiGetShipmentTypes: ["GET", `${A}/enums/shipmenttypes`],
-  enumApiGetShippingCarriers: ["GET", `${A}/enums/shippingcarriers`],
-  eventApiGetList: ["GET", `${A}/events`],
-  layoutApiGetList: ["GET", `${A}/layouts`],
-  orderApiGetList: ["GET", O],
-  orderApiPostNewOrder: ["POST", O],
-  orderApiCreateDeliveryNote: ["POST", `${O}/CreateDeliveryNote/{id}`],
-  orderApiCreateInvoice: ["POST", `${O}/CreateInvoice/{id}`],
-  orderApiGetPatchableFields: ["GET", `${O}/PatchableFields`],
-  orderApiFind: ["GET", `${O}/find/{id}/{partner}`],
-  orderApiGetByExtRef: ["GET", `${O}/findbyextref/{extRef}`],
-  orderApiGetInvoiceList: ["GET", `${O}/invoices`],
-  orderApiGet: ["GET", `${O}/{id}`],
-  orderApiPatchOrder: ["PATCH", `${O}/{id}`],
-  orderApiUpdateState: ["PUT", `${O}/{id}/orderstate`],
-  orderApiParsePlaceholders: ["POST", `${O}/{id}/parse-placeholders`],
-  orderApiSendMessage: ["POST", `${O}/{id}/send-message`],
-  orderApiAddShipment: ["POST", `${O}/{id}/shipment`],
-  orderApiTagsCreate: ["POST", `${O}/{id}/tags`],
-  orderApiTagsUpdate: ["PUT", `${O}/{id}/tags`],
-  orderApiTriggerEvent: ["POST", `${O}/{id}/trigger-event`],
-  articleGetList: ["GET", P],
-  articleCreateArticle: ["POST", P],
-  articleGetPatchableFields: ["GET", `${P}/PatchableFields`],
-  articleGetCategory: ["GET", `${P}/category`],
-  articleGetCustomFields: ["GET", `${P}/custom-fields`],
-  articleGetCustomField: ["GET", `${P}/custom-fields/{id}`],
-  articleDeleteImages: ["POST", `${P}/images/delete`],
-  articleDeleteImage: ["DELETE", `${P}/images/{imageId}`],
-  articleGetImage: ["GET", `${P}/images/{imageId}`],
-  articleGetReservedAmount: ["GET", `${P}/reservedamount`],
-  articleGetStocks: ["GET", `${P}/stocks`],
-  articleUpdateStock: ["POST", `${P}/updatestock`],
-  articleUpdateStockCode: ["POST", `${P}/updatestockcode`],
-  articleUpdateStockMultiple: ["POST", `${P}/updatestockmultiple`],
-  articleDeleteArticle: ["DELETE", `${P}/{id}`],
-  articleGetArticle: ["GET", `${P}/{id}`],
-  articlePatchArticle: ["PATCH", `${P}/{id}`],
-  articleGetImages: ["GET", `${P}/{productId}/images`],
-  articlePutImages: ["PUT", `${P}/{productId}/images`],
-  articleDeleteImageFromProduct: ["DELETE", `${P}/{productId}/images/{imageId}`],
-  articleGetImageFromProduct: ["GET", `${P}/{productId}/images/{imageId}`],
-  articlePutImage: ["PUT", `${P}/{productId}/images/{imageId}`],
-  searchSearch: ["POST", `${A}/search`],
-  shipmentGetPing: ["GET", `${S}/ping`],
-  shipmentPostShipment: ["POST", `${S}/shipment`],
-  shipmentGetList: ["GET", `${S}/shipments`],
-  shipmentGetShippingCarrier: ["GET", `${S}/shippingcarriers`],
-  shipmentGetShippingproviders: ["GET", `${S}/shippingproviders`],
-  shipmentShipWithLabel: ["POST", `${S}/shipwithlabel`],
-  webHookManagementDeleteAll: ["DELETE", W],
-  webHookManagementGet: ["GET", W],
-  webHookManagementPost: ["POST", W],
-  webHookManagementGetFilters: ["GET", `${W}/filters`],
-  webHookManagementDelete: ["DELETE", `${W}/{id}`],
-  webHookManagementLookup: ["GET", `${W}/{id}`],
-  webHookManagementPut: ["PUT", `${W}/{id}`],
+export const ROUTES = {
+  automaticProvisioningCreateAccount: p(`${A}/automaticprovision/createaccount`),
+  automaticProvisioningTermsInfo: g(`${A}/automaticprovision/termsinfo`),
+  cloudStorageApiGetList: g(`${A}/cloudstorages`),
+  customerAddressesGetAll: g(`${A}/customer-addresses`),
+  customerAddressesCreate: p(`${A}/customer-addresses`),
+  customerAddressesGetOne: g(`${A}/customer-addresses/{id}`),
+  customerAddressesUpdate: u(`${A}/customer-addresses/{id}`),
+  customerGetAll: g(C),
+  customerCreate: p(C),
+  customerGetCustomerAddress: g(`${C}/addresses/{id}`),
+  customerPatchAddress: ["PATCH", `${C}/addresses/{id}`, false],
+  customerUpdateAddress: u(`${C}/addresses/{id}`),
+  customerGetOne: g(`${C}/{id}`),
+  customerUpdate: u(`${C}/{id}`),
+  customerGetCustomerAddresses: g(`${C}/{id}/addresses`),
+  customerAddCustomerAddress: p(`${C}/{id}/addresses`),
+  customerGetCustomerOrders: g(`${C}/{id}/orders`),
+  enumApiGetOrderStates: g(`${A}/enums/orderstates`),
+  enumApiGetPaymentTypes: g(`${A}/enums/paymenttypes`),
+  enumApiGetShipmentTypes: g(`${A}/enums/shipmenttypes`),
+  enumApiGetShippingCarriers: g(`${A}/enums/shippingcarriers`),
+  eventApiGetList: g(`${A}/events`),
+  layoutApiGetList: g(`${A}/layouts`),
+  orderApiGetList: g(O),
+  orderApiPostNewOrder: p(O),
+  orderApiCreateDeliveryNote: p(`${O}/CreateDeliveryNote/{id}`),
+  orderApiCreateInvoice: p(`${O}/CreateInvoice/{id}`),
+  orderApiGetPatchableFields: g(`${O}/PatchableFields`),
+  orderApiFind: g(`${O}/find/{id}/{partner}`),
+  orderApiGetByExtRef: g(`${O}/findbyextref/{extRef}`),
+  orderApiGetInvoiceList: g(`${O}/invoices`),
+  orderApiGet: g(`${O}/{id}`),
+  orderApiPatchOrder: ["PATCH", `${O}/{id}`, false],
+  orderApiUpdateState: u(`${O}/{id}/orderstate`),
+  orderApiParsePlaceholders: p(`${O}/{id}/parse-placeholders`),
+  orderApiSendMessage: p(`${O}/{id}/send-message`),
+  orderApiAddShipment: p(`${O}/{id}/shipment`),
+  orderApiTagsCreate: p(`${O}/{id}/tags`),
+  orderApiTagsUpdate: u(`${O}/{id}/tags`),
+  orderApiTriggerEvent: p(`${O}/{id}/trigger-event`),
+  articleGetList: g(P),
+  articleCreateArticle: p(P),
+  articleGetPatchableFields: g(`${P}/PatchableFields`),
+  articleGetCategory: g(`${P}/category`),
+  articleGetCustomFields: g(`${P}/custom-fields`),
+  articleGetCustomField: g(`${P}/custom-fields/{id}`),
+  articleDeleteImages: p(`${P}/images/delete`),
+  articleDeleteImage: ["DELETE", `${P}/images/{imageId}`, false],
+  articleGetImage: g(`${P}/images/{imageId}`),
+  articleGetReservedAmount: g(`${P}/reservedamount`),
+  articleGetStocks: g(`${P}/stocks`),
+  articleUpdateStock: p(`${P}/updatestock`),
+  articleUpdateStockCode: p(`${P}/updatestockcode`),
+  articleUpdateStockMultiple: ["POST", `${P}/updatestockmultiple`, true],
+  articleDeleteArticle: ["DELETE", `${P}/{id}`, false],
+  articleGetArticle: g(`${P}/{id}`),
+  articlePatchArticle: ["PATCH", `${P}/{id}`, false],
+  articleGetImages: g(`${P}/{productId}/images`),
+  articlePutImages: u(`${P}/{productId}/images`),
+  articleDeleteImageFromProduct: ["DELETE", `${P}/{productId}/images/{imageId}`, false],
+  articleGetImageFromProduct: g(`${P}/{productId}/images/{imageId}`),
+  articlePutImage: u(`${P}/{productId}/images/{imageId}`),
+  searchSearch: p(`${A}/search`),
+  shipmentGetPing: g(`${S}/ping`),
+  shipmentPostShipment: p(`${S}/shipment`),
+  shipmentGetList: g(`${S}/shipments`),
+  shipmentGetShippingCarrier: g(`${S}/shippingcarriers`),
+  shipmentGetShippingproviders: g(`${S}/shippingproviders`),
+  shipmentShipWithLabel: p(`${S}/shipwithlabel`),
+  webHookManagementDeleteAll: ["DELETE", W, false],
+  webHookManagementGet: ["GET", W, true],
+  webHookManagementPost: p(W),
+  webHookManagementGetFilters: g(`${W}/filters`),
+  webHookManagementDelete: ["DELETE", `${W}/{id}`, false],
+  webHookManagementLookup: g(`${W}/{id}`),
+  webHookManagementPut: u(`${W}/{id}`),
 } satisfies Record<string, Route>;
 
-type RouteName = keyof typeof ROUTES;
+/** Name of a generated operation method. */
+export type RouteName = keyof typeof ROUTES;
+
+/** Operations whose payload is an array rather than an object. */
+type ListName = {
+  [K in RouteName]: (typeof ROUTES)[K][2] extends true ? K : never;
+}[RouteName];
+
+/** Operations whose payload is a single object. */
+type ObjectName = Exclude<RouteName, ListName>;
+
+/** Typed method surface generated for every row of {@link ROUTES}. */
+export type RouteMethods = {
+  [K in ObjectName]: (args?: RouteArgs) => Promise<JsonObject>;
+} & {
+  [K in ListName]: (args?: RouteArgs) => Promise<JsonObject[]>;
+};
 
 /**
  * Machine-readable manifest of every operation implemented by this SDK.
@@ -285,6 +308,9 @@ type RouteName = keyof typeof ROUTES;
 export const SDK_ENDPOINTS: readonly SdkEndpoint[] = Object.entries(ROUTES).map(
   ([operationId, [method, path]]) => ({ method, path, operationId })
 );
+
+const isObject = (value: unknown): value is JsonObject =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Typed client for the Billbee REST API v1. */
 export class BillbeeClient {
@@ -407,428 +433,16 @@ export class BillbeeClient {
       opts.signal?.removeEventListener("abort", onAbort);
     }
   }
+}
 
-  /** Runs an operation returning an object payload. */
-  private object(name: RouteName, opts?: RequestOptions): Promise<JsonObject> {
-    const [method, path] = ROUTES[name];
-    return this.request<unknown>(method, path, opts).then((value) =>
-      value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : {}
+/** The generated per-route methods every {@link BillbeeClient} instance carries. */
+export interface BillbeeClient extends RouteMethods {}
+
+const proto = BillbeeClient.prototype as unknown as Record<string, unknown>;
+for (const [name, [method, path, list]] of Object.entries(ROUTES)) {
+  proto[name] = function (this: BillbeeClient, args?: RouteArgs): Promise<JsonObject | JsonObject[]> {
+    return this.request<unknown>(method, path, args ?? {}).then((value) =>
+      list ? (Array.isArray(value) ? (value as JsonObject[]) : []) : isObject(value) ? value : {}
     );
-  }
-
-  /** Runs an operation returning an array payload. */
-  private list(name: RouteName, opts?: RequestOptions): Promise<JsonObject[]> {
-    const [method, path] = ROUTES[name];
-    return this.request<unknown>(method, path, opts).then((value) =>
-      Array.isArray(value) ? (value as JsonObject[]) : []
-    );
-  }
-
-  // ---- provisioning -------------------------------------------------------
-
-  /** `POST /api/v1/automaticprovision/createaccount` - Creates a new Billbee user account. */
-  automaticProvisioningCreateAccount(body: JsonObject): Promise<JsonObject> {
-    return this.object("automaticProvisioningCreateAccount", { body });
-  }
-
-  /** `GET /api/v1/automaticprovision/termsinfo` - Returns infos about Billbee terms and conditions. */
-  automaticProvisioningTermsInfo(): Promise<JsonObject> {
-    return this.object("automaticProvisioningTermsInfo");
-  }
-
-  // ---- cloud storage ------------------------------------------------------
-
-  /** `GET /api/v1/cloudstorages` - Gets a list of all connected cloud storage devices. */
-  cloudStorageApiGetList(): Promise<JsonObject> {
-    return this.object("cloudStorageApiGetList");
-  }
-
-  // ---- customer addresses -------------------------------------------------
-
-  /** `GET /api/v1/customer-addresses` - Get a list of all customer addresses. */
-  customerAddressesGetAll(paging: Paging = {}): Promise<JsonObject> {
-    return this.object("customerAddressesGetAll", { query: { ...paging } });
-  }
-
-  /** `POST /api/v1/customer-addresses` - Creates a new customer address. */
-  customerAddressesCreate(body: JsonObject): Promise<JsonObject> {
-    return this.object("customerAddressesCreate", { body });
-  }
-
-  /** `GET /api/v1/customer-addresses/{id}` - Queries a single customer address by id. */
-  customerAddressesGetOne(id: number): Promise<JsonObject> {
-    return this.object("customerAddressesGetOne", { pathParams: { id } });
-  }
-
-  /** `PUT /api/v1/customer-addresses/{id}` - Updates a customer address by id. */
-  customerAddressesUpdate(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("customerAddressesUpdate", { pathParams: { id }, body });
-  }
-
-  // ---- customers ----------------------------------------------------------
-
-  /** `GET /api/v1/customers` - Get a list of all customers. */
-  customerGetAll(paging: Paging = {}): Promise<JsonObject> {
-    return this.object("customerGetAll", { query: { ...paging } });
-  }
-
-  /** `POST /api/v1/customers` - Creates a new customer. */
-  customerCreate(body: JsonObject): Promise<JsonObject> {
-    return this.object("customerCreate", { body });
-  }
-
-  /** `GET /api/v1/customers/addresses/{id}` - Queries a single address from a customer. */
-  customerGetCustomerAddress(id: number): Promise<JsonObject> {
-    return this.object("customerGetCustomerAddress", { pathParams: { id } });
-  }
-
-  /** `PATCH /api/v1/customers/addresses/{id}` - Updates one or more fields of an address. */
-  customerPatchAddress(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("customerPatchAddress", { pathParams: { id }, body });
-  }
-
-  /** `PUT /api/v1/customers/addresses/{id}` - Updates all fields of an address. */
-  customerUpdateAddress(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("customerUpdateAddress", { pathParams: { id }, body });
-  }
-
-  /** `GET /api/v1/customers/{id}` - Queries a single customer by id. */
-  customerGetOne(id: number): Promise<JsonObject> {
-    return this.object("customerGetOne", { pathParams: { id } });
-  }
-
-  /** `PUT /api/v1/customers/{id}` - Updates a customer by id. */
-  customerUpdate(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("customerUpdate", { pathParams: { id }, body });
-  }
-
-  /** `GET /api/v1/customers/{id}/addresses` - Queries a list of addresses from a customer. */
-  customerGetCustomerAddresses(id: number, paging: Paging = {}): Promise<JsonObject> {
-    return this.object("customerGetCustomerAddresses", { pathParams: { id }, query: { ...paging } });
-  }
-
-  /** `POST /api/v1/customers/{id}/addresses` - Adds a new address to a customer. */
-  customerAddCustomerAddress(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("customerAddCustomerAddress", { pathParams: { id }, body });
-  }
-
-  /** `GET /api/v1/customers/{id}/orders` - Queries a list of orders from a customer. */
-  customerGetCustomerOrders(id: number, paging: Paging = {}): Promise<JsonObject> {
-    return this.object("customerGetCustomerOrders", { pathParams: { id }, query: { ...paging } });
-  }
-
-  // ---- enums --------------------------------------------------------------
-
-  /** `GET /api/v1/enums/orderstates` - Returns a list with all defined orderstates. */
-  enumApiGetOrderStates(): Promise<JsonObject> {
-    return this.object("enumApiGetOrderStates");
-  }
-
-  /** `GET /api/v1/enums/paymenttypes` - Returns a list with all defined paymenttypes. */
-  enumApiGetPaymentTypes(): Promise<JsonObject> {
-    return this.object("enumApiGetPaymentTypes");
-  }
-
-  /** `GET /api/v1/enums/shipmenttypes` - Returns a list with all defined shipmenttypes. */
-  enumApiGetShipmentTypes(): Promise<JsonObject> {
-    return this.object("enumApiGetShipmentTypes");
-  }
-
-  /** `GET /api/v1/enums/shippingcarriers` - Returns a list with all defined shippingcarriers. */
-  enumApiGetShippingCarriers(): Promise<JsonObject> {
-    return this.object("enumApiGetShippingCarriers");
-  }
-
-  // ---- events and layouts -------------------------------------------------
-
-  /** `GET /api/v1/events` - Get a list of all events optionally filtered by date. */
-  eventApiGetList(query: EventsQuery = {}): Promise<JsonObject> {
-    return this.object("eventApiGetList", { query });
-  }
-
-  /** `GET /api/v1/layouts` - Gets a list of all layout templates. */
-  layoutApiGetList(): Promise<JsonObject> {
-    return this.object("layoutApiGetList");
-  }
-
-  // ---- orders -------------------------------------------------------------
-
-  /** `GET /api/v1/orders` - Get a list of all orders optionally filtered by date. */
-  orderApiGetList(query: OrdersQuery = {}): Promise<JsonObject> {
-    return this.object("orderApiGetList", { query });
-  }
-
-  /** `POST /api/v1/orders` - Creates a new order in the Billbee account. */
-  orderApiPostNewOrder(body: JsonObject, shopId?: number): Promise<JsonObject> {
-    return this.object("orderApiPostNewOrder", { query: { shopId }, body });
-  }
-
-  /** `POST /api/v1/orders/CreateDeliveryNote/{id}` - Create a delivery note for an existing order. */
-  orderApiCreateDeliveryNote(
-    id: number,
-    query: { includePdf?: boolean; sendToCloudId?: number } = {}
-  ): Promise<JsonObject> {
-    return this.object("orderApiCreateDeliveryNote", { pathParams: { id }, query });
-  }
-
-  /** `POST /api/v1/orders/CreateInvoice/{id}` - Create an invoice for an existing order. */
-  orderApiCreateInvoice(
-    id: number,
-    query: { includeInvoicePdf?: boolean; templateId?: number; sendToCloudId?: number } = {}
-  ): Promise<JsonObject> {
-    return this.object("orderApiCreateInvoice", { pathParams: { id }, query });
-  }
-
-  /** `GET /api/v1/orders/PatchableFields` - Returns a list of patchable order fields. */
-  orderApiGetPatchableFields(): Promise<JsonObject> {
-    return this.object("orderApiGetPatchableFields");
-  }
-
-  /** `GET /api/v1/orders/find/{id}/{partner}` - Find a single order by its external id. */
-  orderApiFind(id: string, partner: string): Promise<JsonObject> {
-    return this.object("orderApiFind", { pathParams: { id, partner } });
-  }
-
-  /** `GET /api/v1/orders/findbyextref/{extRef}` - Get a single order by its external order number. */
-  orderApiGetByExtRef(extRef: string): Promise<JsonObject> {
-    return this.object("orderApiGetByExtRef", { pathParams: { extRef } });
-  }
-
-  /** `GET /api/v1/orders/invoices` - Get a list of all invoices optionally filtered by date. */
-  orderApiGetInvoiceList(query: InvoiceListQuery = {}): Promise<JsonObject> {
-    return this.object("orderApiGetInvoiceList", { query });
-  }
-
-  /** `GET /api/v1/orders/{id}` - Get a single order by its internal billbee id. */
-  orderApiGet(id: number, articleTitleSource?: number): Promise<JsonObject> {
-    return this.object("orderApiGet", { pathParams: { id }, query: { articleTitleSource } });
-  }
-
-  /** `PATCH /api/v1/orders/{id}` - Updates one or more fields of an order. */
-  orderApiPatchOrder(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiPatchOrder", { pathParams: { id }, body });
-  }
-
-  /** `PUT /api/v1/orders/{id}/orderstate` - Changes the main state of a single order. */
-  orderApiUpdateState(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiUpdateState", { pathParams: { id }, body });
-  }
-
-  /** `POST /api/v1/orders/{id}/parse-placeholders` - Parses a text and replaces all placeholders. */
-  orderApiParsePlaceholders(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiParsePlaceholders", { pathParams: { id }, body });
-  }
-
-  /** `POST /api/v1/orders/{id}/send-message` - Sends a message to the buyer. */
-  orderApiSendMessage(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiSendMessage", { pathParams: { id }, body });
-  }
-
-  /** `POST /api/v1/orders/{id}/shipment` - Add a shipment to a given order. */
-  orderApiAddShipment(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiAddShipment", { pathParams: { id }, body });
-  }
-
-  /** `POST /api/v1/orders/{id}/tags` - Attach one or more tags to an order. */
-  orderApiTagsCreate(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiTagsCreate", { pathParams: { id }, body });
-  }
-
-  /** `PUT /api/v1/orders/{id}/tags` - Sets the tags attached to an order. */
-  orderApiTagsUpdate(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiTagsUpdate", { pathParams: { id }, body });
-  }
-
-  /** `POST /api/v1/orders/{id}/trigger-event` - Triggers a rule event. */
-  orderApiTriggerEvent(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("orderApiTriggerEvent", { pathParams: { id }, body });
-  }
-
-  // ---- products -----------------------------------------------------------
-
-  /** `GET /api/v1/products` - Get a list of all products. */
-  articleGetList(query: ProductsQuery = {}): Promise<JsonObject> {
-    return this.object("articleGetList", { query });
-  }
-
-  /** `POST /api/v1/products` - Creates a new product. */
-  articleCreateArticle(body: JsonObject): Promise<JsonObject> {
-    return this.object("articleCreateArticle", { body });
-  }
-
-  /** `GET /api/v1/products/PatchableFields` - Returns a list of patchable product fields. */
-  articleGetPatchableFields(): Promise<JsonObject> {
-    return this.object("articleGetPatchableFields");
-  }
-
-  /** `GET /api/v1/products/category` - Gets a list of all defined categories. */
-  articleGetCategory(): Promise<JsonObject> {
-    return this.object("articleGetCategory");
-  }
-
-  /** `GET /api/v1/products/custom-fields` - Queries a list of all custom fields. */
-  articleGetCustomFields(paging: Paging = {}): Promise<JsonObject> {
-    return this.object("articleGetCustomFields", { query: { ...paging } });
-  }
-
-  /** `GET /api/v1/products/custom-fields/{id}` - Queries a single custom field. */
-  articleGetCustomField(id: number): Promise<JsonObject> {
-    return this.object("articleGetCustomField", { pathParams: { id } });
-  }
-
-  /** `POST /api/v1/products/images/delete` - Delete multiple images by id. */
-  articleDeleteImages(imageIds: ReadonlyArray<number>): Promise<JsonObject> {
-    return this.object("articleDeleteImages", { body: imageIds });
-  }
-
-  /** `DELETE /api/v1/products/images/{imageId}` - Deletes a single image by id. */
-  articleDeleteImage(imageId: number): Promise<JsonObject> {
-    return this.object("articleDeleteImage", { pathParams: { imageId } });
-  }
-
-  /** `GET /api/v1/products/images/{imageId}` - Returns a single image by id. */
-  articleGetImage(imageId: number): Promise<JsonObject> {
-    return this.object("articleGetImage", { pathParams: { imageId } });
-  }
-
-  /** `GET /api/v1/products/reservedamount` - Queries the reserved amount for a single article. */
-  articleGetReservedAmount(query: ReservedAmountQuery): Promise<JsonObject> {
-    return this.object("articleGetReservedAmount", { query });
-  }
-
-  /** `GET /api/v1/products/stocks` - Query all defined stock locations. */
-  articleGetStocks(): Promise<JsonObject> {
-    return this.object("articleGetStocks");
-  }
-
-  /** `POST /api/v1/products/updatestock` - Update the stock qty of an article. */
-  articleUpdateStock(body: JsonObject): Promise<JsonObject> {
-    return this.object("articleUpdateStock", { body });
-  }
-
-  /** `POST /api/v1/products/updatestockcode` - Update the stock code of an article. */
-  articleUpdateStockCode(body: JsonObject): Promise<JsonObject> {
-    return this.object("articleUpdateStockCode", { body });
-  }
-
-  /** `POST /api/v1/products/updatestockmultiple` - Update the stock qty for multiple articles. */
-  articleUpdateStockMultiple(body: ReadonlyArray<JsonObject>): Promise<JsonObject[]> {
-    return this.list("articleUpdateStockMultiple", { body });
-  }
-
-  /** `DELETE /api/v1/products/{id}` - Deletes a product. */
-  articleDeleteArticle(id: number): Promise<JsonObject> {
-    return this.object("articleDeleteArticle", { pathParams: { id } });
-  }
-
-  /** `GET /api/v1/products/{id}` - Queries a single article by id or by sku. */
-  articleGetArticle(id: string, lookupBy?: string): Promise<JsonObject> {
-    return this.object("articleGetArticle", { pathParams: { id }, query: { lookupBy } });
-  }
-
-  /** `PATCH /api/v1/products/{id}` - Updates one or more fields of a product. */
-  articlePatchArticle(id: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("articlePatchArticle", { pathParams: { id }, body });
-  }
-
-  /** `GET /api/v1/products/{productId}/images` - Returns a list of all images of the product. */
-  articleGetImages(productId: number): Promise<JsonObject> {
-    return this.object("articleGetImages", { pathParams: { productId } });
-  }
-
-  /** `PUT /api/v1/products/{productId}/images` - Add or replace product images. */
-  articlePutImages(productId: number, images: ReadonlyArray<JsonObject>, replace?: boolean): Promise<JsonObject> {
-    return this.object("articlePutImages", { pathParams: { productId }, query: { replace }, body: images });
-  }
-
-  /** `DELETE /api/v1/products/{productId}/images/{imageId}` - Deletes an image from a product. */
-  articleDeleteImageFromProduct(productId: number, imageId: number): Promise<JsonObject> {
-    return this.object("articleDeleteImageFromProduct", { pathParams: { productId, imageId } });
-  }
-
-  /** `GET /api/v1/products/{productId}/images/{imageId}` - Returns a single product image. */
-  articleGetImageFromProduct(productId: number, imageId: number): Promise<JsonObject> {
-    return this.object("articleGetImageFromProduct", { pathParams: { productId, imageId } });
-  }
-
-  /** `PUT /api/v1/products/{productId}/images/{imageId}` - Add or update an existing image. */
-  articlePutImage(productId: number, imageId: number, body: JsonObject): Promise<JsonObject> {
-    return this.object("articlePutImage", { pathParams: { productId, imageId }, body });
-  }
-
-  // ---- search -------------------------------------------------------------
-
-  /** `POST /api/v1/search` - Search for products, customers and orders. */
-  searchSearch(body: JsonObject): Promise<JsonObject> {
-    return this.object("searchSearch", { body });
-  }
-
-  // ---- shipments ----------------------------------------------------------
-
-  /** `GET /api/v1/shipment/ping` - Simple ping endpoint of the shipment api. */
-  shipmentGetPing(): Promise<JsonObject> {
-    return this.object("shipmentGetPing");
-  }
-
-  /** `POST /api/v1/shipment/shipment` - Creates a new shipment with the selected shipping provider. */
-  shipmentPostShipment(body: JsonObject): Promise<JsonObject> {
-    return this.object("shipmentPostShipment", { body });
-  }
-
-  /** `GET /api/v1/shipment/shipments` - Get a list of all shipments optionally filtered by date. */
-  shipmentGetList(query: ShipmentsQuery = {}): Promise<JsonObject> {
-    return this.object("shipmentGetList", { query });
-  }
-
-  /** `GET /api/v1/shipment/shippingcarriers` - Queries the currently available shipping carriers. */
-  shipmentGetShippingCarrier(): Promise<JsonObject> {
-    return this.object("shipmentGetShippingCarrier");
-  }
-
-  /** `GET /api/v1/shipment/shippingproviders` - Query all defined shipping providers. */
-  shipmentGetShippingproviders(): Promise<JsonObject> {
-    return this.object("shipmentGetShippingproviders");
-  }
-
-  /** `POST /api/v1/shipment/shipwithlabel` - Creates a shipment for an order. */
-  shipmentShipWithLabel(body: JsonObject): Promise<JsonObject> {
-    return this.object("shipmentShipWithLabel", { body });
-  }
-
-  // ---- webhooks -----------------------------------------------------------
-
-  /** `DELETE /api/v1/webhooks` - Deletes all existing WebHook registrations. */
-  webHookManagementDeleteAll(): Promise<JsonObject> {
-    return this.object("webHookManagementDeleteAll");
-  }
-
-  /** `GET /api/v1/webhooks` - Gets all registered WebHooks for a given user. */
-  webHookManagementGet(): Promise<JsonObject[]> {
-    return this.list("webHookManagementGet");
-  }
-
-  /** `POST /api/v1/webhooks` - Registers a new WebHook for a given user. */
-  webHookManagementPost(body: JsonObject): Promise<JsonObject> {
-    return this.object("webHookManagementPost", { body });
-  }
-
-  /** `GET /api/v1/webhooks/filters` - Returns a list of all known filters. */
-  webHookManagementGetFilters(): Promise<JsonObject> {
-    return this.object("webHookManagementGetFilters");
-  }
-
-  /** `DELETE /api/v1/webhooks/{id}` - Deletes an existing WebHook registration. */
-  webHookManagementDelete(id: string): Promise<JsonObject> {
-    return this.object("webHookManagementDelete", { pathParams: { id } });
-  }
-
-  /** `GET /api/v1/webhooks/{id}` - Looks up a registered WebHook. */
-  webHookManagementLookup(id: string): Promise<JsonObject> {
-    return this.object("webHookManagementLookup", { pathParams: { id } });
-  }
-
-  /** `PUT /api/v1/webhooks/{id}` - Updates an existing WebHook registration. */
-  webHookManagementPut(id: string, body: JsonObject): Promise<JsonObject> {
-    return this.object("webHookManagementPut", { pathParams: { id }, body });
-  }
+  };
 }
