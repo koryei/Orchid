@@ -1,5 +1,6 @@
 export {
   ApiError,
+  AuthError,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,

@@ -126,6 +126,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when the API rejects the bearer token (HTTP 401). */
+export class AuthError extends ApiError {
+  constructor(message: string, body: unknown) {
+    super(message, 401, body);
+    this.name = "AuthError";
+  }
+}
+
 const ORIGIN = "https://management.azure.com";
 const VERSION = "2014-09-01";
 const OPS_PATH = "/providers/Microsoft.EventHub/operations";
@@ -184,6 +192,7 @@ const ABS = /^(?:\/\/|[a-zA-Z][a-zA-Z0-9+.-]*:)/;
 const HNAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const CRLF = /[\r\n\u0000]/;
 const RETRY = [429, 502, 503, 504];
+const MAX_RETRY_AFTER_MS = 2_000;
 
 function fail(message: string): never {
   throw new Error(message);
@@ -260,6 +269,17 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     }
     return text;
   }
+}
+
+/** Mark an error as caused by an aborted transport so it is never retried. */
+function abortError(message: string): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
 
 /**
@@ -468,17 +488,42 @@ export class OrchidClient {
     await this.send(27, p, undefined, o);
   }
 
+  /** Resolve the bearer token, refreshing at most once for concurrent callers. */
   private token(): Promise<string | undefined> {
     const source = this.accessToken;
     if (typeof source !== "function") {
       return Promise.resolve(source);
     }
-    this.refreshPromise ??= Promise.resolve()
-      .then(() => source())
-      .finally(() => {
-        this.refreshPromise = null;
-      });
+    if (this.refreshPromise === null) {
+      const pending: Promise<string | undefined> = Promise.resolve()
+        .then(() => source())
+        .then(
+          (value) => {
+            if (this.refreshPromise === pending) {
+              this.refreshPromise = null;
+            }
+            return value;
+          },
+          (error: unknown) => {
+            if (this.refreshPromise === pending) {
+              this.refreshPromise = null;
+            }
+            throw error;
+          }
+        );
+      this.refreshPromise = pending;
+    }
     return this.refreshPromise;
+  }
+
+  /** Retry delay for a transient failure: capped `Retry-After`, else linear backoff. */
+  private retryDelay(headers: Headers | undefined, attempt: number): number {
+    const raw = headers?.get("Retry-After") ?? "";
+    const after = Number(raw);
+    if (raw !== "" && Number.isFinite(after) && after >= 0) {
+      return Math.min(after * 1e3, MAX_RETRY_AFTER_MS);
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 
   private async send(index: number, params: Params, body: unknown, o: RequestOptions): Promise<Shape> {
@@ -489,42 +534,49 @@ export class OrchidClient {
     }
     const data = body === undefined ? undefined : JSON.stringify(body);
     const token = await this.token();
+    const headers: Record<string, string> = { Accept: "application/json" };
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers[key] = hdr(key, value);
+    }
+    if (data !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (token !== undefined) {
+      headers.Authorization = hdr("Authorization", `Bearer ${token}`);
+    }
+    if (o.signal?.aborted) {
+      throw abortError(`Request aborted: ${method} ${template}`);
+    }
     for (let attempt = 0; ; attempt += 1) {
-      const signal = o.signal
-        ? AbortSignal.any([o.signal, AbortSignal.timeout(this.timeoutMs)])
-        : AbortSignal.timeout(this.timeoutMs);
+      const timeout = AbortSignal.timeout(this.timeoutMs);
+      const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
       try {
-        const headers: Record<string, string> = { Accept: "application/json" };
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers[key] = hdr(key, value);
-        }
-        if (data !== undefined) {
-          headers["Content-Type"] = "application/json";
-        }
-        if (token !== undefined) {
-          headers.Authorization = hdr("Authorization", `Bearer ${token}`);
-        }
         const response = await this.fetchFn(url, { method, headers, body: data, signal, redirect: "error" });
         const parsed = parseBody(await response.text(), response.ok, response.status);
         if (response.ok) {
           return parsed as Shape;
         }
-        if (RETRY.includes(response.status) && attempt < this.maxRetries) {
-          const after = Number(response.headers.get("Retry-After") ?? 0);
-          await sleep(after > 0 ? Math.min(after * 1e3, 2e3) : this.baseDelayMs * (attempt + 1));
+        if (RETRY.includes(response.status) && attempt < this.maxRetries && !o.signal?.aborted) {
+          await sleep(this.retryDelay(response.headers, attempt));
           continue;
+        }
+        if (response.status === 401) {
+          throw new AuthError(`HTTP 401 for ${method} ${template}`, parsed);
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        const timedOut = timeout.aborted;
+        const aborted = timedOut || isAbortError(error) || o.signal?.aborted === true;
+        if (attempt < this.maxRetries && !aborted) {
+          await sleep(this.retryDelay(undefined, attempt));
           continue;
         }
-        const message = error instanceof Error ? error.message : `Request failed: ${method} ${template}`;
-        throw new Error(token ? message.split(token).join("[REDACTED]") : message);
+        const fallback = `Request failed: ${method} ${template}`;
+        const raw = timedOut ? `Request timeout after ${this.timeoutMs}ms` : error instanceof Error ? error.message : fallback;
+        throw new Error(token ? raw.split(token).join("[REDACTED]") : raw);
       }
     }
   }
