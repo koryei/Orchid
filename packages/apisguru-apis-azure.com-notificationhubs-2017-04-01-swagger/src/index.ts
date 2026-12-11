@@ -56,3 +56,22 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_JSON_CHARS,
+  MAX_JSON_DEPTH,
+  SecurityError,
+  TokenCache,
+  assertPayloadBudget,
+  encodePathSegment,
+  hasControlChars,
+  isBlockedKey,
+  jsonBudgetIssue,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+  type JsonBudget,
+  type TokenCacheOptions,
+  type TokenProvider,
+} from "./security";

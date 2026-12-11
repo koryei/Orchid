@@ -11,6 +11,7 @@ import {
   type PolicykeyResource,
   type SharedAccessAuthorizationRuleCreateOrUpdateParameters,
 } from "./client";
+import { hasControlChars, jsonBudgetIssue, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -47,6 +48,15 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-notificationhubs-2017-04-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest accepted path-parameter string. */
+const MAX_SEGMENT_CHARS = 256;
+/** Longest accepted free-form body string. */
+const MAX_BODY_TEXT = 65_536;
+/** Longest error message echoed back through a tool result. */
+const MAX_ERROR_TEXT = 500;
+/** Node budget for a single MCP tool input. */
+const MAX_INPUT_NODES = 5_000;
+
 const NS_BASE = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NotificationHubs/namespaces";
 const NS_ONE = `${NS_BASE}/{namespaceName}`;
 const NS_RULE = `${NS_ONE}/AuthorizationRules/{authorizationRuleName}`;
@@ -54,15 +64,23 @@ const HUB_BASE = `${NS_ONE}/notificationHubs`;
 const HUB_ONE = `${HUB_BASE}/{notificationHubName}`;
 const HUB_RULE = `${HUB_ONE}/AuthorizationRules/{authorizationRuleName}`;
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("Azure subscription id; falls back to the client default");
-const resourceGroupName = z.string().min(1).describe("Resource group name");
-const namespaceName = z.string().min(1).describe("NotificationHubs namespace name");
-const notificationHubName = z.string().min(1).describe("Notification hub name");
-const authorizationRuleName = z.string().min(1).describe("Authorization rule name");
+/** A bounded, control-character-free path parameter. */
+function segment(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_CHARS)
+    .refine((value: string) => !hasControlChars(value), {
+      message: "control characters are not allowed",
+    })
+    .describe(description);
+}
+
+const subscriptionId = segment("Azure subscription id; falls back to the client default").optional();
+const resourceGroupName = segment("Resource group name");
+const namespaceName = segment("NotificationHubs namespace name");
+const notificationHubName = segment("Notification hub name");
+const authorizationRuleName = segment("Authorization rule name");
 
 const subscriptionParams = { subscriptionId };
 const resourceGroupParams = { resourceGroupName, subscriptionId };
@@ -74,20 +92,25 @@ const hubRuleParams = { ...hubParams, authorizationRuleName };
 const skuSchema = z
   .object({
     capacity: z.number().int().optional(),
-    family: z.string().optional(),
+    family: z.string().max(MAX_SEGMENT_CHARS).optional(),
     name: z.enum(["Free", "Basic", "Standard"]),
-    size: z.string().optional(),
-    tier: z.string().optional(),
+    size: z.string().max(MAX_SEGMENT_CHARS).optional(),
+    tier: z.string().max(MAX_SEGMENT_CHARS).optional(),
   })
   .strict()
   .describe("The Sku description for a namespace");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().max(MAX_BODY_TEXT))
+  .refine((tags: Record<string, string>) => Object.keys(tags).length <= 100, {
+    message: "at most 100 tags are accepted",
+  })
+  .describe("Resource tags");
 
 const checkAvailabilityBody = z
   .object({
-    name: z.string().min(1).describe("Resource name to check"),
-    location: z.string().min(1).optional(),
+    name: z.string().min(1).max(MAX_SEGMENT_CHARS).describe("Resource name to check"),
+    location: z.string().min(1).max(MAX_SEGMENT_CHARS).optional(),
     isAvailiable: z.boolean().optional(),
     sku: skuSchema.optional(),
     tags: tagsSchema.optional(),
@@ -100,10 +123,19 @@ const namespacePatchBody = z
   .strict()
   .describe("Parameters supplied to patch a Namespace Resource");
 
+const propertiesSchema = z
+  .record(z.unknown())
+  .superRefine((value: Record<string, unknown>, ctx: z.RefinementCtx) => {
+    const issue = jsonBudgetIssue(value, { maxNodes: MAX_INPUT_NODES });
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  });
+
 const namespaceCreateBody = z
   .object({
-    location: z.string().min(1).describe("Resource location"),
-    properties: z.record(z.unknown()).optional().describe("Namespace properties"),
+    location: z.string().min(1).max(MAX_SEGMENT_CHARS).describe("Resource location"),
+    properties: propertiesSchema.optional().describe("Namespace properties"),
     sku: skuSchema.optional(),
     tags: tagsSchema.optional(),
   })
@@ -114,7 +146,7 @@ const authorizationRuleBody = z
   .object({
     properties: z
       .object({
-        rights: z.array(z.enum(["Manage", "Send", "Listen"])).optional(),
+        rights: z.array(z.enum(["Manage", "Send", "Listen"])).max(3).optional(),
       })
       .strict(),
   })
@@ -122,14 +154,21 @@ const authorizationRuleBody = z
   .describe("The shared access authorization rule");
 
 const policyKeyBody = z
-  .object({ policyKey: z.string().min(1).optional().describe("Primary Key or Secondary Key") })
+  .object({
+    policyKey: z
+      .string()
+      .min(1)
+      .max(MAX_SEGMENT_CHARS)
+      .optional()
+      .describe("Primary Key or Secondary Key"),
+  })
   .strict()
   .describe("Name of the key that has to be regenerated");
 
 const hubCreateBody = z
   .object({
-    location: z.string().min(1).optional(),
-    properties: z.record(z.unknown()).describe("NotificationHub properties"),
+    location: z.string().min(1).max(MAX_SEGMENT_CHARS).optional(),
+    properties: propertiesSchema.describe("NotificationHub properties"),
     sku: skuSchema.optional(),
     tags: tagsSchema.optional(),
   })
@@ -138,8 +177,8 @@ const hubCreateBody = z
 
 const hubPatchBody = z
   .object({
-    location: z.string().min(1).optional(),
-    properties: z.record(z.unknown()).optional(),
+    location: z.string().min(1).max(MAX_SEGMENT_CHARS).optional(),
+    properties: propertiesSchema.optional(),
     sku: skuSchema.optional(),
     tags: tagsSchema.optional(),
   })
@@ -148,15 +187,22 @@ const hubPatchBody = z
 
 const debugSendBody = z
   .record(z.unknown())
+  .superRefine((value: Record<string, unknown>, ctx: z.RefinementCtx) => {
+    const issue = jsonBudgetIssue(value, { maxNodes: MAX_INPUT_NODES });
+    if (issue !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: issue });
+    }
+  })
   .describe("Debug send payload forwarded to the NotificationHub");
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw).slice(0, MAX_ERROR_TEXT);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -273,8 +319,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: NS_ONE,
       operationId: "Namespaces_Patch",
       schema: z.object({ ...namespaceParams, body: namespacePatchBody }).strict(),
-      call: async (c, input) =>
-        c.namespacesPatch(input.body as NamespacePatchParameters, input),
+      call: async (c, input) => c.namespacesPatch(input.body as NamespacePatchParameters, input),
     }),
     defineTool(client, {
       name: "namespaces_create_or_update",
@@ -342,8 +387,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: `${NS_RULE}/regenerateKeys`,
       operationId: "Namespaces_RegenerateKeys",
       schema: z.object({ ...namespaceRuleParams, body: policyKeyBody }).strict(),
-      call: async (c, input) =>
-        c.namespacesRegenerateKeys(input.body as PolicykeyResource, input),
+      call: async (c, input) => c.namespacesRegenerateKeys(input.body as PolicykeyResource, input),
     }),
     defineTool(client, {
       name: "notification_hubs_check_availability",
