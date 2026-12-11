@@ -5,7 +5,12 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation declared in
  * `specs/valid/apisguru-apis-amazonaws.com-codeguruprofiler-2019-07-18-openapi.json`
- * is exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
+ * is listed in {@link SDK_ENDPOINTS} and exposed as a typed method.
+ *
+ * The whole endpoint surface is described by one compact route table
+ * ({@link ROWS}); the typed methods, {@link SDK_ENDPOINTS} and the request
+ * dispatch are all derived from it, which keeps the bundle small without
+ * losing 100% OpenAPI endpoint parity.
  */
 import {
   appendQuery,
@@ -65,9 +70,6 @@ export class CodeGuruProfilerApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://codeguru-profiler.${DEFAULT_REGION}.amazonaws.com`;
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const REGION_PATTERN = /^[a-z0-9-]{1,64}$/;
 
 /* ------------------------------------------------------------------ */
 /* Scalar and enum types                                               */
@@ -456,120 +458,91 @@ export interface SubmitFeedbackResponse extends JsonObject {}
 export interface UntagResourceResponse extends JsonObject {}
 
 /* ------------------------------------------------------------------ */
-/* Endpoint manifest                                                   */
+/* Route table                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Every (method, path) pair exposed by this SDK, in spec order. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/profilingGroups/{profilingGroupName}/notificationConfiguration",
-    operationId: "AddNotificationChannels",
-  },
-  {
-    method: "GET",
-    path: "/profilingGroups/{profilingGroupName}/notificationConfiguration",
-    operationId: "GetNotificationConfiguration",
-  },
-  {
-    method: "POST",
-    path: "/profilingGroups/{profilingGroupName}/frames/-/metrics",
-    operationId: "BatchGetFrameMetricData",
-  },
-  {
-    method: "POST",
-    path: "/profilingGroups/{profilingGroupName}/configureAgent",
-    operationId: "ConfigureAgent",
-  },
-  { method: "POST", path: "/profilingGroups#clientToken", operationId: "CreateProfilingGroup" },
-  {
-    method: "DELETE",
-    path: "/profilingGroups/{profilingGroupName}",
-    operationId: "DeleteProfilingGroup",
-  },
-  {
-    method: "GET",
-    path: "/profilingGroups/{profilingGroupName}",
-    operationId: "DescribeProfilingGroup",
-  },
-  {
-    method: "PUT",
-    path: "/profilingGroups/{profilingGroupName}",
-    operationId: "UpdateProfilingGroup",
-  },
-  {
-    method: "GET",
-    path: "/internal/findingsReports",
-    operationId: "GetFindingsReportAccountSummary",
-  },
-  { method: "GET", path: "/profilingGroups/{profilingGroupName}/policy", operationId: "GetPolicy" },
-  {
-    method: "GET",
-    path: "/profilingGroups/{profilingGroupName}/profile",
-    operationId: "GetProfile",
-  },
-  {
-    method: "GET",
-    path: "/internal/profilingGroups/{profilingGroupName}/recommendations#endTime&startTime",
-    operationId: "GetRecommendations",
-  },
-  {
-    method: "GET",
-    path: "/internal/profilingGroups/{profilingGroupName}/findingsReports#endTime&startTime",
-    operationId: "ListFindingsReports",
-  },
-  {
-    method: "GET",
-    path: "/profilingGroups/{profilingGroupName}/profileTimes#endTime&period&startTime",
-    operationId: "ListProfileTimes",
-  },
-  { method: "GET", path: "/profilingGroups", operationId: "ListProfilingGroups" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "POST",
-    path: "/profilingGroups/{profilingGroupName}/agentProfile#Content-Type",
-    operationId: "PostAgentProfile",
-  },
-  {
-    method: "PUT",
-    path: "/profilingGroups/{profilingGroupName}/policy/{actionGroup}",
-    operationId: "PutPermission",
-  },
-  {
-    method: "DELETE",
-    path: "/profilingGroups/{profilingGroupName}/notificationConfiguration/{channelId}",
-    operationId: "RemoveNotificationChannel",
-  },
-  {
-    method: "DELETE",
-    path: "/profilingGroups/{profilingGroupName}/policy/{actionGroup}#revisionId",
-    operationId: "RemovePermission",
-  },
-  {
-    method: "POST",
-    path: "/internal/profilingGroups/{profilingGroupName}/anomalies/{anomalyInstanceId}/feedback",
-    operationId: "SubmitFeedback",
-  },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
+/** Shared path prefix of the profiling group resources. */
+const PG = "/profilingGroups/{profilingGroupName}";
+
+/** One compact route row: method, spec path, operation id. */
+type Row = readonly [method: string, path: string, operationId: string];
+
+/**
+ * Every operation of the specification, in spec order. The typed client
+ * methods, {@link SDK_ENDPOINTS} and the request dispatch all derive from this
+ * single table.
+ */
+const ROWS: readonly Row[] = [
+  ["POST", `${PG}/notificationConfiguration`, "AddNotificationChannels"],
+  ["GET", `${PG}/notificationConfiguration`, "GetNotificationConfiguration"],
+  ["POST", `${PG}/frames/-/metrics`, "BatchGetFrameMetricData"],
+  ["POST", `${PG}/configureAgent`, "ConfigureAgent"],
+  ["POST", "/profilingGroups#clientToken", "CreateProfilingGroup"],
+  ["DELETE", PG, "DeleteProfilingGroup"],
+  ["GET", PG, "DescribeProfilingGroup"],
+  ["PUT", PG, "UpdateProfilingGroup"],
+  ["GET", "/internal/findingsReports", "GetFindingsReportAccountSummary"],
+  ["GET", `${PG}/policy`, "GetPolicy"],
+  ["GET", `${PG}/profile`, "GetProfile"],
+  [
+    "GET",
+    "/internal/profilingGroups/{profilingGroupName}/recommendations#endTime&startTime",
+    "GetRecommendations",
+  ],
+  [
+    "GET",
+    "/internal/profilingGroups/{profilingGroupName}/findingsReports#endTime&startTime",
+    "ListFindingsReports",
+  ],
+  ["GET", `${PG}/profileTimes#endTime&period&startTime`, "ListProfileTimes"],
+  ["GET", "/profilingGroups", "ListProfilingGroups"],
+  ["GET", "/tags/{resourceArn}", "ListTagsForResource"],
+  ["POST", "/tags/{resourceArn}", "TagResource"],
+  ["POST", `${PG}/agentProfile#Content-Type`, "PostAgentProfile"],
+  ["PUT", `${PG}/policy/{actionGroup}`, "PutPermission"],
+  ["DELETE", `${PG}/notificationConfiguration/{channelId}`, "RemoveNotificationChannel"],
+  ["DELETE", `${PG}/policy/{actionGroup}#revisionId`, "RemovePermission"],
+  [
+    "POST",
+    "/internal/profilingGroups/{profilingGroupName}/anomalies/{anomalyInstanceId}/feedback",
+    "SubmitFeedback",
+  ],
+  ["DELETE", "/tags/{resourceArn}#tagKeys", "UntagResource"],
 ];
+
+/** Every (method, path) pair exposed by this SDK, in spec order. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** One entry of {@link SDK_ENDPOINTS}. */
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+
+/** Route lookup used by the dispatch to resolve a path from an operation id. */
+const BY_ID = new Map<string, Row>(ROWS.map((row) => [row[2], row]));
 
 /* ------------------------------------------------------------------ */
 /* Transport                                                           */
 /* ------------------------------------------------------------------ */
 
-interface RequestInit2 {
-  pathParams?: Record<string, string | number | boolean>;
-  query?: QueryParams;
-  body?: unknown;
-  options?: RequestOptions;
+/** Arguments of one dispatched request. */
+interface CallInit {
+  /** Path placeholders of the route template. */
+  p?: Record<string, string | number | boolean>;
+  /** Query parameters, empty values are dropped. */
+  q?: QueryParams;
+  /** JSON request payload. */
+  b?: unknown;
+  /** Per-call overrides. */
+  o?: RequestOptions;
 }
 
 /** Maximum number of characters kept from an upstream error body. */
 const MAX_ERROR_BODY_CHARS = 4096;
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const REGION_PATTERN = /^[a-z0-9-]{1,64}$/;
 
 /**
  * Redacts anything that looks like a credential from `text`, so tokens can
@@ -623,8 +596,8 @@ function regionOf(region: string): string {
  *
  * Transport concerns (origin locking, header validation, timeouts, abort
  * signals, retry with exponential backoff and single-flight auth refresh) live
- * in {@link CodeGuruProfilerClient.request}, so each endpoint method stays a
- * thin typed wrapper.
+ * in {@link CodeGuruProfilerClient.send}, so each endpoint method stays a thin
+ * typed wrapper around one route-table row.
  */
 export class CodeGuruProfilerClient {
   private readonly baseUrl: string;
@@ -698,17 +671,26 @@ export class CodeGuruProfilerClient {
     return this.pendingAuth;
   }
 
-  private async request<T>(
+  /** Dispatches one route-table row by operation id. */
+  private call<T>(operationId: string, init: CallInit = {}): Promise<T> {
+    const row = BY_ID.get(operationId);
+    if (row === undefined) {
+      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
+    }
+    return this.send<T>(operationId, row[0], row[1], init);
+  }
+
+  private async send<T>(
     operationId: string,
     method: string,
     path: string,
-    init: RequestInit2 = {}
+    init: CallInit
   ): Promise<T> {
-    const url = this.buildUrl(path, init.pathParams, init.query);
-    const payload = init.body === undefined ? undefined : JSON.stringify(init.body);
-    const extraHeaders = init.options?.headers ?? {};
+    const url = this.buildUrl(path, init.p, init.q);
+    const payload = init.b === undefined ? undefined : JSON.stringify(init.b);
+    const extraHeaders = init.o?.headers ?? {};
     assertSafeHeaders(extraHeaders);
-    const external = init.options?.signal ?? this.signal;
+    const external = init.o?.signal ?? this.signal;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -738,8 +720,7 @@ export class CodeGuruProfilerClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
@@ -778,12 +759,11 @@ export class CodeGuruProfilerClient {
     body: AddNotificationChannelsRequest,
     options?: RequestOptions
   ): Promise<AddNotificationChannelsResponse> {
-    return this.request<AddNotificationChannelsResponse>(
-      "AddNotificationChannels",
-      "POST",
-      "/profilingGroups/{profilingGroupName}/notificationConfiguration",
-      { pathParams: { profilingGroupName }, body, options }
-    );
+    return this.call("AddNotificationChannels", {
+      p: { profilingGroupName },
+      b: body,
+      o: options,
+    });
   }
 
   /** Returns the anomaly notification configuration of a profiling group. */
@@ -791,12 +771,10 @@ export class CodeGuruProfilerClient {
     profilingGroupName: ProfilingGroupName,
     options?: RequestOptions
   ): Promise<GetNotificationConfigurationResponse> {
-    return this.request<GetNotificationConfigurationResponse>(
-      "GetNotificationConfiguration",
-      "GET",
-      "/profilingGroups/{profilingGroupName}/notificationConfiguration",
-      { pathParams: { profilingGroupName }, options }
-    );
+    return this.call("GetNotificationConfiguration", {
+      p: { profilingGroupName },
+      o: options,
+    });
   }
 
   /** Returns a time series of values for a list of frame metrics. */
@@ -806,22 +784,12 @@ export class CodeGuruProfilerClient {
     query: BatchGetFrameMetricDataQuery = {},
     options?: RequestOptions
   ): Promise<BatchGetFrameMetricDataResponse> {
-    return this.request<BatchGetFrameMetricDataResponse>(
-      "BatchGetFrameMetricData",
-      "POST",
-      "/profilingGroups/{profilingGroupName}/frames/-/metrics",
-      {
-        pathParams: { profilingGroupName },
-        query: {
-          endTime: query.endTime,
-          period: query.period,
-          startTime: query.startTime,
-          targetResolution: query.targetResolution,
-        },
-        body,
-        options,
-      }
-    );
+    return this.call("BatchGetFrameMetricData", {
+      p: { profilingGroupName },
+      q: query,
+      b: body,
+      o: options,
+    });
   }
 
   /** Reports agent state and receives remote configuration updates. */
@@ -830,12 +798,7 @@ export class CodeGuruProfilerClient {
     body: ConfigureAgentRequest = {},
     options?: RequestOptions
   ): Promise<ConfigureAgentResponse> {
-    return this.request<ConfigureAgentResponse>(
-      "ConfigureAgent",
-      "POST",
-      "/profilingGroups/{profilingGroupName}/configureAgent",
-      { pathParams: { profilingGroupName }, body, options }
-    );
+    return this.call("ConfigureAgent", { p: { profilingGroupName }, b: body, o: options });
   }
 
   /** Creates a profiling group. */
@@ -844,12 +807,7 @@ export class CodeGuruProfilerClient {
     body: CreateProfilingGroupRequest,
     options?: RequestOptions
   ): Promise<CreateProfilingGroupResponse> {
-    return this.request<CreateProfilingGroupResponse>(
-      "CreateProfilingGroup",
-      "POST",
-      "/profilingGroups#clientToken",
-      { query: { clientToken }, body, options }
-    );
+    return this.call("CreateProfilingGroup", { q: { clientToken }, b: body, o: options });
   }
 
   /** Deletes a profiling group. */
@@ -857,12 +815,7 @@ export class CodeGuruProfilerClient {
     profilingGroupName: ProfilingGroupName,
     options?: RequestOptions
   ): Promise<DeleteProfilingGroupResponse> {
-    return this.request<DeleteProfilingGroupResponse>(
-      "DeleteProfilingGroup",
-      "DELETE",
-      "/profilingGroups/{profilingGroupName}",
-      { pathParams: { profilingGroupName }, options }
-    );
+    return this.call("DeleteProfilingGroup", { p: { profilingGroupName }, o: options });
   }
 
   /** Returns information about a profiling group. */
@@ -870,12 +823,7 @@ export class CodeGuruProfilerClient {
     profilingGroupName: ProfilingGroupName,
     options?: RequestOptions
   ): Promise<DescribeProfilingGroupResponse> {
-    return this.request<DescribeProfilingGroupResponse>(
-      "DescribeProfilingGroup",
-      "GET",
-      "/profilingGroups/{profilingGroupName}",
-      { pathParams: { profilingGroupName }, options }
-    );
+    return this.call("DescribeProfilingGroup", { p: { profilingGroupName }, o: options });
   }
 
   /** Updates a profiling group. */
@@ -884,12 +832,7 @@ export class CodeGuruProfilerClient {
     body: UpdateProfilingGroupRequest,
     options?: RequestOptions
   ): Promise<UpdateProfilingGroupResponse> {
-    return this.request<UpdateProfilingGroupResponse>(
-      "UpdateProfilingGroup",
-      "PUT",
-      "/profilingGroups/{profilingGroupName}",
-      { pathParams: { profilingGroupName }, body, options }
-    );
+    return this.call("UpdateProfilingGroup", { p: { profilingGroupName }, b: body, o: options });
   }
 
   /** Returns analysis result summaries for all profiling groups in the account. */
@@ -897,19 +840,7 @@ export class CodeGuruProfilerClient {
     query: GetFindingsReportAccountSummaryQuery = {},
     options?: RequestOptions
   ): Promise<GetFindingsReportAccountSummaryResponse> {
-    return this.request<GetFindingsReportAccountSummaryResponse>(
-      "GetFindingsReportAccountSummary",
-      "GET",
-      "/internal/findingsReports",
-      {
-        query: {
-          dailyReportsOnly: query.dailyReportsOnly,
-          maxResults: query.maxResults,
-          nextToken: query.nextToken,
-        },
-        options,
-      }
-    );
+    return this.call("GetFindingsReportAccountSummary", { q: query, o: options });
   }
 
   /** Returns the JSON-formatted resource-based policy on a profiling group. */
@@ -917,12 +848,7 @@ export class CodeGuruProfilerClient {
     profilingGroupName: ProfilingGroupName,
     options?: RequestOptions
   ): Promise<GetPolicyResponse> {
-    return this.request<GetPolicyResponse>(
-      "GetPolicy",
-      "GET",
-      "/profilingGroups/{profilingGroupName}/policy",
-      { pathParams: { profilingGroupName }, options }
-    );
+    return this.call("GetPolicy", { p: { profilingGroupName }, o: options });
   }
 
   /** Gets the aggregated profile of a profiling group for a time range. */
@@ -931,24 +857,15 @@ export class CodeGuruProfilerClient {
     query: GetProfileQuery = {},
     options?: RequestOptions
   ): Promise<GetProfileResponse> {
-    return this.request<GetProfileResponse>(
-      "GetProfile",
-      "GET",
-      "/profilingGroups/{profilingGroupName}/profile",
-      {
-        pathParams: { profilingGroupName },
-        query: {
-          endTime: query.endTime,
-          maxDepth: query.maxDepth,
-          period: query.period,
-          startTime: query.startTime,
-        },
-        options:
-          query.accept === undefined
-            ? options
-            : { ...options, headers: { Accept: query.accept, ...options?.headers } },
-      }
-    );
+    const { accept, ...rest } = query;
+    return this.call("GetProfile", {
+      p: { profilingGroupName },
+      q: rest,
+      o:
+        accept === undefined
+          ? options
+          : { ...options, headers: { Accept: accept, ...options?.headers } },
+    });
   }
 
   /** Returns recommendations and anomalies for a profiling group time period. */
@@ -957,16 +874,7 @@ export class CodeGuruProfilerClient {
     query: GetRecommendationsQuery,
     options?: RequestOptions
   ): Promise<GetRecommendationsResponse> {
-    return this.request<GetRecommendationsResponse>(
-      "GetRecommendations",
-      "GET",
-      "/internal/profilingGroups/{profilingGroupName}/recommendations#endTime&startTime",
-      {
-        pathParams: { profilingGroupName },
-        query: { endTime: query.endTime, locale: query.locale, startTime: query.startTime },
-        options,
-      }
-    );
+    return this.call("GetRecommendations", { p: { profilingGroupName }, q: query, o: options });
   }
 
   /** Lists the available findings reports for a profiling group and time range. */
@@ -975,22 +883,7 @@ export class CodeGuruProfilerClient {
     query: ListFindingsReportsQuery,
     options?: RequestOptions
   ): Promise<ListFindingsReportsResponse> {
-    return this.request<ListFindingsReportsResponse>(
-      "ListFindingsReports",
-      "GET",
-      "/internal/profilingGroups/{profilingGroupName}/findingsReports#endTime&startTime",
-      {
-        pathParams: { profilingGroupName },
-        query: {
-          dailyReportsOnly: query.dailyReportsOnly,
-          endTime: query.endTime,
-          maxResults: query.maxResults,
-          nextToken: query.nextToken,
-          startTime: query.startTime,
-        },
-        options,
-      }
-    );
+    return this.call("ListFindingsReports", { p: { profilingGroupName }, q: query, o: options });
   }
 
   /** Lists the start times of available aggregated profiles for a period. */
@@ -999,23 +892,7 @@ export class CodeGuruProfilerClient {
     query: ListProfileTimesQuery,
     options?: RequestOptions
   ): Promise<ListProfileTimesResponse> {
-    return this.request<ListProfileTimesResponse>(
-      "ListProfileTimes",
-      "GET",
-      "/profilingGroups/{profilingGroupName}/profileTimes#endTime&period&startTime",
-      {
-        pathParams: { profilingGroupName },
-        query: {
-          endTime: query.endTime,
-          maxResults: query.maxResults,
-          nextToken: query.nextToken,
-          orderBy: query.orderBy,
-          period: query.period,
-          startTime: query.startTime,
-        },
-        options,
-      }
-    );
+    return this.call("ListProfileTimes", { p: { profilingGroupName }, q: query, o: options });
   }
 
   /** Returns a list of profiling groups. */
@@ -1023,19 +900,7 @@ export class CodeGuruProfilerClient {
     query: ListProfilingGroupsQuery = {},
     options?: RequestOptions
   ): Promise<ListProfilingGroupsResponse> {
-    return this.request<ListProfilingGroupsResponse>(
-      "ListProfilingGroups",
-      "GET",
-      "/profilingGroups",
-      {
-        query: {
-          includeDescription: query.includeDescription,
-          maxResults: query.maxResults,
-          nextToken: query.nextToken,
-        },
-        options,
-      }
-    );
+    return this.call("ListProfilingGroups", { q: query, o: options });
   }
 
   /** Returns the tags assigned to a resource. */
@@ -1043,12 +908,7 @@ export class CodeGuruProfilerClient {
     resourceArn: string,
     options?: RequestOptions
   ): Promise<ListTagsForResourceResponse> {
-    return this.request<ListTagsForResourceResponse>(
-      "ListTagsForResource",
-      "GET",
-      "/tags/{resourceArn}",
-      { pathParams: { resourceArn }, options }
-    );
+    return this.call("ListTagsForResource", { p: { resourceArn }, o: options });
   }
 
   /** Assigns one or more tags to a resource. */
@@ -1057,11 +917,7 @@ export class CodeGuruProfilerClient {
     body: TagResourceRequest,
     options?: RequestOptions
   ): Promise<TagResourceResponse> {
-    return this.request<TagResourceResponse>("TagResource", "POST", "/tags/{resourceArn}", {
-      pathParams: { resourceArn },
-      body,
-      options,
-    });
+    return this.call("TagResource", { p: { resourceArn }, b: body, o: options });
   }
 
   /** Submits profiling data to the aggregated profile of a profiling group. */
@@ -1071,20 +927,12 @@ export class CodeGuruProfilerClient {
     query: PostAgentProfileQuery = {},
     options?: RequestOptions
   ): Promise<PostAgentProfileResponse> {
-    return this.request<PostAgentProfileResponse>(
-      "PostAgentProfile",
-      "POST",
-      "/profilingGroups/{profilingGroupName}/agentProfile#Content-Type",
-      {
-        pathParams: { profilingGroupName },
-        query: { profileToken: query.profileToken },
-        body,
-        options: {
-          ...options,
-          headers: { "Content-Type": "application/json", ...options?.headers },
-        },
-      }
-    );
+    return this.call("PostAgentProfile", {
+      p: { profilingGroupName },
+      q: query,
+      b: body,
+      o: { ...options, headers: { "Content-Type": "application/json", ...options?.headers } },
+    });
   }
 
   /** Adds permissions to a profiling group resource-based policy. */
@@ -1094,12 +942,11 @@ export class CodeGuruProfilerClient {
     body: PutPermissionRequest,
     options?: RequestOptions
   ): Promise<PutPermissionResponse> {
-    return this.request<PutPermissionResponse>(
-      "PutPermission",
-      "PUT",
-      "/profilingGroups/{profilingGroupName}/policy/{actionGroup}",
-      { pathParams: { profilingGroupName, actionGroup }, body, options }
-    );
+    return this.call("PutPermission", {
+      p: { profilingGroupName, actionGroup },
+      b: body,
+      o: options,
+    });
   }
 
   /** Removes one anomaly notification channel from a profiling group. */
@@ -1108,12 +955,10 @@ export class CodeGuruProfilerClient {
     channelId: string,
     options?: RequestOptions
   ): Promise<RemoveNotificationChannelResponse> {
-    return this.request<RemoveNotificationChannelResponse>(
-      "RemoveNotificationChannel",
-      "DELETE",
-      "/profilingGroups/{profilingGroupName}/notificationConfiguration/{channelId}",
-      { pathParams: { profilingGroupName, channelId }, options }
-    );
+    return this.call("RemoveNotificationChannel", {
+      p: { profilingGroupName, channelId },
+      o: options,
+    });
   }
 
   /** Removes permissions from a profiling group resource-based policy. */
@@ -1123,16 +968,11 @@ export class CodeGuruProfilerClient {
     query: RemovePermissionQuery,
     options?: RequestOptions
   ): Promise<RemovePermissionResponse> {
-    return this.request<RemovePermissionResponse>(
-      "RemovePermission",
-      "DELETE",
-      "/profilingGroups/{profilingGroupName}/policy/{actionGroup}#revisionId",
-      {
-        pathParams: { profilingGroupName, actionGroup },
-        query: { revisionId: query.revisionId },
-        options,
-      }
-    );
+    return this.call("RemovePermission", {
+      p: { profilingGroupName, actionGroup },
+      q: query,
+      o: options,
+    });
   }
 
   /** Sends feedback about whether a detected anomaly is useful. */
@@ -1142,12 +982,11 @@ export class CodeGuruProfilerClient {
     body: SubmitFeedbackRequest,
     options?: RequestOptions
   ): Promise<SubmitFeedbackResponse> {
-    return this.request<SubmitFeedbackResponse>(
-      "SubmitFeedback",
-      "POST",
-      "/internal/profilingGroups/{profilingGroupName}/anomalies/{anomalyInstanceId}/feedback",
-      { pathParams: { profilingGroupName, anomalyInstanceId }, body, options }
-    );
+    return this.call("SubmitFeedback", {
+      p: { profilingGroupName, anomalyInstanceId },
+      b: body,
+      o: options,
+    });
   }
 
   /** Removes one or more tags from a resource. */
@@ -1156,12 +995,7 @@ export class CodeGuruProfilerClient {
     tagKeys: string[],
     options?: RequestOptions
   ): Promise<UntagResourceResponse> {
-    return this.request<UntagResourceResponse>(
-      "UntagResource",
-      "DELETE",
-      "/tags/{resourceArn}#tagKeys",
-      { pathParams: { resourceArn }, query: { tagKeys }, options }
-    );
+    return this.call("UntagResource", { p: { resourceArn }, q: { tagKeys }, o: options });
   }
 }
 

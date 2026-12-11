@@ -10,8 +10,11 @@
 /** A query value, or a list of values that repeat the same key. */
 export type QueryValue = string | number | boolean | undefined | null;
 
-/** Query parameters keyed by their wire name. */
-export type QueryParams = Record<string, QueryValue | QueryValue[]>;
+/**
+ * Query parameters keyed by their wire name. Any typed query interface is
+ * accepted as well, so endpoint methods can forward their shape directly.
+ */
+export type QueryParams = Record<string, QueryValue | QueryValue[]> | object;
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -165,11 +168,15 @@ function appendPair(search: URLSearchParams, key: string, value: string): void {
 
 /**
  * Appends query parameters to `path`, preserving any fragment. `undefined`,
- * `null` and empty values are dropped; array values repeat the key.
+ * `null` and empty values are dropped, array values repeat the key, and keys
+ * are emitted in sorted order so the request target is deterministic
+ * regardless of the order the caller built the object in.
  */
 export function appendQuery(path: string, params: QueryParams = {}): string {
+  const source = params as Record<string, QueryValue | QueryValue[]>;
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
+  for (const key of Object.keys(source).sort()) {
+    const value = source[key];
     if (Array.isArray(value)) {
       for (const item of value) {
         if (item === undefined || item === null || item === "") continue;
