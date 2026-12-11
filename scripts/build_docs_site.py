@@ -294,6 +294,14 @@ def main() -> int:
     built = {slug for group in by_letter.values() for slug in group}
     build_packages_index(out_docs, site, built, count, operations)
     build_catalog(repo, out_docs, site)
+    if not (out_docs / "catalog" / "index.md").is_file():
+        # The catalog is written late in the run; until then say so rather than leave dead links.
+        write(
+            out_docs / "catalog" / "index.md",
+            front_matter(title="Package catalog", sidebarTitle="Overview", description="The list of every Orchid package.")
+            + "The catalog is generated near the end of the run. Until it is published, use the search box at the top or the "
+            "[list of all packages](../packages/index.md).\n",
+        )
     build_agents_page(repo, out_docs, site)
     build_receipt_page(repo, out_docs, site, fallback)
 
