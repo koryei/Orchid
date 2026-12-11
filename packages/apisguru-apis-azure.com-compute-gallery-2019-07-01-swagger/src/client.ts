@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-compute-gallery-2019-07-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value (path parameter, header, query entry, JSON body) passes
+ * through the hardening guards in `./guards` before it reaches the network.
  */
+import {
+  GuardError,
+  redactSecrets,
+  safeBaseUrl,
+  safeHeaderName,
+  safeHeaderValue,
+  safeJsonBody,
+  safePathParam,
+  safeQueryEntry,
+} from "./guards";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -398,6 +410,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Single-flight async token source. Concurrent requests share exactly one
+   * in-flight refresh, so a token race can never mint duplicate credentials.
+   */
+  tokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -416,7 +433,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -426,20 +443,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-07-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodeSegment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -463,33 +466,33 @@ function parseBody(text: string, ok: boolean): unknown {
 
 function galleriesPath(p: ResourceGroupParams): string {
   return (
-    `/subscriptions/${encodeSegment(p.subscriptionId, "subscriptionId")}` +
-    `/resourceGroups/${encodeSegment(p.resourceGroupName, "resourceGroupName")}` +
+    `/subscriptions/${safePathParam(p.subscriptionId, "subscriptionId")}` +
+    `/resourceGroups/${safePathParam(p.resourceGroupName, "resourceGroupName")}` +
     "/providers/Microsoft.Compute/galleries"
   );
 }
 
 function galleryPath(p: GalleryParams): string {
-  return `${galleriesPath(p)}/${encodeSegment(p.galleryName, "galleryName")}`;
+  return `${galleriesPath(p)}/${safePathParam(p.galleryName, "galleryName")}`;
 }
 
 function applicationPath(p: GalleryApplicationParams): string {
-  return `${galleryPath(p)}/applications/${encodeSegment(p.galleryApplicationName, "galleryApplicationName")}`;
+  return `${galleryPath(p)}/applications/${safePathParam(p.galleryApplicationName, "galleryApplicationName")}`;
 }
 
 function applicationVersionPath(p: GalleryApplicationVersionParams): string {
   return (
     `${applicationPath(p)}/versions/` +
-    encodeSegment(p.galleryApplicationVersionName, "galleryApplicationVersionName")
+    safePathParam(p.galleryApplicationVersionName, "galleryApplicationVersionName")
   );
 }
 
 function imagePath(p: GalleryImageParams): string {
-  return `${galleryPath(p)}/images/${encodeSegment(p.galleryImageName, "galleryImageName")}`;
+  return `${galleryPath(p)}/images/${safePathParam(p.galleryImageName, "galleryImageName")}`;
 }
 
 function imageVersionPath(p: GalleryImageVersionParams): string {
-  return `${imagePath(p)}/versions/${encodeSegment(p.galleryImageVersionName, "galleryImageVersionName")}`;
+  return `${imagePath(p)}/versions/${safePathParam(p.galleryImageVersionName, "galleryImageVersionName")}`;
 }
 
 /**
@@ -503,16 +506,21 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private token: string | undefined;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.tokenProvider;
+    this.token = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -522,18 +530,20 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = safeBaseUrl(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+      throw new GuardError("UNSUPPORTED_PROTOCOL", `Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+      throw new GuardError("ORIGIN_OVERRIDE", "URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        safeQueryEntry(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -541,7 +551,7 @@ export class OrchidClient {
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Compute/galleries` — list galleries under a subscription. */
   async galleriesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<GalleryList> {
-    return this.request<GalleryList>("GET", `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Compute/galleries`, this.versionQuery(params), undefined, options);
+    return this.request<GalleryList>("GET", `/subscriptions/${safePathParam(params.subscriptionId, "subscriptionId")}/providers/Microsoft.Compute/galleries`, this.versionQuery(params), undefined, options);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/galleries` — list galleries under a resource group. */
@@ -843,6 +853,30 @@ export class OrchidClient {
     return { "api-version": params.apiVersion ?? this.apiVersion, $expand: params.expand };
   }
 
+  /** Resolve the bearer token through a single-flight refresh (no duplicate mints). */
+  private async resolveToken(): Promise<string | undefined> {
+    if (this.tokenProvider === undefined) {
+      return this.accessToken;
+    }
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = this.tokenProvider().then(
+        (value) => {
+          this.token = value;
+          this.pendingToken = null;
+          return value;
+        },
+        (error: unknown) => {
+          this.pendingToken = null;
+          throw error;
+        }
+      );
+    }
+    return this.pendingToken;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -851,7 +885,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    const payload = body === undefined ? undefined : safeJsonBody(body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -859,18 +893,19 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
+        const token = await this.resolveToken();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(safeHeaderName(key), safeHeaderValue(value, key));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${safeHeaderValue(token, "Authorization")}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -880,30 +915,30 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401) {
+          this.token = undefined;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof GuardError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redactSecrets(message), { cause: error });
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
   }
 

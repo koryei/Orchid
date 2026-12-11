@@ -14,6 +14,7 @@ import {
   type GalleryImageVersionList,
   type GalleryList,
 } from "./client";
+import { boundedRedacted, describeUntrustedBody, isUnsafeName } from "./guards";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -63,46 +64,56 @@ const IMAGE = `${IMAGES}/{galleryImageName}`;
 const IMAGE_VERSIONS = `${IMAGE}/versions`;
 const IMAGE_VERSION = `${IMAGE_VERSIONS}/{galleryImageVersionName}`;
 
+const MAX_NAME_LENGTH = 80;
+const MAX_TEXT_LENGTH = 4_096;
+
+/**
+ * A resource name: bounded, single-line, and free of traversal, encoded
+ * slashes, control characters and origin-override prefixes.
+ */
+const resourceName = (label: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_NAME_LENGTH)
+    .refine((value) => !isUnsafeName(value), { message: `${label} contains unsafe characters` });
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/, "apiVersion must look like 2019-07-01")
   .optional()
   .describe("Client API version query parameter, e.g. 2019-07-01");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(MAX_NAME_LENGTH)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, "subscriptionId must be a GUID-like identifier")
   .describe("Subscription credentials which uniquely identify Microsoft Azure subscription");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group");
+const resourceGroupNameSchema = resourceName("resourceGroupName").describe("The name of the resource group");
 
-const galleryNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the Shared Image Gallery (max 80 chars, alphanumerics with dots)");
+const galleryNameSchema = resourceName("galleryName").describe(
+  "The name of the Shared Image Gallery (max 80 chars, alphanumerics with dots)"
+);
 
-const galleryApplicationNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the gallery Application Definition (max 80 chars)");
+const galleryApplicationNameSchema = resourceName("galleryApplicationName").describe(
+  "The name of the gallery Application Definition (max 80 chars)"
+);
 
-const galleryApplicationVersionNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the gallery Application Version, e.g. 1.0.0");
+const galleryApplicationVersionNameSchema = resourceName("galleryApplicationVersionName").describe(
+  "The name of the gallery Application Version, e.g. 1.0.0"
+);
 
-const galleryImageNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the gallery Image Definition (max 80 chars)");
+const galleryImageNameSchema = resourceName("galleryImageName").describe(
+  "The name of the gallery Image Definition (max 80 chars)"
+);
 
-const galleryImageVersionNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the gallery Image Version, e.g. 1.0.0");
+const galleryImageVersionNameSchema = resourceName("galleryImageVersionName").describe(
+  "The name of the gallery Image Version, e.g. 1.0.0"
+);
 
 const expandSchema = z
   .enum(["ReplicationStatus"])
@@ -116,6 +127,10 @@ const provisioningStateSchema = z
 const storageAccountTypeSchema = z.enum(["Standard_LRS", "Standard_ZRS"]);
 
 const osTypeSchema = z.enum(["Windows", "Linux"]);
+
+const boundedTextSchema = z.string().max(MAX_TEXT_LENGTH);
+
+const tagRecordSchema = z.record(z.string().max(MAX_NAME_LENGTH)).describe("ARM resource tags");
 
 const subscriptionParamsSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -182,23 +197,23 @@ const galleryImageVersionParamsSchema = z
 
 const galleryPropertiesSchema = z
   .object({
-    description: z.string().optional(),
-    identifier: z.object({ uniqueName: z.string().optional() }).strict().optional(),
+    description: boundedTextSchema.optional(),
+    identifier: z.object({ uniqueName: boundedTextSchema.optional() }).strict().optional(),
     provisioningState: provisioningStateSchema.optional(),
   })
   .strict();
 
 const galleryBodySchema = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string()).optional(),
+    location: boundedTextSchema.min(1),
+    tags: tagRecordSchema.optional(),
     properties: galleryPropertiesSchema.optional(),
   })
   .strict();
 
 const galleryUpdateBodySchema = z
   .object({
-    tags: z.record(z.string()).optional(),
+    tags: tagRecordSchema.optional(),
     properties: galleryPropertiesSchema.optional(),
   })
   .strict();
@@ -208,26 +223,26 @@ const galleryUpdateBodyParamsSchema = galleryParamsSchema.extend({ body: gallery
 
 const applicationPropertiesSchema = z
   .object({
-    description: z.string().optional(),
-    endOfLifeDate: z.string().optional(),
-    eula: z.string().optional(),
-    privacyStatementUri: z.string().optional(),
-    releaseNoteUri: z.string().optional(),
+    description: boundedTextSchema.optional(),
+    endOfLifeDate: boundedTextSchema.optional(),
+    eula: boundedTextSchema.optional(),
+    privacyStatementUri: boundedTextSchema.optional(),
+    releaseNoteUri: boundedTextSchema.optional(),
     supportedOSType: osTypeSchema.optional(),
   })
   .strict();
 
 const applicationBodySchema = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string()).optional(),
+    location: boundedTextSchema.min(1),
+    tags: tagRecordSchema.optional(),
     properties: applicationPropertiesSchema.optional(),
   })
   .strict();
 
 const applicationUpdateBodySchema = z
   .object({
-    tags: z.record(z.string()).optional(),
+    tags: tagRecordSchema.optional(),
     properties: applicationPropertiesSchema.optional(),
   })
   .strict();
@@ -239,44 +254,47 @@ const applicationUpdateBodyParamsSchema = galleryApplicationParamsSchema
   .extend({ body: applicationUpdateBodySchema })
   .strict();
 
-const artifactSourceSchema = z.object({ id: z.string().min(1) }).strict();
+const artifactSourceSchema = z.object({ id: boundedTextSchema.min(1) }).strict();
 
 const targetRegionSchema = z
   .object({
-    name: z.string().min(1),
-    regionalReplicaCount: z.number().int().optional(),
+    name: boundedTextSchema.min(1),
+    regionalReplicaCount: z.number().int().min(0).max(100).optional(),
     storageAccountType: storageAccountTypeSchema.optional(),
   })
   .strict();
 
+const targetRegionListSchema = z.array(targetRegionSchema).max(64);
+
 const publishingProfileSchema = z
   .object({
-    endOfLifeDate: z.string().optional(),
+    endOfLifeDate: boundedTextSchema.optional(),
     excludeFromLatest: z.boolean().optional(),
-    replicaCount: z.number().int().optional(),
+    replicaCount: z.number().int().min(0).max(100).optional(),
     storageAccountType: storageAccountTypeSchema.optional(),
-    targetRegions: z.array(targetRegionSchema).optional(),
-    contentType: z.string().optional(),
+    targetRegions: targetRegionListSchema.optional(),
+    contentType: boundedTextSchema.optional(),
     enableHealthCheck: z.boolean().optional(),
-    source: z.object({ fileName: z.string().min(1), mediaLink: z.string().min(1) }).strict().optional(),
+    source: z
+      .object({ fileName: boundedTextSchema.min(1), mediaLink: boundedTextSchema.min(1) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+const replicationStatusSummarySchema = z
+  .object({
+    details: boundedTextSchema.optional(),
+    progress: z.number().int().optional(),
+    region: boundedTextSchema.optional(),
+    state: z.enum(["Unknown", "Replicating", "Completed", "Failed"]).optional(),
   })
   .strict();
 
 const replicationStatusSchema = z
   .object({
     aggregatedState: z.enum(["Unknown", "InProgress", "Completed", "Failed"]).optional(),
-    summary: z
-      .array(
-        z
-          .object({
-            details: z.string().optional(),
-            progress: z.number().int().optional(),
-            region: z.string().optional(),
-            state: z.enum(["Unknown", "Replicating", "Completed", "Failed"]).optional(),
-          })
-          .strict()
-      )
-      .optional(),
+    summary: z.array(replicationStatusSummarySchema).max(64).optional(),
   })
   .strict();
 
@@ -290,15 +308,15 @@ const applicationVersionPropertiesSchema = z
 
 const applicationVersionBodySchema = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string()).optional(),
+    location: boundedTextSchema.min(1),
+    tags: tagRecordSchema.optional(),
     properties: applicationVersionPropertiesSchema.optional(),
   })
   .strict();
 
 const applicationVersionUpdateBodySchema = z
   .object({
-    tags: z.record(z.string()).optional(),
+    tags: tagRecordSchema.optional(),
     properties: applicationVersionPropertiesSchema.optional(),
   })
   .strict();
@@ -312,50 +330,60 @@ const applicationVersionUpdateBodyParamsSchema = galleryApplicationVersionParams
 
 const identifierSchema = z
   .object({
-    offer: z.string().min(1),
-    publisher: z.string().min(1),
-    sku: z.string().min(1),
+    offer: boundedTextSchema.min(1),
+    publisher: boundedTextSchema.min(1),
+    sku: boundedTextSchema.min(1),
   })
   .strict();
 
 const imagePropertiesSchema = z
   .object({
-    description: z.string().optional(),
-    disallowed: z.object({ diskTypes: z.array(z.string()).optional() }).strict().optional(),
-    endOfLifeDate: z.string().optional(),
-    eula: z.string().optional(),
+    description: boundedTextSchema.optional(),
+    disallowed: z.object({ diskTypes: z.array(boundedTextSchema).max(16).optional() }).strict().optional(),
+    endOfLifeDate: boundedTextSchema.optional(),
+    eula: boundedTextSchema.optional(),
     hyperVGeneration: z.enum(["V1", "V2"]).optional(),
     identifier: identifierSchema.optional(),
     osState: z.enum(["Generalized", "Specialized"]).optional(),
     osType: osTypeSchema.optional(),
-    privacyStatementUri: z.string().optional(),
+    privacyStatementUri: boundedTextSchema.optional(),
     provisioningState: provisioningStateSchema.optional(),
     purchasePlan: z
-      .object({ name: z.string().optional(), product: z.string().optional(), publisher: z.string().optional() })
+      .object({
+        name: boundedTextSchema.optional(),
+        product: boundedTextSchema.optional(),
+        publisher: boundedTextSchema.optional(),
+      })
       .strict()
       .optional(),
     recommended: z
       .object({
-        memory: z.object({ max: z.number().int().optional(), min: z.number().int().optional() }).strict().optional(),
-        vCPUs: z.object({ max: z.number().int().optional(), min: z.number().int().optional() }).strict().optional(),
+        memory: z
+          .object({ max: z.number().int().optional(), min: z.number().int().optional() })
+          .strict()
+          .optional(),
+        vCPUs: z
+          .object({ max: z.number().int().optional(), min: z.number().int().optional() })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),
-    releaseNoteUri: z.string().optional(),
+    releaseNoteUri: boundedTextSchema.optional(),
   })
   .strict();
 
 const imageBodySchema = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string()).optional(),
+    location: boundedTextSchema.min(1),
+    tags: tagRecordSchema.optional(),
     properties: imagePropertiesSchema.optional(),
   })
   .strict();
 
 const imageUpdateBodySchema = z
   .object({
-    tags: z.record(z.string()).optional(),
+    tags: tagRecordSchema.optional(),
     properties: imagePropertiesSchema.optional(),
   })
   .strict();
@@ -375,11 +403,11 @@ const imageVersionPropertiesSchema = z
     provisioningState: provisioningStateSchema.optional(),
     publishingProfile: z
       .object({
-        endOfLifeDate: z.string().optional(),
+        endOfLifeDate: boundedTextSchema.optional(),
         excludeFromLatest: z.boolean().optional(),
-        replicaCount: z.number().int().optional(),
+        replicaCount: z.number().int().min(0).max(100).optional(),
         storageAccountType: storageAccountTypeSchema.optional(),
-        targetRegions: z.array(targetRegionSchema).optional(),
+        targetRegions: targetRegionListSchema.optional(),
       })
       .strict()
       .optional(),
@@ -387,7 +415,8 @@ const imageVersionPropertiesSchema = z
     storageProfile: z
       .object({
         dataDiskImages: z
-          .array(diskImageSchema.extend({ lun: z.number().int() }).strict())
+          .array(diskImageSchema.extend({ lun: z.number().int().min(0).max(64) }).strict())
+          .max(64)
           .optional(),
         osDiskImage: diskImageSchema.optional(),
         source: artifactSourceSchema.optional(),
@@ -399,15 +428,15 @@ const imageVersionPropertiesSchema = z
 
 const imageVersionBodySchema = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string()).optional(),
+    location: boundedTextSchema.min(1),
+    tags: tagRecordSchema.optional(),
     properties: imageVersionPropertiesSchema.optional(),
   })
   .strict();
 
 const imageVersionUpdateBodySchema = z
   .object({
-    tags: z.record(z.string()).optional(),
+    tags: tagRecordSchema.optional(),
     properties: imageVersionPropertiesSchema.optional(),
   })
   .strict();
@@ -440,12 +469,17 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: boundedRedacted(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = boundedRedacted(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
+  const body = error instanceof ApiError ? describeUntrustedBody(error.body) : "";
+  const suffix = body.length > 0 ? ` (${body})` : "";
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${message}${suffix}` : message }],
     isError: true,
   };
 }
@@ -747,7 +781,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${boundedRedacted(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
