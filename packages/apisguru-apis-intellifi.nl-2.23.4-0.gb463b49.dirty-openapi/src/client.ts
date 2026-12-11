@@ -3,6 +3,9 @@
  * (`apisguru-apis-intellifi.nl-2.23.4-0.gb463b49.dirty-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation lives in one compact route table; the strongly typed
+ * convenience methods are installed from that table, so adding an operation
+ * costs a single table row instead of a hand written method.
  */
 
 import {
@@ -22,95 +25,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/authinfo", operationId: "getAuthinfo" },
-  { method: "GET", path: "/blobs", operationId: "getBlobs" },
-  { method: "POST", path: "/blobs", operationId: "addBlob" },
-  { method: "DELETE", path: "/blobs/{id}", operationId: "deleteBlob" },
-  { method: "GET", path: "/blobs/{id}", operationId: "getBlobMetadataById" },
-  { method: "GET", path: "/blobs/{id}/download/{filename}", operationId: "getBlobById" },
-  { method: "POST", path: "/blobs/{id}/upload", operationId: "uploadBlobById" },
-  { method: "GET", path: "/events", operationId: "getEvents" },
-  { method: "GET", path: "/events/{id}", operationId: "getEventById" },
-  { method: "GET", path: "/items", operationId: "getItems" },
-  { method: "POST", path: "/items", operationId: "addItem" },
-  { method: "DELETE", path: "/items/{id}", operationId: "deleteItem" },
-  { method: "GET", path: "/items/{id}", operationId: "getItemById" },
-  { method: "PUT", path: "/items/{id}", operationId: "updateItem" },
-  { method: "GET", path: "/keys", operationId: "getKeys" },
-  { method: "POST", path: "/keys", operationId: "addKey" },
-  { method: "DELETE", path: "/keys/{id}", operationId: "deleteKey" },
-  { method: "GET", path: "/keys/{id}", operationId: "getKeyById" },
-  { method: "PUT", path: "/keys/{id}", operationId: "updateKey" },
-  { method: "GET", path: "/kvpairs", operationId: "getKvPairs" },
-  { method: "POST", path: "/kvpairs", operationId: "addKvPairs" },
-  { method: "DELETE", path: "/kvpairs/{id}", operationId: "deleteKvPair" },
-  { method: "GET", path: "/kvpairs/{id}", operationId: "getKvPairsById" },
-  { method: "PUT", path: "/kvpairs/{id}", operationId: "updateKvPair" },
-  { method: "GET", path: "/locationrules", operationId: "getLocationRules" },
-  { method: "POST", path: "/locationrules", operationId: "addLocationRule" },
-  { method: "DELETE", path: "/locationrules/{id}", operationId: "deleteLocationRule" },
-  { method: "GET", path: "/locationrules/{id}", operationId: "getLocationRuleById" },
-  { method: "PUT", path: "/locationrules/{id}", operationId: "updateLocationRule" },
-  { method: "GET", path: "/locations", operationId: "getLocations" },
-  { method: "POST", path: "/locations", operationId: "addLocation" },
-  { method: "DELETE", path: "/locations/{id}", operationId: "deleteLocation" },
-  { method: "GET", path: "/locations/{id}", operationId: "getLocationById" },
-  { method: "PUT", path: "/locations/{id}", operationId: "updateLocation" },
-  { method: "GET", path: "/presences", operationId: "getPresences" },
-  { method: "GET", path: "/presences/{id}", operationId: "getPresenceById" },
-  { method: "GET", path: "/services", operationId: "getServices" },
-  { method: "GET", path: "/services/{id}", operationId: "getServiceById" },
-  { method: "PUT", path: "/services/{id}", operationId: "updateService" },
-  { method: "GET", path: "/sets/itemlists", operationId: "getItemLists" },
-  { method: "POST", path: "/sets/itemlists", operationId: "addItemList" },
-  { method: "DELETE", path: "/sets/itemlists/{id}", operationId: "deleteItemSet" },
-  { method: "GET", path: "/sets/itemlists/{id}", operationId: "getItemListById" },
-  { method: "PUT", path: "/sets/itemlists/{id}", operationId: "updateItemList" },
-  { method: "GET", path: "/sets/itemlists/{id}/ids", operationId: "getItemListIdsById" },
-  { method: "POST", path: "/sets/itemlists/{id}/ids", operationId: "addItemIdsList" },
-  {
-    method: "DELETE",
-    path: "/sets/itemlists/{id}/ids/{itemId}",
-    operationId: "deleteItemIdFromItemList",
-  },
-  { method: "GET", path: "/sets/spotlists", operationId: "getSpotLists" },
-  { method: "POST", path: "/sets/spotlists", operationId: "addSpotList" },
-  { method: "DELETE", path: "/sets/spotlists/{id}", operationId: "deleteSpotList" },
-  { method: "GET", path: "/sets/spotlists/{id}", operationId: "getSpotListById" },
-  { method: "PUT", path: "/sets/spotlists/{id}", operationId: "updateSpotList" },
-  { method: "GET", path: "/sets/spotlists/{id}/ids", operationId: "getSpotListIdsById" },
-  { method: "POST", path: "/sets/spotlists/{id}/ids", operationId: "addItemIdsSpotList" },
-  {
-    method: "DELETE",
-    path: "/sets/spotlists/{id}/ids/{itemId}",
-    operationId: "deleteItemIdFromSpotList",
-  },
-  { method: "GET", path: "/spots", operationId: "getSpots" },
-  { method: "GET", path: "/spots/{id}", operationId: "getSpotById" },
-  { method: "PUT", path: "/spots/{id}", operationId: "updateSpot" },
-  { method: "GET", path: "/spots/{id}/sets", operationId: "getSpotSetsById" },
-  { method: "POST", path: "/spots/{id}/sets", operationId: "addSpotSet" },
-  { method: "GET", path: "/spots/{id}/sets/{setId}", operationId: "getSpotSetById" },
-  { method: "PUT", path: "/spots/{id}/sets/{setId}", operationId: "updateSpotSet" },
-  { method: "GET", path: "/spotsets", operationId: "getSpotsets" },
-  { method: "POST", path: "/spotsets", operationId: "addSpotset" },
-  { method: "GET", path: "/spotsets/{id}", operationId: "getSpotsetById" },
-  { method: "PUT", path: "/spotsets/{id}", operationId: "updateSpotset" },
-  { method: "GET", path: "/subscriptions", operationId: "getSubscriptions" },
-  { method: "POST", path: "/subscriptions", operationId: "addSubscription" },
-  { method: "DELETE", path: "/subscriptions/{id}", operationId: "deleteSubscription" },
-  { method: "GET", path: "/subscriptions/{id}", operationId: "getSubscriptionById" },
-  { method: "PUT", path: "/subscriptions/{id}", operationId: "updateSubscription" },
-  { method: "GET", path: "/subscriptions/{id}/events", operationId: "getEventsForSubscriptionById" },
-  { method: "GET", path: "/users", operationId: "getUsers" },
-  { method: "POST", path: "/users", operationId: "addUser" },
-  { method: "DELETE", path: "/users/{id}", operationId: "deleteUser" },
-  { method: "GET", path: "/users/{id}", operationId: "getUserById" },
-  { method: "PUT", path: "/users/{id}", operationId: "updateUser" },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -314,6 +228,197 @@ function isRetryableNetworkError(error: unknown): boolean {
 }
 
 /**
+ * Route table: `operationId`, HTTP verb and path template of every operation.
+ * `SDK_ENDPOINTS` and the typed convenience methods are both derived from it.
+ */
+const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["getAuthinfo", "GET", "/authinfo"],
+  ["getBlobs", "GET", "/blobs"],
+  ["addBlob", "POST", "/blobs"],
+  ["deleteBlob", "DELETE", "/blobs/{id}"],
+  ["getBlobMetadataById", "GET", "/blobs/{id}"],
+  ["getBlobById", "GET", "/blobs/{id}/download/{filename}"],
+  ["uploadBlobById", "POST", "/blobs/{id}/upload"],
+  ["getEvents", "GET", "/events"],
+  ["getEventById", "GET", "/events/{id}"],
+  ["getItems", "GET", "/items"],
+  ["addItem", "POST", "/items"],
+  ["deleteItem", "DELETE", "/items/{id}"],
+  ["getItemById", "GET", "/items/{id}"],
+  ["updateItem", "PUT", "/items/{id}"],
+  ["getKeys", "GET", "/keys"],
+  ["addKey", "POST", "/keys"],
+  ["deleteKey", "DELETE", "/keys/{id}"],
+  ["getKeyById", "GET", "/keys/{id}"],
+  ["updateKey", "PUT", "/keys/{id}"],
+  ["getKvPairs", "GET", "/kvpairs"],
+  ["addKvPairs", "POST", "/kvpairs"],
+  ["deleteKvPair", "DELETE", "/kvpairs/{id}"],
+  ["getKvPairsById", "GET", "/kvpairs/{id}"],
+  ["updateKvPair", "PUT", "/kvpairs/{id}"],
+  ["getLocationRules", "GET", "/locationrules"],
+  ["addLocationRule", "POST", "/locationrules"],
+  ["deleteLocationRule", "DELETE", "/locationrules/{id}"],
+  ["getLocationRuleById", "GET", "/locationrules/{id}"],
+  ["updateLocationRule", "PUT", "/locationrules/{id}"],
+  ["getLocations", "GET", "/locations"],
+  ["addLocation", "POST", "/locations"],
+  ["deleteLocation", "DELETE", "/locations/{id}"],
+  ["getLocationById", "GET", "/locations/{id}"],
+  ["updateLocation", "PUT", "/locations/{id}"],
+  ["getPresences", "GET", "/presences"],
+  ["getPresenceById", "GET", "/presences/{id}"],
+  ["getServices", "GET", "/services"],
+  ["getServiceById", "GET", "/services/{id}"],
+  ["updateService", "PUT", "/services/{id}"],
+  ["getItemLists", "GET", "/sets/itemlists"],
+  ["addItemList", "POST", "/sets/itemlists"],
+  ["deleteItemSet", "DELETE", "/sets/itemlists/{id}"],
+  ["getItemListById", "GET", "/sets/itemlists/{id}"],
+  ["updateItemList", "PUT", "/sets/itemlists/{id}"],
+  ["getItemListIdsById", "GET", "/sets/itemlists/{id}/ids"],
+  ["addItemIdsList", "POST", "/sets/itemlists/{id}/ids"],
+  ["deleteItemIdFromItemList", "DELETE", "/sets/itemlists/{id}/ids/{itemId}"],
+  ["getSpotLists", "GET", "/sets/spotlists"],
+  ["addSpotList", "POST", "/sets/spotlists"],
+  ["deleteSpotList", "DELETE", "/sets/spotlists/{id}"],
+  ["getSpotListById", "GET", "/sets/spotlists/{id}"],
+  ["updateSpotList", "PUT", "/sets/spotlists/{id}"],
+  ["getSpotListIdsById", "GET", "/sets/spotlists/{id}/ids"],
+  ["addItemIdsSpotList", "POST", "/sets/spotlists/{id}/ids"],
+  ["deleteItemIdFromSpotList", "DELETE", "/sets/spotlists/{id}/ids/{itemId}"],
+  ["getSpots", "GET", "/spots"],
+  ["getSpotById", "GET", "/spots/{id}"],
+  ["updateSpot", "PUT", "/spots/{id}"],
+  ["getSpotSetsById", "GET", "/spots/{id}/sets"],
+  ["addSpotSet", "POST", "/spots/{id}/sets"],
+  ["getSpotSetById", "GET", "/spots/{id}/sets/{setId}"],
+  ["updateSpotSet", "PUT", "/spots/{id}/sets/{setId}"],
+  ["getSpotsets", "GET", "/spotsets"],
+  ["addSpotset", "POST", "/spotsets"],
+  ["getSpotsetById", "GET", "/spotsets/{id}"],
+  ["updateSpotset", "PUT", "/spotsets/{id}"],
+  ["getSubscriptions", "GET", "/subscriptions"],
+  ["addSubscription", "POST", "/subscriptions"],
+  ["deleteSubscription", "DELETE", "/subscriptions/{id}"],
+  ["getSubscriptionById", "GET", "/subscriptions/{id}"],
+  ["updateSubscription", "PUT", "/subscriptions/{id}"],
+  ["getEventsForSubscriptionById", "GET", "/subscriptions/{id}/events"],
+  ["getUsers", "GET", "/users"],
+  ["addUser", "POST", "/users"],
+  ["deleteUser", "DELETE", "/users/{id}"],
+  ["getUserById", "GET", "/users/{id}"],
+  ["updateUser", "PUT", "/users/{id}"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([operationId, method, path]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** GET operations without query parameters: they take options as first argument. */
+const NO_QUERY = new Set(["getAuthinfo", "getSpotsets"]);
+
+/** Verbs that carry a request payload. */
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
+
+function pathNames(template: string): string[] {
+  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+}
+
+/**
+ * Typed convenience methods, one per route: `getItemById(id, options)` for
+ * `GET /items/{id}`, `updateItem(id, body, options)` for `PUT /items/{id}`,
+ * collection GETs accept a query record and body-carrying verbs accept a JSON
+ * body (or `FormData`) right after the path parameters.
+ */
+export interface BrainClient {
+  getAuthinfo(options?: RequestOptions): Promise<JsonValue>;
+  getBlobs(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addBlob(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteBlob(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getBlobMetadataById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getBlobById(id: string, filename: string, options?: RequestOptions): Promise<unknown>;
+  uploadBlobById(id: string, form: FormData, options?: RequestOptions): Promise<unknown>;
+  getEvents(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  getEventById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getItems(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addItem(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteItem(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getItemById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateItem(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getKeys(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addKey(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteKey(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getKeyById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateKey(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getKvPairs(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addKvPairs(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteKvPair(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getKvPairsById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateKvPair(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getLocationRules(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addLocationRule(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteLocationRule(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getLocationRuleById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateLocationRule(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getLocations(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addLocation(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteLocation(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getLocationById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateLocation(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getPresences(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  getPresenceById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getServices(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  getServiceById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateService(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getItemLists(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addItemList(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteItemSet(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getItemListById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateItemList(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getItemListIdsById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  addItemIdsList(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteItemIdFromItemList(id: string, itemId: string, options?: RequestOptions): Promise<JsonValue>;
+  getSpotLists(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addSpotList(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteSpotList(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getSpotListById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateSpotList(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSpotListIdsById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  addItemIdsSpotList(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteItemIdFromSpotList(id: string, itemId: string, options?: RequestOptions): Promise<JsonValue>;
+  getSpots(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  getSpotById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateSpot(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSpotSetsById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  addSpotSet(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSpotSetById(id: string, setId: string, options?: RequestOptions): Promise<JsonValue>;
+  updateSpotSet(id: string, setId: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSpotsets(options?: RequestOptions): Promise<JsonValue>;
+  addSpotset(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSpotsetById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateSpotset(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getSubscriptions(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addSubscription(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteSubscription(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getSubscriptionById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateSubscription(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  getEventsForSubscriptionById(
+    id: string,
+    query?: FilterParams,
+    options?: RequestOptions
+  ): Promise<JsonValue>;
+  getUsers(query?: FilterParams, options?: RequestOptions): Promise<JsonValue>;
+  addUser(body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+  deleteUser(id: string, options?: RequestOptions): Promise<JsonValue>;
+  getUserById(id: string, options?: RequestOptions): Promise<JsonValue>;
+  updateUser(id: string, body: JsonValue, options?: RequestOptions): Promise<JsonValue>;
+}
+
+/**
  * Typed client for the Intellifi Brain Web API.
  *
  * @example
@@ -401,486 +506,15 @@ export class BrainClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin || url.username !== "" || url.password !== "") {
+    const root = new URL(base);
+    if (url.origin !== root.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    if (!url.pathname.startsWith(new URL(base).pathname.replace(/\/$/, ""))) {
+    if (!url.pathname.startsWith(root.pathname.replace(/\/$/, ""))) {
       throw new Error("URL path escape rejected (SSRF blocked)");
     }
     appendQuery(url, query);
     return url;
-  }
-
-  /** `GET /authinfo` — information about the current authentication. */
-  async getAuthinfo(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/authinfo", {}, options);
-  }
-
-  /** `GET /blobs` — every binary large object (blob). */
-  async getBlobs(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/blobs", query, options);
-  }
-
-  /** `POST /blobs` — create blob metadata. */
-  async addBlob(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/blobs", {}, { ...options, body });
-  }
-
-  /** `DELETE /blobs/{id}` — delete a blob. */
-  async deleteBlob(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/blobs/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /blobs/{id}` — blob metadata. */
-  async getBlobMetadataById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/blobs/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /blobs/{id}/download/{filename}` — download the stored blob. */
-  async getBlobById(id: string, filename: string, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("GET", "/blobs/{id}/download/{filename}", {}, {
-      ...options,
-      path: { id, filename },
-    });
-  }
-
-  /** `POST /blobs/{id}/upload` — upload blob content as multipart form data. */
-  async uploadBlobById(id: string, form: FormData, options: RequestOptions = {}): Promise<unknown> {
-    return this.request<unknown>("POST", "/blobs/{id}/upload", {}, {
-      ...options,
-      path: { id },
-      form,
-    });
-  }
-
-  /** `GET /events` — every event. */
-  async getEvents(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/events", query, options);
-  }
-
-  /** `GET /events/{id}` — a single event. */
-  async getEventById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/events/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /items` — every item. */
-  async getItems(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/items", query, options);
-  }
-
-  /** `POST /items` — create an item. */
-  async addItem(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/items", {}, { ...options, body });
-  }
-
-  /** `DELETE /items/{id}` — delete an item. */
-  async deleteItem(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/items/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /items/{id}` — a single item. */
-  async getItemById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/items/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /items/{id}` — update an item. */
-  async updateItem(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/items/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /keys` — every API key (administrative session only). */
-  async getKeys(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/keys", query, options);
-  }
-
-  /** `POST /keys` — create an API key (administrative session only). */
-  async addKey(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/keys", {}, { ...options, body });
-  }
-
-  /** `DELETE /keys/{id}` — delete an API key. */
-  async deleteKey(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/keys/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /keys/{id}` — a single API key. */
-  async getKeyById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/keys/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /keys/{id}` — update an API key. */
-  async updateKey(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/keys/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /kvpairs` — every key-value pair. */
-  async getKvPairs(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/kvpairs", query, options);
-  }
-
-  /** `POST /kvpairs` — create a key-value pair. */
-  async addKvPairs(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/kvpairs", {}, { ...options, body });
-  }
-
-  /** `DELETE /kvpairs/{id}` — delete a key-value pair. */
-  async deleteKvPair(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/kvpairs/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /kvpairs/{id}` — a single key-value pair. */
-  async getKvPairsById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/kvpairs/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /kvpairs/{id}` — update a key-value pair. */
-  async updateKvPair(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/kvpairs/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /locationrules` — every location rule. */
-  async getLocationRules(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/locationrules", query, options);
-  }
-
-  /** `POST /locationrules` — create a location rule. */
-  async addLocationRule(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/locationrules", {}, { ...options, body });
-  }
-
-  /** `DELETE /locationrules/{id}` — delete a location rule. */
-  async deleteLocationRule(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/locationrules/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /locationrules/{id}` — a single location rule. */
-  async getLocationRuleById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/locationrules/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /locationrules/{id}` — update a location rule. */
-  async updateLocationRule(
-    id: string,
-    body: JsonValue,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/locationrules/{id}", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `GET /locations` — every location. */
-  async getLocations(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/locations", query, options);
-  }
-
-  /** `POST /locations` — create a location. */
-  async addLocation(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/locations", {}, { ...options, body });
-  }
-
-  /** `DELETE /locations/{id}` — delete a location. */
-  async deleteLocation(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/locations/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /locations/{id}` — a single location. */
-  async getLocationById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/locations/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /locations/{id}` — update a location. */
-  async updateLocation(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/locations/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /presences` — every presence. */
-  async getPresences(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/presences", query, options);
-  }
-
-  /** `GET /presences/{id}` — a single presence. */
-  async getPresenceById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/presences/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /services` — every service. */
-  async getServices(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/services", query, options);
-  }
-
-  /** `GET /services/{id}` — a single service. */
-  async getServiceById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/services/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /services/{id}` — update a service. */
-  async updateService(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/services/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /sets/itemlists` — every item list. */
-  async getItemLists(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/itemlists", query, options);
-  }
-
-  /** `POST /sets/itemlists` — create an item list. */
-  async addItemList(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/sets/itemlists", {}, { ...options, body });
-  }
-
-  /** `DELETE /sets/itemlists/{id}` — delete an item list. */
-  async deleteItemSet(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/sets/itemlists/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /sets/itemlists/{id}` — a single item list. */
-  async getItemListById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/itemlists/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /sets/itemlists/{id}` — update an item list. */
-  async updateItemList(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/sets/itemlists/{id}", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `GET /sets/itemlists/{id}/ids` — item ids of an item list. */
-  async getItemListIdsById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/itemlists/{id}/ids", {}, {
-      ...options,
-      path: { id },
-    });
-  }
-
-  /** `POST /sets/itemlists/{id}/ids` — add items to an item list. */
-  async addItemIdsList(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/sets/itemlists/{id}/ids", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `DELETE /sets/itemlists/{id}/ids/{itemId}` — remove an item from an item list. */
-  async deleteItemIdFromItemList(
-    id: string,
-    itemId: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/sets/itemlists/{id}/ids/{itemId}", {}, {
-      ...options,
-      path: { id, itemId },
-    });
-  }
-
-  /** `GET /sets/spotlists` — every spot list. */
-  async getSpotLists(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/spotlists", query, options);
-  }
-
-  /** `POST /sets/spotlists` — create a spot list. */
-  async addSpotList(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/sets/spotlists", {}, { ...options, body });
-  }
-
-  /** `DELETE /sets/spotlists/{id}` — delete a spot list. */
-  async deleteSpotList(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/sets/spotlists/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /sets/spotlists/{id}` — a single spot list. */
-  async getSpotListById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/spotlists/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /sets/spotlists/{id}` — update a spot list. */
-  async updateSpotList(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/sets/spotlists/{id}", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `GET /sets/spotlists/{id}/ids` — spot ids of a spot list. */
-  async getSpotListIdsById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/sets/spotlists/{id}/ids", {}, {
-      ...options,
-      path: { id },
-    });
-  }
-
-  /** `POST /sets/spotlists/{id}/ids` — add spots to a spot list. */
-  async addItemIdsSpotList(
-    id: string,
-    body: JsonValue,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/sets/spotlists/{id}/ids", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `DELETE /sets/spotlists/{id}/ids/{itemId}` — remove a spot from a spot list. */
-  async deleteItemIdFromSpotList(
-    id: string,
-    itemId: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/sets/spotlists/{id}/ids/{itemId}", {}, {
-      ...options,
-      path: { id, itemId },
-    });
-  }
-
-  /** `GET /spots` — every spot. */
-  async getSpots(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spots", query, options);
-  }
-
-  /** `GET /spots/{id}` — a single spot. */
-  async getSpotById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spots/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /spots/{id}` — update a spot. */
-  async updateSpot(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/spots/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /spots/{id}/sets` — spot sets of a spot. */
-  async getSpotSetsById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spots/{id}/sets", {}, { ...options, path: { id } });
-  }
-
-  /** `POST /spots/{id}/sets` — create a spot set. */
-  async addSpotSet(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/spots/{id}/sets", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `GET /spots/{id}/sets/{setId}` — a single spot set. */
-  async getSpotSetById(id: string, setId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spots/{id}/sets/{setId}", {}, {
-      ...options,
-      path: { id, setId },
-    });
-  }
-
-  /** `PUT /spots/{id}/sets/{setId}` — update a spot set. */
-  async updateSpotSet(
-    id: string,
-    setId: string,
-    body: JsonValue,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/spots/{id}/sets/{setId}", {}, {
-      ...options,
-      path: { id, setId },
-      body,
-    });
-  }
-
-  /** `GET /spotsets` — every spot set. */
-  async getSpotsets(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spotsets", {}, options);
-  }
-
-  /** `POST /spotsets` — create a spot set. */
-  async addSpotset(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/spotsets", {}, { ...options, body });
-  }
-
-  /** `GET /spotsets/{id}` — a single spot set. */
-  async getSpotsetById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/spotsets/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /spotsets/{id}` — update a spot set. */
-  async updateSpotset(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/spotsets/{id}", {}, { ...options, path: { id }, body });
-  }
-
-  /** `GET /subscriptions` — every event subscription. */
-  async getSubscriptions(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/subscriptions", query, options);
-  }
-
-  /** `POST /subscriptions` — create an event subscription. */
-  async addSubscription(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/subscriptions", {}, { ...options, body });
-  }
-
-  /** `DELETE /subscriptions/{id}` — delete an event subscription. */
-  async deleteSubscription(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/subscriptions/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /subscriptions/{id}` — a single event subscription. */
-  async getSubscriptionById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/subscriptions/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /subscriptions/{id}` — update an event subscription. */
-  async updateSubscription(
-    id: string,
-    body: JsonValue,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/subscriptions/{id}", {}, {
-      ...options,
-      path: { id },
-      body,
-    });
-  }
-
-  /** `GET /subscriptions/{id}/events` — events captured by a subscription. */
-  async getEventsForSubscriptionById(
-    id: string,
-    query: FilterParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/subscriptions/{id}/events", query, {
-      ...options,
-      path: { id },
-    });
-  }
-
-  /** `GET /users` — every user account (administrative session only). */
-  async getUsers(query: FilterParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/users", query, options);
-  }
-
-  /** `POST /users` — create a user account (administrative session only). */
-  async addUser(body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("POST", "/users", {}, { ...options, body });
-  }
-
-  /** `DELETE /users/{id}` — delete a user account. */
-  async deleteUser(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", "/users/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `GET /users/{id}` — a single user account. */
-  async getUserById(id: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/users/{id}", {}, { ...options, path: { id } });
-  }
-
-  /** `PUT /users/{id}` — update a user account. */
-  async updateUser(id: string, body: JsonValue, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("PUT", "/users/{id}", {}, { ...options, path: { id }, body });
   }
 
   /** Generic request by `(method, path template)` with optional path/query/body. */
@@ -890,11 +524,11 @@ export class BrainClient {
 
   /** Generic request by OpenAPI `operationId`. */
   async callOperation(operationId: string, options: CallOptions = {}): Promise<unknown> {
-    const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
-    if (!endpoint) {
+    const route = ROUTES.find((entry) => entry[0] === operationId);
+    if (!route) {
       throw new Error(`Unknown operationId: ${operationId}`);
     }
-    return this.call(endpoint.method, endpoint.path, options);
+    return this.call(route[1], route[2], options);
   }
 
   private buildHeaders(extra: Record<string, string> | undefined, token: string | undefined): Headers {
@@ -1023,6 +657,50 @@ export class BrainClient {
     }
   }
 }
+
+/** Arguments accepted by a generated convenience method. */
+type MethodArgs = readonly unknown[];
+
+/**
+ * Install one typed convenience method per route on the client prototype.
+ *
+ * Argument order per route: path parameters (in template order), then an
+ * optional query record for GET collections, then an optional JSON body (or
+ * `FormData`) for body-carrying verbs, then the trailing request options.
+ */
+function installMethods(): void {
+  const proto = BrainClient.prototype as unknown as Record<string, (...args: MethodArgs) => unknown>;
+  for (const [operationId, method, template] of ROUTES) {
+    const names = pathNames(template);
+    const queryable = method === "GET" && !NO_QUERY.has(operationId);
+    const bodyMethod = BODY_METHODS.has(method);
+    proto[operationId] = function generated(this: BrainClient, ...args: MethodArgs): unknown {
+      const path: PathParams = {};
+      names.forEach((name, index) => {
+        path[name] = args[index] as string;
+      });
+      let cursor = names.length;
+      const options: CallOptions = { ...((args[cursor] ?? {}) as CallOptions), path };
+      if (queryable) {
+        const query = args[cursor] as FilterParams | undefined;
+        cursor += 1;
+        options.query = query;
+        options.signal = (args[cursor] as RequestOptions | undefined)?.signal;
+      }
+      if (bodyMethod) {
+        const payload = args[cursor];
+        if (payload instanceof FormData) {
+          options.form = payload;
+        } else {
+          options.body = payload as JsonValue;
+        }
+      }
+      return this.call(method, template, options);
+    };
+  }
+}
+
+installMethods();
 
 /** Convenience factory mirroring `new BrainClient(options)`. */
 export function createClient(options: ClientOptions = {}): BrainClient {
