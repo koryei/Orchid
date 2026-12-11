@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  SDK_ENDPOINTS,
   type AddUsersPayload,
   type ClientOptions,
   type CreateLabProperties,
@@ -30,6 +31,7 @@ import {
   type RegisterPayload,
   type ResetPasswordPayload,
 } from "./client";
+import { redactSecrets, sanitizeRecord } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -65,6 +67,9 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-labservices-ml-2018-10-15-swagger";
 const SERVER_VERSION = "0.0.1";
+
+/** Tool names and endpoint paths are restricted to this inert character set. */
+const SAFE_NAME = /^[A-Za-z0-9_./{}-]+$/;
 
 const GLOBAL_USER = "/providers/Microsoft.LabServices/users/{userName}";
 const LAB_ACCOUNT =
@@ -117,13 +122,23 @@ const operationNameSchema = z.string().min(1).max(256).describe("The name of the
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2018-10-15).");
 
-const expandSchema = z.string().optional().describe("Specify the $expand query, e.g. 'properties($expand=sizeConfiguration)'.");
-const filterSchema = z.string().optional().describe("The filter to apply to the operation.");
-const topSchema = z.number().int().min(1).optional().describe("The maximum number of resources to return.");
-const orderbySchema = z.string().optional().describe("The ordering expression for the results, using OData notation.");
+const expandSchema = z
+  .string()
+  .max(512)
+  .optional()
+  .describe("Specify the $expand query, e.g. 'properties($expand=sizeConfiguration)'.");
+const filterSchema = z.string().max(512).optional().describe("The filter to apply to the operation.");
+const topSchema = z.number().int().min(1).max(100).optional().describe("The maximum number of resources to return.");
+const orderbySchema = z
+  .string()
+  .max(256)
+  .optional()
+  .describe("The ordering expression for the results, using OData notation.");
 
 const accountShape = {
   subscriptionId: subscriptionIdSchema,
@@ -146,54 +161,66 @@ const listShape = {
 
 const resourceBodySchema = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: z.string().max(2048).optional(),
+    name: z.string().max(256).optional(),
+    type: z.string().max(256).optional(),
+    location: z.string().max(128).optional(),
+    tags: z.record(z.string().max(256)).optional(),
     properties: z.record(z.unknown()).optional(),
   })
   .strict()
   .describe("An Azure resource envelope.");
 
 const environmentOperationsPayloadSchema = z
-  .object({ environmentId: z.string().min(1).describe("The resourceId of the environment.") })
+  .object({ environmentId: z.string().min(1).max(2048).describe("The resourceId of the environment.") })
   .strict();
 
 const resetPasswordPayloadSchema = z
   .object({
-    environmentId: z.string().min(1).describe("The resourceId of the environment."),
-    password: z.string().optional().describe("The password to assign to the user."),
-    username: z.string().optional().describe("The username for which the password will be reset."),
+    environmentId: z.string().min(1).max(2048).describe("The resourceId of the environment."),
+    password: z.string().max(256).optional().describe("The password to assign to the user."),
+    username: z.string().max(128).optional().describe("The username for which the password will be reset."),
   })
   .strict();
 
 const operationStatusPayloadSchema = z
-  .object({ operationUrl: z.string().min(1).describe("The operation url of the long running operation.") })
+  .object({ operationUrl: z.string().min(1).max(2048).describe("The operation url of the long running operation.") })
   .strict();
 
 const operationBatchStatusPayloadSchema = z
-  .object({ urls: z.array(z.string().min(1)).min(1).describe("The operation urls to poll.") })
+  .object({
+    urls: z
+      .array(z.string().min(1).max(2048))
+      .min(1)
+      .max(50)
+      .describe("The operation urls to poll."),
+  })
   .strict();
 
 const listEnvironmentsPayloadSchema = z
-  .object({ labId: z.string().optional().describe("The resource Id of the lab.") })
+  .object({ labId: z.string().max(2048).optional().describe("The resource Id of the lab.") })
   .strict();
 
 const registerPayloadSchema = z
-  .object({ registrationCode: z.string().optional().describe("The registration code of the lab.") })
+  .object({ registrationCode: z.string().max(256).optional().describe("The registration code of the lab.") })
   .strict();
 
 const personalPreferencesPayloadSchema = z
   .object({
     addRemove: z.enum(["Add", "Remove"]).optional().describe("Whether to add or remove a favorite lab."),
-    labAccountResourceId: z.string().optional().describe("Resource Id of the lab account."),
-    labResourceId: z.string().optional().describe("Resource Id of the lab to add/remove from favorites."),
+    labAccountResourceId: z.string().max(2048).optional().describe("Resource Id of the lab account."),
+    labResourceId: z.string().max(2048).optional().describe("Resource Id of the lab to add/remove from favorites."),
   })
   .strict();
 
 const addUsersPayloadSchema = z
-  .object({ emailAddresses: z.array(z.string().min(3)).min(1).describe("List of user email addresses.") })
+  .object({
+    emailAddresses: z
+      .array(z.string().min(3).max(320))
+      .min(1)
+      .max(100)
+      .describe("List of user email addresses."),
+  })
   .strict();
 
 const publishPayloadSchema = z
@@ -202,11 +229,11 @@ const publishPayloadSchema = z
 
 const createLabPropertiesSchema = z
   .object({
-    name: z.string().min(1).describe("The name of the resource."),
-    location: z.string().optional().describe("The location of the resource."),
-    tags: z.record(z.string()).optional().describe("The tags of the resource."),
+    name: z.string().min(1).max(128).describe("The name of the resource."),
+    location: z.string().max(128).optional().describe("The location of the resource."),
+    tags: z.record(z.string().max(256)).optional().describe("The tags of the resource."),
     labCreationParameters: z
-      .object({ maxUsersInLab: z.number().int().min(1).optional() })
+      .object({ maxUsersInLab: z.number().int().min(1).max(1000).optional() })
       .strict()
       .optional()
       .describe("Settings related to creating a lab."),
@@ -217,13 +244,25 @@ const createLabPropertiesSchema = z
   })
   .strict();
 
+/** Refuse endpoint metadata that could smuggle a path or a header. */
+function assertSafeEndpoint(name: string, path: string): void {
+  if (!SAFE_NAME.test(name)) {
+    throw new Error(`Unsafe tool name: ${name}`);
+  }
+  if (!SAFE_NAME.test(path) || !path.startsWith("/") || path.includes("..")) {
+    throw new Error(`Unsafe tool path: ${path}`);
+  }
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+/** Errors are redacted and never echo a credential. */
+function errorResult(error: unknown, secrets: readonly string[] = []): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw, secrets);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -236,14 +275,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(new Error("Invalid tool input"));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -1256,6 +1293,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map<string, McpTool>();
+  for (const tool of tools) {
+    assertSafeEndpoint(tool.name, tool.path);
+    byName.set(tool.name, tool);
+  }
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -1263,11 +1305,18 @@ export function createMcpServer(client: OrchidClient): McpServer {
     listTools: () =>
       tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
-      const tool = tools.find((entry) => entry.name === name);
+      const tool = byName.get(name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name, []).slice(0, 128)}` }],
+          isError: true,
+        };
       }
-      return tool.handler(input);
+      const safeInput =
+        input !== null && typeof input === "object" && !Array.isArray(input)
+          ? sanitizeRecord(input as Record<string, unknown>)
+          : input;
+      return tool.handler(safeInput);
     },
   };
 }
@@ -1277,5 +1326,8 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
+
+/** Endpoint metadata of every tool, useful for parity assertions. */
+export const MCP_ENDPOINTS = SDK_ENDPOINTS;
 
 export type { ClientOptions };

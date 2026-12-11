@@ -7,6 +7,7 @@
  */
 
 import type { FetchLike } from "./client";
+import { redactSecrets, sanitizeHeaderValue } from "./guard";
 
 /** A token source that can be read, refreshed and invalidated. */
 export interface TokenRefresher {
@@ -63,12 +64,18 @@ export class SingleFlightTokenRefresher implements TokenRefresher {
     if (!force && this.token !== null && this.now() < this.expiresAt) {
       return Promise.resolve(this.token);
     }
-    const pending = this.fetchToken().then((token) => {
-      this.token = token;
-      this.expiresAt = this.now() + this.ttlMs;
-      this.refreshes += 1;
-      return token;
-    });
+    const pending = this.fetchToken().then(
+      (token) => {
+        this.token = token;
+        this.expiresAt = this.now() + this.ttlMs;
+        this.refreshes += 1;
+        return token;
+      },
+      (error: unknown) => {
+        const message = error instanceof Error ? error.message : "token refresh failed";
+        throw new Error(redactSecrets(message, [this.token]));
+      }
+    );
     this.inFlight = pending;
     const clear = (): void => {
       if (this.inFlight === pending) {
@@ -88,6 +95,10 @@ export class SingleFlightTokenRefresher implements TokenRefresher {
 /**
  * Wrap a fetch implementation so that a `401` response triggers one
  * single-flight token refresh and a replay of the original request.
+ *
+ * The refreshed token is validated as a header value, so a hostile token
+ * exchange cannot inject a second header line, and it never appears in an
+ * error message.
  */
 export function createRefreshingFetch(baseFetch: FetchLike, tokens: TokenRefresher): FetchLike {
   return async (input, init) => {
@@ -100,9 +111,20 @@ export function createRefreshingFetch(baseFetch: FetchLike, tokens: TokenRefresh
     } catch {
       // The body may already be unusable; the replay does not depend on it.
     }
-    const token = await tokens.refresh(true);
+    let token: string;
+    try {
+      token = await tokens.refresh(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "token refresh failed";
+      throw new Error(redactSecrets(message, []));
+    }
     const headers = new Headers(init?.headers);
-    headers.set("Authorization", `Bearer ${token}`);
-    return baseFetch(input, { ...init, headers });
+    headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+    try {
+      return await baseFetch(input, { ...init, headers });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "replay failed";
+      throw new Error(redactSecrets(message, [token]));
+    }
   };
 }

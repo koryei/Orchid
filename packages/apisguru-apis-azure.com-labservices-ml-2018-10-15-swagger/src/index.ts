@@ -56,6 +56,19 @@ export {
 } from "./client";
 
 export {
+  MAX_JSON_DEPTH,
+  assertJsonDepth,
+  isSafePathTemplate,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizeJsonPayload,
+  sanitizePathParam,
+  sanitizeQueryValue,
+  sanitizeRecord,
+  templateNames,
+} from "./guard";
+
+export {
   SingleFlightTokenRefresher,
   createRefreshingFetch,
   type TokenRefresher,
@@ -63,6 +76,7 @@ export {
 } from "./auth";
 
 export {
+  MCP_ENDPOINTS,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
