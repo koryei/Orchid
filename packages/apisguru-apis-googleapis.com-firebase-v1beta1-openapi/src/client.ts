@@ -5,6 +5,29 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  MAX_BODY_LENGTH,
+  assertHttpUrl,
+  encodePathValue,
+  parseJsonLimited,
+  sanitizeHeaderValue,
+  serializeBody,
+} from "./guard";
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  assertHttpUrl,
+  encodePathValue,
+  jsonDepth,
+  parseJsonLimited,
+  sanitizeHeaderValue,
+  sanitizeJsonValue,
+  serializeBody,
+  summarizeIssues,
+} from "./guard";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -17,157 +40,48 @@ interface OperationDef extends EndpointSpec {
   readonly hasBody: boolean;
 }
 
+function op(
+  method: string,
+  path: string,
+  operationId: string,
+  pathParams: readonly string[] = [],
+  hasBody = false
+): OperationDef {
+  return { method, path, operationId, pathParams, hasBody };
+}
+
+/** Table of every operation defined by the OpenAPI document. */
 const OPS: readonly OperationDef[] = [
-  {
-    method: "GET",
-    path: "/v1beta1/availableProjects",
-    operationId: "firebase.availableProjects.list",
-    pathParams: [],
-    hasBody: false,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/projects",
-    operationId: "firebase.projects.list",
-    pathParams: [],
-    hasBody: false,
-  },
-  {
-    method: "DELETE",
-    path: "/v1beta1/{name}",
-    operationId: "firebase.projects.androidApps.sha.delete",
-    pathParams: ["name"],
-    hasBody: false,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{name}",
-    operationId: "firebase.projects.webApps.getConfig",
-    pathParams: ["name"],
-    hasBody: false,
-  },
-  {
-    method: "PATCH",
-    path: "/v1beta1/{name}",
-    operationId: "firebase.projects.webApps.patch",
-    pathParams: ["name"],
-    hasBody: true,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{name}:remove",
-    operationId: "firebase.projects.webApps.remove",
-    pathParams: ["name"],
-    hasBody: true,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{name}:undelete",
-    operationId: "firebase.projects.webApps.undelete",
-    pathParams: ["name"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/androidApps",
-    operationId: "firebase.projects.androidApps.list",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/androidApps",
-    operationId: "firebase.projects.androidApps.create",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/availableLocations",
-    operationId: "firebase.projects.availableLocations.list",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/defaultLocation:finalize",
-    operationId: "firebase.projects.defaultLocation.finalize",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/iosApps",
-    operationId: "firebase.projects.iosApps.list",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/iosApps",
-    operationId: "firebase.projects.iosApps.create",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/sha",
-    operationId: "firebase.projects.androidApps.sha.list",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/sha",
-    operationId: "firebase.projects.androidApps.sha.create",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/webApps",
-    operationId: "firebase.projects.webApps.list",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/webApps",
-    operationId: "firebase.projects.webApps.create",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}:addGoogleAnalytics",
-    operationId: "firebase.projects.addGoogleAnalytics",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}:removeAnalytics",
-    operationId: "firebase.projects.removeAnalytics",
-    pathParams: ["parent"],
-    hasBody: true,
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}:searchApps",
-    operationId: "firebase.projects.searchApps",
-    pathParams: ["parent"],
-    hasBody: false,
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{project}:addFirebase",
-    operationId: "firebase.projects.addFirebase",
-    pathParams: ["project"],
-    hasBody: true,
-  },
+  op("GET", "/v1beta1/availableProjects", "firebase.availableProjects.list"),
+  op("GET", "/v1beta1/projects", "firebase.projects.list"),
+  op("DELETE", "/v1beta1/{name}", "firebase.projects.androidApps.sha.delete", ["name"]),
+  op("GET", "/v1beta1/{name}", "firebase.projects.webApps.getConfig", ["name"]),
+  op("PATCH", "/v1beta1/{name}", "firebase.projects.webApps.patch", ["name"], true),
+  op("POST", "/v1beta1/{name}:remove", "firebase.projects.webApps.remove", ["name"], true),
+  op("POST", "/v1beta1/{name}:undelete", "firebase.projects.webApps.undelete", ["name"], true),
+  op("GET", "/v1beta1/{parent}/androidApps", "firebase.projects.androidApps.list", ["parent"]),
+  op("POST", "/v1beta1/{parent}/androidApps", "firebase.projects.androidApps.create", ["parent"], true),
+  op("GET", "/v1beta1/{parent}/availableLocations", "firebase.projects.availableLocations.list", [
+    "parent",
+  ]),
+  op("POST", "/v1beta1/{parent}/defaultLocation:finalize", "firebase.projects.defaultLocation.finalize", [
+    "parent",
+  ], true),
+  op("GET", "/v1beta1/{parent}/iosApps", "firebase.projects.iosApps.list", ["parent"]),
+  op("POST", "/v1beta1/{parent}/iosApps", "firebase.projects.iosApps.create", ["parent"], true),
+  op("GET", "/v1beta1/{parent}/sha", "firebase.projects.androidApps.sha.list", ["parent"]),
+  op("POST", "/v1beta1/{parent}/sha", "firebase.projects.androidApps.sha.create", ["parent"], true),
+  op("GET", "/v1beta1/{parent}/webApps", "firebase.projects.webApps.list", ["parent"]),
+  op("POST", "/v1beta1/{parent}/webApps", "firebase.projects.webApps.create", ["parent"], true),
+  op("POST", "/v1beta1/{parent}:addGoogleAnalytics", "firebase.projects.addGoogleAnalytics", [
+    "parent",
+  ], true),
+  op("POST", "/v1beta1/{parent}:removeAnalytics", "firebase.projects.removeAnalytics", ["parent"], true),
+  op("GET", "/v1beta1/{parent}:searchApps", "firebase.projects.searchApps", ["parent"]),
+  op("POST", "/v1beta1/{project}:addFirebase", "firebase.projects.addFirebase", ["project"], true),
 ];
 
-const OPS_BY_ID: ReadonlyMap<string, OperationDef> = new Map(OPS.map((op) => [op.operationId, op]));
+const OPS_BY_ID: ReadonlyMap<string, OperationDef> = new Map(OPS.map((entry) => [entry.operationId, entry]));
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(({ method, path, operationId }) => ({
@@ -576,37 +490,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://firebase.googleapis.com/";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodePathValue(value: string): string {
-  if (value.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  return value
-    .split("/")
-    .map((segment) => {
-      if (segment === "." || segment === "..") {
-        throw new Error("Unsafe path parameter segment");
-      }
-      let decoded = segment;
-      try {
-        decoded = decodeURIComponent(segment);
-      } catch {
-        decoded = segment;
-      }
-      if (decoded === "." || decoded === "..") {
-        throw new Error("Unsafe path parameter segment");
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-}
+const MAX_TOKEN_LENGTH = 8192;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -619,12 +503,15 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
-  } catch {
+    return parseJsonLimited(text);
+  } catch (error) {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      const reason = error instanceof Error && error.message.startsWith("JSON document")
+        ? error.message
+        : "Malformed JSON response";
+      throw new ApiError(reason, 200, text.slice(0, 512));
     }
-    return text;
+    return text.slice(0, MAX_BODY_LENGTH);
   }
 }
 
@@ -660,12 +547,12 @@ export class FirebaseClient {
     pathParams: Record<string, string> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    const base = assertHttpUrl(this.baseUrl, "base URL");
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Credentials in base URL are not allowed");
     }
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-      const value = pathParams[key];
+      const value = Object.prototype.hasOwnProperty.call(pathParams, key) ? pathParams[key] : undefined;
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
@@ -674,7 +561,7 @@ export class FirebaseClient {
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const basePath = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
@@ -693,6 +580,7 @@ export class FirebaseClient {
     }
     const url = this.buildUrl(def.path, input.pathParams ?? {}, input.query ?? {});
     const hasBody = def.hasBody && input.body !== undefined;
+    const payload = hasBody ? serializeBody(input.body) : undefined;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -703,19 +591,20 @@ export class FirebaseClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.getAuthHeader) {
           const auth = await this.getAuthHeader();
           if (auth) {
+            if (auth.length > MAX_TOKEN_LENGTH) {
+              throw new Error("Authorization token exceeds the maximum length");
+            }
             headers.set("Authorization", sanitizeHeaderValue(auth));
           }
         }
-        let payload: string | undefined;
-        if (hasBody) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(input.body);
         }
 
         const response = await this.fetchFn(url, {

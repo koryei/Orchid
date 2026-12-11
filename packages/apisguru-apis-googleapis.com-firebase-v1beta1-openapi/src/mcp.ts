@@ -6,6 +6,7 @@ import {
   type ClientOptions,
   type EndpointSpec,
 } from "./client";
+import { MAX_PATH_PARAM_LENGTH, summarizeIssues } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -46,97 +47,98 @@ const ENDPOINTS_BY_ID: ReadonlyMap<string, EndpointSpec> = new Map(
   SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
 );
 
+/** Short, bounded free-text input: no unbounded quantifiers, so matching is linear. */
+function shortText(label: string): z.ZodString {
+  return z.string().min(1).max(MAX_PATH_PARAM_LENGTH).describe(label);
+}
+
 /** Common Google API system parameters shared by every method. */
 const googleFields = {
   xgafv: z.enum(["1", "2"]).optional().describe("V1 error format."),
-  accessToken: z.string().min(1).optional().describe("OAuth access token."),
+  accessToken: z.string().min(1).max(8192).optional().describe("OAuth access token."),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for the response."),
-  callback: z.string().min(1).optional().describe("JSONP callback name."),
-  fields: z.string().min(1).optional().describe("Selector for fields to include in a partial response."),
-  key: z.string().min(1).optional().describe("API key that identifies the calling project."),
-  oauthToken: z.string().min(1).optional().describe("OAuth 2.0 token for the current user."),
+  callback: z.string().min(1).max(256).optional().describe("JSONP callback name."),
+  fields: z.string().min(1).max(4096).optional().describe("Selector for fields in a partial response."),
+  key: z.string().min(1).max(512).optional().describe("API key that identifies the calling project."),
+  oauthToken: z.string().min(1).max(8192).optional().describe("OAuth 2.0 token for the current user."),
   prettyPrint: z.boolean().optional().describe("Return the response with indentation and line breaks."),
-  quotaUser: z.string().min(1).optional().describe("Opaque quota bucket for server-side applications."),
-  uploadProtocol: z.string().min(1).optional().describe("Upload protocol for media requests."),
-  uploadType: z.string().min(1).optional().describe("Legacy upload protocol for media requests."),
+  quotaUser: z.string().min(1).max(256).optional().describe("Opaque quota bucket for server-side apps."),
+  uploadProtocol: z.string().min(1).max(64).optional().describe("Upload protocol for media requests."),
+  uploadType: z.string().min(1).max(64).optional().describe("Legacy upload protocol for media requests."),
 };
 
 const pagingFields = {
-  pageSize: z.number().int().nonnegative().optional().describe("Maximum number of entries to return."),
-  pageToken: z.string().min(1).optional().describe("Token from a previous call to resume listing."),
+  pageSize: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(1_000_000)
+    .optional()
+    .describe("Maximum number of entries to return."),
+  pageToken: z.string().min(1).max(4096).optional().describe("Token from a previous call to resume listing."),
 };
 
-const showDeletedField = z
-  .boolean()
-  .optional()
-  .describe("Also return resources in the DELETED state.");
+const showDeletedField = z.boolean().optional().describe("Also return resources in the DELETED state.");
 
-const nameField = z
-  .string()
-  .min(1)
-  .describe("Resource name of the target, e.g. projects/PROJECT_ID/webApps/APP_ID.");
+const nameField = shortText("Resource name of the target, e.g. projects/PROJECT_ID/webApps/APP_ID.");
 
-const parentField = z
-  .string()
-  .min(1)
-  .describe("Resource name of the parent, e.g. projects/PROJECT_ID.");
+const parentField = shortText("Resource name of the parent, e.g. projects/PROJECT_ID.");
 
-const projectField = z
-  .string()
-  .min(1)
-  .describe("Resource name of an existing GCP project, e.g. projects/PROJECT_ID.");
+const projectField = shortText("Resource name of an existing GCP project, e.g. projects/PROJECT_ID.");
+
+const appStateField = z.enum(["STATE_UNSPECIFIED", "ACTIVE", "DELETED"]);
 
 const webAppBody = z
   .object({
-    name: z.string().optional(),
-    appId: z.string().optional(),
-    displayName: z.string().optional(),
-    appUrls: z.array(z.string()).optional(),
-    projectId: z.string().optional(),
-    apiKeyId: z.string().optional(),
-    etag: z.string().optional(),
-    expireTime: z.string().optional(),
-    state: z.enum(["STATE_UNSPECIFIED", "ACTIVE", "DELETED"]).optional(),
-    webId: z.string().optional(),
+    name: z.string().max(1024).optional(),
+    appId: z.string().max(256).optional(),
+    displayName: z.string().max(256).optional(),
+    appUrls: z.array(z.string().max(2048)).max(100).optional(),
+    projectId: z.string().max(256).optional(),
+    apiKeyId: z.string().max(256).optional(),
+    etag: z.string().max(256).optional(),
+    expireTime: z.string().max(64).optional(),
+    state: appStateField.optional(),
+    webId: z.string().max(256).optional(),
   })
   .strict();
 
 const androidAppBody = z
   .object({
-    name: z.string().optional(),
-    appId: z.string().optional(),
-    displayName: z.string().optional(),
-    packageName: z.string().optional(),
-    projectId: z.string().optional(),
-    apiKeyId: z.string().optional(),
-    etag: z.string().optional(),
-    expireTime: z.string().optional(),
-    sha1Hashes: z.array(z.string()).optional(),
-    sha256Hashes: z.array(z.string()).optional(),
-    state: z.enum(["STATE_UNSPECIFIED", "ACTIVE", "DELETED"]).optional(),
+    name: z.string().max(1024).optional(),
+    appId: z.string().max(256).optional(),
+    displayName: z.string().max(256).optional(),
+    packageName: z.string().max(256).optional(),
+    projectId: z.string().max(256).optional(),
+    apiKeyId: z.string().max(256).optional(),
+    etag: z.string().max(256).optional(),
+    expireTime: z.string().max(64).optional(),
+    sha1Hashes: z.array(z.string().max(256)).max(100).optional(),
+    sha256Hashes: z.array(z.string().max(256)).max(100).optional(),
+    state: appStateField.optional(),
   })
   .strict();
 
 const iosAppBody = z
   .object({
-    name: z.string().optional(),
-    appId: z.string().optional(),
-    displayName: z.string().optional(),
-    bundleId: z.string().optional(),
-    appStoreId: z.string().optional(),
-    teamId: z.string().optional(),
-    projectId: z.string().optional(),
-    apiKeyId: z.string().optional(),
-    etag: z.string().optional(),
-    expireTime: z.string().optional(),
-    state: z.enum(["STATE_UNSPECIFIED", "ACTIVE", "DELETED"]).optional(),
+    name: z.string().max(1024).optional(),
+    appId: z.string().max(256).optional(),
+    displayName: z.string().max(256).optional(),
+    bundleId: z.string().max(256).optional(),
+    appStoreId: z.string().max(64).optional(),
+    teamId: z.string().max(64).optional(),
+    projectId: z.string().max(256).optional(),
+    apiKeyId: z.string().max(256).optional(),
+    etag: z.string().max(256).optional(),
+    expireTime: z.string().max(64).optional(),
+    state: appStateField.optional(),
   })
   .strict();
 
 const shaCertificateBody = z
   .object({
-    name: z.string().optional(),
-    shaHash: z.string().optional(),
+    name: z.string().max(1024).optional(),
+    shaHash: z.string().max(256).optional(),
     certType: z.enum(["SHA_CERTIFICATE_TYPE_UNSPECIFIED", "SHA_1", "SHA_256"]).optional(),
   })
   .strict();
@@ -146,11 +148,13 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Turn any failure into a bounded, credential-free tool error. */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = message.slice(0, 300);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -176,7 +180,8 @@ function defineTool<Schema extends z.ZodTypeAny>(config: {
     handler: async (input: unknown): Promise<McpToolResult> => {
       const parsed = config.inputSchema.safeParse(input);
       if (!parsed.success) {
-        return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
+        const messages = parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+        return errorResult(new Error(summarizeIssues(messages)));
       }
       try {
         return textResult(await config.execute(parsed.data));
@@ -202,9 +207,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
       name: "firebase_projects_list",
       description: "Lists each FirebaseProject accessible to the caller (GET /v1beta1/projects).",
       operationId: "firebase.projects.list",
-      inputSchema: z
-        .object({ ...googleFields, ...pagingFields, showDeleted: showDeletedField })
-        .strict(),
+      inputSchema: z.object({ ...googleFields, ...pagingFields, showDeleted: showDeletedField }).strict(),
       execute: (input) => client.listProjects(input),
     }),
     defineTool({
@@ -232,6 +235,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
           updateMask: z
             .string()
             .min(1)
+            .max(4096)
             .optional()
             .describe("Comma-separated list of fields of the WebApp to update."),
           body: webAppBody.optional().describe("WebApp fields to apply."),
@@ -250,7 +254,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
           body: z
             .object({
               allowMissing: z.boolean().optional(),
-              etag: z.string().optional(),
+              etag: z.string().max(256).optional(),
               immediate: z.boolean().optional(),
               validateOnly: z.boolean().optional(),
             })
@@ -269,7 +273,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
           ...googleFields,
           name: nameField,
           body: z
-            .object({ etag: z.string().optional(), validateOnly: z.boolean().optional() })
+            .object({ etag: z.string().max(256).optional(), validateOnly: z.boolean().optional() })
             .strict()
             .optional(),
         })
@@ -289,9 +293,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
       name: "firebase_projects_androidApps_create",
       description: "Creates a new AndroidApp in a FirebaseProject (POST /v1beta1/{parent}/androidApps).",
       operationId: "firebase.projects.androidApps.create",
-      inputSchema: z
-        .object({ ...googleFields, parent: parentField, body: androidAppBody.optional() })
-        .strict(),
+      inputSchema: z.object({ ...googleFields, parent: parentField, body: androidAppBody.optional() }).strict(),
       execute: (input) => client.createAndroidApp(input),
     }),
     defineTool({
@@ -311,7 +313,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
         .object({
           ...googleFields,
           parent: parentField,
-          body: z.object({ locationId: z.string().min(1).optional() }).strict().optional(),
+          body: z.object({ locationId: z.string().min(1).max(256).optional() }).strict().optional(),
         })
         .strict(),
       execute: (input) => client.finalizeDefaultLocation(input),
@@ -329,9 +331,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
       name: "firebase_projects_iosApps_create",
       description: "Creates a new IosApp in a FirebaseProject (POST /v1beta1/{parent}/iosApps).",
       operationId: "firebase.projects.iosApps.create",
-      inputSchema: z
-        .object({ ...googleFields, parent: parentField, body: iosAppBody.optional() })
-        .strict(),
+      inputSchema: z.object({ ...googleFields, parent: parentField, body: iosAppBody.optional() }).strict(),
       execute: (input) => client.createIosApp(input),
     }),
     defineTool({
@@ -345,9 +345,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
       name: "firebase_projects_androidApps_sha_create",
       description: "Adds a ShaCertificate to an AndroidApp (POST /v1beta1/{parent}/sha).",
       operationId: "firebase.projects.androidApps.sha.create",
-      inputSchema: z
-        .object({ ...googleFields, parent: parentField, body: shaCertificateBody.optional() })
-        .strict(),
+      inputSchema: z.object({ ...googleFields, parent: parentField, body: shaCertificateBody.optional() }).strict(),
       execute: (input) => client.createShaCertificate(input),
     }),
     defineTool({
@@ -363,9 +361,7 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
       name: "firebase_projects_webApps_create",
       description: "Creates a new WebApp in a FirebaseProject (POST /v1beta1/{parent}/webApps).",
       operationId: "firebase.projects.webApps.create",
-      inputSchema: z
-        .object({ ...googleFields, parent: parentField, body: webAppBody.optional() })
-        .strict(),
+      inputSchema: z.object({ ...googleFields, parent: parentField, body: webAppBody.optional() }).strict(),
       execute: (input) => client.createWebApp(input),
     }),
     defineTool({
@@ -379,8 +375,8 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
           parent: parentField,
           body: z
             .object({
-              analyticsAccountId: z.string().min(1).optional(),
-              analyticsPropertyId: z.string().min(1).optional(),
+              analyticsAccountId: z.string().min(1).max(256).optional(),
+              analyticsPropertyId: z.string().min(1).max(256).optional(),
             })
             .strict()
             .optional(),
@@ -397,22 +393,21 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
         .object({
           ...googleFields,
           parent: parentField,
-          body: z.object({ analyticsPropertyId: z.string().min(1).optional() }).strict().optional(),
+          body: z.object({ analyticsPropertyId: z.string().min(1).max(256).optional() }).strict().optional(),
         })
         .strict(),
       execute: (input) => client.removeAnalytics(input),
     }),
     defineTool({
       name: "firebase_projects_searchApps",
-      description:
-        "Lists all available Apps for a FirebaseProject (GET /v1beta1/{parent}:searchApps).",
+      description: "Lists all available Apps for a FirebaseProject (GET /v1beta1/{parent}:searchApps).",
       operationId: "firebase.projects.searchApps",
       inputSchema: z
         .object({
           ...googleFields,
           ...pagingFields,
           parent: parentField,
-          filter: z.string().min(1).optional().describe("AIP-160 compatible query string."),
+          filter: z.string().min(1).max(4096).optional().describe("AIP-160 compatible query string."),
           showDeleted: showDeletedField,
         })
         .strict(),
@@ -420,14 +415,13 @@ export function createMcpTools(client: FirebaseClient): readonly McpTool[] {
     }),
     defineTool({
       name: "firebase_projects_addFirebase",
-      description:
-        "Adds Firebase resources to an existing GCP Project (POST /v1beta1/{project}:addFirebase).",
+      description: "Adds Firebase resources to an existing GCP Project (POST /v1beta1/{project}:addFirebase).",
       operationId: "firebase.projects.addFirebase",
       inputSchema: z
         .object({
           ...googleFields,
           project: projectField,
-          body: z.object({ locationId: z.string().min(1).optional() }).strict().optional(),
+          body: z.object({ locationId: z.string().min(1).max(256).optional() }).strict().optional(),
         })
         .strict(),
       execute: (input) => client.addFirebase(input),
@@ -451,7 +445,7 @@ export function createMcpServer(client: FirebaseClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
