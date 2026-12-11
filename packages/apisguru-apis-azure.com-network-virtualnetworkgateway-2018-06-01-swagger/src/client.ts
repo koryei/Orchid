@@ -133,6 +133,7 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const UNSAFE_PATH = /\\|\/\/|(^|\/)\.\.?(\/|$)/;
+const ABORTED = "Request aborted";
 
 /** Interpolate and percent-encode every `{placeholder}` of a path template. */
 export function fillPath(template: string, params: PathParams = {}): string {
@@ -142,9 +143,21 @@ export function fillPath(template: string, params: PathParams = {}): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => safePathSegment(params[key], key));
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Sleep that rejects as soon as the caller aborts, so backoff never outlives a cancel. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error(ABORTED));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort(): void {
+      clearTimeout(timer);
+      reject(new Error(ABORTED));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -219,20 +232,23 @@ export class OrchidClient {
 
   /**
    * Refresh the bearer token exactly once for concurrent callers.
-   * A rejected refresh is shared too, so a race can never fan out.
+   * A synchronously throwing provider becomes a shared rejection instead of
+   * an uncaught throw, so a race can never fan out or leak an in-flight slot.
    */
   refreshAccessToken(provider: () => Promise<string>): Promise<string> {
-    if (!this.refreshFlight) {
-      this.refreshFlight = provider()
+    const flight =
+      this.refreshFlight ??
+      (this.refreshFlight = new Promise<string>((resolve, reject) => {
+        resolve(provider());
+      })
         .then((token) => {
           this.token = token;
           return token;
         })
         .finally(() => {
           this.refreshFlight = undefined;
-        });
-    }
-    return this.refreshFlight;
+        }));
+    return flight;
   }
 
   /** Invoke one operation by its `operationId`. */
@@ -250,6 +266,9 @@ export class OrchidClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (args.signal?.aborted) {
+        throw new Error(ABORTED);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forward = (): void => controller.abort();
@@ -276,7 +295,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), args.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
@@ -284,9 +303,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (args.signal?.aborted) {
+          throw new Error(ABORTED);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), args.signal);
           continue;
         }
         const message = error instanceof Error ? error.message : "Request failed";
