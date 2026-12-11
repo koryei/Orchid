@@ -30,29 +30,26 @@ export * from "./models";
 const U =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}";
 
-/** method, path suffix, operationId, whether the operation takes a JSON body. */
-type Row = readonly [method: string, suffix: string, operationId: string, hasBody: boolean];
-
-/** One short row per OpenAPI operation. */
-const ROWS: readonly Row[] = [
-  ["POST", "/listBuildSourceUploadUrl", "Registries_GetBuildSourceUploadUrl", false],
-  ["GET", "/runs", "Runs_List", false],
-  ["GET", "/runs/{runId}", "Runs_Get", false],
-  ["PATCH", "/runs/{runId}", "Runs_Update", true],
-  ["POST", "/runs/{runId}/cancel", "Runs_Cancel", false],
-  ["POST", "/runs/{runId}/listLogSasUrl", "Runs_GetLogSasUrl", false],
-  ["POST", "/scheduleRun", "Registries_ScheduleRun", true],
-  ["GET", "/taskRuns", "TaskRuns_List", false],
-  ["DELETE", "/taskRuns/{taskRunName}", "TaskRuns_Delete", false],
-  ["GET", "/taskRuns/{taskRunName}", "TaskRuns_Get", false],
-  ["PATCH", "/taskRuns/{taskRunName}", "TaskRuns_Update", true],
-  ["PUT", "/taskRuns/{taskRunName}", "TaskRuns_Create", true],
-  ["GET", "/tasks", "Tasks_List", false],
-  ["DELETE", "/tasks/{taskName}", "Tasks_Delete", false],
-  ["GET", "/tasks/{taskName}", "Tasks_Get", false],
-  ["PATCH", "/tasks/{taskName}", "Tasks_Update", true],
-  ["PUT", "/tasks/{taskName}", "Tasks_Create", true],
-  ["POST", "/tasks/{taskName}/listDetails", "Tasks_GetDetails", false],
+/** One short row per OpenAPI operation: method, path suffix, operationId. */
+const ROWS: readonly (readonly [string, string, string])[] = [
+  ["POST", "/listBuildSourceUploadUrl", "Registries_GetBuildSourceUploadUrl"],
+  ["GET", "/runs", "Runs_List"],
+  ["GET", "/runs/{runId}", "Runs_Get"],
+  ["PATCH", "/runs/{runId}", "Runs_Update"],
+  ["POST", "/runs/{runId}/cancel", "Runs_Cancel"],
+  ["POST", "/runs/{runId}/listLogSasUrl", "Runs_GetLogSasUrl"],
+  ["POST", "/scheduleRun", "Registries_ScheduleRun"],
+  ["GET", "/taskRuns", "TaskRuns_List"],
+  ["DELETE", "/taskRuns/{taskRunName}", "TaskRuns_Delete"],
+  ["GET", "/taskRuns/{taskRunName}", "TaskRuns_Get"],
+  ["PATCH", "/taskRuns/{taskRunName}", "TaskRuns_Update"],
+  ["PUT", "/taskRuns/{taskRunName}", "TaskRuns_Create"],
+  ["GET", "/tasks", "Tasks_List"],
+  ["DELETE", "/tasks/{taskName}", "Tasks_Delete"],
+  ["GET", "/tasks/{taskName}", "Tasks_Get"],
+  ["PATCH", "/tasks/{taskName}", "Tasks_Update"],
+  ["PUT", "/tasks/{taskName}", "Tasks_Create"],
+  ["POST", "/tasks/{taskName}/listDetails", "Tasks_GetDetails"],
 ];
 
 /** 100% of the operations defined in the OpenAPI document. */
@@ -67,21 +64,26 @@ export const MAX_PAYLOAD_CHARS = 4 * 1024 * 1024;
 /** Maximum accepted object/array nesting depth for JSON payloads. */
 export const MAX_JSON_DEPTH = 32;
 
-const DEFAULT_URL = "https://management.azure.com";
-const DEFAULT_VERSION = "2019-06-01-preview";
-const RETRYABLE = [429, 502, 503, 504];
+const SLOT = /\{(\w+)\}/g;
 const CRLF = /[\r\n\u0000]/;
 const BAD_HEADER = /[^!#$%&'*+.^_`|~0-9A-Za-z-]/;
 const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const SECRET =
-  /\b(refresh_token|access_token|id_token|token|password|secret|authorization|sig|signature)\b(\s*[:=]\s*)([^\s,;&"']+)/gi;
-const BEARER = /\b(Bearer|Basic|SharedKey)\s+[A-Za-z0-9._~+/=-]+/gi;
-const SLOT = /\{(\w+)\}/g;
+  /(token|password|secret|authorization|signature|sig|bearer|basic|sharedkey)(\s*[:=]\s*|\s+)([^\s,;&"']+)/gi;
 const POLLUTION = "Prototype pollution vector rejected: ";
 const UNSAFE_PATH = "Unsafe path parameter: ";
+const TRAVERSAL = /\.\.|\\|%2e|%2f|%5c/;
+
+/** Thrown when an input value could escape its URL, header or schema slot. */
+export class UnsafeInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsafeInputError";
+  }
+}
 
 /** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
+export class ApiError extends UnsafeInputError {
   readonly status: number;
   readonly body: unknown;
 
@@ -93,44 +95,20 @@ export class ApiError extends Error {
   }
 }
 
-/** Thrown when an input value could escape its URL, header or schema slot. */
-export class UnsafeInputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UnsafeInputError";
-  }
-}
-
 /** Strip credentials from arbitrary text before it reaches a log or error message. */
 export function redactSecrets(text: string): string {
-  return text
-    .replace(BEARER, "$1 [REDACTED]")
-    .replace(SECRET, (_m: string, name: string, sep: string) => name + sep + "[REDACTED]");
-}
-
-function danger(value: unknown, depth = 0): string | null {
-  if (depth > MAX_JSON_DEPTH) return "<max-depth>";
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = danger(item, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (value !== null && typeof value === "object") {
-    for (const key of Object.keys(value)) {
-      if (BAD_KEYS.has(key)) return key;
-      const found = danger((value as Record<string, unknown>)[key], depth + 1);
-      if (found) return found;
-    }
-  }
-  return null;
+  return text.replace(SECRET, "$1$2[REDACTED]");
 }
 
 /** Reject payloads carrying `__proto__`, `constructor` or `prototype` keys. */
-export function assertNoPrototypePollution<T>(value: T): T {
-  const found = danger(value);
-  if (found) throw new UnsafeInputError(POLLUTION + found);
+export function assertNoPrototypePollution<T>(value: T, depth = 0): T {
+  if (depth > MAX_JSON_DEPTH) throw new UnsafeInputError(POLLUTION + "<max-depth>");
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (BAD_KEYS.has(key)) throw new UnsafeInputError(POLLUTION + key);
+      assertNoPrototypePollution((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
   return value;
 }
 
@@ -145,25 +123,21 @@ export function sanitizeHeader(name: string, value: string): [string, string] {
 export function encodeSegment(value: string | number | boolean): string {
   const raw = String(value);
   if (CRLF.test(raw)) throw new UnsafeInputError("CRLF in path parameter");
-  if (raw.includes("\\")) throw new UnsafeInputError(UNSAFE_PATH + "backslash");
   let decoded = raw;
   try {
     decoded = decodeURIComponent(raw);
   } catch {
     decoded = raw;
   }
-  for (const candidate of [raw, decoded]) {
-    const low = candidate.toLowerCase();
-    if (candidate.includes("..") || low.includes("%2e") || low.includes("%2f") || low.includes("%5c")) {
-      throw new UnsafeInputError(UNSAFE_PATH + redactSecrets(raw));
-    }
+  if (TRAVERSAL.test((raw + "\n" + decoded).toLowerCase())) {
+    throw new UnsafeInputError(UNSAFE_PATH + redactSecrets(raw));
   }
   return encodeURIComponent(raw);
 }
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length > MAX_PAYLOAD_CHARS) throw new ApiError("Response payload too large", 200, undefined);
-  if (text.length === 0) return undefined;
+  if (!text) return undefined;
   try {
     return assertNoPrototypePollution(JSON.parse(text) as unknown);
   } catch (error) {
@@ -184,7 +158,7 @@ export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   readonly subscriptionId: string | undefined;
-  private readonly h: Readonly<Record<string, string>>;
+  private readonly h: Record<string, string>;
   private readonly to: number;
   private readonly r: number;
   private readonly d: number;
@@ -194,20 +168,21 @@ export class OrchidClient {
   private k: string | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_VERSION;
+    const base = options.baseUrl ?? "https://management.azure.com";
+    const protocol = new URL(base).protocol;
+    if (protocol !== "https:" && protocol !== "http:") {
+      throw new UnsafeInputError(`Unsupported protocol: ${protocol}`);
+    }
+    this.baseUrl = base;
+    this.apiVersion = options.apiVersion ?? "2019-06-01-preview";
     this.subscriptionId = options.subscriptionId;
     this.h = options.headers ?? {};
+    for (const [name, value] of Object.entries(this.h)) sanitizeHeader(name, value);
     this.to = options.timeoutMs ?? 15_000;
     this.r = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
     this.f = options.fetch ?? globalThis.fetch;
     this.g = options.getToken;
-    const protocol = new URL(this.baseUrl).protocol;
-    if (protocol !== "https:" && protocol !== "http:") {
-      throw new UnsafeInputError(`Unsupported protocol: ${protocol}`);
-    }
-    for (const [name, value] of Object.entries(this.h)) sanitizeHeader(name, value);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -215,7 +190,7 @@ export class OrchidClient {
     if (CRLF.test(path)) throw new UnsafeInputError("CRLF in request path");
     const base = this.baseUrl.replace(/\/+$/, "");
     const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
-    if (url.origin !== new URL(base).origin || url.username !== "" || url.password !== "") {
+    if (url.origin !== new URL(base).origin || url.username || url.password) {
       throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
     }
     if (!url.pathname.startsWith("/subscriptions/")) {
@@ -227,7 +202,7 @@ export class OrchidClient {
     return url;
   }
 
-  private async authToken(): Promise<string | null> {
+  private authToken(): Promise<string | null> | string | null {
     if (!this.g) return null;
     if (this.k) return this.k;
     if (!this.p) {
@@ -279,17 +254,15 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
     const token = await this.authToken();
-    const signal = options.signal;
+    const outer = options.signal;
 
     for (let attempt = 0; attempt <= this.r; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.to);
-      const forward = (): void => controller.abort();
-      signal?.addEventListener("abort", forward, { once: true });
-      if (signal?.aborted) controller.abort();
+      if (outer?.aborted) controller.abort();
+      outer?.addEventListener("abort", () => controller.abort(), { once: true });
       try {
-        const headers = new Headers();
-        for (const [name, value] of Object.entries(this.h)) headers.set(...sanitizeHeader(name, value));
+        const headers = new Headers(this.h);
         headers.set("Accept", "application/json");
         if (token) headers.set("Authorization", `Bearer ${token}`);
         let payload: string | undefined;
@@ -304,14 +277,16 @@ export class OrchidClient {
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) return parsed as T;
-        if (RETRYABLE.includes(response.status) && attempt < this.r) {
-          await sleep(this.backoff(response, attempt));
+        const status = response.status;
+        if ((status === 429 || (status > 501 && status < 505)) && attempt < this.r) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? 0);
+          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.d * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${redactSecrets(path)}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${redactSecrets(path)}`, status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || error instanceof UnsafeInputError) throw error;
-        if (signal?.aborted === true) throw error;
+        if (error instanceof UnsafeInputError) throw error;
+        if (outer?.aborted === true) throw error;
         if (attempt < this.r) {
           await sleep(this.d * (attempt + 1));
           continue;
@@ -319,21 +294,14 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forward);
       }
     }
 
     throw new Error(`Request failed: ${method}`);
   }
-
-  private backoff(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 2_000);
-    return this.d * (attempt + 1);
-  }
 }
 
-/** Operation methods, generated from {@link ROWS} and merged into the class. */
+/** Operation methods, generated from the ROWS table and merged into the class. */
 export interface OrchidClient {
   registriesGetBuildSourceUploadUrl(scope: RegistryScope, options?: RequestOptions): Promise<SourceUploadDefinition>;
   runsGet(scope: RegistryScope, runId: string, options?: RequestOptions): Promise<Run>;
@@ -360,9 +328,10 @@ export interface OrchidClient {
 }
 
 const proto = OrchidClient.prototype as unknown as Record<string, unknown>;
-for (const [method, suffix, operationId, hasBody] of ROWS) {
+for (const [method, suffix, operationId] of ROWS) {
   if (operationId === "Runs_List") continue;
   const slots = [...suffix.matchAll(SLOT)].length;
+  const hasBody = method === "PUT" || method === "PATCH" || suffix === "/scheduleRun";
   const name = operationId.replace(/_/g, "").replace(/^./, (c) => c.toLowerCase());
   proto[name] = function (this: OrchidClient, scope: RegistryScope, ...args: unknown[]): Promise<unknown> {
     const values = args.splice(0, slots) as string[];
