@@ -2,7 +2,10 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  SecurityError,
   createClient,
+  encodePathSegment,
+  isPollutionKey,
   type AcceptLanguage,
   type ActivationDate,
   type AgeGroupFilter,
@@ -75,12 +78,16 @@ export {
   type SizeBucket,
   type Sports,
   type Technology,
+  type TokenProvider,
   type TrouserRise,
   type UpperMaterial,
   type Volume,
 } from "./client";
 
 export {
+  MCP_MAX_ARRAY,
+  MCP_MAX_INPUT_BYTES,
+  MCP_MAX_STRING,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

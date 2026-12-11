@@ -55,6 +55,18 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-zalando.com-v1.0-swagger";
 const SERVER_VERSION = "1.0.0";
 
+/** Maximum characters accepted in one MCP string argument (DoS bound). */
+export const MCP_MAX_STRING = 200;
+/** Maximum elements accepted in one MCP array argument (DoS bound). */
+export const MCP_MAX_ARRAY = 50;
+/** Maximum serialized size accepted for one MCP tool call. */
+export const MCP_MAX_INPUT_BYTES = 64 * 1024;
+
+/** A non-empty, length-bounded string argument. */
+const boundedText = z.string().min(1).max(MCP_MAX_STRING);
+/** A non-empty, length-bounded list argument. */
+const boundedList = z.array(boundedText).min(1).max(MCP_MAX_ARRAY);
+
 const acceptLanguageSchema = z
   .enum([
     "da-DK",
@@ -78,22 +90,22 @@ const acceptLanguageSchema = z
   .describe("Shop locale selecting currency, language and article availability");
 
 const fieldsSchema = z
-  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .union([boundedText, z.array(boundedText).min(1).max(MCP_MAX_ARRAY)])
   .optional()
   .describe("Comma separated list of fields to return, sub-objects use dots (brand.key)");
 
 const pageSchema = z
-  .union([z.number().int().min(1), z.string().min(1)])
+  .union([z.number().int().min(1).max(1_000_000), boundedText])
   .optional()
   .describe("Page number to request");
 
 const pageSizeSchema = z
-  .union([z.number().int().min(1), z.string().min(1)])
+  .union([z.number().int().min(1).max(1_000_000), boundedText])
   .optional()
   .describe("Number of elements per page");
 
 const starRatingSchema = z
-  .union([z.number().int().min(1).max(5), z.string().min(1)])
+  .union([z.number().int().min(1).max(5), boundedText])
   .optional()
   .describe("Star rating bound (1-5)");
 
@@ -107,7 +119,7 @@ const articleSortSchema = z
   .optional()
   .describe("Article sort order");
 
-const stringListSchema = z.array(z.string().min(1)).min(1).optional();
+const stringListSchema = boundedList.optional();
 
 const commonShape = {
   acceptLanguage: acceptLanguageSchema,
@@ -119,14 +131,14 @@ const pagingShape = {
   pageSize: pageSizeSchema,
 };
 
-const articleIdPath = z.string().min(1).max(200).describe("Unique article id (SKU), e.g. BE824G002-C11");
+const articleIdPath = boundedText.describe("Unique article id (SKU), e.g. BE824G002-C11");
 
 const filterShape = {
-  ageGroup: z.array(z.enum(["babies", "kids", "teen", "adult"])).optional(),
+  ageGroup: z.array(z.enum(["babies", "kids", "teen", "adult"])).max(MCP_MAX_ARRAY).optional(),
   articleId: stringListSchema,
-  activationDate: z.array(z.enum(["thisWeek", "lastWeek", "lastMonth"])).optional(),
+  activationDate: z.array(z.enum(["thisWeek", "lastWeek", "lastMonth"])).max(MCP_MAX_ARRAY).optional(),
   articleModelId: stringListSchema,
-  assortmentArea: z.array(z.enum(["standard", "maternity", "plusSize", "petite"])).optional(),
+  assortmentArea: z.array(z.enum(["standard", "maternity", "plusSize", "petite"])).max(MCP_MAX_ARRAY).optional(),
   brand: stringListSchema,
   brandfamily: stringListSchema,
   category: stringListSchema,
@@ -153,32 +165,37 @@ const filterShape = {
         "multicolored",
       ])
     )
+    .max(MCP_MAX_ARRAY)
     .optional(),
   den: z
     .array(z.enum(["den12", "den15", "den20", "den40", "den50", "den60", "den80", "den100", "den120", "den200"]))
+    .max(MCP_MAX_ARRAY)
     .optional(),
-  filling: z.array(z.string().min(1)).optional(),
-  gender: z.array(z.enum(["male", "female"])).optional(),
-  heelForm: z.array(z.string().min(1)).optional(),
-  heelHeight: z.array(z.enum(["xs", "s", "m"])).optional(),
-  length: z.string().min(1).optional(),
-  occasion: z.array(z.enum(["business", "octoberFest", "loungeWear", "evening", "party", "leisure"])).optional(),
-  pattern: z.array(z.string().min(1)).optional(),
-  price: z.string().min(1).optional().describe("Price range, e.g. 9-90"),
-  sale: z.array(z.string().min(1)).optional(),
-  season: z.array(z.enum(["winter", "summer"])).optional(),
-  shaftHeight: z.array(z.enum(["xs", "s", "m", "l"])).optional(),
-  shaftWidth: z.array(z.enum(["s", "m", "l"])).optional(),
-  shirtCollar: z.array(z.string().min(1)).optional(),
-  shoeFastener: z.array(z.enum(["buckle", "belt", "lacing", "open", "zipper", "velcro"])).optional(),
-  shoeToecap: z.array(z.enum(["round", "pointed", "open", "square"])).optional(),
-  shopArea: z.array(z.enum(["shop", "sale"])).optional(),
-  size: z.string().min(1).optional(),
-  sports: z.array(z.string().min(1)).optional(),
-  technology: z.array(z.string().min(1)).optional(),
-  trouserRise: z.array(z.enum(["high", "medium", "low"])).optional(),
-  upperMaterial: z.array(z.string().min(1)).optional(),
-  volume: z.array(z.enum(["smallest", "small", "medium", "large", "largest"])).optional(),
+  filling: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  gender: z.array(z.enum(["male", "female"])).max(MCP_MAX_ARRAY).optional(),
+  heelForm: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  heelHeight: z.array(z.enum(["xs", "s", "m"])).max(MCP_MAX_ARRAY).optional(),
+  length: boundedText.optional(),
+  occasion: z
+    .array(z.enum(["business", "octoberFest", "loungeWear", "evening", "party", "leisure"]))
+    .max(MCP_MAX_ARRAY)
+    .optional(),
+  pattern: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  price: boundedText.optional().describe("Price range, e.g. 9-90"),
+  sale: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  season: z.array(z.enum(["winter", "summer"])).max(MCP_MAX_ARRAY).optional(),
+  shaftHeight: z.array(z.enum(["xs", "s", "m", "l"])).max(MCP_MAX_ARRAY).optional(),
+  shaftWidth: z.array(z.enum(["s", "m", "l"])).max(MCP_MAX_ARRAY).optional(),
+  shirtCollar: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  shoeFastener: z.array(z.enum(["buckle", "belt", "lacing", "open", "zipper", "velcro"])).max(MCP_MAX_ARRAY).optional(),
+  shoeToecap: z.array(z.enum(["round", "pointed", "open", "square"])).max(MCP_MAX_ARRAY).optional(),
+  shopArea: z.array(z.enum(["shop", "sale"])).max(MCP_MAX_ARRAY).optional(),
+  size: boundedText.optional(),
+  sports: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  technology: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  trouserRise: z.array(z.enum(["high", "medium", "low"])).max(MCP_MAX_ARRAY).optional(),
+  upperMaterial: z.array(boundedText).max(MCP_MAX_ARRAY).optional(),
+  volume: z.array(z.enum(["smallest", "small", "medium", "large", "largest"])).max(MCP_MAX_ARRAY).optional(),
 };
 
 const articleReviewsInput = z
@@ -195,7 +212,7 @@ const articleReviewsInput = z
 
 const articleReviewsSummariesInput = z
   .object({
-    articleModelId: z.array(z.string().min(1)).min(1).describe("Article model ids (required)"),
+    articleModelId: z.array(boundedText).min(1).max(MCP_MAX_ARRAY).describe("Article model ids (required)"),
     ...pagingShape,
     ...commonShape,
   })
@@ -203,14 +220,14 @@ const articleReviewsSummariesInput = z
 
 const byModelIdInput = z
   .object({
-    articleModelId: z.string().min(1).max(200).describe("Article model id, e.g. K4411C00Y"),
+    articleModelId: boundedText.describe("Article model id, e.g. K4411C00Y"),
     ...commonShape,
   })
   .strict();
 
 const byReviewIdInput = z
   .object({
-    reviewId: z.string().min(1).max(200).describe("Unique article review id"),
+    reviewId: boundedText.describe("Unique article review id"),
     ...commonShape,
   })
   .strict();
@@ -219,7 +236,7 @@ const articleSearchInput = z
   .object({
     ...filterShape,
     articleUnitId: stringListSchema,
-    fullText: z.string().min(1).optional().describe("Free text search across article names and brands"),
+    fullText: boundedText.optional().describe("Free text search across article names and brands"),
     sort: articleSortSchema,
     ...pagingShape,
     ...commonShape,
@@ -247,7 +264,7 @@ const articleReviewsByArticleInput = z
 const byUnitIdInput = z
   .object({
     articleId: articleIdPath,
-    unitId: z.string().min(1).max(200).describe("Article unit id (size level SKU)"),
+    unitId: boundedText.describe("Article unit id (size level SKU)"),
     ...commonShape,
   })
   .strict();
@@ -265,7 +282,7 @@ const brandsInput = z
 
 const byKeyInput = z
   .object({
-    key: z.string().min(1).max(200).describe("Unique brand key, e.g. N12"),
+    key: boundedText.describe("Unique brand key, e.g. N12"),
     ...commonShape,
   })
   .strict();
@@ -273,10 +290,10 @@ const byKeyInput = z
 const categoriesInput = z
   .object({
     name: stringListSchema,
-    type: z.string().min(1).optional(),
-    outlet: z.string().min(1).optional(),
-    hidden: z.string().min(1).optional(),
-    targetGroup: z.string().min(1).optional(),
+    type: boundedText.optional(),
+    outlet: boundedText.optional(),
+    hidden: boundedText.optional(),
+    targetGroup: boundedText.optional(),
     key: stringListSchema,
     parentKey: stringListSchema,
     childKey: stringListSchema,
@@ -289,7 +306,7 @@ const categoriesInput = z
 const byCategoryKeyInput = z
   .object({
     key: z
-      .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+      .union([boundedText, z.array(boundedText).min(1).max(MCP_MAX_ARRAY)])
       .describe("Category key, or an array of keys joined as a style:simple path"),
     ...commonShape,
   })
@@ -301,7 +318,7 @@ const filtersInput = z.object({ ...commonShape }).strict();
 
 const byFilterNameInput = z
   .object({
-    filterName: z.string().min(1).max(200).describe("Filter name, e.g. ageGroup"),
+    filterName: boundedText.describe("Filter name, e.g. ageGroup"),
     ...commonShape,
   })
   .strict();
@@ -309,9 +326,9 @@ const byFilterNameInput = z
 const recommendationsInput = z
   .object({
     articleIds: z
-      .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+      .union([boundedText, z.array(boundedText).min(1).max(MCP_MAX_ARRAY)])
       .describe("Article id, or an array of ids joined as a style:simple path"),
-    maxResults: z.string().min(1).optional().describe("Maximum number of recommendations to return"),
+    maxResults: boundedText.optional().describe("Maximum number of recommendations to return"),
     ...commonShape,
   })
   .strict();
@@ -330,19 +347,47 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Reject hostile payloads (oversized or deeply nested) before Zod walks them. */
+function preflight(input: unknown): string | null {
+  const serialized = ((): string => {
+    try {
+      return JSON.stringify(input) ?? "";
+    } catch {
+      return "";
+    }
+  })();
+  if (serialized.length > MCP_MAX_INPUT_BYTES) {
+    return "Input payload too large";
+  }
+  let depth = 0;
+  for (const char of serialized) {
+    if (char === "{" || char === "[") {
+      depth += 1;
+      if (depth > 8) {
+        return "Input nesting too deep";
+      }
+    } else if (char === "}" || char === "]") {
+      depth -= 1;
+    }
+  }
+  return null;
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const rejected = preflight(input);
+  if (rejected !== null) {
+    return { content: [{ type: "text", text: rejected }], isError: true };
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -641,7 +686,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
