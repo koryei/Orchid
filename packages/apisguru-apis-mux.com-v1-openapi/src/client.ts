@@ -25,6 +25,12 @@ export type QueryValue = string | number | boolean | undefined | null | Readonly
 
 type Query = Record<string, QueryValue>;
 
+/** Resolved API credentials. */
+export interface MuxCredentials {
+  tokenId: string;
+  tokenSecret: string;
+}
+
 /** Configuration for {@link MuxClient}. */
 export interface MuxClientOptions {
   /** API root, defaults to `https://api.mux.com`. */
@@ -34,10 +40,7 @@ export interface MuxClientOptions {
   /** Access token secret (HTTP basic auth password). */
   tokenSecret?: string;
   /** Async credentials supplier, invoked before every request. */
-  getCredentials?: () =>
-    | Promise<{ tokenId: string; tokenSecret: string } | undefined>
-    | { tokenId: string; tokenSecret: string }
-    | undefined;
+  getCredentials?: () => Promise<MuxCredentials | undefined> | MuxCredentials | undefined;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Custom fetch implementation (defaults to `globalThis.fetch`). */
@@ -77,6 +80,9 @@ export class MuxApiError extends Error {
 
 const RETRYABLE: readonly number[] = [429, 502, 503, 504];
 
+/** Longest backoff honoured from a `Retry-After` header, in milliseconds. */
+export const MAX_RETRY_AFTER_MS = 5000;
+
 function parseBody(text: string): unknown {
   if (text.length === 0) return undefined;
   try {
@@ -94,15 +100,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Base64 of the UTF-8 bytes of `input`, encoded in bounded chunks so that a very
+ * long token cannot overflow the argument list of `String.fromCharCode`.
+ */
 function toBase64(input: string): string {
-  return btoa(String.fromCharCode(...new TextEncoder().encode(input)));
+  const bytes = new TextEncoder().encode(input);
+  const chunk = 0x2000;
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
 }
 
 /** Typed client for the Mux API v1. */
 export class MuxClient {
   readonly baseUrl: string;
   private readonly opts: MuxClientOptions;
-  private refresh: Promise<{ tokenId: string; tokenSecret: string } | undefined> | null = null;
+  private refresh: Promise<MuxCredentials | undefined> | null = null;
 
   constructor(options: MuxClientOptions = {}) {
     this.opts = options;
@@ -112,9 +128,10 @@ export class MuxClient {
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, opts.query);
+    const credentials = await this.credentials();
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.attempt<T>(method, url, opts);
+        return await this.attempt<T>(method, url, opts, credentials);
       } catch (err) {
         if (attempt >= (this.opts.maxRetries ?? 2) || !isRetryable(err)) throw err;
         const delay =
@@ -129,9 +146,10 @@ export class MuxClient {
   /**
    * Resolves credentials, coalescing concurrent refreshes so that a burst of
    * parallel requests performs exactly one `getCredentials` call: no refresh
-   * race and no token handed to the wrong caller.
+   * race and no token handed to the wrong caller. A failed refresh clears the
+   * pending promise so the next caller can retry instead of inheriting it.
    */
-  private async credentials(): Promise<{ tokenId: string; tokenSecret: string } | undefined> {
+  private async credentials(): Promise<MuxCredentials | undefined> {
     const { tokenId, tokenSecret, getCredentials } = this.opts;
     if (tokenId !== undefined && tokenSecret !== undefined) return { tokenId, tokenSecret };
     if (!getCredentials) return undefined;
@@ -146,12 +164,18 @@ export class MuxClient {
     return pending;
   }
 
-  private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
+  private async attempt<T>(
+    method: string,
+    url: string,
+    opts: RequestOptions,
+    credentials: MuxCredentials | undefined
+  ): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.opts.headers ?? {})) headers.set(guardHeaderName(key), guardHeader(value));
     for (const [key, value] of Object.entries(opts.headers ?? {})) headers.set(guardHeaderName(key), guardHeader(value));
-    const creds = await this.credentials();
-    if (creds) headers.set("Authorization", guardHeader(`Basic ${toBase64(`${creds.tokenId}:${creds.tokenSecret}`)}`));
+    if (credentials) {
+      headers.set("Authorization", guardHeader(`Basic ${toBase64(`${credentials.tokenId}:${credentials.tokenSecret}`)}`));
+    }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
       if (typeof opts.body === "string") {
@@ -170,12 +194,18 @@ export class MuxClient {
         body: payload,
         signal: controller.signal,
       });
-      const parsed = parseBody(await response.text());
-      if (response.ok) return parsed as T;
+      const text = await response.text();
+      const parsed = parseBody(text);
+      if (response.ok) {
+        if (typeof parsed === "string" && text.trim().length > 0) {
+          throw new MuxApiError(`Malformed JSON response for ${method} ${url}`, response.status, text);
+        }
+        return parsed as T;
+      }
       const error = new MuxApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE.includes(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
-        error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
+        error.retryAfterMs = Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
       }
       throw error;
     } finally {
