@@ -30,6 +30,7 @@ export {
   safeHeaderValue,
   safeQueryKey,
   sanitizePayload,
+  type PathValue,
 } from "./http";
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -39,49 +40,11 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/loadBalancers";
-const RG =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers";
-const LB = `${RG}/{loadBalancerName}`;
-
-/** `[method, path template, operationId]` for 100% of the OpenAPI document. */
-const ROWS: readonly (readonly [string, string, string])[] = [
-  ["GET", SUB, "LoadBalancers_ListAll"],
-  ["GET", RG, "LoadBalancers_List"],
-  ["DELETE", LB, "LoadBalancers_Delete"],
-  ["GET", LB, "LoadBalancers_Get"],
-  ["PATCH", LB, "LoadBalancers_UpdateTags"],
-  ["PUT", LB, "LoadBalancers_CreateOrUpdate"],
-  ["GET", `${LB}/backendAddressPools`, "LoadBalancerBackendAddressPools_List"],
-  ["GET", `${LB}/backendAddressPools/{backendAddressPoolName}`, "LoadBalancerBackendAddressPools_Get"],
-  ["GET", `${LB}/frontendIPConfigurations`, "LoadBalancerFrontendIPConfigurations_List"],
-  ["GET", `${LB}/frontendIPConfigurations/{frontendIPConfigurationName}`, "LoadBalancerFrontendIPConfigurations_Get"],
-  ["GET", `${LB}/inboundNatRules`, "InboundNatRules_List"],
-  ["DELETE", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Delete"],
-  ["GET", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_Get"],
-  ["PUT", `${LB}/inboundNatRules/{inboundNatRuleName}`, "InboundNatRules_CreateOrUpdate"],
-  ["GET", `${LB}/loadBalancingRules`, "LoadBalancerLoadBalancingRules_List"],
-  ["GET", `${LB}/loadBalancingRules/{loadBalancingRuleName}`, "LoadBalancerLoadBalancingRules_Get"],
-  ["GET", `${LB}/networkInterfaces`, "LoadBalancerNetworkInterfaces_List"],
-  ["GET", `${LB}/outboundRules`, "LoadBalancerOutboundRules_List"],
-  ["GET", `${LB}/outboundRules/{outboundRuleName}`, "LoadBalancerOutboundRules_Get"],
-  ["GET", `${LB}/probes`, "LoadBalancerProbes_List"],
-  ["GET", `${LB}/probes/{probeName}`, "LoadBalancerProbes_Get"],
-];
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(
-  ([method, path, operationId]) => ({ method, path, operationId })
-);
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
-
-/** A value accepted as a path parameter. */
-export type PathValue = string | number;
 
 /** Azure error payload. */
 export interface ErrorResponse {
@@ -307,92 +270,179 @@ export interface CommonParams {
 
 /** Parameters of the subscription scoped list operation. */
 export interface SubscriptionParams extends CommonParams {
-  /** The subscription credentials which uniquely identify the subscription. */
   subscriptionId: string;
 }
 
 /** Parameters of the resource group scoped list operation. */
 export interface ResourceGroupParams extends SubscriptionParams {
-  /** The name of the resource group. */
   resourceGroupName: string;
 }
 
 /** Parameters of the load balancer scoped operations. */
 export interface LoadBalancerParams extends ResourceGroupParams {
-  /** The name of the load balancer. */
   loadBalancerName: string;
 }
 
 /** Parameters of `LoadBalancers_Get`. */
 export interface GetLoadBalancerParams extends LoadBalancerParams {
-  /** Expands referenced resources. */
   expand?: string;
 }
 
 /** Parameters of `LoadBalancers_UpdateTags`. */
 export interface UpdateTagsParams extends LoadBalancerParams {
-  /** Tags object for patch operations. */
   body: TagsObject;
 }
 
 /** Parameters of `LoadBalancers_CreateOrUpdate`. */
 export interface CreateOrUpdateParams extends LoadBalancerParams {
-  /** Parameters supplied to the create or update load balancer operation. */
   body: LoadBalancer;
 }
 
 /** Parameters of the backend address pool operations. */
 export interface BackendAddressPoolParams extends LoadBalancerParams {
-  /** The name of the backend address pool. */
   backendAddressPoolName: string;
 }
 
 /** Parameters of the frontend IP configuration operations. */
 export interface FrontendIPConfigurationParams extends LoadBalancerParams {
-  /** The name of the frontend IP configuration. */
   frontendIPConfigurationName: string;
 }
 
 /** Parameters of `InboundNatRules_Get` and `InboundNatRules_Delete`. */
 export interface GetInboundNatRuleParams extends LoadBalancerParams {
-  /** The name of the inbound nat rule. */
   inboundNatRuleName: string;
-  /** Expands referenced resources. */
   expand?: string;
 }
 
 /** Parameters of `InboundNatRules_CreateOrUpdate`. */
 export interface CreateInboundNatRuleParams extends LoadBalancerParams {
-  /** The name of the inbound nat rule. */
   inboundNatRuleName: string;
-  /** Parameters supplied to the create or update inbound nat rule operation. */
   body: InboundNatRule;
 }
 
 /** Parameters of the load balancing rule operations. */
 export interface LoadBalancingRuleParams extends LoadBalancerParams {
-  /** The name of the load balancing rule. */
   loadBalancingRuleName: string;
 }
 
 /** Parameters of the outbound rule operations. */
 export interface OutboundRuleParams extends LoadBalancerParams {
-  /** The name of the outbound rule. */
   outboundRuleName: string;
 }
 
 /** Parameters of the probe operations. */
 export interface ProbeParams extends LoadBalancerParams {
-  /** The name of the probe. */
   probeName: string;
 }
+
+/** One `[params, result]` pair of an operation. */
+type Op<P, R> = readonly [P, R];
+
+/** Every operation grouped by the SDK namespace that exposes it. */
+interface Ops {
+  loadBalancers: {
+    listAll: Op<SubscriptionParams, LoadBalancerListResult>;
+    list: Op<ResourceGroupParams, LoadBalancerListResult>;
+    delete: Op<LoadBalancerParams, OperationResult>;
+    get: Op<GetLoadBalancerParams, LoadBalancer>;
+    updateTags: Op<UpdateTagsParams, LoadBalancer>;
+    createOrUpdate: Op<CreateOrUpdateParams, LoadBalancer>;
+  };
+  backendAddressPools: {
+    list: Op<LoadBalancerParams, LoadBalancerBackendAddressPoolListResult>;
+    get: Op<BackendAddressPoolParams, BackendAddressPool>;
+  };
+  frontendIPConfigurations: {
+    list: Op<LoadBalancerParams, LoadBalancerFrontendIPConfigurationListResult>;
+    get: Op<FrontendIPConfigurationParams, FrontendIPConfiguration>;
+  };
+  inboundNatRules: {
+    list: Op<LoadBalancerParams, InboundNatRuleListResult>;
+    delete: Op<GetInboundNatRuleParams, OperationResult>;
+    get: Op<GetInboundNatRuleParams, InboundNatRule>;
+    createOrUpdate: Op<CreateInboundNatRuleParams, InboundNatRule>;
+  };
+  loadBalancingRules: {
+    list: Op<LoadBalancerParams, LoadBalancerLoadBalancingRuleListResult>;
+    get: Op<LoadBalancingRuleParams, LoadBalancingRule>;
+  };
+  networkInterfaces: {
+    list: Op<LoadBalancerParams, NetworkInterfaceListResult>;
+  };
+  outboundRules: {
+    list: Op<LoadBalancerParams, LoadBalancerOutboundRuleListResult>;
+    get: Op<OutboundRuleParams, OutboundRule>;
+  };
+  probes: {
+    list: Op<LoadBalancerParams, LoadBalancerProbeListResult>;
+    get: Op<ProbeParams, Probe>;
+  };
+}
+
+/** Callable shape of one SDK namespace. */
+type Groups = {
+  [G in keyof Ops]: {
+    [M in keyof Ops[G]]: Ops[G][M] extends Op<infer P, infer R>
+      ? (params: P) => Promise<R>
+      : never;
+  };
+};
 
 /** Every parameter bag accepted by the generic dispatcher. */
 type Params = CommonParams & { readonly expand?: string; readonly body?: unknown };
 
+/** Callable handler stored in a namespace. */
+type Handler = (params: Params) => Promise<unknown>;
+
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2019-02-01";
-const RETRY_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRY = new Set([429, 502, 503, 504]);
+
+const SCOPE = [
+  "/subscriptions/{subscriptionId}",
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers",
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/loadBalancers/{loadBalancerName}",
+];
+
+/**
+ * `method scope/tail group.method` for 100% of the OpenAPI document: the
+ * scope digit selects a shared path prefix, so no path is repeated.
+ */
+const ROWS: readonly string[] = [
+  "GET 0/providers/Microsoft.Network/loadBalancers loadBalancers.listAll",
+  "GET 1 loadBalancers.list",
+  "DELETE 2 loadBalancers.delete",
+  "GET 2 loadBalancers.get",
+  "PATCH 2 loadBalancers.updateTags",
+  "PUT 2 loadBalancers.createOrUpdate",
+  "GET 2/backendAddressPools backendAddressPools.list",
+  "GET 2/backendAddressPools/{backendAddressPoolName} backendAddressPools.get",
+  "GET 2/frontendIPConfigurations frontendIPConfigurations.list",
+  "GET 2/frontendIPConfigurations/{frontendIPConfigurationName} frontendIPConfigurations.get",
+  "GET 2/inboundNatRules inboundNatRules.list",
+  "DELETE 2/inboundNatRules/{inboundNatRuleName} inboundNatRules.delete",
+  "GET 2/inboundNatRules/{inboundNatRuleName} inboundNatRules.get",
+  "PUT 2/inboundNatRules/{inboundNatRuleName} inboundNatRules.createOrUpdate",
+  "GET 2/loadBalancingRules loadBalancingRules.list",
+  "GET 2/loadBalancingRules/{loadBalancingRuleName} loadBalancingRules.get",
+  "GET 2/networkInterfaces networkInterfaces.list",
+  "GET 2/outboundRules outboundRules.list",
+  "GET 2/outboundRules/{outboundRuleName} outboundRules.get",
+  "GET 2/probes probes.list",
+  "GET 2/probes/{probeName} probes.get",
+];
+
+/** Split a row into method, absolute path template and operation id. */
+function parts(text: string): readonly [string, string, string] {
+  const [method = "", route = "", operationId = ""] = text.split(" ");
+  return [method, (SCOPE[Number(route[0] ?? 0)] ?? "") + route.slice(1), operationId];
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map((text) => {
+  const [method, path, operationId] = parts(text);
+  return { method, path, operationId };
+});
 
 /**
  * Typed client for the Azure Network Load Balancer management plane.
@@ -406,6 +456,15 @@ const RETRY_STATUS = new Set<number>([429, 502, 503, 504]);
  * const balancers = await client.loadBalancers.list({ subscriptionId, resourceGroupName });
  */
 export class OrchidClient {
+  declare readonly loadBalancers: Groups["loadBalancers"];
+  declare readonly backendAddressPools: Groups["backendAddressPools"];
+  declare readonly frontendIPConfigurations: Groups["frontendIPConfigurations"];
+  declare readonly inboundNatRules: Groups["inboundNatRules"];
+  declare readonly loadBalancingRules: Groups["loadBalancingRules"];
+  declare readonly networkInterfaces: Groups["networkInterfaces"];
+  declare readonly outboundRules: Groups["outboundRules"];
+  declare readonly probes: Groups["probes"];
+
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
@@ -424,6 +483,18 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    Object.assign(this, this.build());
+  }
+
+  /** Bind every table row to a callable `group.method(params)` function. */
+  private build(): Record<string, Record<string, Handler>> {
+    const groups: Record<string, Record<string, Handler>> = {};
+    ROWS.forEach((text, index) => {
+      const name = parts(text)[2].split(".");
+      const group = (groups[name[0] ?? ""] ??= {});
+      group[name[1] ?? ""] = (params) => this.call(index, params);
+    });
+    return groups;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -434,9 +505,7 @@ export class OrchidClient {
       throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
     }
     const url = new URL(`${base}${normalizePath(path)}`);
-    if (url.origin !== baseUrl.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    if (url.origin !== baseUrl.origin) throw new Error("URL origin mismatch (SSRF blocked)");
     for (const [key, value] of Object.entries(query ?? {})) {
       const safeKey = safeQueryKey(key);
       if (value !== undefined && value !== null && value !== "") {
@@ -446,77 +515,13 @@ export class OrchidClient {
     return url;
   }
 
-  /** Operations of the `LoadBalancers` tag. */
-  readonly loadBalancers = {
-    listAll: (params: SubscriptionParams): Promise<LoadBalancerListResult> => this.call(0, params),
-    list: (params: ResourceGroupParams): Promise<LoadBalancerListResult> => this.call(1, params),
-    get: (params: GetLoadBalancerParams): Promise<LoadBalancer> => this.call(3, params),
-    createOrUpdate: (params: CreateOrUpdateParams): Promise<LoadBalancer> =>
-      this.call(5, params),
-    updateTags: (params: UpdateTagsParams): Promise<LoadBalancer> => this.call(4, params),
-    delete: (params: LoadBalancerParams): Promise<OperationResult> => this.call(2, params),
-  };
-
-  /** Operations of the `LoadBalancerBackendAddressPools` tag. */
-  readonly backendAddressPools = {
-    list: (params: LoadBalancerParams): Promise<LoadBalancerBackendAddressPoolListResult> =>
-      this.call(6, params),
-    get: (params: BackendAddressPoolParams): Promise<BackendAddressPool> => this.call(7, params),
-  };
-
-  /** Operations of the `LoadBalancerFrontendIPConfigurations` tag. */
-  readonly frontendIPConfigurations = {
-    list: (params: LoadBalancerParams): Promise<LoadBalancerFrontendIPConfigurationListResult> =>
-      this.call(8, params),
-    get: (params: FrontendIPConfigurationParams): Promise<FrontendIPConfiguration> =>
-      this.call(9, params),
-  };
-
-  /** Operations of the `InboundNatRules` tag. */
-  readonly inboundNatRules = {
-    list: (params: LoadBalancerParams): Promise<InboundNatRuleListResult> => this.call(10, params),
-    get: (params: GetInboundNatRuleParams): Promise<InboundNatRule> => this.call(12, params),
-    createOrUpdate: (params: CreateInboundNatRuleParams): Promise<InboundNatRule> =>
-      this.call(13, params),
-    delete: (params: GetInboundNatRuleParams): Promise<OperationResult> => this.call(11, params),
-  };
-
-  /** Operations of the `LoadBalancerLoadBalancingRules` tag. */
-  readonly loadBalancingRules = {
-    list: (params: LoadBalancerParams): Promise<LoadBalancerLoadBalancingRuleListResult> =>
-      this.call(14, params),
-    get: (params: LoadBalancingRuleParams): Promise<LoadBalancingRule> => this.call(15, params),
-  };
-
-  /** Operations of the `LoadBalancerNetworkInterfaces` tag. */
-  readonly networkInterfaces = {
-    list: (params: LoadBalancerParams): Promise<NetworkInterfaceListResult> =>
-      this.call(16, params),
-  };
-
-  /** Operations of the `LoadBalancerOutboundRules` tag. */
-  readonly outboundRules = {
-    list: (params: LoadBalancerParams): Promise<LoadBalancerOutboundRuleListResult> =>
-      this.call(17, params),
-    get: (params: OutboundRuleParams): Promise<OutboundRule> => this.call(18, params),
-  };
-
-  /** Operations of the `LoadBalancerProbes` tag. */
-  readonly probes = {
-    list: (params: LoadBalancerParams): Promise<LoadBalancerProbeListResult> =>
-      this.call(19, params),
-    get: (params: ProbeParams): Promise<Probe> => this.call(20, params),
-  };
-
   /** Dispatch one table row: build path, query and body, then send. */
-  private async call<T>(name: number, params: Params): Promise<T> {
-    const [method = "GET", template = ""] = ROWS[name] ?? [];
+  private async call<T>(index: number, params: Params): Promise<T> {
+    const [method, template] = parts(ROWS[index] ?? "");
     const query: Record<string, QueryValue> = {
       "api-version": params.apiVersion ?? this.apiVersion,
     };
-    if (params.expand !== undefined) {
-      query.$expand = params.expand;
-    }
+    if (params.expand !== undefined) query.$expand = params.expand;
     const response = await this.send(
       method,
       fillPath(template, params),
@@ -525,9 +530,7 @@ export class OrchidClient {
       params.body
     );
     const text = await response.text();
-    if (method !== "DELETE") {
-      return decode<T>(text);
-    }
+    if (method !== "DELETE") return decode<T>(text);
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => {
       headers[key.toLowerCase()] = value;
@@ -549,8 +552,8 @@ export class OrchidClient {
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -558,8 +561,10 @@ export class OrchidClient {
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          const token = safeHeaderValue("Authorization", this.accessToken);
-          headers.set("Authorization", `Bearer ${token}`);
+          headers.set(
+            "Authorization",
+            `Bearer ${safeHeaderValue("Authorization", this.accessToken)}`
+          );
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
@@ -568,45 +573,36 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        if (response.ok) {
-          return response;
+        if (response.ok) return response;
+        const text = redactSecrets(await response.text());
+        let parsed: unknown = text;
+        try {
+          parsed = JSON.parse(text) as unknown;
+        } catch {
+          parsed = text;
         }
-        const text = await response.text();
-        let parsed: unknown = redactSecrets(text);
-        if (text.length > 0) {
-          try {
-            parsed = JSON.parse(redactSecrets(text)) as unknown;
-          } catch {
-            parsed = redactSecrets(text);
-          }
-        }
-        const retriesLeft = attempt < this.maxRetries;
-        if (RETRY_STATUS.has(response.status) && retriesLeft) {
+        if (RETRY.has(response.status) && attempt < this.maxRetries) {
           const after = Number(response.headers.get("Retry-After") ?? 0);
-          const delay = after > 0 ? Math.min(after * 1_000, 2_000) : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
+          await sleep(after > 0 ? Math.min(after * 1000, 2000) : this.baseDelayMs * (attempt + 1));
           continue;
         }
         const reason = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? "");
-        const detail = reason ? `: ${reason}` : "";
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`) + detail,
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`) +
+            (reason ? `: ${reason}` : ""),
           response.status,
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
+        if (error instanceof ApiError) throw error;
         if (!signal?.aborted && attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(redactSecrets(message));
+        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
   }
