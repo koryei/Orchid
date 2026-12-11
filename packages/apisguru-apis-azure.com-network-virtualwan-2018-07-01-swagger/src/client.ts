@@ -231,17 +231,105 @@ export interface OrchidApi {
   vpnSitesCreateOrUpdate(p: VpnSiteParams, body: VpnSite, o?: RequestOptions): Promise<VpnSite>;
 }
 
+/** Largest accepted string input for path parameters, headers and JSON strings. */
+export const MAX_INPUT_LENGTH = 4096;
+
+/** Largest accepted nesting depth for JSON request bodies. */
+export const MAX_DEPTH = 32;
+
+const REPEATED_RUN = /(.)\1{63,}/;
+const SECRET = /(bearer\s+)[^\s"',;]+/gi;
+const SECRET_FIELD = /(token|authorization|password|secret|api[_-]?key|sas|sig)(["'\s:=]+)[^\s"',;&]+/gi;
+
+/** Redact credentials from any text before it can reach a message or a log. */
+export function sanitize(text: string): string {
+  return text.replace(SECRET, "$1[redacted]").replace(SECRET_FIELD, "$1$2[redacted]");
+}
+
+/** Reject oversized or pathological (ReDoS-shaped) strings. */
+export function assertSafeInput(value: string): string {
+  if (value.length > MAX_INPUT_LENGTH) {
+    throw new Error(`Input exceeds ${MAX_INPUT_LENGTH} characters`);
+  }
+  if (REPEATED_RUN.test(value)) {
+    throw new Error("Input rejected: repeated character run");
+  }
+  return value;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((done) => {
     setTimeout(done, ms);
   });
 }
 
-function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
+const RESERVED_HEADERS = new Set(["host", "authorization", "content-length", "connection", "transfer-encoding"]);
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** Validate a header pair: no CRLF, no control characters, no reserved names. */
+export function cleanHeader(name: string, value: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  if (RESERVED_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Reserved header not allowed: ${name}`);
+  }
+  if (/[\r\n\0]/.test(name) || /[^\t\x20-\x7e\x80-\xff]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Copy a JSON payload, refusing pollution keys, deep nesting and oversized strings. */
+export function safeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (value === null || typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "string") {
+    return assertSafeInput(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => safeJson(entry, depth + 1));
+  }
+  if (typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Unsafe payload key: ${key}`);
+      }
+      out[key] = safeJson(source[key], depth + 1);
+    }
+    return out;
+  }
+  throw new Error("Unsupported payload value");
+}
+
+/** Encode one path parameter, refusing traversal, encoded separators and overlong input. */
+export function pathSegment(value: PathValue): string {
+  const raw = assertSafeInput(String(value));
+  let probe = raw;
+  for (let round = 0; round < 3; round += 1) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(probe);
+    } catch {
+      break;
+    }
+    if (decoded === probe) {
+      break;
+    }
+    probe = decoded;
+  }
+  if (probe.includes("..") || probe.includes("/") || probe.includes("\\") || probe.includes("\0")) {
+    throw new Error(`Unsafe path parameter: ${raw}`);
+  }
+  return encodeURIComponent(raw);
 }
 
 function parse(text: string, ok: boolean, status: number): unknown {
@@ -256,6 +344,18 @@ function parse(text: string, ok: boolean, status: number): unknown {
     }
     return text;
   }
+}
+
+function scrub(error: unknown): unknown {
+  if (error instanceof Error && !(error instanceof ApiError)) {
+    const safe = sanitize(error.message);
+    if (safe !== error.message) {
+      const wrapped = new Error(safe);
+      wrapped.name = error.name;
+      return wrapped;
+    }
+  }
+  return error;
 }
 
 /**
@@ -280,9 +380,9 @@ export class OrchidClient {
     this.version = options.apiVersion ?? "2018-07-01";
     this.token = options.accessToken;
     this.headers = options.headers ?? {};
-    this.timeout = options.timeoutMs ?? 15_000;
-    this.retries = options.maxRetries ?? 2;
-    this.delay = options.baseDelayMs ?? 50;
+    this.timeout = Math.min(Math.max(options.timeoutMs ?? 15_000, 1), 600_000);
+    this.retries = Math.min(Math.max(options.maxRetries ?? 2, 0), 10);
+    this.delay = Math.min(Math.max(options.baseDelayMs ?? 50, 0), 5_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
     const self = this as unknown as Record<string, unknown>;
     for (const [method, path, operationId] of TABLE) {
@@ -312,6 +412,9 @@ export class OrchidClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username || base.password) {
+      throw new Error("Credentials are not allowed in baseUrl");
+    }
     const values: Record<string, PathValue> = {};
     for (const key of Object.keys(pathParams)) {
       const value = pathParams[key];
@@ -324,11 +427,7 @@ export class OrchidClient {
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      const raw = String(value);
-      if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-        throw new Error(`Unsafe path parameter: ${raw}`);
-      }
-      return encodeURIComponent(raw);
+      return pathSegment(value);
     });
     const root = base.origin + base.pathname.replace(/\/+$/, "");
     const url = new URL(root + (path.charAt(0) === "/" ? path : `/${path}`));
@@ -338,7 +437,7 @@ export class OrchidClient {
     for (const key of Object.keys(query)) {
       const value = query[key];
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeInput(String(value)));
       }
     }
     return url;
@@ -361,17 +460,20 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const key of Object.keys(this.headers)) {
-          headers.set(key, clean(this.headers[key] ?? ""));
+          headers.set(key, cleanHeader(key, this.headers[key] ?? ""));
         }
         headers.set("Accept", "application/json");
         const token = typeof this.token === "function" ? await this.token() : this.token;
         if (token) {
-          headers.set("Authorization", clean(`Bearer ${token}`));
+          if (/[\r\n]/.test(token)) {
+            throw new Error("Invalid CRLF sequence in header value");
+          }
+          headers.set("Authorization", `Bearer ${token}`);
         }
         let payload: string | undefined;
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
+          payload = JSON.stringify(safeJson(body));
         }
         const response = await this.fetchFn(url, {
           method,
@@ -393,10 +495,10 @@ export class OrchidClient {
           await sleep(wait);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, data);
+        throw new ApiError(sanitize(`HTTP ${response.status} for ${method} ${template}`), response.status, data);
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.retries) {
-          throw error;
+          throw scrub(error);
         }
         await sleep(this.delay * (attempt + 1));
       } finally {

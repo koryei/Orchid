@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, methodName } from "./client";
+import { ApiError, OrchidClient, assertSafeInput, methodName, safeJson, sanitize } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -24,56 +24,102 @@ export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
   readonly handler: (input: unknown) => Promise<McpToolResult>;
 }
 
+/** Non-throwing guard so Zod refinements can never blow up a parse. */
+function isSafe(value: string): boolean {
+  try {
+    return assertSafeInput(value) === value;
+  } catch {
+    return false;
+  }
+}
+
+/** Azure name rules: no separators, bounded length, no nested quantifiers (ReDoS-safe). */
+const NAME_RULE = /^[0-9a-zA-Z._()-]{1,90}$/;
+
+function safeName(description: string): z.ZodTypeAny {
+  return z.string().min(1).max(90).regex(NAME_RULE).refine(isSafe, { message: "Unsafe path parameter" }).describe(description);
+}
+
 const KNOWN_PARAMS: Record<string, z.ZodTypeAny> = {
   subscriptionid: z
     .string()
     .min(1)
     .max(256)
     .regex(/^[0-9a-zA-Z._-]+$/)
+    .refine(isSafe, { message: "Unsafe subscription id" })
     .describe("The subscription credentials which uniquely identify the Microsoft Azure subscription"),
-  resourcegroupname: z
-    .string()
-    .min(1)
-    .max(90)
-    .regex(/^[0-9a-zA-Z._()-]+$/)
-    .describe("The resource group name"),
+  resourcegroupname: safeName("The resource group name"),
 };
 
 function paramSchema(name: string): z.ZodTypeAny {
-  return (
-    KNOWN_PARAMS[name.toLowerCase()] ??
-    z
-      .string()
-      .min(1)
-      .max(80)
-      .regex(/^[0-9a-zA-Z._-]+$/)
-      .describe(`The ${name} path parameter`)
-  );
+  return KNOWN_PARAMS[name.toLowerCase()] ?? safeName(`The ${name} path parameter`);
 }
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2018-07-01)");
+
+const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Walk raw input (before Zod copies it) looking for prototype-pollution keys. */
+function hasPollutionKey(value: unknown, depth = 0): boolean {
+  if (depth > 64 || value === null || typeof value !== "object") {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((entry) => hasPollutionKey(entry, depth + 1));
+  }
+  const record = value as Record<string, unknown>;
+  return Object.keys(record).some(
+    (key) => POLLUTION_KEYS.has(key) || hasPollutionKey(record[key], depth + 1)
+  );
+}
+
+function boundedBody(body: Record<string, unknown>): boolean {
+  try {
+    safeJson(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const tagsBodySchema = z
   .object({
     tags: z
-      .record(z.string())
-      .refine((tags) => Object.keys(tags).length > 0, { message: "At least one tag is required" }),
+      .record(z.string().max(256).regex(/^[^\r\n\0]*$/))
+      .refine((tags) => Object.keys(tags).length > 0, { message: "At least one tag is required" })
+      .refine((tags) => Object.keys(tags).length <= 50, { message: "Too many tags" }),
   })
   .strict();
 
-const resourceBodySchema = z.record(z.unknown()).describe("Azure resource payload");
+/** Bounded, pollution-proof JSON payload schema for create-or-update bodies. */
+const resourceBodySchema = z
+  .record(z.unknown())
+  .refine((body) => Object.keys(body).length <= 64, { message: "Payload has too many keys" })
+  .refine(boundedBody, { message: "Payload rejected: too deep, too large, or unsafe" })
+  .describe("Azure resource payload");
 
 const outputBlobSasUrlSchema = z
   .string()
   .min(1)
+  .max(2048)
+  .refine((value) => {
+    try {
+      return new URL(value).protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, { message: "outputBlobSasUrl must be an absolute https URL" })
   .describe("The sas-url to download the configurations for vpn-sites");
 
 const vpnSitesSchema = z
-  .array(z.object({ id: z.string().optional() }).strict())
+  .array(z.object({ id: z.string().max(1024).regex(/^[^\r\n\0]*$/).optional() }).strict())
+  .max(100)
   .optional()
   .describe("List of resource-ids of the vpn-sites");
 
@@ -96,7 +142,8 @@ function textOf(data: unknown): McpToolResult {
 }
 
 function failOf(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = sanitize(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -124,6 +171,9 @@ export function buildTool(client: OrchidClient, method: string, path: string, op
   const schema = z.object(fields).strict();
 
   const handler = async (input: unknown): Promise<McpToolResult> => {
+    if (hasPollutionKey(input)) {
+      return failOf(new Error("Unsafe payload key"));
+    }
     const parsed = schema.safeParse(input);
     if (!parsed.success) {
       return failOf(parsed.error);
