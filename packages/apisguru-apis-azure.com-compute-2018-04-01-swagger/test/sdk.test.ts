@@ -1,46 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ApiError,
-  ComputeClient,
-  SDK_ENDPOINTS,
-  createClient,
-  createComputeApi,
-  type FetchLike,
-} from "../src/client";
+import { ApiError, ComputeClient, SDK_ENDPOINTS, createClient, createComputeApi, endpointsByMethod } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools, pathParameterNames } from "../src/mcp";
-
-interface Recorded {
-  url: string;
-  method: string;
-  headers: Headers;
-  body: string | undefined;
-}
-
-function mockFetch(
-  handler: (url: URL, init: RequestInit | undefined, call: number) => Response
-): { fetch: FetchLike; calls: Recorded[] } {
-  const calls: Recorded[] = [];
-  const fetchImpl: FetchLike = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    calls.push({
-      url: url.toString(),
-      method: init?.method ?? "GET",
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : undefined,
-    });
-    return handler(url, init, calls.length);
-  };
-  return { fetch: fetchImpl, calls };
-}
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...headers },
-  });
-}
-
-const SUB = "11111111-2222-3333-4444-555555555555";
+import { SUB, json, mockFetch, settled } from "./helpers";
 
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation exactly once", () => {
@@ -55,6 +16,7 @@ describe("SDK endpoint manifest", () => {
       "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/rollingUpgrades/cancel"
     );
     expect(SDK_ENDPOINTS.every((endpoint) => endpoint.operationId.length > 0)).toBe(true);
+    expect(endpointsByMethod("delete").every((endpoint) => endpoint.method === "DELETE")).toBe(true);
   });
 });
 
@@ -122,7 +84,7 @@ describe("ComputeClient", () => {
   test("retries 503 and surfaces ApiError when exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new ComputeClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.call("Images_List", { path: { subscriptionId: SUB } }).catch((err: unknown) => err);
+    const error = await settled(client.call("Images_List", { path: { subscriptionId: SUB } }));
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -146,17 +108,16 @@ describe("ComputeClient", () => {
 
   test("aborts via caller signal", async () => {
     const controller = new AbortController();
-    const fetchImpl: FetchLike = (_input, init) =>
-      new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
-      });
-    const client = new ComputeClient({ fetch: fetchImpl, maxRetries: 0 });
+    const { fetch } = mockFetch(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          controller.signal.addEventListener("abort", () => reject(new Error("aborted")));
+        })
+    );
+    const client = new ComputeClient({ fetch, maxRetries: 0 });
     const pending = client.call("Operations_List", {}, { signal: controller.signal });
     controller.abort();
-    const error = await pending.then(
-      () => null,
-      (reason: unknown) => reason
-    );
+    const error = await settled(pending);
     expect(error instanceof Error).toBe(true);
     expect((error as Error).message).toBe("aborted");
   });
@@ -166,8 +127,9 @@ describe("ComputeClient", () => {
       new ComputeClient({ baseUrl: "ftp://example.test" }).buildUrl("/providers/Microsoft.Compute/operations")
     ).toThrow("Unsupported protocol");
     const { fetch } = mockFetch(() => json({}));
-    const client = new ComputeClient({ fetch, headers: { "X-Test": "a\r\nInjected: 1" } });
-    await expect(client.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence in header value");
+    expect(() => new ComputeClient({ fetch, headers: { "X-Test": "a\r\nInjected: 1" } })).toThrow(
+      "Invalid CRLF sequence in header value"
+    );
   });
 
   test("typed operation methods are generated for every endpoint", async () => {

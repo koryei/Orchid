@@ -1,9 +1,11 @@
 export {
   ApiError,
   ComputeClient,
+  ENDPOINT_BY_ID,
   SDK_ENDPOINTS,
   createClient,
   createComputeApi,
+  endpointsByMethod,
   type ClientOptions,
   type ComputeApi,
   type EndpointSpec,

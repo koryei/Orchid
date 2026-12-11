@@ -95,8 +95,9 @@ function buildInputSchema(template: string, method: string): z.ZodTypeAny {
     .strict();
 }
 
+/** Serialise an SDK result into an MCP text content block. */
 function textResult(data: Json): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
   return { content: [{ type: "text", text }] };
 }
 
