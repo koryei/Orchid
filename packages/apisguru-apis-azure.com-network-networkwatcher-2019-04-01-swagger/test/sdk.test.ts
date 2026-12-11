@@ -119,12 +119,12 @@ describe("OrchidClient", () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch });
     await client.networkWatchersGet({
-      subscriptionId: "../evil",
+      subscriptionId: "sub/1",
       resourceGroupName: "rg 1",
       networkWatcherName: "nw/1",
     });
     const url = new URL(calls[0]?.url ?? "");
-    expect(url.pathname).toContain("/subscriptions/..%2Fevil/resourceGroups/rg%201/");
+    expect(url.pathname).toContain("/subscriptions/sub%2F1/resourceGroups/rg%201/");
     expect(url.pathname).toContain("/networkWatchers/nw%2F1");
     expect(url.origin).toBe("https://management.azure.com");
   });

@@ -19,6 +19,26 @@ export {
 } from "./client";
 
 export {
+  MAX_DEPTH,
+  MAX_ENTRIES,
+  MAX_SEGMENT,
+  MAX_STRING,
+  assertSafePath,
+  headerName,
+  headerValue,
+  inspectJson,
+  isPlainObject,
+  isSafeJson,
+  isSafeSegment,
+  pathSegment,
+  queryName,
+  queryValue,
+  redactSecrets,
+  sanitizeJson,
+  type JsonValue,
+} from "./sanitize";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

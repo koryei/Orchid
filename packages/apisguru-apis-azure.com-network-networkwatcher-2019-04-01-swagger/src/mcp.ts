@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, ROUTES, type JsonObject, type PathParams } from "./client";
+import { inspectJson, isPlainObject, redactSecrets } from "./sanitize";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -35,6 +36,9 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-network-networkwatcher-2019-04-01-swagger";
 const SERVER_VERSION = "1.0.0";
+const MAX_VERSION = 32;
+const VERSION = /^[0-9]{4}-[0-9]{2}-[0-9]{2}[A-Za-z0-9.-]*$/;
+const MAX_PARAM = 256;
 
 const PARAM_HELP: Readonly<Record<string, string>> = {
   subscriptionId: "The subscription credentials which uniquely identify the Microsoft Azure subscription",
@@ -68,10 +72,19 @@ function hasBody(method: string, path: string): boolean {
 
 function buildSchema(params: readonly string[], body: boolean): z.ZodObject<z.ZodRawShape> {
   const shape: z.ZodRawShape = {
-    apiVersion: z.string().min(1).optional().describe("Client API version (defaults to 2019-04-01)"),
+    apiVersion: z
+      .string()
+      .max(MAX_VERSION)
+      .regex(VERSION, { message: "Invalid API version" })
+      .optional()
+      .describe("Client API version (defaults to 2019-04-01)"),
   };
   for (const param of params) {
-    shape[param] = z.string().min(1).describe(PARAM_HELP[param] ?? `Path parameter ${param}`);
+    shape[param] = z
+      .string()
+      .min(1)
+      .max(MAX_PARAM)
+      .describe(PARAM_HELP[param] ?? `Path parameter ${param}`);
   }
   if (body) {
     shape.body = z.record(z.unknown()).describe("JSON request body defined by the OpenAPI operation");
@@ -83,10 +96,28 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data ?? null) }] };
 }
 
+/** Sanitised issue list: the path is kept, the rejected value is never echoed. */
+function issues(error: z.ZodError): string {
+  const parts = error.issues.slice(0, 8).map((issue) => {
+    const where = issue.path.map((key) => String(key)).join(".");
+    return where.length > 0 ? `${where}: ${issue.message}` : issue.message;
+  });
+  return redactSecrets(`Invalid tool input (${parts.join("; ")})`);
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof z.ZodError ? issues(error) : error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
+}
+
+/** Inspect the raw body before Zod rebuilds it (which can hide unsafe keys). */
+function rawBodyProblem(input: unknown): string | null {
+  if (!isPlainObject(input) || !Object.prototype.hasOwnProperty.call(input, "body")) {
+    return null;
+  }
+  return inspectJson(input.body);
 }
 
 function buildTool(client: OrchidClient, index: number): McpTool {
@@ -106,6 +137,10 @@ function buildTool(client: OrchidClient, index: number): McpTool {
     operationId,
     inputSchema: schema,
     handler: async (input) => {
+      const problem = rawBodyProblem(input);
+      if (problem !== null) {
+        return { content: [{ type: "text", text: problem }], isError: true };
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);
@@ -122,7 +157,8 @@ function buildTool(client: OrchidClient, index: number): McpTool {
         values.apiVersion = data.apiVersion;
       }
       try {
-        return textResult(await client.call(index, values, data.body as JsonObject | undefined));
+        const payload = body ? (data.body as JsonObject | undefined) : undefined;
+        return textResult(await client.call(index, values, payload));
       } catch (error) {
         return errorResult(error);
       }
@@ -147,7 +183,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

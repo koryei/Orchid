@@ -5,6 +5,16 @@
  * Every operation is one row of the {@link ROUTES} table; the request core is
  * a single generic function so the minified bundle stays tiny.
  */
+import {
+  assertSafePath,
+  headerName,
+  headerValue,
+  pathSegment,
+  queryName,
+  queryValue,
+  redactSecrets,
+  sanitizeJson,
+} from "./sanitize";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -59,6 +69,8 @@ export interface ClientOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   fetch?: FetchLike;
+  /** Async credential provider (for example an OAuth token source). */
+  auth?: () => string | Promise<string>;
 }
 
 /** Per-call options. */
@@ -72,7 +84,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -133,13 +145,6 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, method,
   operationId,
 }));
 
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -185,26 +190,39 @@ export class OrchidClient {
     this.fetchImpl = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path, expanding `{param}` segments. */
+  /**
+   * Build a same-origin URL for a known endpoint path, expanding `{param}`
+   * segments. Path parameters are percent-encoded into a single segment and
+   * rejected when they are dot segments or contain control characters, so a
+   * hostile value can neither traverse the path nor change the origin.
+   */
   buildUrl(path: string, pathParams: PathParams, query?: Record<string, QueryValue>): URL {
+    if (!path.startsWith("/") || path.startsWith("//")) {
+      throw new Error("Path must be relative to the API base URL");
+    }
     const expanded = path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(value);
+      return pathSegment(value);
     });
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${expanded.startsWith("/") ? expanded : `/${expanded}`}`);
+    const baseUrl = new URL(base);
+    const url = new URL(`${base}${expanded}`);
+    if (url.username || url.password || baseUrl.username || baseUrl.password) {
+      throw new Error("Credentials in URL are not allowed");
+    }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin || url.host !== baseUrl.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    assertSafePath(url.pathname);
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(queryName(key), queryValue(String(value)));
       }
     }
     return url;
@@ -222,8 +240,13 @@ export class OrchidClient {
       throw new Error(`Unknown route: ${index}`);
     }
     const [path, method] = route;
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     const url = this.buildUrl(path, params, { "api-version": params.apiVersion ?? API_VERSION });
-    const extra = Object.entries(this.opts.headers ?? {}).map(([key, value]) => [key, sanitize(value)] as const);
+    const extra = Object.entries(this.opts.headers ?? {}).map(
+      ([key, value]) => [headerName(key), headerValue(value)] as const
+    );
+    const credential = this.opts.auth === undefined ? undefined : await this.opts.auth();
+    const authorization = credential === undefined ? undefined : `Bearer ${headerValue(credential)}`;
     const maxRetries = this.opts.maxRetries ?? 2;
     const baseDelay = this.opts.baseDelayMs ?? 50;
     const outer = options.signal;
@@ -238,11 +261,14 @@ export class OrchidClient {
         for (const [key, value] of extra) {
           headers.set(key, value);
         }
+        if (authorization !== undefined) {
+          headers.set("Authorization", authorization);
+        }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
         const response = await this.fetchImpl(url, init);
         const parsed = decode(await response.text(), response.ok);
@@ -255,8 +281,11 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
+        const message = error instanceof Error ? error.message : "Request failed";
+        const failure =
+          error instanceof ApiError ? error : new ApiError(redactSecrets(message), 0, undefined);
         if (error instanceof ApiError || attempt >= maxRetries) {
-          throw error;
+          throw failure;
         }
         await sleep(baseDelay * (attempt + 1));
       } finally {
