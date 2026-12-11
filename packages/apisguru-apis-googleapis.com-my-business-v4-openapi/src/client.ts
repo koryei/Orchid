@@ -8,6 +8,7 @@
  * prototype pollution, CRLF header injection, oversized/deeply nested
  * payloads, and concurrent OAuth refresh races with token redaction.
  */
+import { decodeBody } from "./body";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -330,18 +331,32 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/**
+ * Decode a response body, rejecting an unparseable 2xx payload.
+ *
+ * Empty bodies (e.g. `204 No Content`) decode to `null` so a successful result
+ * is always valid JSON when it is forwarded through an MCP tool result.
+ */
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
+  const decoded = decodeBody(text);
+  if (decoded.ok) {
+    return decoded.value;
   }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, redactSecrets(text.slice(0, 512)));
-    }
-    return redactSecrets(text.slice(0, 512));
+  if (ok) {
+    throw new ApiError("Malformed JSON response", 200, redactSecrets(decoded.text.slice(0, 512)));
   }
+  return redactSecrets(decoded.text.slice(0, 512));
+}
+
+/** The error a rejected fetch produces once its signal was aborted. */
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 function compact(query: Record<string, QueryValue>): Record<string, QueryValue> {
@@ -532,14 +547,19 @@ export class OrchidClient {
     const query = compact({ key: this.apiKey, ...(options.query ?? {}) });
     const url = this.buildUrl(path, query);
     const payload = options.body === undefined ? undefined : this.serializeBody(options.body);
+    const callerSignal = options.signal;
     let lastError: unknown = null;
     let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      // A caller abort is terminal: never start another attempt.
+      if (callerSignal !== undefined && callerSignal.aborted) {
+        throw abortReason(callerSignal);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = this.buildHeaders();
         if (payload !== undefined) {
@@ -575,6 +595,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (callerSignal !== undefined && callerSignal.aborted) {
+          throw abortReason(callerSignal);
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -582,7 +605,7 @@ export class OrchidClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
