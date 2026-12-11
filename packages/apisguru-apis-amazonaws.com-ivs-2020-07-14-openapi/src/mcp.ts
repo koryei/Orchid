@@ -2,152 +2,267 @@
  * Semantic MCP server for the Amazon Interactive Video Service API
  * (ivs, 2020-07-14).
  *
- * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
- * schema and an executable handler wired to the zero-dependency SDK client.
+ * Every OpenAPI operation becomes one MCP tool. The tools are generated from
+ * the SDK endpoint table, and each tool's Zod input schema is generated from
+ * the operation's path parameters plus its JSON body keys, so schemas stay
+ * strict without ever being typed out by hand.
  */
 import { z } from "zod";
-import {
-  IvsClient,
-  type BatchGetChannelRequest,
-  type BatchGetStreamKeyRequest,
-  type BatchStartViewerSessionRevocationRequest,
-  type CreateChannelRequest,
-  type CreateRecordingConfigurationRequest,
-  type CreateStreamKeyRequest,
-  type DestinationConfiguration,
-  type GetStreamSessionRequest,
-  type ImportPlaybackKeyPairRequest,
-  type JsonObject,
-  type ListChannelsRequest,
-  type ListPlaybackKeyPairsRequest,
-  type ListRecordingConfigurationsRequest,
-  type ListStreamKeysRequest,
-  type ListStreamSessionsRequest,
-  type ListStreamsRequest,
-  type PutMetadataRequest,
-  type StartViewerSessionRevocationRequest,
-  type TagResourceRequest,
-  type UpdateChannelRequest,
-} from "./client";
+import { IvsClient, SDK_ENDPOINTS, type JsonObject } from "./client";
+import { appendQuery, type QueryValue } from "./url";
 
-const arnSchema = z
+const arn = z
   .string()
   .min(1)
   .max(128)
   .describe("An Amazon Resource Name (ARN) identifying the target resource.");
 
-const resourceArnSchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .describe("The ARN of the resource, URL-encoded when it contains reserved characters.");
+const pagination = {
+  maxResults: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .describe("Maximum number of results to return in this page (1-100).")
+    .optional(),
+  nextToken: z
+    .string()
+    .max(1024)
+    .describe("Pagination token returned by a previous truncated list response.")
+    .optional(),
+};
 
-const tagMapSchema = z
-  .record(z.string().min(0).max(128), z.string().max(256))
-  .describe("A map of at most 50 tag keys to tag values.");
-
-const maxResultsSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(100)
-  .describe("Maximum number of results to return in this page (1-100).");
-
-const nextTokenSchema = z
-  .string()
-  .min(0)
-  .max(1024)
-  .describe("Pagination token returned by a previous truncated list response.");
-
-const channelArnSchema = z
+const channelArn = z
   .string()
   .min(1)
   .max(128)
   .describe("ARN of the channel, e.g. arn:aws:ivs:us-east-1:123456789012:channel/abcdEFG.");
 
-const viewerIdSchema = z
-  .string()
-  .min(1)
-  .max(40)
-  .describe("Opaque ID of the viewer whose session is revoked (never personal data).");
-
-const latencyModeSchema = z
+const latencyMode = z
   .enum(["NORMAL", "LOW"])
-  .describe("Channel latency mode: NORMAL for Full HD delivery, LOW for near-real-time.");
+  .describe("Channel latency mode: NORMAL for Full HD delivery, LOW for near-real-time.")
+  .optional();
 
-const channelTypeSchema = z
+const channelType = z
   .enum(["BASIC", "STANDARD", "ADVANCED_SD", "ADVANCED_HD"])
-  .describe("Channel type, which determines the allowable resolution and bitrate.");
+  .describe("Channel type, which determines the allowable resolution and bitrate.")
+  .optional();
 
-const presetSchema = z
+const preset = z
   .enum(["HIGHER_BANDWIDTH_DELIVERY", "CONSTRAINED_BANDWIDTH_DELIVERY"])
-  .describe("Optional transcode preset, selectable only for ADVANCED channel types.");
+  .describe("Optional transcode preset, selectable only for ADVANCED channel types.")
+  .optional();
 
-const channelNameSchema = z
+const channelName = z
   .string()
-  .min(0)
   .max(128)
   .regex(/^[a-zA-Z0-9-_]*$/)
-  .describe("Channel name, up to 128 characters of letters, digits, hyphens and underscores.");
+  .describe("Channel name, up to 128 characters of letters, digits, hyphens and underscores.")
+  .optional();
 
-const recordingConfigurationArnSchema = z
+const recordingConfigurationArn = z
   .string()
-  .min(0)
   .max(128)
-  .describe("Recording-configuration ARN, or an empty string to disable recording.");
+  .describe("Recording-configuration ARN, or an empty string to disable recording.")
+  .optional();
 
-const destinationConfigurationSchema = z
-  .object({
-    s3: z
+const tags = z
+  .record(z.string().max(128), z.string().max(256))
+  .describe("A map of at most 50 tag keys to tag values.")
+  .optional();
+
+const viewerVersion = z
+  .number()
+  .int()
+  .min(0)
+  .describe("Revoke all viewer session versions less than or equal to this one.")
+  .optional();
+
+/** Path parameters of the tag operations, keyed by the placeholder name. */
+const PATH_PARAMS: Record<string, z.ZodTypeAny> = { resourceArn: arn };
+
+/** Query parameters per operation: they are appended, never sent in the body. */
+const QUERY_PARAMS: Record<string, Record<string, z.ZodTypeAny>> = {
+  UntagResource: {
+    tagKeys: z
+      .array(z.string().min(1).max(128))
+      .max(50)
+      .describe("Array of tag keys to be removed."),
+  },
+};
+
+/** JSON body fields per operation; the body itself is always optional. */
+const BODY_FIELDS: Record<string, Record<string, z.ZodTypeAny>> = {
+  BatchGetChannel: {
+    arns: z.array(arn).min(1).max(50).describe("Array of ARNs, one per channel."),
+  },
+  BatchGetStreamKey: {
+    arns: z.array(arn).min(1).max(50).describe("Array of ARNs, one per stream key."),
+  },
+  BatchStartViewerSessionRevocation: {
+    viewerSessions: z
+      .array(
+        z.object({
+          channelArn,
+          viewerId: z.string().min(1).max(40).describe("Opaque ID of the viewer session."),
+          viewerSessionVersionsLessThanOrEqualTo: viewerVersion,
+        })
+      )
+      .min(1)
+      .max(20)
+      .describe("Array of viewer sessions, one per channel-ARN and viewer-ID pair."),
+  },
+  CreateChannel: {
+    authorized: z.boolean().describe("Whether the channel is private.").optional(),
+    insecureIngest: z.boolean().describe("Whether insecure RTMP ingest is allowed.").optional(),
+    latencyMode,
+    name: channelName,
+    preset,
+    recordingConfigurationArn,
+    tags,
+    type: channelType,
+  },
+  CreateRecordingConfiguration: {
+    destinationConfiguration: z
       .object({
-        bucketName: z
-          .string()
-          .min(3)
-          .max(63)
-          .regex(/^[a-z0-9-.]+$/)
-          .describe("Location (S3 bucket name) where recorded videos will be stored."),
+        s3: z
+          .object({ bucketName: z.string().min(3).max(63).describe("S3 bucket name.") })
+          .describe("An S3 destination where recorded videos will be stored.")
+          .optional(),
       })
-      .describe("An S3 destination configuration where recorded videos will be stored.")
-      .optional(),
-  })
-  .describe("A complex type that describes where recorded videos will be stored.");
-
-const renditionConfigurationSchema = z
-  .object({
-    renditionSelection: z
-      .enum(["ALL", "NONE", "CUSTOM"])
-      .describe("Which set of renditions are recorded for a stream.")
-      .optional(),
-    renditions: z
-      .array(z.enum(["FULL_HD", "HD", "SD", "LOWEST_RESOLUTION"]))
-      .describe("Renditions recorded when renditionSelection is CUSTOM.")
-      .optional(),
-  })
-  .describe("Object that describes which renditions should be recorded for a stream.");
-
-const thumbnailConfigurationSchema = z
-  .object({
-    recordingMode: z
-      .enum(["DISABLED", "INTERVAL"])
-      .describe("Thumbnail recording mode.")
-      .optional(),
-    resolution: z
-      .enum(["FULL_HD", "HD", "SD", "LOWEST_RESOLUTION"])
-      .describe("Desired resolution of recorded thumbnails.")
-      .optional(),
-    storage: z
-      .array(z.enum(["SEQUENTIAL", "LATEST"]))
-      .describe("Format in which thumbnails are recorded.")
-      .optional(),
-    targetIntervalSeconds: z
+      .describe("A complex type that describes where recorded videos will be stored."),
+    name: channelName,
+    recordingReconnectWindowSeconds: z
       .number()
       .int()
-      .min(1)
-      .max(60)
-      .describe("Targeted thumbnail-generation interval in seconds (1-60).")
+      .min(0)
+      .max(300)
+      .describe("Reconnect window in seconds.")
       .optional(),
-  })
-  .describe("Configuration of thumbnails for recorded video.");
+    renditionConfiguration: z
+      .object({
+        renditionSelection: z.enum(["ALL", "NONE", "CUSTOM"]).optional(),
+        renditions: z.array(z.enum(["FULL_HD", "HD", "SD", "LOWEST_RESOLUTION"])).optional(),
+      })
+      .describe("Object that describes which renditions should be recorded for a stream.")
+      .optional(),
+    tags,
+    thumbnailConfiguration: z
+      .object({
+        recordingMode: z.enum(["DISABLED", "INTERVAL"]).optional(),
+        resolution: z.enum(["FULL_HD", "HD", "SD", "LOWEST_RESOLUTION"]).optional(),
+        storage: z.array(z.enum(["SEQUENTIAL", "LATEST"])).optional(),
+        targetIntervalSeconds: z.number().int().min(1).max(60).optional(),
+      })
+      .describe("Configuration of thumbnails for recorded video.")
+      .optional(),
+  },
+  CreateStreamKey: { channelArn, tags },
+  DeleteChannel: { arn: arn.describe("ARN of the channel to be deleted.") },
+  DeletePlaybackKeyPair: { arn: arn.describe("ARN of the key pair to be deleted.") },
+  DeleteRecordingConfiguration: {
+    arn: arn.describe("ARN of the recording configuration to be deleted."),
+  },
+  DeleteStreamKey: { arn: arn.describe("ARN of the stream key to be deleted.") },
+  GetChannel: { arn: arn.describe("ARN of the channel for which configuration is retrieved.") },
+  GetPlaybackKeyPair: { arn: arn.describe("ARN of the key pair to be returned.") },
+  GetRecordingConfiguration: {
+    arn: arn.describe("ARN of the recording configuration to be retrieved."),
+  },
+  GetStream: { channelArn: channelArn.describe("Channel ARN for the stream to be accessed.") },
+  GetStreamKey: { arn: arn.describe("ARN for the stream key to be retrieved.") },
+  GetStreamSession: {
+    channelArn,
+    streamId: z
+      .string()
+      .min(26)
+      .max(26)
+      .regex(/^st-[a-zA-Z0-9]+$/)
+      .describe("Unique identifier of a live or previous stream.")
+      .optional(),
+  },
+  ImportPlaybackKeyPair: {
+    name: channelName,
+    publicKeyMaterial: z.string().min(1).describe("The public portion of a key pair."),
+    tags,
+  },
+  ListChannels: {
+    filterByName: channelName,
+    filterByRecordingConfigurationArn: recordingConfigurationArn,
+    ...pagination,
+  },
+  ListPlaybackKeyPairs: { ...pagination },
+  ListRecordingConfigurations: { ...pagination },
+  ListStreamKeys: { channelArn, ...pagination },
+  ListStreamSessions: { channelArn, ...pagination },
+  ListStreams: {
+    filterBy: z
+      .object({ health: z.enum(["HEALTHY", "STARVING", "UNKNOWN"]).optional() })
+      .describe("Object specifying the stream attribute on which to filter.")
+      .optional(),
+    ...pagination,
+  },
+  PutMetadata: {
+    channelArn,
+    metadata: z.string().min(1).describe("Metadata to insert into the stream, max 1 KB."),
+  },
+  StartViewerSessionRevocation: {
+    channelArn,
+    viewerId: z.string().min(1).max(40).describe("Opaque ID of the viewer session."),
+    viewerSessionVersionsLessThanOrEqualTo: viewerVersion,
+  },
+  StopStream: { channelArn: channelArn.describe("ARN of the channel whose stream is stopped.") },
+  TagResource: {
+    tags: z
+      .record(z.string().max(128), z.string().max(256))
+      .describe("Array of tags to be added or updated."),
+  },
+  UpdateChannel: {
+    arn: arn.describe("ARN of the channel to be updated."),
+    authorized: z.boolean().describe("Whether the channel is private.").optional(),
+    insecureIngest: z.boolean().describe("Whether insecure RTMP ingest is allowed.").optional(),
+    latencyMode,
+    name: channelName,
+    preset,
+    recordingConfigurationArn,
+    type: channelType,
+  },
+};
+
+/** Human-readable summary of each operation, used as the tool description. */
+const DESCRIPTIONS: Record<string, string> = {
+  BatchGetChannel: "Performs GetChannel on multiple channel ARNs simultaneously.",
+  BatchGetStreamKey: "Performs GetStreamKey on multiple stream-key ARNs simultaneously.",
+  BatchStartViewerSessionRevocation:
+    "Performs StartViewerSessionRevocation on multiple channel ARN and viewer ID pairs.",
+  CreateChannel: "Creates a new channel and an associated stream key to start streaming.",
+  CreateRecordingConfiguration: "Creates a recording configuration to enable recording to S3.",
+  CreateStreamKey: "Creates a stream key for the specified channel ARN.",
+  DeleteChannel: "Deletes the specified channel and its associated stream keys.",
+  DeletePlaybackKeyPair: "Deletes a specified playback authorization key pair.",
+  DeleteRecordingConfiguration: "Deletes the recording configuration for the specified ARN.",
+  DeleteStreamKey: "Deletes the stream key for the specified ARN.",
+  GetChannel: "Gets the channel configuration for the specified channel ARN.",
+  GetPlaybackKeyPair: "Gets a playback authorization key pair and returns its ARN and fingerprint.",
+  GetRecordingConfiguration: "Gets the recording configuration for the specified ARN.",
+  GetStream: "Gets information about the active stream on a specified channel.",
+  GetStreamKey: "Gets stream-key information for a specified ARN.",
+  GetStreamSession: "Gets metadata on a specified stream.",
+  ImportPlaybackKeyPair: "Imports the public portion of a new key pair and returns its ARN.",
+  ListChannels: "Gets summary information about all channels in your account.",
+  ListPlaybackKeyPairs: "Gets summary information about playback key pairs.",
+  ListRecordingConfigurations: "Gets summary information about all recording configurations.",
+  ListStreamKeys: "Gets summary information about stream keys for the specified channel.",
+  ListStreamSessions: "Gets a summary of current and previous streams for a channel.",
+  ListStreams: "Gets summary information about live streams in your account.",
+  ListTagsForResource: "Gets information about Amazon Web Services tags for the specified ARN.",
+  TagResource: "Adds or updates tags for the Amazon Web Services resource with the ARN.",
+  PutMetadata: "Inserts metadata into the active stream of the specified channel.",
+  StartViewerSessionRevocation: "Starts revoking the viewer session for a channel and viewer.",
+  StopStream: "Disconnects the incoming RTMPS stream for the specified channel.",
+  UntagResource: "Removes tags from the resource with the specified ARN.",
+  UpdateChannel: "Updates a channel's configuration.",
+};
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -164,15 +279,6 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: IvsClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: IvsClient, ctx: McpToolContext) => Promise<unknown>;
-}
-
 let sharedClient: IvsClient | null = null;
 
 /** Lazily created default client used when a handler gets no explicit one. */
@@ -183,533 +289,60 @@ export function getSharedClient(): IvsClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
-  return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: IvsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      const active = client ?? getSharedClient();
-      return spec.handler(parsed, active, { client: active });
-    },
-  };
+/** Builds the schema from a row's path placeholders, query params and body fields. */
+function schemaFor(operationId: string, path: string): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1];
+    if (name !== undefined) {
+      shape[name] = PATH_PARAMS[name] ?? z.string().min(1).describe(`Path parameter ${name}.`);
+    }
+  }
+  Object.assign(shape, QUERY_PARAMS[operationId] ?? {}, BODY_FIELDS[operationId] ?? {});
+  return z.object(shape);
 }
 
-const tagsPath = "/tags/{resourceArn}";
+/** Dispatches one call: path placeholders are encoded, query keys are appended. */
+function dispatch(
+  client: IvsClient,
+  operationId: string,
+  method: string,
+  path: string,
+  input: JsonObject
+): Promise<unknown> {
+  const rest: JsonObject = { ...input };
+  let concrete = path;
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1] ?? "";
+    const value = String(rest[name] ?? "");
+    delete rest[name];
+    concrete = concrete.split(`{${name}}`).join(encodeURIComponent(value));
+  }
+  const queryKeys = QUERY_PARAMS[operationId] ?? {};
+  const query: Record<string, QueryValue> = {};
+  for (const key of Object.keys(queryKeys)) {
+    query[key] = rest[key] as QueryValue;
+    delete rest[key];
+  }
+  const body = Object.keys(rest).length > 0 ? rest : undefined;
+  return client.send(operationId, method, appendQuery(concrete, query), body);
+}
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "BatchGetChannel",
-    description: "Performs GetChannel on multiple channel ARNs simultaneously.",
-    method: "POST",
-    path: "/BatchGetChannel",
-    inputSchema: z.object({
-      arns: z.array(arnSchema).min(1).max(50).describe("Array of ARNs, one per channel."),
-    }),
-    handler: (input, client) => {
-      const body: BatchGetChannelRequest = { arns: input.arns };
-      return client.batchGetChannel(body);
+export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map(({ method, path, operationId }) => {
+  const inputSchema = schemaFor(operationId, path);
+  return {
+    name: operationId,
+    description: DESCRIPTIONS[operationId] ?? `${method} ${path} operation of the IVS API.`,
+    method,
+    path,
+    inputSchema,
+    handler: (input: unknown, client?: IvsClient): Promise<unknown> => {
+      const parsed = inputSchema.parse(input) as JsonObject;
+      return dispatch(client ?? getSharedClient(), operationId, method, path, parsed);
     },
-  }),
-  defineTool({
-    name: "BatchGetStreamKey",
-    description: "Performs GetStreamKey on multiple stream-key ARNs simultaneously.",
-    method: "POST",
-    path: "/BatchGetStreamKey",
-    inputSchema: z.object({
-      arns: z.array(arnSchema).min(1).max(50).describe("Array of ARNs, one per stream key."),
-    }),
-    handler: (input, client) => {
-      const body: BatchGetStreamKeyRequest = { arns: input.arns };
-      return client.batchGetStreamKey(body);
-    },
-  }),
-  defineTool({
-    name: "BatchStartViewerSessionRevocation",
-    description:
-      "Performs StartViewerSessionRevocation on multiple channel ARN and viewer ID pairs simultaneously.",
-    method: "POST",
-    path: "/BatchStartViewerSessionRevocation",
-    inputSchema: z.object({
-      viewerSessions: z
-        .array(
-          z.object({
-            channelArn: channelArnSchema,
-            viewerId: viewerIdSchema,
-            viewerSessionVersionsLessThanOrEqualTo: z
-              .number()
-              .int()
-              .min(0)
-              .describe("Revoke all viewer session versions less than or equal to this one.")
-              .optional(),
-          })
-        )
-        .min(1)
-        .max(20)
-        .describe("Array of viewer sessions, one per channel-ARN and viewer-ID pair."),
-    }),
-    handler: (input, client) => {
-      const body: BatchStartViewerSessionRevocationRequest = {
-        viewerSessions: input.viewerSessions.map((session) => ({
-          channelArn: session.channelArn,
-          viewerId: session.viewerId,
-          ...(session.viewerSessionVersionsLessThanOrEqualTo === undefined
-            ? {}
-            : {
-                viewerSessionVersionsLessThanOrEqualTo:
-                  session.viewerSessionVersionsLessThanOrEqualTo,
-              }),
-        })),
-      };
-      return client.batchStartViewerSessionRevocation(body);
-    },
-  }),
-  defineTool({
-    name: "CreateChannel",
-    description: "Creates a new channel and an associated stream key to start streaming.",
-    method: "POST",
-    path: "/CreateChannel",
-    inputSchema: z.object({
-      authorized: z
-        .boolean()
-        .describe("Whether the channel is private (enabled for playback authorization).")
-        .optional(),
-      insecureIngest: z
-        .boolean()
-        .describe("Whether the channel allows insecure RTMP ingest.")
-        .optional(),
-      latencyMode: latencyModeSchema.optional(),
-      name: channelNameSchema.optional(),
-      preset: presetSchema.optional(),
-      recordingConfigurationArn: recordingConfigurationArnSchema.optional(),
-      tags: tagMapSchema.optional(),
-      type: channelTypeSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: CreateChannelRequest = {};
-      if (input.authorized !== undefined) body.authorized = input.authorized;
-      if (input.insecureIngest !== undefined) body.insecureIngest = input.insecureIngest;
-      if (input.latencyMode !== undefined) body.latencyMode = input.latencyMode;
-      if (input.name !== undefined) body.name = input.name;
-      if (input.preset !== undefined) body.preset = input.preset;
-      if (input.recordingConfigurationArn !== undefined) {
-        body.recordingConfigurationArn = input.recordingConfigurationArn;
-      }
-      if (input.tags !== undefined) body.tags = input.tags;
-      if (input.type !== undefined) body.type = input.type;
-      return client.createChannel(body);
-    },
-  }),
-  defineTool({
-    name: "CreateRecordingConfiguration",
-    description: "Creates a new recording configuration, used to enable recording to Amazon S3.",
-    method: "POST",
-    path: "/CreateRecordingConfiguration",
-    inputSchema: z.object({
-      destinationConfiguration: destinationConfigurationSchema,
-      name: channelNameSchema.describe("Recording-configuration name.").optional(),
-      recordingReconnectWindowSeconds: z
-        .number()
-        .int()
-        .min(0)
-        .max(300)
-        .describe("Reconnect window in seconds; reconnects inside it merge into one broadcast.")
-        .optional(),
-      renditionConfiguration: renditionConfigurationSchema.optional(),
-      tags: tagMapSchema.optional(),
-      thumbnailConfiguration: thumbnailConfigurationSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const destination: DestinationConfiguration = input.destinationConfiguration.s3
-        ? { s3: { bucketName: input.destinationConfiguration.s3.bucketName } }
-        : {};
-      const body: CreateRecordingConfigurationRequest = {
-        destinationConfiguration: destination,
-      };
-      if (input.name !== undefined) body.name = input.name;
-      if (input.recordingReconnectWindowSeconds !== undefined) {
-        body.recordingReconnectWindowSeconds = input.recordingReconnectWindowSeconds;
-      }
-      if (input.renditionConfiguration !== undefined) {
-        body.renditionConfiguration = input.renditionConfiguration;
-      }
-      if (input.tags !== undefined) body.tags = input.tags;
-      if (input.thumbnailConfiguration !== undefined) {
-        body.thumbnailConfiguration = input.thumbnailConfiguration;
-      }
-      return client.createRecordingConfiguration(body);
-    },
-  }),
-  defineTool({
-    name: "CreateStreamKey",
-    description: "Creates a stream key, used to initiate a stream, for the specified channel ARN.",
-    method: "POST",
-    path: "/CreateStreamKey",
-    inputSchema: z.object({ channelArn: channelArnSchema, tags: tagMapSchema.optional() }),
-    handler: (input, client) => {
-      const body: CreateStreamKeyRequest = { channelArn: input.channelArn };
-      if (input.tags !== undefined) body.tags = input.tags;
-      return client.createStreamKey(body);
-    },
-  }),
-  defineTool({
-    name: "DeleteChannel",
-    description: "Deletes the specified channel and its associated stream keys.",
-    method: "POST",
-    path: "/DeleteChannel",
-    inputSchema: z.object({ arn: arnSchema.describe("ARN of the channel to be deleted.") }),
-    handler: (input, client) => client.deleteChannel({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "DeletePlaybackKeyPair",
-    description: "Deletes a specified playback authorization key pair.",
-    method: "POST",
-    path: "/DeletePlaybackKeyPair",
-    inputSchema: z.object({ arn: arnSchema.describe("ARN of the key pair to be deleted.") }),
-    handler: (input, client) => client.deletePlaybackKeyPair({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "DeleteRecordingConfiguration",
-    description: "Deletes the recording configuration for the specified ARN.",
-    method: "POST",
-    path: "/DeleteRecordingConfiguration",
-    inputSchema: z.object({
-      arn: arnSchema.describe("ARN of the recording configuration to be deleted."),
-    }),
-    handler: (input, client) => client.deleteRecordingConfiguration({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "DeleteStreamKey",
-    description: "Deletes the stream key for the specified ARN, so it can no longer be used to stream.",
-    method: "POST",
-    path: "/DeleteStreamKey",
-    inputSchema: z.object({ arn: arnSchema.describe("ARN of the stream key to be deleted.") }),
-    handler: (input, client) => client.deleteStreamKey({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "GetChannel",
-    description: "Gets the channel configuration for the specified channel ARN.",
-    method: "POST",
-    path: "/GetChannel",
-    inputSchema: z.object({
-      arn: arnSchema.describe("ARN of the channel for which the configuration is retrieved."),
-    }),
-    handler: (input, client) => client.getChannel({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "GetPlaybackKeyPair",
-    description: "Gets a specified playback authorization key pair and returns its ARN and fingerprint.",
-    method: "POST",
-    path: "/GetPlaybackKeyPair",
-    inputSchema: z.object({ arn: arnSchema.describe("ARN of the key pair to be returned.") }),
-    handler: (input, client) => client.getPlaybackKeyPair({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "GetRecordingConfiguration",
-    description: "Gets the recording configuration for the specified ARN.",
-    method: "POST",
-    path: "/GetRecordingConfiguration",
-    inputSchema: z.object({
-      arn: arnSchema.describe("ARN of the recording configuration to be retrieved."),
-    }),
-    handler: (input, client) => client.getRecordingConfiguration({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "GetStream",
-    description: "Gets information about the active (live) stream on a specified channel.",
-    method: "POST",
-    path: "/GetStream",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("Channel ARN for the stream to be accessed."),
-    }),
-    handler: (input, client) => client.getStream({ channelArn: input.channelArn }),
-  }),
-  defineTool({
-    name: "GetStreamKey",
-    description: "Gets stream-key information for a specified ARN.",
-    method: "POST",
-    path: "/GetStreamKey",
-    inputSchema: z.object({ arn: arnSchema.describe("ARN for the stream key to be retrieved.") }),
-    handler: (input, client) => client.getStreamKey({ arn: input.arn }),
-  }),
-  defineTool({
-    name: "GetStreamSession",
-    description: "Gets metadata on a specified stream.",
-    method: "POST",
-    path: "/GetStreamSession",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("ARN of the channel resource."),
-      streamId: z
-        .string()
-        .min(26)
-        .max(26)
-        .regex(/^st-[a-zA-Z0-9]+$/)
-        .describe("Unique identifier of a live or previous stream; defaults to the most recent.")
-        .optional(),
-    }),
-    handler: (input, client) => {
-      const body: GetStreamSessionRequest = { channelArn: input.channelArn };
-      if (input.streamId !== undefined) body.streamId = input.streamId;
-      return client.getStreamSession(body);
-    },
-  }),
-  defineTool({
-    name: "ImportPlaybackKeyPair",
-    description: "Imports the public portion of a new key pair and returns its ARN and fingerprint.",
-    method: "POST",
-    path: "/ImportPlaybackKeyPair",
-    inputSchema: z.object({
-      name: channelNameSchema.describe("Playback-key-pair name.").optional(),
-      publicKeyMaterial: z
-        .string()
-        .min(1)
-        .describe("The public portion of a customer-generated key pair."),
-      tags: tagMapSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ImportPlaybackKeyPairRequest = { publicKeyMaterial: input.publicKeyMaterial };
-      if (input.name !== undefined) body.name = input.name;
-      if (input.tags !== undefined) body.tags = input.tags;
-      return client.importPlaybackKeyPair(body);
-    },
-  }),
-  defineTool({
-    name: "ListChannels",
-    description: "Gets summary information about all channels in your account.",
-    method: "POST",
-    path: "/ListChannels",
-    inputSchema: z.object({
-      filterByName: channelNameSchema.optional(),
-      filterByRecordingConfigurationArn: recordingConfigurationArnSchema.optional(),
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListChannelsRequest = {};
-      if (input.filterByName !== undefined) body.filterByName = input.filterByName;
-      if (input.filterByRecordingConfigurationArn !== undefined) {
-        body.filterByRecordingConfigurationArn = input.filterByRecordingConfigurationArn;
-      }
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listChannels(body);
-    },
-  }),
-  defineTool({
-    name: "ListPlaybackKeyPairs",
-    description: "Gets summary information about playback key pairs.",
-    method: "POST",
-    path: "/ListPlaybackKeyPairs",
-    inputSchema: z.object({
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListPlaybackKeyPairsRequest = {};
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listPlaybackKeyPairs(body);
-    },
-  }),
-  defineTool({
-    name: "ListRecordingConfigurations",
-    description: "Gets summary information about all recording configurations in your account.",
-    method: "POST",
-    path: "/ListRecordingConfigurations",
-    inputSchema: z.object({
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListRecordingConfigurationsRequest = {};
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listRecordingConfigurations(body);
-    },
-  }),
-  defineTool({
-    name: "ListStreamKeys",
-    description: "Gets summary information about stream keys for the specified channel.",
-    method: "POST",
-    path: "/ListStreamKeys",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("Channel ARN used to filter the list."),
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListStreamKeysRequest = { channelArn: input.channelArn };
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listStreamKeys(body);
-    },
-  }),
-  defineTool({
-    name: "ListStreamSessions",
-    description: "Gets a summary of current and previous streams for a specified channel.",
-    method: "POST",
-    path: "/ListStreamSessions",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("Channel ARN used to filter the list."),
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListStreamSessionsRequest = { channelArn: input.channelArn };
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listStreamSessions(body);
-    },
-  }),
-  defineTool({
-    name: "ListStreams",
-    description: "Gets summary information about live streams in your account.",
-    method: "POST",
-    path: "/ListStreams",
-    inputSchema: z.object({
-      filterBy: z
-        .object({ health: z.enum(["HEALTHY", "STARVING", "UNKNOWN"]).optional() })
-        .describe("Object specifying the stream attribute on which to filter.")
-        .optional(),
-      maxResults: maxResultsSchema.optional(),
-      nextToken: nextTokenSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: ListStreamsRequest = {};
-      if (input.filterBy !== undefined) body.filterBy = input.filterBy;
-      if (input.maxResults !== undefined) body.maxResults = input.maxResults;
-      if (input.nextToken !== undefined) body.nextToken = input.nextToken;
-      return client.listStreams(body);
-    },
-  }),
-  defineTool({
-    name: "ListTagsForResource",
-    description: "Gets information about Amazon Web Services tags for the specified ARN.",
-    method: "GET",
-    path: tagsPath,
-    inputSchema: z.object({ resourceArn: resourceArnSchema }),
-    handler: (input, client) => client.listTagsForResource(input.resourceArn),
-  }),
-  defineTool({
-    name: "TagResource",
-    description: "Adds or updates tags for the Amazon Web Services resource with the specified ARN.",
-    method: "POST",
-    path: tagsPath,
-    inputSchema: z.object({
-      resourceArn: resourceArnSchema,
-      tags: tagMapSchema.describe("Array of tags to be added or updated."),
-    }),
-    handler: (input, client) => {
-      const body: TagResourceRequest = { tags: input.tags };
-      return client.tagResource(input.resourceArn, body);
-    },
-  }),
-  defineTool({
-    name: "PutMetadata",
-    description: "Inserts metadata into the active stream of the specified channel.",
-    method: "POST",
-    path: "/PutMetadata",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("ARN of the channel with an active stream."),
-      metadata: z.string().min(1).describe("Metadata to insert into the stream, max 1 KB."),
-    }),
-    handler: (input, client) => {
-      const body: PutMetadataRequest = {
-        channelArn: input.channelArn,
-        metadata: input.metadata,
-      };
-      return client.putMetadata(body);
-    },
-  }),
-  defineTool({
-    name: "StartViewerSessionRevocation",
-    description: "Starts revoking the viewer session for a channel ARN and viewer ID pair.",
-    method: "POST",
-    path: "/StartViewerSessionRevocation",
-    inputSchema: z.object({
-      channelArn: channelArnSchema,
-      viewerId: viewerIdSchema,
-      viewerSessionVersionsLessThanOrEqualTo: z
-        .number()
-        .int()
-        .min(0)
-        .describe("Revoke all viewer session versions less than or equal to this one.")
-        .optional(),
-    }),
-    handler: (input, client) => {
-      const body: StartViewerSessionRevocationRequest = {
-        channelArn: input.channelArn,
-        viewerId: input.viewerId,
-      };
-      if (input.viewerSessionVersionsLessThanOrEqualTo !== undefined) {
-        body.viewerSessionVersionsLessThanOrEqualTo =
-          input.viewerSessionVersionsLessThanOrEqualTo;
-      }
-      return client.startViewerSessionRevocation(body);
-    },
-  }),
-  defineTool({
-    name: "StopStream",
-    description: "Disconnects the incoming RTMPS stream for the specified channel.",
-    method: "POST",
-    path: "/StopStream",
-    inputSchema: z.object({
-      channelArn: channelArnSchema.describe("ARN of the channel whose stream is stopped."),
-    }),
-    handler: (input, client) => client.stopStream({ channelArn: input.channelArn }),
-  }),
-  defineTool({
-    name: "UntagResource",
-    description: "Removes tags from the resource with the specified ARN.",
-    method: "DELETE",
-    path: `${tagsPath}#tagKeys`,
-    inputSchema: z.object({
-      resourceArn: resourceArnSchema,
-      tagKeys: z
-        .array(z.string().min(1).max(128))
-        .min(0)
-        .max(50)
-        .describe("Array of tag keys to be removed."),
-    }),
-    handler: (input, client) => client.untagResource(input.resourceArn, { tagKeys: input.tagKeys }),
-  }),
-  defineTool({
-    name: "UpdateChannel",
-    description: "Updates a channel's configuration.",
-    method: "POST",
-    path: "/UpdateChannel",
-    inputSchema: z.object({
-      arn: arnSchema.describe("ARN of the channel to be updated."),
-      authorized: z.boolean().describe("Whether the channel is private.").optional(),
-      insecureIngest: z
-        .boolean()
-        .describe("Whether the channel allows insecure RTMP ingest.")
-        .optional(),
-      latencyMode: latencyModeSchema.optional(),
-      name: channelNameSchema.optional(),
-      preset: presetSchema.optional(),
-      recordingConfigurationArn: recordingConfigurationArnSchema.optional(),
-      type: channelTypeSchema.optional(),
-    }),
-    handler: (input, client) => {
-      const body: UpdateChannelRequest = { arn: input.arn };
-      if (input.authorized !== undefined) body.authorized = input.authorized;
-      if (input.insecureIngest !== undefined) body.insecureIngest = input.insecureIngest;
-      if (input.latencyMode !== undefined) body.latencyMode = input.latencyMode;
-      if (input.name !== undefined) body.name = input.name;
-      if (input.preset !== undefined) body.preset = input.preset;
-      if (input.recordingConfigurationArn !== undefined) {
-        body.recordingConfigurationArn = input.recordingConfigurationArn;
-      }
-      if (input.type !== undefined) body.type = input.type;
-      return client.updateChannel(body);
-    },
-  }),
-];
+  };
+});
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {

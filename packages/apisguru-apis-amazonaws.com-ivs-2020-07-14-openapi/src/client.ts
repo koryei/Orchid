@@ -1,11 +1,7 @@
 /**
  * Zero-dependency TypeScript SDK for the Amazon Interactive Video Service API
- * (ivs, 2020-07-14).
- *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Every operation declared in
- * `specs/valid/apisguru-apis-amazonaws.com-ivs-2020-07-14-openapi.json` is
- * exposed as a typed method and listed in `SDK_ENDPOINTS`.
+ * (ivs, 2020-07-14). Every operation is one compact table row and the SDK
+ * methods, `SDK_ENDPOINTS` and the MCP tools all derive from that table.
  */
 import { isAborted } from "./abort";
 import { appendQuery, resolveSameOrigin } from "./url";
@@ -33,121 +29,82 @@ export class IvsApiError extends Error {
 }
 
 /**
- * Bearer-token source for signed deployments.
- *
- * `refresh` may be invoked by many concurrent requests at once; the client
- * collapses those calls into a single in-flight refresh (single-flight) so a
- * burst of requests never stamps the token endpoint with a mutex race.
+ * Bearer-token source for signed deployments. `refresh` may be invoked by many
+ * concurrent requests at once; the client collapses those into one in-flight
+ * refresh so a burst never stamps the token endpoint with a mutex race.
  */
 export interface TokenProvider {
-  /** Token usable right now, or undefined when it must be refreshed first. */
   current(): string | undefined;
-  /** Fetches a fresh token. */
   refresh(): Promise<string>;
-  /** Drops the current token after the service answered 401. */
   invalidate?(): void;
 }
 
-/** Client configuration extended with an optional bearer-token provider. */
 export interface IvsClientOptions extends T.IvsClientConfig {
   auth?: TokenProvider;
 }
 
-const RETRYABLE = new Set([429, 500, 502, 503, 504]);
-const MAX_BACKOFF_MS = 2_000;
-const BASE_DELAY_MS = 50;
 const TAGS = "/tags/{resourceArn}";
-
-/** One OpenAPI operation: HTTP method, path template and operation id. */
-type Row = readonly [method: string, path: string, operationId: string];
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 /**
- * The whole API surface in one table. `SDK_ENDPOINTS`, the SDK methods and the
- * MCP tools all derive from it, so parity can never drift.
+ * One operation per line. A line starting with "/" is a POST whose operation id
+ * is the path without its leading slash; otherwise it is `METHOD path` or
+ * `METHOD path=operationId`.
  */
-const TABLE: readonly Row[] = [
-  ["POST", "/BatchGetChannel", "BatchGetChannel"],
-  ["POST", "/BatchGetStreamKey", "BatchGetStreamKey"],
-  ["POST", "/BatchStartViewerSessionRevocation", "BatchStartViewerSessionRevocation"],
-  ["POST", "/CreateChannel", "CreateChannel"],
-  ["POST", "/CreateRecordingConfiguration", "CreateRecordingConfiguration"],
-  ["POST", "/CreateStreamKey", "CreateStreamKey"],
-  ["POST", "/DeleteChannel", "DeleteChannel"],
-  ["POST", "/DeletePlaybackKeyPair", "DeletePlaybackKeyPair"],
-  ["POST", "/DeleteRecordingConfiguration", "DeleteRecordingConfiguration"],
-  ["POST", "/DeleteStreamKey", "DeleteStreamKey"],
-  ["POST", "/GetChannel", "GetChannel"],
-  ["POST", "/GetPlaybackKeyPair", "GetPlaybackKeyPair"],
-  ["POST", "/GetRecordingConfiguration", "GetRecordingConfiguration"],
-  ["POST", "/GetStream", "GetStream"],
-  ["POST", "/GetStreamKey", "GetStreamKey"],
-  ["POST", "/GetStreamSession", "GetStreamSession"],
-  ["POST", "/ImportPlaybackKeyPair", "ImportPlaybackKeyPair"],
-  ["POST", "/ListChannels", "ListChannels"],
-  ["POST", "/ListPlaybackKeyPairs", "ListPlaybackKeyPairs"],
-  ["POST", "/ListRecordingConfigurations", "ListRecordingConfigurations"],
-  ["POST", "/ListStreamKeys", "ListStreamKeys"],
-  ["POST", "/ListStreamSessions", "ListStreamSessions"],
-  ["POST", "/ListStreams", "ListStreams"],
-  ["GET", TAGS, "ListTagsForResource"],
-  ["POST", TAGS, "TagResource"],
-  ["POST", "/PutMetadata", "PutMetadata"],
-  ["POST", "/StartViewerSessionRevocation", "StartViewerSessionRevocation"],
-  ["POST", "/StopStream", "StopStream"],
-  ["DELETE", `${TAGS}#tagKeys`, "UntagResource"],
-  ["POST", "/UpdateChannel", "UpdateChannel"],
-];
+const TABLE = `/BatchGetChannel
+/BatchGetStreamKey
+/BatchStartViewerSessionRevocation
+/CreateChannel
+/CreateRecordingConfiguration
+/CreateStreamKey
+/DeleteChannel
+/DeletePlaybackKeyPair
+/DeleteRecordingConfiguration
+/DeleteStreamKey
+/GetChannel
+/GetPlaybackKeyPair
+/GetRecordingConfiguration
+/GetStream
+/GetStreamKey
+/GetStreamSession
+/ImportPlaybackKeyPair
+/ListChannels
+/ListPlaybackKeyPairs
+/ListRecordingConfigurations
+/ListStreamKeys
+/ListStreamSessions
+/ListStreams
+GET /tags/{resourceArn}=ListTagsForResource
+POST /tags/{resourceArn}=TagResource
+/PutMetadata
+/StartViewerSessionRevocation
+/StopStream
+DELETE /tags/{resourceArn}#tagKeys=UntagResource
+/UpdateChannel`.split("\n");
+
+function row(line: string): readonly [string, string, string] {
+  const at = line.indexOf(" ");
+  const method = at < 0 ? "POST" : line.slice(0, at);
+  const rest = at < 0 ? line : line.slice(at + 1);
+  const eq = rest.indexOf("=");
+  return eq < 0
+    ? [method, rest, rest.slice(1)]
+    : [method, rest.slice(0, eq), rest.slice(eq + 1)];
+}
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: readonly T.EndpointSpec[] = TABLE.map(([method, path, operationId]) => ({
-  method,
-  path,
-  operationId,
-}));
+export const SDK_ENDPOINTS: readonly T.EndpointSpec[] = TABLE.map(row).map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
-
-/** Encodes a single path segment so it can never escape its slot. */
-function segment(value: string): string {
-  return encodeURIComponent(value);
-}
-
-/** Best-effort body decoding: JSON when possible, raw text otherwise. */
-export function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-/** Waits `ms`, settling early when `signal` aborts. */
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0 || isAborted(signal)) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    function onAbort(): void {
-      clearTimeout(timer);
-      reject(new Error("The retry delay was aborted"));
-    }
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+/** Waits `ms` before the next attempt. */
+function sleep(ms: number): Promise<void> {
+  return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Milliseconds requested by a `Retry-After` header (delta-seconds or HTTP-date). */
 export function parseRetryAfter(value: string | null): number | null {
-  if (value === null) {
-    return null;
-  }
-  const trimmed = value.trim();
+  const trimmed = (value ?? "").trim();
   if (trimmed.length === 0) {
     return null;
   }
@@ -155,19 +112,33 @@ export function parseRetryAfter(value: string | null): number | null {
     return Number(trimmed) * 1_000;
   }
   const at = Date.parse(trimmed);
-  if (Number.isNaN(at)) {
-    return null;
-  }
-  return Math.max(0, at - Date.now());
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
 /** Delay before the next attempt: honoured `Retry-After`, else exponential. */
 export function backoffMs(attempt: number, retryAfter: string | null): number {
   const declared = parseRetryAfter(retryAfter);
-  if (declared !== null) {
-    return Math.min(declared, MAX_BACKOFF_MS);
+  return Math.min(declared ?? 50 * 2 ** attempt, 2_000);
+}
+
+/** Decodes a body, rejecting truncated or malformed JSON. */
+function decode(op: string, response: Response, text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
   }
-  return Math.min(BASE_DELAY_MS * 2 ** attempt, MAX_BACKOFF_MS);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    const type = (response.headers.get("Content-Type") ?? "").toLowerCase();
+    if (type.includes("json") || /^[[{]/.test(text.trim())) {
+      throw new IvsApiError(
+        `Malformed JSON response for ${op}: ${(error as Error).message}`,
+        response.status,
+        text
+      );
+    }
+    return text;
+  }
 }
 
 /** Client for the Amazon Interactive Video Service API. */
@@ -179,8 +150,8 @@ export class IvsClient {
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
   private readonly auth: TokenProvider | undefined;
-  private pendingRefresh: Promise<string> | null = null;
-  private staleToken = false;
+  private pending: Promise<string> | null = null;
+  private stale = false;
 
   constructor(config: IvsClientOptions = {}) {
     const region = config.region ?? DEFAULT_REGION;
@@ -197,28 +168,19 @@ export class IvsClient {
     this.auth = config.auth;
   }
 
-  /** The configured service origin, without a trailing slash. */
-  get origin(): string {
-    return this.baseUrl;
-  }
-
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
   /** Starts (or joins) the single in-flight token refresh. */
-  private refreshToken(): Promise<string> {
-    const provider = this.auth;
-    if (provider === undefined) {
-      return Promise.resolve("");
-    }
-    if (this.pendingRefresh === null) {
-      this.pendingRefresh = provider.refresh().finally(() => {
-        this.pendingRefresh = null;
+  private token(provider: TokenProvider): Promise<string> {
+    if (this.pending === null) {
+      this.pending = provider.refresh().finally(() => {
+        this.pending = null;
       });
     }
-    return this.pendingRefresh;
+    return this.pending;
   }
 
   /** Token for the next attempt: cached when fresh, refreshed once when not. */
@@ -227,41 +189,20 @@ export class IvsClient {
     if (provider === undefined) {
       return undefined;
     }
-    if (this.staleToken) {
-      this.staleToken = false;
-      return this.refreshToken();
+    if (this.stale) {
+      this.stale = false;
+      return this.token(provider);
     }
     const cached = provider.current();
     if (cached !== undefined && cached.length > 0) {
       return cached;
     }
-    return this.refreshToken();
+    return this.token(provider);
   }
 
-  /** Decodes a body, rejecting truncated or malformed JSON. */
-  private decode(operationId: string, response: Response, text: string): unknown {
-    if (text.length === 0) {
-      return undefined;
-    }
-    try {
-      return JSON.parse(text) as unknown;
-    } catch (error) {
-      const contentType = (response.headers.get("Content-Type") ?? "").toLowerCase();
-      const looksJson = contentType.includes("json") || /^[[{]/.test(text.trim());
-      if (looksJson) {
-        throw new IvsApiError(
-          `Malformed JSON response for ${operationId}: ${(error as Error).message}`,
-          response.status,
-          text
-        );
-      }
-      return text;
-    }
-  }
-
-  /** Sends one operation, with timeout, abort, retry-with-backoff and token refresh. */
-  private async request<R>(
-    operationId: string,
+  /** Sends one operation with timeout, abort, retry-with-backoff and token refresh. */
+  async send<R>(
+    op: string,
     method: string,
     path: string,
     body: T.JsonObject | undefined,
@@ -273,7 +214,7 @@ export class IvsClient {
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (isAborted(external)) {
-        throw new Error(`Request aborted before sending ${operationId}`);
+        throw new Error(`Request aborted before sending ${op}`);
       }
       const token = await this.bearerToken();
       const controller = new AbortController();
@@ -300,35 +241,28 @@ export class IvsClient {
         const text = await response.text();
         if (response.status === 401 && this.auth !== undefined && attempt < this.maxRetries) {
           this.auth.invalidate?.();
-          this.staleToken = true;
+          this.stale = true;
           continue;
         }
-        const decoded = this.decode(operationId, response, text);
+        const decoded = decode(op, response, text);
         if (response.ok) {
           return decoded as R;
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, response.headers.get("Retry-After")), external);
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
-        throw new IvsApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          decoded
-        );
+        throw new IvsApiError(`HTTP ${response.status} for ${op}`, response.status, decoded);
       } catch (error) {
-        if (error instanceof IvsApiError) {
-          throw error;
-        }
-        if (isAborted(external)) {
+        if (error instanceof IvsApiError || isAborted(external)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, null), external);
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         if (timedOut) {
-          throw new Error(`Request timed out after ${this.timeoutMs}ms for ${operationId}`);
+          throw new Error(`Request timed out after ${this.timeoutMs}ms for ${op}`);
         }
         throw error;
       } finally {
@@ -336,13 +270,13 @@ export class IvsClient {
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw new Error(`Exhausted ${this.maxRetries + 1} attempts for ${operationId}`);
+    throw new Error(`Exhausted ${this.maxRetries + 1} attempts for ${op}`);
   }
 
   /** Gets information about Amazon Web Services tags for the specified ARN. */
   listTagsForResource(r: string, o?: T.RequestOptions): Promise<T.ListTagsForResourceResponse> {
-    const p = TAGS.replace("{resourceArn}", segment(r));
-    return this.request("ListTagsForResource", "GET", p, undefined, o);
+    const path = TAGS.replace("{resourceArn}", encodeURIComponent(r));
+    return this.send("ListTagsForResource", "GET", path, undefined, o);
   }
 
   /** Adds or updates tags for the Amazon Web Services resource with the specified ARN. */
@@ -351,7 +285,8 @@ export class IvsClient {
     b: T.TagResourceRequest,
     o?: T.RequestOptions
   ): Promise<T.TagResourceResponse> {
-    return this.request("TagResource", "POST", TAGS.replace("{resourceArn}", segment(r)), b, o);
+    const path = TAGS.replace("{resourceArn}", encodeURIComponent(r));
+    return this.send("TagResource", "POST", path, b, o);
   }
 
   /** Removes tags from the resource with the specified ARN. */
@@ -360,34 +295,18 @@ export class IvsClient {
     q: T.UntagResourceQuery,
     o?: T.RequestOptions
   ): Promise<T.UntagResourceResponse> {
-    const p = appendQuery(`${TAGS}#tagKeys`.replace("{resourceArn}", segment(r)), {
+    const arn = encodeURIComponent(r);
+    const path = appendQuery(`${TAGS}#tagKeys`.replace("{resourceArn}", arn), {
       tagKeys: q.tagKeys,
     });
-    return this.request("UntagResource", "DELETE", p, undefined, o);
+    return this.send("UntagResource", "DELETE", path, undefined, o);
   }
 }
 
 /** The typed SDK surface: hand-written helpers plus the generated operations. */
 export interface IvsClient extends GeneratedMethods {}
 
-/** Operations whose JSON body is optional. */
-const OPTIONAL_BODY = new Set([
-  "CreateChannel",
-  "ListChannels",
-  "ListPlaybackKeyPairs",
-  "ListRecordingConfigurations",
-  "ListStreams",
-]);
-
-type Send = (
-  operationId: string,
-  method: string,
-  path: string,
-  body: T.JsonObject | undefined,
-  options?: T.RequestOptions
-) => Promise<unknown>;
-
-for (const [method, path, operationId] of TABLE) {
+for (const { method, path, operationId } of SDK_ENDPOINTS) {
   if (method !== "POST" || path.includes("{")) {
     continue;
   }
@@ -396,9 +315,7 @@ for (const [method, path, operationId] of TABLE) {
     body?: T.JsonObject,
     options?: T.RequestOptions
   ): Promise<unknown> {
-    const send = (this as unknown as { request: Send }).request;
-    const payload = body ?? (OPTIONAL_BODY.has(operationId) ? {} : undefined);
-    return send.call(this, operationId, method, path, payload, options);
+    return this.send(operationId, method, path, body ?? {}, options);
   };
   const key = operationId.charAt(0).toLowerCase() + operationId.slice(1);
   (IvsClient.prototype as unknown as Record<string, unknown>)[key] = generated;

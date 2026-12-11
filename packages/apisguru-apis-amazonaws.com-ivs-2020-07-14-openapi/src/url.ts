@@ -1,9 +1,10 @@
 /**
- * Origin-locked URL construction for the SDK.
- *
- * Every request URL is derived from a configured base origin so a hostile
- * path can never redirect a request to a foreign host (SSRF guard).
+ * Origin-locked URL construction for the SDK: every request URL is derived from
+ * a configured base origin so a hostile path can never redirect a request to a
+ * foreign host (SSRF guard).
  */
+
+const FOREIGN = "Refusing to send a request to a foreign origin";
 
 /**
  * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
@@ -15,11 +16,11 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+    throw new Error(FOREIGN);
   }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (url.origin !== base.origin) {
+    throw new Error(FOREIGN);
   }
   return url.toString();
 }
@@ -37,13 +38,9 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
     if (value === undefined || value === "") {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, item);
-      }
-      continue;
+    for (const item of Array.isArray(value) ? value : [String(value)]) {
+      search.append(key, item);
     }
-    search.append(key, String(value));
   }
   const qs = search.toString();
   if (qs.length === 0) {
@@ -52,6 +49,5 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
 }
