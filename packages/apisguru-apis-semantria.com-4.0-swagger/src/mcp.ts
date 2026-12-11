@@ -36,66 +36,136 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-semantria.com-4.0-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const contentType = z
+const MAX_DEPTH = 16;
+const MAX_RECORD_BYTES = 65_536;
+const MAX_ITEMS = 1_000;
+const MAX_IDENTIFIER = 128;
+const MAX_TEXT = 200_000;
+const MAX_TAG = 50;
+const MAX_ERROR_CHARS = 500;
+const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:@+-]*$/;
+const UNSAFE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
+const CREDENTIAL_PARAM = /([?&](?:key|secret)=)[^&\s"']+/gi;
+
+/** Iterative depth probe so hostile deep-nesting payloads cannot overflow the stack. */
+function depthWithin(value: unknown, limit: number): boolean {
+  const stack: { readonly value: unknown; readonly depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    const current = entry.value;
+    if (current !== null && typeof current === "object") {
+      if (entry.depth >= limit) {
+        return false;
+      }
+      const children: readonly unknown[] = Array.isArray(current)
+        ? current
+        : Object.values(current as Record<string, unknown>);
+      for (const child of children) {
+        stack.push({ value: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return true;
+}
+
+/** Bounded serialization probe rejecting oversized payloads. */
+function sizeWithin(value: unknown, limit: number): boolean {
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === "string" && serialized.length <= limit;
+  } catch {
+    return false;
+  }
+}
+
+/** Iterative scan for prototype-polluting keys anywhere in the raw input. */
+function findDangerousKey(value: unknown): string | null {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    for (const key of Object.keys(current)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        return key;
+      }
+      stack.push((current as Record<string, unknown>)[key]);
+    }
+  }
+  return null;
+}
+
+/** Strip credential-shaped substrings and bound the length of error text. */
+function redact(message: string): string {
+  const cleaned = message.replace(CREDENTIAL_PARAM, "$1[REDACTED]");
+  return cleaned.length > MAX_ERROR_CHARS ? `${cleaned.slice(0, MAX_ERROR_CHARS)}[truncated]` : cleaned;
+}
+
+function safeText(min: number, max: number): z.ZodType<string> {
+  return z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !UNSAFE_TEXT.test(value), { message: "Control characters are not allowed" });
+}
+
+const identifier = z
   .string()
   .min(1)
+  .max(MAX_IDENTIFIER)
+  .regex(IDENTIFIER, "Identifier must be alphanumeric with . _ : @ + - only");
+
+const contentType = z
+  .enum(["json", "xml"])
   .optional()
   .describe("Response content type path parameter, json or xml. Defaults to json.");
 
-const configId = z
-  .string()
+const configId = identifier.optional().describe("Identifier of the configuration the resource is linked to.");
+
+const record = z
+  .record(z.unknown())
+  .refine((value) => depthWithin(value, MAX_DEPTH), { message: "Nesting depth limit exceeded" })
+  .refine((value) => sizeWithin(value, MAX_RECORD_BYTES), { message: "Payload size limit exceeded" });
+
+const idList = z
+  .array(identifier)
   .min(1)
-  .optional()
-  .describe("Identifier of the configuration the resource is linked to.");
+  .max(MAX_ITEMS)
+  .describe("Identifiers of the records to remove.");
+
+const objectList = z.array(record).min(1).max(MAX_ITEMS).describe("Records to write on the Semantria side.");
 
 const typeOnly = z.object({ contentType }).strict();
 const scoped = z.object({ configId, contentType }).strict();
 
-const typeWithIds = z
-  .object({
-    contentType,
-    items: z.array(z.string().min(1)).min(1).describe("Identifiers of the records to remove."),
-  })
-  .strict();
-
-const typeWithObjects = z
-  .object({
-    contentType,
-    items: z.array(z.record(z.unknown())).min(1).describe("Records to write on the Semantria side."),
-  })
-  .strict();
-
-const scopedWithIds = z
-  .object({
-    configId,
-    contentType,
-    items: z.array(z.string().min(1)).min(1).describe("Identifiers of the records to remove."),
-  })
-  .strict();
-
-const scopedWithObjects = z
-  .object({
-    configId,
-    contentType,
-    items: z.array(z.record(z.unknown())).min(1).describe("Records to write on the Semantria side."),
-  })
-  .strict();
+const typeWithIds = z.object({ contentType, items: idList }).strict();
+const typeWithObjects = z.object({ contentType, items: objectList }).strict();
+const scopedWithIds = z.object({ configId, contentType, items: idList }).strict();
+const scopedWithObjects = z.object({ configId, contentType, items: objectList }).strict();
 
 const documentBody = z
   .object({
-    id: z.string().min(1).describe("Unique document identifier, up to 32 symbols."),
-    text: z.string().min(1).describe("Document text to analyze."),
-    tag: z.string().max(50).optional().describe("Marker of up to 50 characters."),
-    job_id: z.string().optional().describe("Job marker used for later retrieval ordering."),
+    id: identifier.describe("Unique document identifier, up to 32 symbols."),
+    text: safeText(1, MAX_TEXT).describe("Document text to analyze."),
+    tag: safeText(0, MAX_TAG).optional().describe("Marker of up to 50 characters."),
+    job_id: identifier.optional().describe("Job marker used for later retrieval ordering."),
   })
   .strict();
 
 const collectionBody = z
   .object({
-    id: z.string().min(1).describe("Unique collection identifier, up to 32 symbols."),
-    documents: z.array(z.string().min(1)).min(1).describe("Document texts analyzed in common context."),
-    tag: z.string().max(50).optional().describe("Marker of up to 50 characters."),
-    job_id: z.string().optional().describe("Job marker used for later retrieval ordering."),
+    id: identifier.describe("Unique collection identifier, up to 32 symbols."),
+    documents: z
+      .array(safeText(1, MAX_TEXT))
+      .min(1)
+      .max(MAX_ITEMS)
+      .describe("Document texts analyzed in common context."),
+    tag: safeText(0, MAX_TAG).optional().describe("Marker of up to 50 characters."),
+    job_id: identifier.optional().describe("Job marker used for later retrieval ordering."),
   })
   .strict();
 
@@ -104,7 +174,7 @@ const documentQueued = z
     configId,
     contentType,
     document: z
-      .union([documentBody, z.array(documentBody).min(1)])
+      .union([documentBody, z.array(documentBody).min(1).max(MAX_ITEMS)])
       .describe("Document or list of documents to queue."),
   })
   .strict();
@@ -114,7 +184,7 @@ const collectionQueued = z
     configId,
     contentType,
     collection: z
-      .union([collectionBody, z.array(collectionBody).min(1)])
+      .union([collectionBody, z.array(collectionBody).min(1).max(MAX_ITEMS)])
       .describe("Collection or list of collections to queue."),
   })
   .strict();
@@ -123,7 +193,7 @@ const documentBatch = z
   .object({
     configId,
     contentType,
-    documents: z.array(documentBody).min(1).describe("Batch of documents to queue."),
+    documents: z.array(documentBody).min(1).max(MAX_ITEMS).describe("Batch of documents to queue."),
   })
   .strict();
 
@@ -131,7 +201,7 @@ const documentId = z
   .object({
     configId,
     contentType,
-    documentId: z.string().min(1).describe("Unique document identifier."),
+    documentId: identifier.describe("Unique document identifier."),
   })
   .strict();
 
@@ -139,7 +209,7 @@ const collectionId = z
   .object({
     configId,
     contentType,
-    collectionId: z.string().min(1).describe("Unique collection identifier."),
+    collectionId: identifier.describe("Unique collection identifier."),
   })
   .strict();
 
@@ -157,7 +227,13 @@ const statisticParams = z
 const featureParams = z
   .object({
     contentType,
-    language: z.string().min(1).optional().describe("Filter features by language."),
+    language: z
+      .string()
+      .min(1)
+      .max(MAX_IDENTIFIER)
+      .regex(/^[A-Za-z][A-Za-z -]*$/, "Language must be a plain language name")
+      .optional()
+      .describe("Filter features by language."),
   })
   .strict();
 
@@ -169,10 +245,8 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text: redact(text) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -180,9 +254,15 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const dangerous = findDangerousKey(input);
+  if (dangerous !== null) {
+    return errorResult(new Error(`Forbidden payload key: ${dangerous}`));
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(parsed.error);
+    const issue = parsed.error.issues[0];
+    const detail = issue ? `${issue.path.join(".") || "input"}: ${issue.message}` : "invalid input";
+    return errorResult(new Error(`Invalid input - ${detail}`));
   }
   try {
     return textResult(await execute(parsed.data));
@@ -612,7 +692,7 @@ export function createMcpServer(client: SemantriaClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: redact(`Unknown tool: ${name}`) }], isError: true };
       }
       return tool.handler(input);
     },

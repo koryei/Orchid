@@ -258,28 +258,145 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.semantria.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_PATH_SEGMENT = 512;
+const MAX_PAYLOAD_DEPTH = 32;
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CREDENTIAL_PARAM = /([?&](?:key|secret)=)[^&\s"']+/gi;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const REDACT_MIN_LENGTH = 4;
+
+function decodeOnce(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
 
 function pathSegment(name: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Missing path parameter: ${name}`);
   }
-  if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
+  if (value.length > MAX_PATH_SEGMENT) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
     throw new Error(`Invalid path parameter: ${name}`);
+  }
+  const once = decodeOnce(value);
+  const twice = decodeOnce(once);
+  for (const probe of [value, once, twice]) {
+    if (probe === "." || probe === ".." || probe.includes("/") || probe.includes("\\") || probe.includes("..")) {
+      throw new Error(`Invalid path parameter: ${name}`);
+    }
   }
   return encodeURIComponent(value);
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+function normalizeBaseUrl(baseUrl: string): string {
+  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (parsed.search !== "" || parsed.hash !== "") {
+    throw new Error("Base URL must not contain a query or fragment");
+  }
+  return trimmed;
+}
+
+function queryEntries(query: Readonly<Record<string, QueryValue>>): [string, string][] {
+  const entries: [string, string][] = [];
+  for (const [key, value] of Object.entries(query)) {
+    if (DANGEROUS_KEYS.has(key)) {
+      throw new Error(`Forbidden query parameter: ${key}`);
+    }
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    const text = String(value);
+    if (/[\u0000\r\n]/.test(text)) {
+      throw new Error(`Invalid query parameter: ${key}`);
+    }
+    entries.push([key, text]);
+  }
+  return entries;
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (name.length === 0 || name.length > 128 || !HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  return name;
+}
+
+function sanitizeHeaderValue(name: string, value: string): string {
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header value: ${name}`);
   }
   return value;
+}
+
+function sanitizePayload(value: unknown, depth = 0): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = Object.create(null);
+    for (const [key, entry] of Object.entries(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Forbidden payload key: ${key}`);
+      }
+      out[key] = sanitizePayload(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret !== undefined && secret.length >= REDACT_MIN_LENGTH) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  return out.replace(CREDENTIAL_PARAM, "$1[REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * Single-flight backoff gate: concurrent retries share one timer so a burst of
+ * 429/503 responses cannot stampede the API or race a credential refresh.
+ */
+class BackoffGate {
+  private pending: Promise<void> | null = null;
+
+  wait(ms: number): Promise<void> {
+    if (this.pending === null) {
+      this.pending = sleep(ms).finally(() => {
+        this.pending = null;
+      });
+    }
+    return this.pending;
+  }
 }
 
 function parseBody(text: string, ok: boolean, contentType: string | null): unknown {
@@ -316,9 +433,10 @@ export class SemantriaClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly backoff = new BackoffGate();
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.contentType = options.contentType ?? "json";
     this.apiKey = options.apiKey;
     this.apiSecret = options.apiSecret;
@@ -335,26 +453,31 @@ export class SemantriaClient {
     pathParams: Readonly<Record<string, string>> = {},
     query: Readonly<Record<string, QueryValue>> = {}
   ): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl;
+    if (!template.startsWith("/")) {
+      throw new Error(`Invalid endpoint template: ${template}`);
+    }
     const path = template.replace(/\{(\w+)\}/g, (_match: string, key: string) =>
       pathSegment(key, pathParams[key] ?? "")
     );
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const url = new URL(`${base}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    const baseUrl = new URL(base);
+    if (url.origin !== baseUrl.origin || url.hostname !== baseUrl.hostname) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not embed credentials");
     }
-    if (this.apiKey) {
+    for (const [key, value] of queryEntries(query)) {
+      url.searchParams.set(key, value);
+    }
+    if (this.apiKey !== undefined && this.apiKey !== "") {
       url.searchParams.set("key", this.apiKey);
     }
-    if (this.apiSecret) {
+    if (this.apiSecret !== undefined && this.apiSecret !== "") {
       url.searchParams.set("secret", this.apiSecret);
     }
     return url;
@@ -940,7 +1063,7 @@ export class SemantriaClient {
     );
   }
 
-  /** `PUT /taxonomy.{content_type}` - update taxonomy nodes. */
+  /** `PUT /taxonomy.{content_type}` - update taxonomy nodes by id. */
   async updateTaxonomy(
     items: readonly JsonObject[],
     params: ScopedParams = {},
@@ -965,7 +1088,7 @@ export class SemantriaClient {
     options: CallOptions
   ): Promise<T> {
     const url = this.buildUrl(template, pathParams, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -976,7 +1099,7 @@ export class SemantriaClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -993,7 +1116,7 @@ export class SemantriaClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await this.backoff.wait(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
@@ -1003,20 +1126,26 @@ export class SemantriaClient {
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await this.backoff.wait(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.sanitizeError(error, method, template);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
+    if (lastError !== null) {
+      throw this.sanitizeError(lastError, method, template);
     }
     throw new Error(`Request failed: ${method} ${template}`);
+  }
+
+  private sanitizeError(error: unknown, method: string, template: string): Error {
+    const raw = error instanceof Error ? error.message : "";
+    const message = redactSecrets(raw, [this.apiKey, this.apiSecret]);
+    return new Error(redactSecrets(`Request failed: ${method} ${template} - ${message}`, [this.apiKey, this.apiSecret]));
   }
 
   private retryDelay(response: Response, attempt: number): number {
