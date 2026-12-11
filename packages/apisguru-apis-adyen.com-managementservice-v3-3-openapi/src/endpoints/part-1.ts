@@ -1,0 +1,53 @@
+/**
+ * Endpoint rows 1-45 of the Adyen Management API v3 surface.
+ *
+ * Row grammar: `METHOD /path` where `{name}` marks a path parameter, an
+ * optional `?query,query` suffix lists query parameters (a trailing `!` marks
+ * a required one), and a trailing `#` marks a write method without a body.
+ */
+export const ENDPOINT_ROWS_A: readonly string[] = [
+  "GET /companies?pageNumber,pageSize",
+  "GET /companies/{companyId}",
+  "GET /companies/{companyId}/androidApps?pageNumber,pageSize,packageName,versionCode",
+  "POST /companies/{companyId}/androidApps",
+  "GET /companies/{companyId}/androidApps/{id}",
+  "GET /companies/{companyId}/androidCertificates?pageNumber,pageSize,certificateName",
+  "GET /companies/{companyId}/apiCredentials?pageNumber,pageSize",
+  "POST /companies/{companyId}/apiCredentials",
+  "GET /companies/{companyId}/apiCredentials/{apiCredentialId}",
+  "PATCH /companies/{companyId}/apiCredentials/{apiCredentialId}",
+  "GET /companies/{companyId}/apiCredentials/{apiCredentialId}/allowedOrigins",
+  "POST /companies/{companyId}/apiCredentials/{apiCredentialId}/allowedOrigins",
+  "DELETE /companies/{companyId}/apiCredentials/{apiCredentialId}/allowedOrigins/{originId}",
+  "GET /companies/{companyId}/apiCredentials/{apiCredentialId}/allowedOrigins/{originId}",
+  "POST /companies/{companyId}/apiCredentials/{apiCredentialId}/generateApiKey#",
+  "POST /companies/{companyId}/apiCredentials/{apiCredentialId}/generateClientKey#",
+  "GET /companies/{companyId}/billingEntities?name",
+  "GET /companies/{companyId}/merchants?pageNumber,pageSize",
+  "GET /companies/{companyId}/shippingLocations?name,offset,limit",
+  "POST /companies/{companyId}/shippingLocations",
+  "GET /companies/{companyId}/terminalActions?pageNumber,pageSize,status,type",
+  "GET /companies/{companyId}/terminalActions/{actionId}",
+  "GET /companies/{companyId}/terminalLogos?model!",
+  "PATCH /companies/{companyId}/terminalLogos?model!",
+  "GET /companies/{companyId}/terminalModels",
+  "GET /companies/{companyId}/terminalOrders?customerOrderReference,status,offset,limit",
+  "POST /companies/{companyId}/terminalOrders",
+  "GET /companies/{companyId}/terminalOrders/{orderId}",
+  "PATCH /companies/{companyId}/terminalOrders/{orderId}",
+  "POST /companies/{companyId}/terminalOrders/{orderId}/cancel#",
+  "GET /companies/{companyId}/terminalProducts?country!,terminalModelId,offset,limit",
+  "GET /companies/{companyId}/terminalSettings",
+  "PATCH /companies/{companyId}/terminalSettings",
+  "GET /companies/{companyId}/users?pageNumber,pageSize,username",
+  "POST /companies/{companyId}/users",
+  "GET /companies/{companyId}/users/{userId}",
+  "PATCH /companies/{companyId}/users/{userId}",
+  "GET /companies/{companyId}/webhooks?pageNumber,pageSize",
+  "POST /companies/{companyId}/webhooks",
+  "DELETE /companies/{companyId}/webhooks/{webhookId}",
+  "GET /companies/{companyId}/webhooks/{webhookId}",
+  "PATCH /companies/{companyId}/webhooks/{webhookId}",
+  "POST /companies/{companyId}/webhooks/{webhookId}/generateHmac#",
+  "POST /companies/{companyId}/webhooks/{webhookId}/test",
+];

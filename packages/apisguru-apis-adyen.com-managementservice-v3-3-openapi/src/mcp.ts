@@ -3,6 +3,7 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Tools are generated from the endpoint table, so parity is structural.
  */
 import { z } from "zod";
 import {
@@ -137,7 +138,7 @@ function defineTool(endpoint: EndpointSpec): McpTool {
   const inputSchema = buildInputSchema(endpoint);
   return {
     name: endpoint.operationId,
-    description: `${endpoint.summary}. ${endpoint.method} ${endpoint.path}`,
+    description: `${endpoint.method} ${endpoint.summary} on the Adyen Management API`,
     method: endpoint.method,
     path: endpoint.path,
     inputSchema,

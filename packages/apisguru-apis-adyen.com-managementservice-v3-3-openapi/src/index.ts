@@ -17,6 +17,10 @@ export type {
   RequestOptions,
 } from "./client";
 
+export { ENDPOINT_ROWS } from "./endpoints";
+
+export { parseRow } from "./endpoints/parse";
+
 export {
   DEFAULT_JSON_LIMITS,
   assertBoundedJson,
