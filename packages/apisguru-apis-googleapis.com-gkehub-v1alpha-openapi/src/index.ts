@@ -6,57 +6,12 @@ export {
   createClient,
 } from "./client";
 
+export type { GkeHubApi, GkeHubAuthConfig, SdkEndpoint } from "./client";
+
 export { fillPath } from "./paths";
 
-export type {
-  AuditConfig,
-  AuditLogConfig,
-  Binding,
-  CancelOperationRequest,
-  ConnectAgentResource,
-  Empty,
-  EndpointSpec,
-  Expr,
-  Feature,
-  Fleet,
-  GenerateConnectManifestResponse,
-  GenerateMembershipRBACRoleBindingYAMLResponse,
-  GkeHubApi,
-  GkeHubClientConfig,
-  GoogleRpcStatus,
-  JsonObject,
-  LifecycleState,
-  ListAdminClusterMembershipsResponse,
-  ListBoundMembershipsResponse,
-  ListFeaturesResponse,
-  ListFleetsResponse,
-  ListLocationsResponse,
-  ListMembershipBindingsResponse,
-  ListOperationsResponse,
-  ListPermittedScopesResponse,
-  ListScopeNamespacesResponse,
-  ListScopeRBACRoleBindingsResponse,
-  ListScopesResponse,
-  Location,
-  Membership,
-  MembershipBinding,
-  Namespace,
-  Operation,
-  Policy,
-  QueryParams,
-  QueryValue,
-  RBACRoleBinding,
-  RequestOptions,
-  Role,
-  Scope,
-  SdkEndpoint,
-  SetIamPolicyRequest,
-  TestIamPermissionsRequest,
-  TestIamPermissionsResponse,
-  ValidateCreateMembershipRequest,
-  ValidateCreateMembershipResponse,
-  ValidationResult,
-} from "./client";
+export { SingleFlightTokens } from "./auth";
+export type { TokenSource } from "./auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
