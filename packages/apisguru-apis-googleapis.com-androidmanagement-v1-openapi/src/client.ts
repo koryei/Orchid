@@ -3,9 +3,14 @@
  * (`apisguru-apis-googleapis.com-androidmanagement-v1-openapi`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation of the OpenAPI document is one row of the route table in
+ * `./endpoints/routes.ts`; the typed methods and `SDK_ENDPOINTS` are derived
+ * from it, so the whole surface is described once and stays in sync.
+ *
  * Every outbound request is hardened against SSRF origin overrides, path
  * traversal, prototype pollution, CRLF header injection and token leakage.
  */
+import { ROUTES } from "./endpoints/routes";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -15,25 +20,11 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/v1/enterprises", operationId: "androidmanagement.enterprises.list" },
-  { method: "POST", path: "/v1/enterprises", operationId: "androidmanagement.enterprises.create" },
-  { method: "POST", path: "/v1/signupUrls", operationId: "androidmanagement.signupUrls.create" },
-  { method: "DELETE", path: "/v1/{name}", operationId: "androidmanagement.enterprises.webApps.delete" },
-  { method: "GET", path: "/v1/{name}", operationId: "androidmanagement.provisioningInfo.get" },
-  { method: "PATCH", path: "/v1/{name}", operationId: "androidmanagement.enterprises.webApps.patch" },
-  { method: "POST", path: "/v1/{name}:cancel", operationId: "androidmanagement.enterprises.devices.operations.cancel" },
-  { method: "POST", path: "/v1/{name}:issueCommand", operationId: "androidmanagement.enterprises.devices.issueCommand" },
-  { method: "GET", path: "/v1/{parent}/devices", operationId: "androidmanagement.enterprises.devices.list" },
-  { method: "GET", path: "/v1/{parent}/enrollmentTokens", operationId: "androidmanagement.enterprises.enrollmentTokens.list" },
-  { method: "POST", path: "/v1/{parent}/enrollmentTokens", operationId: "androidmanagement.enterprises.enrollmentTokens.create" },
-  { method: "GET", path: "/v1/{parent}/migrationTokens", operationId: "androidmanagement.enterprises.migrationTokens.list" },
-  { method: "POST", path: "/v1/{parent}/migrationTokens", operationId: "androidmanagement.enterprises.migrationTokens.create" },
-  { method: "GET", path: "/v1/{parent}/policies", operationId: "androidmanagement.enterprises.policies.list" },
-  { method: "GET", path: "/v1/{parent}/webApps", operationId: "androidmanagement.enterprises.webApps.list" },
-  { method: "POST", path: "/v1/{parent}/webApps", operationId: "androidmanagement.enterprises.webApps.create" },
-  { method: "POST", path: "/v1/{parent}/webTokens", operationId: "androidmanagement.enterprises.webTokens.create" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([, method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -476,12 +467,30 @@ export type WebAppsCreateParams = StandardParams;
 /** Parameters of `enterprises.webTokens.create`. */
 export type WebTokensCreateParams = StandardParams;
 
+/** Signature of a method without path parameter or request body. */
+export type Method<P, R> = (params?: P, options?: RequestOptions) => Promise<R>;
+
+/** Signature of a method with a request body but no path parameter. */
+export type BodyMethod<P, B, R> = (body: B, params?: P, options?: RequestOptions) => Promise<R>;
+
+/** Signature of a method with a path parameter and no request body. */
+export type NameMethod<P, R> = (name: string, params?: P, options?: RequestOptions) => Promise<R>;
+
+/** Signature of a method with a path parameter and a request body. */
+export type NameBodyMethod<P, B, R> = (name: string, body: B, params?: P, options?: RequestOptions) => Promise<R>;
+
 const DEFAULT_BASE_URL = "https://androidmanagement.googleapis.com/";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set<string>(["__proto__", "prototype", "constructor"]);
 const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set<string>(["https:", "http:"]);
 const MAX_HEADER_LENGTH = 8192;
 const MAX_PATH_PARAM_LENGTH = 1024;
+const RENAMED_QUERY: Readonly<Record<string, string>> = {
+  xgafv: "$.xgafv",
+  accessToken: "access_token",
+  oauthToken: "oauth_token",
+  uploadProtocol: "upload_protocol",
+};
 
 /** Redact bearer tokens and OAuth query credentials from diagnostic text. */
 export function redactSecrets(text: string): string {
@@ -622,20 +631,13 @@ function appendQuery(url: URL, query: Record<string, QueryValue>): void {
   }
 }
 
-function standardQuery(params: StandardParams): Record<string, QueryValue> {
-  return {
-    "$.xgafv": params.xgafv,
-    access_token: params.accessToken,
-    alt: params.alt,
-    callback: params.callback,
-    fields: params.fields,
-    key: params.key,
-    oauth_token: params.oauthToken,
-    prettyPrint: params.prettyPrint,
-    quotaUser: params.quotaUser,
-    upload_protocol: params.uploadProtocol,
-    uploadType: params.uploadType,
-  };
+/** Map SDK parameter names onto their wire names and drop empty values later. */
+function toQuery(params: Record<string, QueryValue> | undefined): Record<string, QueryValue> {
+  const query: Record<string, QueryValue> = {};
+  for (const [key, value] of Object.entries(params ?? {})) {
+    query[RENAMED_QUERY[key] ?? key] = value;
+  }
+  return query;
 }
 
 interface RequestConfig {
@@ -663,6 +665,41 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
   private inFlightToken: Promise<string> | null = null;
 
+  /** `GET /v1/enterprises` - lists EMM-managed enterprises. */
+  declare readonly enterprisesList: Method<EnterprisesListParams, ListEnterprisesResponse>;
+  /** `POST /v1/enterprises` - creates an enterprise. */
+  declare readonly enterprisesCreate: BodyMethod<EnterprisesCreateParams, Enterprise, Enterprise>;
+  /** `POST /v1/signupUrls` - creates an enterprise signup URL. */
+  declare readonly signupUrlsCreate: Method<SignupUrlsCreateParams, SignupUrl>;
+  /** `DELETE /v1/{name}` - deletes a web app. */
+  declare readonly webAppsDelete: NameMethod<WebAppsDeleteParams, Empty>;
+  /** `GET /v1/{name}` - gets device provisioning information. */
+  declare readonly provisioningInfoGet: NameMethod<ProvisioningInfoGetParams, ProvisioningInfo>;
+  /** `PATCH /v1/{name}` - updates a web app. */
+  declare readonly webAppsPatch: NameBodyMethod<WebAppsPatchParams, WebApp, WebApp>;
+  /** `POST /v1/{name}:cancel` - cancels a long-running operation. */
+  declare readonly operationsCancel: NameMethod<OperationsCancelParams, Empty>;
+  /** `POST /v1/{name}:issueCommand` - issues a command to a device. */
+  declare readonly devicesIssueCommand: NameBodyMethod<DevicesIssueCommandParams, Command, Operation>;
+  /** `GET /v1/{parent}/devices` - lists devices for an enterprise. */
+  declare readonly devicesList: NameMethod<DevicesListParams, ListDevicesResponse>;
+  /** `GET /v1/{parent}/enrollmentTokens` - lists enrollment tokens. */
+  declare readonly enrollmentTokensList: NameMethod<EnrollmentTokensListParams, ListEnrollmentTokensResponse>;
+  /** `POST /v1/{parent}/enrollmentTokens` - creates an enrollment token. */
+  declare readonly enrollmentTokensCreate: NameBodyMethod<EnrollmentTokensCreateParams, EnrollmentToken, EnrollmentToken>;
+  /** `GET /v1/{parent}/migrationTokens` - lists migration tokens. */
+  declare readonly migrationTokensList: NameMethod<MigrationTokensListParams, ListMigrationTokensResponse>;
+  /** `POST /v1/{parent}/migrationTokens` - creates a migration token. */
+  declare readonly migrationTokensCreate: NameBodyMethod<MigrationTokensCreateParams, MigrationToken, MigrationToken>;
+  /** `GET /v1/{parent}/policies` - lists policies for an enterprise. */
+  declare readonly policiesList: NameMethod<PoliciesListParams, ListPoliciesResponse>;
+  /** `GET /v1/{parent}/webApps` - lists web apps for an enterprise. */
+  declare readonly webAppsList: NameMethod<WebAppsListParams, ListWebAppsResponse>;
+  /** `POST /v1/{parent}/webApps` - creates a web app. */
+  declare readonly webAppsCreate: NameBodyMethod<WebAppsCreateParams, WebApp, WebApp>;
+  /** `POST /v1/{parent}/webTokens` - creates a web token. */
+  declare readonly webTokensCreate: NameBodyMethod<WebTokensCreateParams, WebToken, WebToken>;
+
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     for (const [name, value] of Object.entries(options.headers ?? {})) {
@@ -679,6 +716,26 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+
+    for (const [name, method, path, , hasBody] of ROUTES) {
+      const keyed = path.includes("{");
+      const param = keyed ? path.slice(path.indexOf("{") + 1, path.indexOf("}")) : "";
+      const call = (a?: unknown, b?: unknown, c?: unknown, d?: unknown): Promise<unknown> => {
+        const positional = keyed ? 1 : 0;
+        const body = hasBody === 1 ? (positional === 1 ? b : a) : undefined;
+        const params = (positional === 1 ? (hasBody === 1 ? c : b) : hasBody === 1 ? b : a) as
+          | Record<string, QueryValue>
+          | undefined;
+        const options = (positional === 1 ? (hasBody === 1 ? d : c) : hasBody === 1 ? c : b) as RequestOptions | undefined;
+        return this.request(method, path, {
+          pathParams: keyed ? { [param]: String(a) } : undefined,
+          query: toQuery(params),
+          body,
+          signal: options?.signal,
+        });
+      };
+      Object.defineProperty(this, name, { value: call, enumerable: true });
+    }
   }
 
   /** Resolve the bearer token, collapsing concurrent refreshes into one flight. */
@@ -715,192 +772,6 @@ export class OrchidClient {
     const url = joinUrl(this.baseUrl, expandPath(pathTemplate, pathParams));
     appendQuery(url, query);
     return url;
-  }
-
-  /** `GET /v1/enterprises` - lists EMM-managed enterprises. */
-  async enterprisesList(params: EnterprisesListParams = {}, options: RequestOptions = {}): Promise<ListEnterprisesResponse> {
-    return this.request<ListEnterprisesResponse>("GET", "/v1/enterprises", {
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken, projectId: params.projectId, view: params.view },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/enterprises` - creates an enterprise. */
-  async enterprisesCreate(body: Enterprise, params: EnterprisesCreateParams = {}, options: RequestOptions = {}): Promise<Enterprise> {
-    return this.request<Enterprise>("POST", "/v1/enterprises", {
-      query: {
-        ...standardQuery(params),
-        agreementAccepted: params.agreementAccepted,
-        enterpriseToken: params.enterpriseToken,
-        projectId: params.projectId,
-        signupUrlName: params.signupUrlName,
-      },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/signupUrls` - creates an enterprise signup URL. */
-  async signupUrlsCreate(params: SignupUrlsCreateParams = {}, options: RequestOptions = {}): Promise<SignupUrl> {
-    return this.request<SignupUrl>("POST", "/v1/signupUrls", {
-      query: { ...standardQuery(params), callbackUrl: params.callbackUrl, projectId: params.projectId },
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE /v1/{name}` - deletes a web app. */
-  async webAppsDelete(name: string, params: WebAppsDeleteParams = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.request<Empty>("DELETE", "/v1/{name}", {
-      pathParams: { name },
-      query: { ...standardQuery(params), wipeDataFlags: params.wipeDataFlags, wipeReasonMessage: params.wipeReasonMessage },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{name}` - gets device provisioning information. */
-  async provisioningInfoGet(name: string, params: ProvisioningInfoGetParams = {}, options: RequestOptions = {}): Promise<ProvisioningInfo> {
-    return this.request<ProvisioningInfo>("GET", "/v1/{name}", {
-      pathParams: { name },
-      query: { ...standardQuery(params), filter: params.filter, pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `PATCH /v1/{name}` - updates a web app. */
-  async webAppsPatch(name: string, body: WebApp, params: WebAppsPatchParams = {}, options: RequestOptions = {}): Promise<WebApp> {
-    return this.request<WebApp>("PATCH", "/v1/{name}", {
-      pathParams: { name },
-      query: { ...standardQuery(params), updateMask: params.updateMask },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{name}:cancel` - cancels a long-running operation. */
-  async operationsCancel(name: string, params: OperationsCancelParams = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.request<Empty>("POST", "/v1/{name}:cancel", {
-      pathParams: { name },
-      query: { ...standardQuery(params) },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{name}:issueCommand` - issues a command to a device. */
-  async devicesIssueCommand(
-    name: string,
-    body: Command,
-    params: DevicesIssueCommandParams = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1/{name}:issueCommand", {
-      pathParams: { name },
-      query: { ...standardQuery(params) },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{parent}/devices` - lists devices for an enterprise. */
-  async devicesList(parent: string, params: DevicesListParams = {}, options: RequestOptions = {}): Promise<ListDevicesResponse> {
-    return this.request<ListDevicesResponse>("GET", "/v1/{parent}/devices", {
-      pathParams: { parent },
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{parent}/enrollmentTokens` - lists enrollment tokens. */
-  async enrollmentTokensList(
-    parent: string,
-    params: EnrollmentTokensListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListEnrollmentTokensResponse> {
-    return this.request<ListEnrollmentTokensResponse>("GET", "/v1/{parent}/enrollmentTokens", {
-      pathParams: { parent },
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{parent}/enrollmentTokens` - creates an enrollment token. */
-  async enrollmentTokensCreate(
-    parent: string,
-    body: EnrollmentToken,
-    params: EnrollmentTokensCreateParams = {},
-    options: RequestOptions = {}
-  ): Promise<EnrollmentToken> {
-    return this.request<EnrollmentToken>("POST", "/v1/{parent}/enrollmentTokens", {
-      pathParams: { parent },
-      query: { ...standardQuery(params) },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{parent}/migrationTokens` - lists migration tokens. */
-  async migrationTokensList(
-    parent: string,
-    params: MigrationTokensListParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListMigrationTokensResponse> {
-    return this.request<ListMigrationTokensResponse>("GET", "/v1/{parent}/migrationTokens", {
-      pathParams: { parent },
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{parent}/migrationTokens` - creates a migration token. */
-  async migrationTokensCreate(
-    parent: string,
-    body: MigrationToken,
-    params: MigrationTokensCreateParams = {},
-    options: RequestOptions = {}
-  ): Promise<MigrationToken> {
-    return this.request<MigrationToken>("POST", "/v1/{parent}/migrationTokens", {
-      pathParams: { parent },
-      query: { ...standardQuery(params) },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{parent}/policies` - lists policies for an enterprise. */
-  async policiesList(parent: string, params: PoliciesListParams = {}, options: RequestOptions = {}): Promise<ListPoliciesResponse> {
-    return this.request<ListPoliciesResponse>("GET", "/v1/{parent}/policies", {
-      pathParams: { parent },
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /v1/{parent}/webApps` - lists web apps for an enterprise. */
-  async webAppsList(parent: string, params: WebAppsListParams = {}, options: RequestOptions = {}): Promise<ListWebAppsResponse> {
-    return this.request<ListWebAppsResponse>("GET", "/v1/{parent}/webApps", {
-      pathParams: { parent },
-      query: { ...standardQuery(params), pageSize: params.pageSize, pageToken: params.pageToken },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{parent}/webApps` - creates a web app. */
-  async webAppsCreate(parent: string, body: WebApp, params: WebAppsCreateParams = {}, options: RequestOptions = {}): Promise<WebApp> {
-    return this.request<WebApp>("POST", "/v1/{parent}/webApps", {
-      pathParams: { parent },
-      query: { ...standardQuery(params) },
-      body,
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /v1/{parent}/webTokens` - creates a web token. */
-  async webTokensCreate(parent: string, body: WebToken, params: WebTokensCreateParams = {}, options: RequestOptions = {}): Promise<WebToken> {
-    return this.request<WebToken>("POST", "/v1/{parent}/webTokens", {
-      pathParams: { parent },
-      query: { ...standardQuery(params) },
-      body,
-      signal: options.signal,
-    });
   }
 
   private async request<T>(method: string, pathTemplate: string, config: RequestConfig = {}): Promise<T> {

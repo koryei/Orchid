@@ -1,26 +1,6 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  redactSecrets,
-  type ClientOptions,
-  type Command,
-  type Empty,
-  type EnrollmentToken,
-  type Enterprise,
-  type ListDevicesResponse,
-  type ListEnrollmentTokensResponse,
-  type ListEnterprisesResponse,
-  type ListMigrationTokensResponse,
-  type ListPoliciesResponse,
-  type ListWebAppsResponse,
-  type MigrationToken,
-  type Operation,
-  type ProvisioningInfo,
-  type SignupUrl,
-  type WebApp,
-  type WebToken,
-} from "./client";
+import { ApiError, OrchidClient, redactSecrets, type ClientOptions } from "./client";
+import { ROUTES, type Route } from "./endpoints/routes";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -134,23 +114,12 @@ function inspectObject(root: unknown): { keys: number; polluted: boolean } {
   return { keys, polluted };
 }
 
-function resourceNameSchema(description: string): z.ZodType<string> {
-  return z
-    .string()
-    .min(1)
-    .max(MAX_NAME_LENGTH)
-    .refine((value) => !isUnsafeResourceName(value), { message: "Resource name contains an unsafe path segment" })
-    .describe(description);
-}
-
-const parentSchema = resourceNameSchema("Enterprise name in the form enterprises/{enterpriseId}");
-
-const pageFields = {
-  pageSize: z.number().int().positive().max(1000).optional().describe("Maximum number of results to return"),
-  pageToken: z.string().min(1).max(MAX_TOKEN_LENGTH).optional().describe("Token identifying the next page of results"),
-};
-
-const boundedString = (max: number) => z.string().max(max);
+const nameField = z
+  .string()
+  .min(1)
+  .max(MAX_NAME_LENGTH)
+  .refine((value) => !isUnsafeResourceName(value), { message: "Resource name contains an unsafe path segment" })
+  .describe("Resource name, for example enterprises/{enterpriseId}/devices/{deviceId}");
 
 const jsonObject = z
   .preprocess((raw) => {
@@ -168,85 +137,44 @@ const jsonObject = z
   }, z.record(z.unknown()))
   .describe("JSON request body");
 
-const enterprisesListSchema = z
-  .object({
-    projectId: boundedString(256).min(1).optional().describe("Cloud project ID of the EMM managing the enterprises"),
-    view: z.enum(["ENTERPRISE_VIEW_UNSPECIFIED", "BASIC"]).optional().describe("Which Enterprise fields to return"),
-    ...pageFields,
-  })
-  .strict();
+/** Query parameters accepted by the Google API surface, shared by every tool. */
+const queryFields: Record<string, z.ZodTypeAny> = {
+  pageSize: z.number().int().positive().max(1000).optional().describe("Maximum number of results to return"),
+  pageToken: z.string().min(1).max(MAX_TOKEN_LENGTH).optional().describe("Token identifying the next page of results"),
+  filter: z.string().max(1024).optional().describe("The standard list filter"),
+  fields: z.string().max(1024).optional().describe("Selector specifying which fields to include"),
+  quotaUser: z.string().max(256).optional().describe("Opaque quota identifier for the calling user"),
+  projectId: z.string().min(1).max(256).optional().describe("Cloud project ID that owns the enterprise"),
+  view: z.enum(["ENTERPRISE_VIEW_UNSPECIFIED", "BASIC"]).optional().describe("Which Enterprise fields to return"),
+  updateMask: z.string().max(1024).optional().describe("Field mask of the fields to update"),
+  agreementAccepted: z.boolean().optional().describe("Whether the admin accepted the managed Google Play agreement"),
+  enterpriseToken: z.string().min(1).max(MAX_TOKEN_LENGTH).optional().describe("Enterprise token from the callback URL"),
+  signupUrlName: z.string().min(1).max(MAX_NAME_LENGTH).optional().describe("Name of the SignupUrl used to sign up"),
+  callbackUrl: z.string().max(2048).optional().describe("URL the admin is redirected to after signup"),
+  wipeDataFlags: z
+    .array(z.enum(["WIPE_DATA_FLAG_UNSPECIFIED", "PRESERVE_RESET_PROTECTION_DATA", "WIPE_EXTERNAL_STORAGE"]))
+    .max(3)
+    .optional()
+    .describe("Flags controlling the device wiping behavior"),
+  wipeReasonMessage: z.string().max(200).optional().describe("Short message shown to the user before wiping"),
+};
 
-const enterprisesCreateSchema = z
-  .object({
-    body: jsonObject.describe("Enterprise resource to create"),
-    agreementAccepted: z.boolean().optional().describe("Whether the admin accepted the managed Google Play agreement"),
-    enterpriseToken: boundedString(MAX_TOKEN_LENGTH).min(1).optional().describe("Enterprise token appended to the callback URL"),
-    projectId: boundedString(256).min(1).optional().describe("Cloud project ID that will own the enterprise"),
-    signupUrlName: boundedString(MAX_NAME_LENGTH).min(1).optional().describe("Name of the SignupUrl used to sign up"),
-  })
-  .strict();
+/** Build a strict Zod schema from the path parameters of a route template. */
+function toolSchema(path: string, hasBody: boolean): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = { ...queryFields };
+  for (const match of path.matchAll(/\{(\w+)\}/g)) {
+    shape[match[1] as string] = nameField;
+  }
+  if (hasBody) {
+    shape.body = jsonObject;
+  }
+  return z.object(shape).strict();
+}
 
-const signupUrlsCreateSchema = z
-  .object({
-    callbackUrl: boundedString(2048).min(1).optional().describe("URL the admin is redirected to after creating an enterprise"),
-    projectId: boundedString(256).min(1).optional().describe("Cloud project ID that will own the enterprise"),
-  })
-  .strict();
-
-const webAppsDeleteSchema = z
-  .object({
-    name: resourceNameSchema("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
-    wipeDataFlags: z
-      .array(z.enum(["WIPE_DATA_FLAG_UNSPECIFIED", "PRESERVE_RESET_PROTECTION_DATA", "WIPE_EXTERNAL_STORAGE"]))
-      .max(3)
-      .optional()
-      .describe("Flags controlling the device wiping behavior"),
-    wipeReasonMessage: z.string().max(200).optional().describe("Short message shown to the user before wiping"),
-  })
-  .strict();
-
-const provisioningInfoGetSchema = z
-  .object({
-    name: resourceNameSchema("The provisioning info identifier: provisioningInfo/{provisioning_info}"),
-    filter: boundedString(1024).optional().describe("The standard list filter"),
-    ...pageFields,
-  })
-  .strict();
-
-const webAppsPatchSchema = z
-  .object({
-    name: resourceNameSchema("Web app name: enterprises/{enterpriseId}/webApps/{packageName}"),
-    body: jsonObject.describe("WebApp fields to update"),
-    updateMask: boundedString(1024).optional().describe("Field mask of the fields to update"),
-  })
-  .strict();
-
-const operationsCancelSchema = z
-  .object({
-    name: resourceNameSchema("The name of the operation resource to cancel"),
-  })
-  .strict();
-
-const devicesIssueCommandSchema = z
-  .object({
-    name: resourceNameSchema("Device name: enterprises/{enterpriseId}/devices/{deviceId}"),
-    body: jsonObject.describe("Command to issue to the device"),
-  })
-  .strict();
-
-const devicesListSchema = z.object({ parent: parentSchema, ...pageFields }).strict();
-const enrollmentTokensListSchema = z.object({ parent: parentSchema, ...pageFields }).strict();
-const enrollmentTokensCreateSchema = z
-  .object({ parent: parentSchema, body: jsonObject.describe("EnrollmentToken to create") })
-  .strict();
-const migrationTokensListSchema = z.object({ parent: parentSchema, ...pageFields }).strict();
-const migrationTokensCreateSchema = z
-  .object({ parent: parentSchema, body: jsonObject.describe("MigrationToken to create") })
-  .strict();
-const policiesListSchema = z.object({ parent: parentSchema, ...pageFields }).strict();
-const webAppsListSchema = z.object({ parent: parentSchema, ...pageFields }).strict();
-const webAppsCreateSchema = z.object({ parent: parentSchema, body: jsonObject.describe("WebApp to create") }).strict();
-const webTokensCreateSchema = z.object({ parent: parentSchema, body: jsonObject.describe("WebToken to create") }).strict();
+/** `enterprisesList` becomes `enterprises_list`. */
+function snake(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? {});
@@ -263,14 +191,14 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
+async function run(
+  schema: z.ZodTypeAny,
   input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
+  execute: (parsed: Record<string, unknown>) => Promise<unknown>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
+  let parsed: Record<string, unknown>;
   try {
-    parsed = schema.parse(input);
+    parsed = schema.parse(input) as Record<string, unknown>;
   } catch (error) {
     return errorResult(error);
   }
@@ -281,210 +209,42 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
+type Invoke = (...args: unknown[]) => Promise<unknown>;
+
+/** Build one MCP tool from a route-table row. */
+function makeTool(client: OrchidClient, route: Route): McpTool {
+  const [routeName, method, path, operationId, hasBody] = route;
+  const schema = toolSchema(path, hasBody === 1);
+  const param = /\{(\w+)\}/.exec(path)?.[1];
+  const invoke = (client as unknown as Record<string, Invoke>)[routeName] as Invoke;
+  return {
+    name: snake(routeName),
+    description: `${operationId.replace(/^androidmanagement\./, "")} - ${method} ${path}.`,
+    method,
+    path,
+    operationId,
+    inputSchema: schema,
+    handler: (input) =>
+      run(schema, input, async (parsed) => {
+        const query: Record<string, unknown> = { ...parsed };
+        const args: unknown[] = [];
+        if (param !== undefined) {
+          args.push(query[param]);
+          delete query[param];
+        }
+        if (hasBody === 1) {
+          args.push(query.body);
+          delete query.body;
+        }
+        args.push(query);
+        return invoke(...args);
+      }),
+  };
+}
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "enterprises_list",
-      description: "List EMM-managed enterprises (BASIC fields only) via GET /v1/enterprises.",
-      method: "GET",
-      path: "/v1/enterprises",
-      operationId: "androidmanagement.enterprises.list",
-      inputSchema: enterprisesListSchema,
-      handler: (input) =>
-        run(enterprisesListSchema, input, async (parsed): Promise<ListEnterprisesResponse> =>
-          client.enterprisesList(parsed)
-        ),
-    },
-    {
-      name: "enterprises_create",
-      description: "Create an enterprise as the final step of the enterprise signup flow via POST /v1/enterprises.",
-      method: "POST",
-      path: "/v1/enterprises",
-      operationId: "androidmanagement.enterprises.create",
-      inputSchema: enterprisesCreateSchema,
-      handler: (input) =>
-        run(enterprisesCreateSchema, input, async (parsed): Promise<Enterprise> =>
-          client.enterprisesCreate(parsed.body as Enterprise, parsed)
-        ),
-    },
-    {
-      name: "signup_urls_create",
-      description: "Create an enterprise signup URL via POST /v1/signupUrls.",
-      method: "POST",
-      path: "/v1/signupUrls",
-      operationId: "androidmanagement.signupUrls.create",
-      inputSchema: signupUrlsCreateSchema,
-      handler: (input) =>
-        run(signupUrlsCreateSchema, input, async (parsed): Promise<SignupUrl> => client.signupUrlsCreate(parsed)),
-    },
-    {
-      name: "web_apps_delete",
-      description: "Delete a web app via DELETE /v1/{name}.",
-      method: "DELETE",
-      path: "/v1/{name}",
-      operationId: "androidmanagement.enterprises.webApps.delete",
-      inputSchema: webAppsDeleteSchema,
-      handler: (input) =>
-        run(webAppsDeleteSchema, input, async (parsed): Promise<Empty> =>
-          client.webAppsDelete(parsed.name, parsed)
-        ),
-    },
-    {
-      name: "provisioning_info_get",
-      description: "Get device provisioning information by the identifier from the sign-in URL via GET /v1/{name}.",
-      method: "GET",
-      path: "/v1/{name}",
-      operationId: "androidmanagement.provisioningInfo.get",
-      inputSchema: provisioningInfoGetSchema,
-      handler: (input) =>
-        run(provisioningInfoGetSchema, input, async (parsed): Promise<ProvisioningInfo> =>
-          client.provisioningInfoGet(parsed.name, parsed)
-        ),
-    },
-    {
-      name: "web_apps_patch",
-      description: "Update a web app via PATCH /v1/{name}.",
-      method: "PATCH",
-      path: "/v1/{name}",
-      operationId: "androidmanagement.enterprises.webApps.patch",
-      inputSchema: webAppsPatchSchema,
-      handler: (input) =>
-        run(webAppsPatchSchema, input, async (parsed): Promise<WebApp> =>
-          client.webAppsPatch(parsed.name, parsed.body as WebApp, parsed)
-        ),
-    },
-    {
-      name: "operations_cancel",
-      description: "Start asynchronous cancellation of a long-running device operation via POST /v1/{name}:cancel.",
-      method: "POST",
-      path: "/v1/{name}:cancel",
-      operationId: "androidmanagement.enterprises.devices.operations.cancel",
-      inputSchema: operationsCancelSchema,
-      handler: (input) =>
-        run(operationsCancelSchema, input, async (parsed): Promise<Empty> => client.operationsCancel(parsed.name)),
-    },
-    {
-      name: "devices_issue_command",
-      description: "Issue a command to a device via POST /v1/{name}:issueCommand.",
-      method: "POST",
-      path: "/v1/{name}:issueCommand",
-      operationId: "androidmanagement.enterprises.devices.issueCommand",
-      inputSchema: devicesIssueCommandSchema,
-      handler: (input) =>
-        run(devicesIssueCommandSchema, input, async (parsed): Promise<Operation> =>
-          client.devicesIssueCommand(parsed.name, parsed.body as Command)
-        ),
-    },
-    {
-      name: "devices_list",
-      description: "List devices for an enterprise via GET /v1/{parent}/devices.",
-      method: "GET",
-      path: "/v1/{parent}/devices",
-      operationId: "androidmanagement.enterprises.devices.list",
-      inputSchema: devicesListSchema,
-      handler: (input) =>
-        run(devicesListSchema, input, async (parsed): Promise<ListDevicesResponse> =>
-          client.devicesList(parsed.parent, parsed)
-        ),
-    },
-    {
-      name: "enrollment_tokens_list",
-      description: "List active, unexpired enrollment tokens for an enterprise via GET /v1/{parent}/enrollmentTokens.",
-      method: "GET",
-      path: "/v1/{parent}/enrollmentTokens",
-      operationId: "androidmanagement.enterprises.enrollmentTokens.list",
-      inputSchema: enrollmentTokensListSchema,
-      handler: (input) =>
-        run(enrollmentTokensListSchema, input, async (parsed): Promise<ListEnrollmentTokensResponse> =>
-          client.enrollmentTokensList(parsed.parent, parsed)
-        ),
-    },
-    {
-      name: "enrollment_tokens_create",
-      description: "Create an enrollment token for an enterprise via POST /v1/{parent}/enrollmentTokens.",
-      method: "POST",
-      path: "/v1/{parent}/enrollmentTokens",
-      operationId: "androidmanagement.enterprises.enrollmentTokens.create",
-      inputSchema: enrollmentTokensCreateSchema,
-      handler: (input) =>
-        run(enrollmentTokensCreateSchema, input, async (parsed): Promise<EnrollmentToken> =>
-          client.enrollmentTokensCreate(parsed.parent, parsed.body as EnrollmentToken)
-        ),
-    },
-    {
-      name: "migration_tokens_list",
-      description: "List migration tokens via GET /v1/{parent}/migrationTokens.",
-      method: "GET",
-      path: "/v1/{parent}/migrationTokens",
-      operationId: "androidmanagement.enterprises.migrationTokens.list",
-      inputSchema: migrationTokensListSchema,
-      handler: (input) =>
-        run(migrationTokensListSchema, input, async (parsed): Promise<ListMigrationTokensResponse> =>
-          client.migrationTokensList(parsed.parent, parsed)
-        ),
-    },
-    {
-      name: "migration_tokens_create",
-      description: "Create a migration token to migrate a device to Android Management API via POST /v1/{parent}/migrationTokens.",
-      method: "POST",
-      path: "/v1/{parent}/migrationTokens",
-      operationId: "androidmanagement.enterprises.migrationTokens.create",
-      inputSchema: migrationTokensCreateSchema,
-      handler: (input) =>
-        run(migrationTokensCreateSchema, input, async (parsed): Promise<MigrationToken> =>
-          client.migrationTokensCreate(parsed.parent, parsed.body as MigrationToken)
-        ),
-    },
-    {
-      name: "policies_list",
-      description: "List policies for an enterprise via GET /v1/{parent}/policies.",
-      method: "GET",
-      path: "/v1/{parent}/policies",
-      operationId: "androidmanagement.enterprises.policies.list",
-      inputSchema: policiesListSchema,
-      handler: (input) =>
-        run(policiesListSchema, input, async (parsed): Promise<ListPoliciesResponse> =>
-          client.policiesList(parsed.parent, parsed)
-        ),
-    },
-    {
-      name: "web_apps_list",
-      description: "List web apps for an enterprise via GET /v1/{parent}/webApps.",
-      method: "GET",
-      path: "/v1/{parent}/webApps",
-      operationId: "androidmanagement.enterprises.webApps.list",
-      inputSchema: webAppsListSchema,
-      handler: (input) =>
-        run(webAppsListSchema, input, async (parsed): Promise<ListWebAppsResponse> =>
-          client.webAppsList(parsed.parent, parsed)
-        ),
-    },
-    {
-      name: "web_apps_create",
-      description: "Create a web app via POST /v1/{parent}/webApps.",
-      method: "POST",
-      path: "/v1/{parent}/webApps",
-      operationId: "androidmanagement.enterprises.webApps.create",
-      inputSchema: webAppsCreateSchema,
-      handler: (input) =>
-        run(webAppsCreateSchema, input, async (parsed): Promise<WebApp> =>
-          client.webAppsCreate(parsed.parent, parsed.body as WebApp)
-        ),
-    },
-    {
-      name: "web_tokens_create",
-      description: "Create a web token for the embeddable managed Google Play web UI via POST /v1/{parent}/webTokens.",
-      method: "POST",
-      path: "/v1/{parent}/webTokens",
-      operationId: "androidmanagement.enterprises.webTokens.create",
-      inputSchema: webTokensCreateSchema,
-      handler: (input) =>
-        run(webTokensCreateSchema, input, async (parsed): Promise<WebToken> =>
-          client.webTokensCreate(parsed.parent, parsed.body as WebToken)
-        ),
-    },
-  ];
+  return ROUTES.map((route) => makeTool(client, route));
 }
 
 /** Build a semantic MCP server over an SDK client. */
