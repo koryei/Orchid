@@ -23,220 +23,56 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "GET", path: "/v1/projects/{project}/instances/{instance}", operationId: "sql.instances.get" },
   { method: "PATCH", path: "/v1/projects/{project}/instances/{instance}", operationId: "sql.instances.patch" },
   { method: "PUT", path: "/v1/projects/{project}/instances/{instance}", operationId: "sql.instances.update" },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/addServerCa",
-    operationId: "sql.instances.addServerCa",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/backupRuns",
-    operationId: "sql.backupRuns.list",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/backupRuns",
-    operationId: "sql.backupRuns.insert",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/instances/{instance}/backupRuns/{id}",
-    operationId: "sql.backupRuns.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/backupRuns/{id}",
-    operationId: "sql.backupRuns.get",
-  },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/addServerCa", operationId: "sql.instances.addServerCa" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/backupRuns", operationId: "sql.backupRuns.list" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/backupRuns", operationId: "sql.backupRuns.insert" },
+  { method: "DELETE", path: "/v1/projects/{project}/instances/{instance}/backupRuns/{id}", operationId: "sql.backupRuns.delete" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/backupRuns/{id}", operationId: "sql.backupRuns.get" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/clone", operationId: "sql.instances.clone" },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/connectSettings",
-    operationId: "sql.connect.get",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/createEphemeral",
-    operationId: "sql.sslCerts.createEphemeral",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/databases",
-    operationId: "sql.databases.list",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/databases",
-    operationId: "sql.databases.insert",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/instances/{instance}/databases/{database}",
-    operationId: "sql.databases.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/databases/{database}",
-    operationId: "sql.databases.get",
-  },
-  {
-    method: "PATCH",
-    path: "/v1/projects/{project}/instances/{instance}/databases/{database}",
-    operationId: "sql.databases.patch",
-  },
-  {
-    method: "PUT",
-    path: "/v1/projects/{project}/instances/{instance}/databases/{database}",
-    operationId: "sql.databases.update",
-  },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/connectSettings", operationId: "sql.connect.get" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/createEphemeral", operationId: "sql.sslCerts.createEphemeral" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/databases", operationId: "sql.databases.list" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/databases", operationId: "sql.databases.insert" },
+  { method: "DELETE", path: "/v1/projects/{project}/instances/{instance}/databases/{database}", operationId: "sql.databases.delete" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/databases/{database}", operationId: "sql.databases.get" },
+  { method: "PATCH", path: "/v1/projects/{project}/instances/{instance}/databases/{database}", operationId: "sql.databases.patch" },
+  { method: "PUT", path: "/v1/projects/{project}/instances/{instance}/databases/{database}", operationId: "sql.databases.update" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/demote", operationId: "sql.instances.demote" },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/demoteMaster",
-    operationId: "sql.instances.demoteMaster",
-  },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/demoteMaster", operationId: "sql.instances.demoteMaster" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/export", operationId: "sql.instances.export" },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/failover",
-    operationId: "sql.instances.failover",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/getDiskShrinkConfig",
-    operationId: "sql.projects.instances.getDiskShrinkConfig",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/getLatestRecoveryTime",
-    operationId: "sql.projects.instances.getLatestRecoveryTime",
-  },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/failover", operationId: "sql.instances.failover" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/getDiskShrinkConfig", operationId: "sql.projects.instances.getDiskShrinkConfig" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/getLatestRecoveryTime", operationId: "sql.projects.instances.getLatestRecoveryTime" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/import", operationId: "sql.instances.import" },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/listServerCas",
-    operationId: "sql.instances.listServerCas",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/performDiskShrink",
-    operationId: "sql.projects.instances.performDiskShrink",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/promoteReplica",
-    operationId: "sql.instances.promoteReplica",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/reencrypt",
-    operationId: "sql.instances.reencrypt",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/rescheduleMaintenance",
-    operationId: "sql.projects.instances.rescheduleMaintenance",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/resetReplicaSize",
-    operationId: "sql.projects.instances.resetReplicaSize",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/resetSslConfig",
-    operationId: "sql.instances.resetSslConfig",
-  },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/listServerCas", operationId: "sql.instances.listServerCas" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/performDiskShrink", operationId: "sql.projects.instances.performDiskShrink" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/promoteReplica", operationId: "sql.instances.promoteReplica" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/reencrypt", operationId: "sql.instances.reencrypt" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/rescheduleMaintenance", operationId: "sql.projects.instances.rescheduleMaintenance" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/resetReplicaSize", operationId: "sql.projects.instances.resetReplicaSize" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/resetSslConfig", operationId: "sql.instances.resetSslConfig" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/restart", operationId: "sql.instances.restart" },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/restoreBackup",
-    operationId: "sql.instances.restoreBackup",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/rotateServerCa",
-    operationId: "sql.instances.rotateServerCa",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/sslCerts",
-    operationId: "sql.sslCerts.list",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/sslCerts",
-    operationId: "sql.sslCerts.insert",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}",
-    operationId: "sql.sslCerts.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}",
-    operationId: "sql.sslCerts.get",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/startExternalSync",
-    operationId: "sql.projects.instances.startExternalSync",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/startReplica",
-    operationId: "sql.instances.startReplica",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/stopReplica",
-    operationId: "sql.instances.stopReplica",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/switchover",
-    operationId: "sql.instances.switchover",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/truncateLog",
-    operationId: "sql.instances.truncateLog",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/projects/{project}/instances/{instance}/users",
-    operationId: "sql.users.delete",
-  },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/restoreBackup", operationId: "sql.instances.restoreBackup" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/rotateServerCa", operationId: "sql.instances.rotateServerCa" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/sslCerts", operationId: "sql.sslCerts.list" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/sslCerts", operationId: "sql.sslCerts.insert" },
+  { method: "DELETE", path: "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}", operationId: "sql.sslCerts.delete" },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}", operationId: "sql.sslCerts.get" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/startExternalSync", operationId: "sql.projects.instances.startExternalSync" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/startReplica", operationId: "sql.instances.startReplica" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/stopReplica", operationId: "sql.instances.stopReplica" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/switchover", operationId: "sql.instances.switchover" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/truncateLog", operationId: "sql.instances.truncateLog" },
+  { method: "DELETE", path: "/v1/projects/{project}/instances/{instance}/users", operationId: "sql.users.delete" },
   { method: "GET", path: "/v1/projects/{project}/instances/{instance}/users", operationId: "sql.users.list" },
   { method: "POST", path: "/v1/projects/{project}/instances/{instance}/users", operationId: "sql.users.insert" },
   { method: "PUT", path: "/v1/projects/{project}/instances/{instance}/users", operationId: "sql.users.update" },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/instances/{instance}/users/{name}",
-    operationId: "sql.users.get",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}/verifyExternalSyncSettings",
-    operationId: "sql.projects.instances.verifyExternalSyncSettings",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/instances/{instance}:generateEphemeralCert",
-    operationId: "sql.connect.generateEphemeral",
-  },
+  { method: "GET", path: "/v1/projects/{project}/instances/{instance}/users/{name}", operationId: "sql.users.get" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}/verifyExternalSyncSettings", operationId: "sql.projects.instances.verifyExternalSyncSettings" },
+  { method: "POST", path: "/v1/projects/{project}/instances/{instance}:generateEphemeralCert", operationId: "sql.connect.generateEphemeral" },
   { method: "GET", path: "/v1/projects/{project}/operations", operationId: "sql.operations.list" },
-  {
-    method: "GET",
-    path: "/v1/projects/{project}/operations/{operation}",
-    operationId: "sql.operations.get",
-  },
-  {
-    method: "POST",
-    path: "/v1/projects/{project}/operations/{operation}/cancel",
-    operationId: "sql.operations.cancel",
-  },
+  { method: "GET", path: "/v1/projects/{project}/operations/{operation}", operationId: "sql.operations.get" },
+  { method: "POST", path: "/v1/projects/{project}/operations/{operation}/cancel", operationId: "sql.operations.cancel" },
   { method: "GET", path: "/v1/projects/{project}/tiers", operationId: "sql.tiers.list" },
 ];
 
@@ -521,6 +357,86 @@ function parseBody(text: string, ok: boolean): JsonValue | undefined {
   }
 }
 
+/** Extract `{name}` placeholders from a path template, in order. */
+function pathParamsOf(template: string): string[] {
+  return [...template.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter((name) => name.length > 0);
+}
+
+/** Declarative shape of one operation: method, path template and parameters. */
+interface OpTemplate {
+  readonly method: string;
+  readonly template: string;
+  readonly pathParams: readonly string[];
+  readonly query: readonly string[];
+  readonly body: boolean;
+}
+
+function op(method: string, template: string, query: readonly string[] = [], body = false): OpTemplate {
+  return { method, template, pathParams: pathParamsOf(template), query, body };
+}
+
+/** Table-driven operation templates shared by every SDK method. */
+const OPS = {
+  flagsList: op("GET", "/v1/flags", ["databaseVersion"]),
+  instancesList: op("GET", "/v1/projects/{project}/instances", ["filter", "maxResults", "pageToken"]),
+  instancesInsert: op("POST", "/v1/projects/{project}/instances", [], true),
+  instance: op("GET", "/v1/projects/{project}/instances/{instance}"),
+  instanceDelete: op("DELETE", "/v1/projects/{project}/instances/{instance}"),
+  instancePatch: op("PATCH", "/v1/projects/{project}/instances/{instance}", [], true),
+  instanceUpdate: op("PUT", "/v1/projects/{project}/instances/{instance}", [], true),
+  addServerCa: op("POST", "/v1/projects/{project}/instances/{instance}/addServerCa"),
+  backupRunsList: op("GET", "/v1/projects/{project}/instances/{instance}/backupRuns", ["maxResults", "pageToken"]),
+  backupRunsInsert: op("POST", "/v1/projects/{project}/instances/{instance}/backupRuns", [], true),
+  backupRunDelete: op("DELETE", "/v1/projects/{project}/instances/{instance}/backupRuns/{id}"),
+  backupRun: op("GET", "/v1/projects/{project}/instances/{instance}/backupRuns/{id}"),
+  clone: op("POST", "/v1/projects/{project}/instances/{instance}/clone", [], true),
+  connectSettings: op("GET", "/v1/projects/{project}/instances/{instance}/connectSettings", ["readTime"]),
+  createEphemeral: op("POST", "/v1/projects/{project}/instances/{instance}/createEphemeral", [], true),
+  databasesList: op("GET", "/v1/projects/{project}/instances/{instance}/databases"),
+  databasesInsert: op("POST", "/v1/projects/{project}/instances/{instance}/databases", [], true),
+  databaseDelete: op("DELETE", "/v1/projects/{project}/instances/{instance}/databases/{database}"),
+  database: op("GET", "/v1/projects/{project}/instances/{instance}/databases/{database}"),
+  databasePatch: op("PATCH", "/v1/projects/{project}/instances/{instance}/databases/{database}", [], true),
+  databaseUpdate: op("PUT", "/v1/projects/{project}/instances/{instance}/databases/{database}", [], true),
+  demote: op("POST", "/v1/projects/{project}/instances/{instance}/demote", [], true),
+  demoteMaster: op("POST", "/v1/projects/{project}/instances/{instance}/demoteMaster", [], true),
+  export: op("POST", "/v1/projects/{project}/instances/{instance}/export", [], true),
+  failover: op("POST", "/v1/projects/{project}/instances/{instance}/failover", [], true),
+  diskShrinkConfig: op("GET", "/v1/projects/{project}/instances/{instance}/getDiskShrinkConfig"),
+  latestRecoveryTime: op("GET", "/v1/projects/{project}/instances/{instance}/getLatestRecoveryTime"),
+  import: op("POST", "/v1/projects/{project}/instances/{instance}/import", [], true),
+  serverCas: op("GET", "/v1/projects/{project}/instances/{instance}/listServerCas"),
+  performDiskShrink: op("POST", "/v1/projects/{project}/instances/{instance}/performDiskShrink", [], true),
+  promoteReplica: op("POST", "/v1/projects/{project}/instances/{instance}/promoteReplica", ["failover"]),
+  reencrypt: op("POST", "/v1/projects/{project}/instances/{instance}/reencrypt", [], true),
+  rescheduleMaintenance: op("POST", "/v1/projects/{project}/instances/{instance}/rescheduleMaintenance", [], true),
+  resetReplicaSize: op("POST", "/v1/projects/{project}/instances/{instance}/resetReplicaSize", [], true),
+  resetSslConfig: op("POST", "/v1/projects/{project}/instances/{instance}/resetSslConfig"),
+  restart: op("POST", "/v1/projects/{project}/instances/{instance}/restart"),
+  restoreBackup: op("POST", "/v1/projects/{project}/instances/{instance}/restoreBackup", [], true),
+  rotateServerCa: op("POST", "/v1/projects/{project}/instances/{instance}/rotateServerCa", [], true),
+  sslCertsList: op("GET", "/v1/projects/{project}/instances/{instance}/sslCerts"),
+  sslCertsInsert: op("POST", "/v1/projects/{project}/instances/{instance}/sslCerts", [], true),
+  sslCertDelete: op("DELETE", "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}"),
+  sslCert: op("GET", "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}"),
+  startExternalSync: op("POST", "/v1/projects/{project}/instances/{instance}/startExternalSync", [], true),
+  startReplica: op("POST", "/v1/projects/{project}/instances/{instance}/startReplica"),
+  stopReplica: op("POST", "/v1/projects/{project}/instances/{instance}/stopReplica"),
+  switchover: op("POST", "/v1/projects/{project}/instances/{instance}/switchover", ["dbTimeout"]),
+  truncateLog: op("POST", "/v1/projects/{project}/instances/{instance}/truncateLog", [], true),
+  usersDelete: op("DELETE", "/v1/projects/{project}/instances/{instance}/users", ["host", "name"]),
+  usersList: op("GET", "/v1/projects/{project}/instances/{instance}/users"),
+  usersInsert: op("POST", "/v1/projects/{project}/instances/{instance}/users", [], true),
+  usersUpdate: op("PUT", "/v1/projects/{project}/instances/{instance}/users", ["host", "name"], true),
+  user: op("GET", "/v1/projects/{project}/instances/{instance}/users/{name}", ["host"]),
+  verifyExternalSync: op("POST", "/v1/projects/{project}/instances/{instance}/verifyExternalSyncSettings", [], true),
+  generateEphemeral: op("POST", "/v1/projects/{project}/instances/{instance}:generateEphemeralCert", [], true),
+  operationsList: op("GET", "/v1/projects/{project}/operations", ["instance", "maxResults", "pageToken"]),
+  operation: op("GET", "/v1/projects/{project}/operations/{operation}"),
+  operationCancel: op("POST", "/v1/projects/{project}/operations/{operation}/cancel"),
+  tiersList: op("GET", "/v1/projects/{project}/tiers"),
+} as const;
+
 /**
  * Typed client for the Cloud SQL Admin API.
  *
@@ -596,709 +512,319 @@ export class OrchidClient {
 
   /** `GET /v1/flags` — lists all available database flags. */
   listFlags(params: { databaseVersion?: string } & RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/v1/flags", {}, { databaseVersion: params.databaseVersion }, undefined, params);
+    return this.call(OPS.flagsList, params, { databaseVersion: params.databaseVersion });
   }
 
   /** `GET /v1/projects/{project}/instances` — lists instances under a project. */
   listInstances(
     params: ProjectRef & { filter?: string; maxResults?: number; pageToken?: string } & RequestOptions
   ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances",
-      { project: params.project },
-      { filter: params.filter, maxResults: params.maxResults, pageToken: params.pageToken },
-      undefined,
-      params
-    );
+    return this.call(OPS.instancesList, params);
   }
 
   /** `POST /v1/projects/{project}/instances` — creates a new Cloud SQL instance. */
   insertInstance(params: ProjectRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances",
-      { project: params.project },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.instancesInsert, params);
   }
 
   /** `DELETE /v1/projects/{project}/instances/{instance}` — deletes an instance. */
   deleteInstance(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/v1/projects/{project}/instances/{instance}",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.instanceDelete, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}` — retrieves an instance. */
   getInstance(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.instance, params);
   }
 
   /** `PATCH /v1/projects/{project}/instances/{instance}` — partially updates settings. */
   patchInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "PATCH",
-      "/v1/projects/{project}/instances/{instance}",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.instancePatch, params);
   }
 
   /** `PUT /v1/projects/{project}/instances/{instance}` — updates instance settings. */
   updateInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "/v1/projects/{project}/instances/{instance}",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.instanceUpdate, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/addServerCa` — adds a trusted CA version. */
   addServerCa(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/addServerCa",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.addServerCa, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/backupRuns` — lists backup runs. */
   listBackupRuns(
     params: InstanceRef & { maxResults?: number; pageToken?: string } & RequestOptions
   ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/backupRuns",
-      { project: params.project, instance: params.instance },
-      { maxResults: params.maxResults, pageToken: params.pageToken },
-      undefined,
-      params
-    );
+    return this.call(OPS.backupRunsList, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/backupRuns` — creates an on-demand backup. */
   insertBackupRun(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/backupRuns",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.backupRunsInsert, params);
   }
 
   /** `DELETE /v1/projects/{project}/instances/{instance}/backupRuns/{id}` — deletes a backup run. */
   deleteBackupRun(params: BackupRunRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/v1/projects/{project}/instances/{instance}/backupRuns/{id}",
-      { project: params.project, instance: params.instance, id: params.id },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.backupRunDelete, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/backupRuns/{id}` — retrieves a backup run. */
   getBackupRun(params: BackupRunRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/backupRuns/{id}",
-      { project: params.project, instance: params.instance, id: params.id },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.backupRun, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/clone` — clones an instance. */
   cloneInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/clone",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.clone, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/connectSettings` — retrieves connect settings. */
   getConnectSettings(params: InstanceRef & { readTime?: string } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/connectSettings",
-      { project: params.project, instance: params.instance },
-      { readTime: params.readTime },
-      undefined,
-      params
-    );
+    return this.call(OPS.connectSettings, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/createEphemeral` — creates an ephemeral certificate. */
   createEphemeral(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/createEphemeral",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.createEphemeral, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/databases` — lists databases. */
   listDatabases(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/databases",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.databasesList, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/databases` — inserts a database. */
   insertDatabase(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/databases",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.databasesInsert, params);
   }
 
   /** `DELETE /v1/projects/{project}/instances/{instance}/databases/{database}` — deletes a database. */
   deleteDatabase(params: DatabaseRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/v1/projects/{project}/instances/{instance}/databases/{database}",
-      { project: params.project, instance: params.instance, database: params.database },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.databaseDelete, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/databases/{database}` — retrieves a database. */
   getDatabase(params: DatabaseRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/databases/{database}",
-      { project: params.project, instance: params.instance, database: params.database },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.database, params);
   }
 
   /** `PATCH /v1/projects/{project}/instances/{instance}/databases/{database}` — partially updates a database. */
   patchDatabase(params: DatabaseRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "PATCH",
-      "/v1/projects/{project}/instances/{instance}/databases/{database}",
-      { project: params.project, instance: params.instance, database: params.database },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.databasePatch, params);
   }
 
   /** `PUT /v1/projects/{project}/instances/{instance}/databases/{database}` — updates a database. */
   updateDatabase(params: DatabaseRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "/v1/projects/{project}/instances/{instance}/databases/{database}",
-      { project: params.project, instance: params.instance, database: params.database },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.databaseUpdate, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/demote` — demotes an instance to a read replica. */
   demoteInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/demote",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.demote, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/demoteMaster` — demotes a primary instance. */
   demoteMaster(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/demoteMaster",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.demoteMaster, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/export` — exports instance data. */
   exportInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/export",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.export, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/failover` — initiates a manual failover. */
   failoverInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/failover",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.failover, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/getDiskShrinkConfig` — gets disk shrink config. */
   getDiskShrinkConfig(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/getDiskShrinkConfig",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.diskShrinkConfig, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/getLatestRecoveryTime` — gets the latest recovery time. */
   getLatestRecoveryTime(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/getLatestRecoveryTime",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.latestRecoveryTime, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/import` — imports data into an instance. */
   importInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/import",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.import, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/listServerCas` — lists trusted server CAs. */
   listServerCas(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/listServerCas",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.serverCas, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/performDiskShrink` — performs a disk shrink. */
   performDiskShrink(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/performDiskShrink",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.performDiskShrink, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/promoteReplica` — promotes a read replica. */
   promoteReplica(params: InstanceRef & { failover?: boolean } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/promoteReplica",
-      { project: params.project, instance: params.instance },
-      { failover: params.failover },
-      undefined,
-      params
-    );
+    return this.call(OPS.promoteReplica, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/reencrypt` — re-encrypts a CMEK instance. */
   reencryptInstance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/reencrypt",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.reencrypt, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/rescheduleMaintenance` — reschedules maintenance. */
   rescheduleMaintenance(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/rescheduleMaintenance",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.rescheduleMaintenance, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/resetReplicaSize` — resets replica size. */
   resetReplicaSize(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/resetReplicaSize",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.resetReplicaSize, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/resetSslConfig` — resets the SSL configuration. */
   resetSslConfig(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/resetSslConfig",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.resetSslConfig, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/restart` — restarts an instance. */
   restartInstance(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/restart",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.restart, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/restoreBackup` — restores a backup. */
   restoreBackup(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/restoreBackup",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.restoreBackup, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/rotateServerCa` — rotates the server certificate. */
   rotateServerCa(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/rotateServerCa",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.rotateServerCa, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/sslCerts` — lists SSL certificates. */
   listSslCerts(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/sslCerts",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.sslCertsList, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/sslCerts` — creates an SSL certificate. */
   insertSslCert(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/sslCerts",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.sslCertsInsert, params);
   }
 
   /** `DELETE /v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}` — deletes an SSL cert. */
   deleteSslCert(params: SslCertRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}",
-      { project: params.project, instance: params.instance, sha1Fingerprint: params.sha1Fingerprint },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.sslCertDelete, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}` — retrieves an SSL cert. */
   getSslCert(params: SslCertRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/sslCerts/{sha1Fingerprint}",
-      { project: params.project, instance: params.instance, sha1Fingerprint: params.sha1Fingerprint },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.sslCert, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/startExternalSync` — starts external sync. */
   startExternalSync(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/startExternalSync",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.startExternalSync, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/startReplica` — starts replica replication. */
   startReplica(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/startReplica",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.startReplica, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/stopReplica` — stops replica replication. */
   stopReplica(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/stopReplica",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.stopReplica, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/switchover` — switches over to the replica. */
   switchover(params: InstanceRef & { dbTimeout?: string } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/switchover",
-      { project: params.project, instance: params.instance },
-      { dbTimeout: params.dbTimeout },
-      undefined,
-      params
-    );
+    return this.call(OPS.switchover, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/truncateLog` — truncates the query logs. */
   truncateLog(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/truncateLog",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.truncateLog, params);
   }
 
   /** `DELETE /v1/projects/{project}/instances/{instance}/users` — deletes a user. */
   deleteUser(params: InstanceRef & { host?: string; name?: string } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/v1/projects/{project}/instances/{instance}/users",
-      { project: params.project, instance: params.instance },
-      { host: params.host, name: params.name },
-      undefined,
-      params
-    );
+    return this.call(OPS.usersDelete, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/users` — lists users. */
   listUsers(params: InstanceRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/users",
-      { project: params.project, instance: params.instance },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.usersList, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/users` — creates a user. */
   insertUser(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/users",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.usersInsert, params);
   }
 
   /** `PUT /v1/projects/{project}/instances/{instance}/users` — updates a user. */
   updateUser(params: InstanceRef & { host?: string; name?: string; body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "PUT",
-      "/v1/projects/{project}/instances/{instance}/users",
-      { project: params.project, instance: params.instance },
-      { host: params.host, name: params.name },
-      params.body,
-      params
-    );
+    return this.call(OPS.usersUpdate, params);
   }
 
   /** `GET /v1/projects/{project}/instances/{instance}/users/{name}` — retrieves a user. */
   getUser(params: UserRef & { host?: string } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/instances/{instance}/users/{name}",
-      { project: params.project, instance: params.instance, name: params.name },
-      { host: params.host },
-      undefined,
-      params
-    );
+    return this.call(OPS.user, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}/verifyExternalSyncSettings` — verifies sync settings. */
   verifyExternalSyncSettings(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}/verifyExternalSyncSettings",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.verifyExternalSync, params);
   }
 
   /** `POST /v1/projects/{project}/instances/{instance}:generateEphemeralCert` — generates an ephemeral cert. */
   generateEphemeralCert(params: InstanceRef & { body?: JsonObject } & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/instances/{instance}:generateEphemeralCert",
-      { project: params.project, instance: params.instance },
-      {},
-      params.body,
-      params
-    );
+    return this.call(OPS.generateEphemeral, params);
   }
 
   /** `GET /v1/projects/{project}/operations` — lists instance operations. */
   listOperations(
     params: ProjectRef & { instance?: string; maxResults?: number; pageToken?: string } & RequestOptions
   ): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/operations",
-      { project: params.project },
-      { instance: params.instance, maxResults: params.maxResults, pageToken: params.pageToken },
-      undefined,
-      params
-    );
+    return this.call(OPS.operationsList, params);
   }
 
   /** `GET /v1/projects/{project}/operations/{operation}` — retrieves an operation. */
   getOperation(params: OperationRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/operations/{operation}",
-      { project: params.project, operation: params.operation },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.operation, params);
   }
 
   /** `POST /v1/projects/{project}/operations/{operation}/cancel` — cancels an operation. */
   cancelOperation(params: OperationRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/v1/projects/{project}/operations/{operation}/cancel",
-      { project: params.project, operation: params.operation },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.operationCancel, params);
   }
 
   /** `GET /v1/projects/{project}/tiers` — lists available machine types (tiers). */
   listTiers(params: ProjectRef & RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "GET",
-      "/v1/projects/{project}/tiers",
-      { project: params.project },
-      {},
-      undefined,
-      params
-    );
+    return this.call(OPS.tiersList, params);
   }
 
-  private async request<T extends JsonValue | undefined = JsonObject>(
-    method: string,
-    template: string,
-    pathParams: Record<string, string | number>,
-    query: Record<string, QueryValue>,
+  /**
+   * Generic dispatcher: substitute path parameters, merge query parameters,
+   * guard the body, then send with timeout, retry and single-flight auth.
+   */
+  private call(op: OpTemplate, params: object, extraQuery: Record<string, QueryValue> = {}): Promise<JsonObject> {
+    const args = params as Record<string, unknown>;
+    const body = args.body as JsonObject | undefined;
+    return this.request(op, args, extraQuery, body, params as RequestOptions);
+  }
+
+  private async request(
+    op: OpTemplate,
+    params: Record<string, unknown>,
+    extraQuery: Record<string, QueryValue>,
     body: JsonObject | undefined,
     options: RequestOptions
-  ): Promise<T> {
-    const path = template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
-      const value = pathParams[name];
+  ): Promise<JsonObject> {
+    const path = op.template.replace(/\{([^}]+)\}/g, (_match: string, name: string): string => {
+      const value = params[name];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
       }
@@ -1317,7 +843,13 @@ export class OrchidClient {
       upload_protocol: options.uploadProtocol,
       uploadType: options.uploadType,
     };
-    for (const [key, value] of Object.entries(query)) {
+    for (const name of op.query) {
+      const value = params[name];
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        merged[name] = value;
+      }
+    }
+    for (const [key, value] of Object.entries(extraQuery)) {
       if (value !== undefined && value !== null && value !== "") {
         merged[key] = value;
       }
@@ -1337,9 +869,7 @@ export class OrchidClient {
       this.apiKey,
       options.key,
     ];
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1357,48 +887,30 @@ export class OrchidClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const response = await this.fetchFn(url, { method: op.method, headers, body: payload, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return (parsed ?? {}) as JsonObject;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets()),
-          response.status,
-          parsed
-        );
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${op.method} ${path}`, secrets()), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        // A caller abort must stop retrying immediately, not after the backoff.
+        if (options.signal?.aborted === true || attempt >= this.maxRetries) {
+          throw redactError(error, secrets());
         }
-        throw redactError(error, secrets());
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw redactError(lastError, secrets());
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   /**
