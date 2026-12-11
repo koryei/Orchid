@@ -964,3 +964,50 @@ export class SmsClient {
 export function createClient(config: SmsClientConfig = {}): SmsClient {
   return new SmsClient(config);
 }
+
+import { assertSafeHeader, redact, redactError, sanitizeJson } from "./security";
+
+/** Structural view of the private transport method, hardened below. */
+interface GuardedTransport {
+  request: (
+    operationId: string,
+    body?: unknown,
+    options?: RequestOptions,
+    query?: Record<string, QueryValue>
+  ) => Promise<unknown>;
+}
+
+const guardedTransport = SmsClient.prototype as unknown as GuardedTransport;
+const innerRequest = guardedTransport.request;
+
+/**
+ * Transport guard installed over {@link SmsClient.request}.
+ *
+ * It rejects header injection (CRLF, invalid names, Host/Content-Length
+ * overrides), strips prototype-polluting keys from the JSON payload and makes
+ * sure a credential can never escape through an error message.
+ */
+guardedTransport.request = async function guardedRequest(
+  this: SmsClient,
+  operationId: string,
+  body?: unknown,
+  options?: RequestOptions,
+  query?: Record<string, QueryValue>
+): Promise<unknown> {
+  const defaults = (this as unknown as { defaultHeaders: Record<string, string> }).defaultHeaders;
+  for (const [name, value] of Object.entries(defaults)) {
+    assertSafeHeader(name, value);
+  }
+  for (const [name, value] of Object.entries(options?.headers ?? {})) {
+    assertSafeHeader(name, value);
+  }
+  const safeBody = body === undefined ? undefined : sanitizeJson(body);
+  try {
+    return await innerRequest.call(this, operationId, safeBody, options, query);
+  } catch (error) {
+    if (error instanceof SmsApiError) {
+      throw new SmsApiError(redact(error.message), error.status, error.body);
+    }
+    throw redactError(error);
+  }
+};

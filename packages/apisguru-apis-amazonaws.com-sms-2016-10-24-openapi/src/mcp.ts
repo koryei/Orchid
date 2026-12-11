@@ -704,3 +704,43 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+import { redactError, sanitizeJson } from "./security";
+
+/** Sentinel returned when an MCP payload violates the JSON budget caps. */
+const INVALID_PAYLOAD = Symbol.for("orchid.invalidPayload");
+
+/**
+ * Wraps a tool schema so raw MCP input is first deep-copied with prototype
+ * keys dropped and with depth/node caps enforced (ReDoS and deep-nesting DoS).
+ */
+export function hardenSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
+  return z.preprocess((value: unknown) => {
+    try {
+      return sanitizeJson(value) as z.ZodTypeAny;
+    } catch {
+      return INVALID_PAYLOAD;
+    }
+  }, schema);
+}
+
+interface MutableTool {
+  inputSchema: z.ZodTypeAny;
+  handler: (input: unknown, client?: SmsClient) => Promise<unknown>;
+}
+
+for (const tool of MCP_TOOLS) {
+  const mutable = tool as unknown as MutableTool;
+  const originalSchema = mutable.inputSchema;
+  const originalHandler = mutable.handler;
+  const schema = hardenSchema(originalSchema);
+  mutable.inputSchema = schema;
+  mutable.handler = async (input: unknown, client?: SmsClient): Promise<unknown> => {
+    const parsed = schema.parse(input);
+    try {
+      return await originalHandler(parsed, client);
+    } catch (error) {
+      throw redactError(error);
+    }
+  };
+}
