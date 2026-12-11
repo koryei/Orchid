@@ -8,10 +8,7 @@
  * parameters stay on the wire without disturbing the operation selector.
  * `undefined` and empty values are dropped.
  */
-export function appendQuery(
-  path: string,
-  params: Record<string, string | number | undefined>
-): string {
+export function appendQuery(path: string, params: Record<string, unknown>): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === "") {

@@ -1,10 +1,8 @@
 /**
  * Zero-dependency TypeScript SDK for Amazon Machine Learning (2014-12-12).
  *
- * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests follow the AWS JSON 1.1 protocol: every operation
- * is a POST to the service root with an `X-Amz-Target` header naming the
- * operation and a JSON body.
+ * Web Standards only (fetch, URL, Headers, AbortController). Every operation is
+ * a POST to the service root carrying an `X-Amz-Target` selector and a JSON body.
  */
 import { appendQuery } from "./query";
 import { resolveSameOrigin } from "./url";
@@ -40,16 +38,14 @@ export interface MachineLearningClientConfig {
 
 /** Error thrown for every non-2xx response. */
 export class MachineLearningApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-  readonly code: string | undefined;
-
-  constructor(message: string, status: number, body: unknown, code?: string) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+    readonly code?: string
+  ) {
     super(message);
     this.name = "MachineLearningApiError";
-    this.status = status;
-    this.body = body;
-    this.code = code;
   }
 }
 
@@ -57,7 +53,8 @@ export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://machinelearning.${DEFAULT_REGION}.amazonaws.com`;
 export const SERVICE_TARGET_PREFIX = "AmazonML_20141212";
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+/** Statuses worth retrying: throttling and transient server failures. */
+const RETRYABLE = [429, 500, 502, 503, 504];
 
 /** Identifier of an Amazon ML entity (a-zA-Z0-9_.-, 1-64 chars). */
 export type EntityId = string;
@@ -763,54 +760,181 @@ export const OPERATION_IDS = [
 /** Identifier of one operation. */
 export type OperationId = (typeof OPERATION_IDS)[number];
 
+/** Operations that accept `Limit` / `NextToken` pagination parameters. */
+const PAGED = new Set<string>([
+  "DescribeBatchPredictions",
+  "DescribeDataSources",
+  "DescribeEvaluations",
+  "DescribeMLModels",
+]);
+
+/** Path of one operation, including its `X-Amz-Target` selector. */
+const targetPath = (operationId: string): string =>
+  `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+
+/** Method name of an operation: `AddTags` -> `addTags`, `GetMLModel` -> `getMLModel`. */
+const methodName = (operationId: string): string =>
+  operationId.charAt(0).toLowerCase() + operationId.slice(1);
+
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_IDS.map((operationId) => ({
   method: "POST",
-  path: `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`,
+  path: targetPath(operationId),
   operationId,
 }));
 
-function parseBody(text: string): unknown {
-  if (text.trim().length === 0) {
-    return {};
-  }
+const parse = (text: string): unknown => {
+  if (text.trim().length === 0) return {};
   try {
     return JSON.parse(text) as unknown;
   } catch {
     return text;
   }
-}
+};
 
-function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "__type" in body) {
-    const raw = (body as Record<string, unknown>)["__type"];
-    if (typeof raw === "string") {
-      const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
-    }
-  }
-  return undefined;
-}
+const errorCode = (body: unknown): string | undefined => {
+  const raw = body !== null && typeof body === "object" ? (body as JsonObject)["__type"] : undefined;
+  if (typeof raw !== "string") return undefined;
+  const at = raw.indexOf("#");
+  return at < 0 ? raw : raw.slice(at + 1);
+};
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+const backoffMs = (attempt: number, retryAfter: string | null): number => {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
+};
+
+/**
+ * Typed surface of {@link MachineLearningClient}: one method per operation.
+ * These declarations are erased at runtime; the methods are installed on the
+ * prototype from {@link OPERATION_IDS}.
+ */
+export interface MachineLearningClient {
+  /** Adds one or more tags to an ML object. */
+  addTags(body: AddTagsInput, options?: RequestOptions): Promise<AddTagsOutput>;
+  /** Creates a new batch prediction for a group of observations. */
+  createBatchPrediction(
+    body: CreateBatchPredictionInput,
+    options?: RequestOptions
+  ): Promise<CreateBatchPredictionOutput>;
+  /** Creates a data source from an Amazon RDS database. */
+  createDataSourceFromRDS(
+    body: CreateDataSourceFromRDSInput,
+    options?: RequestOptions
+  ): Promise<CreateDataSourceFromRDSOutput>;
+  /** Creates a data source from an Amazon Redshift cluster. */
+  createDataSourceFromRedshift(
+    body: CreateDataSourceFromRedshiftInput,
+    options?: RequestOptions
+  ): Promise<CreateDataSourceFromRedshiftOutput>;
+  /** Creates a data source from objects stored in Amazon S3. */
+  createDataSourceFromS3(
+    body: CreateDataSourceFromS3Input,
+    options?: RequestOptions
+  ): Promise<CreateDataSourceFromS3Output>;
+  /** Creates a new evaluation of a model. */
+  createEvaluation(
+    body: CreateEvaluationInput,
+    options?: RequestOptions
+  ): Promise<CreateEvaluationOutput>;
+  /** Creates a new model from a data source and a recipe. */
+  createMLModel(body: CreateMLModelInput, options?: RequestOptions): Promise<CreateMLModelOutput>;
+  /** Creates a real-time endpoint for a model. */
+  createRealtimeEndpoint(
+    body: CreateRealtimeEndpointInput,
+    options?: RequestOptions
+  ): Promise<CreateRealtimeEndpointOutput>;
+  /** Marks a batch prediction as deleted. */
+  deleteBatchPrediction(
+    body: DeleteBatchPredictionInput,
+    options?: RequestOptions
+  ): Promise<DeleteBatchPredictionOutput>;
+  /** Marks a data source as deleted. */
+  deleteDataSource(
+    body: DeleteDataSourceInput,
+    options?: RequestOptions
+  ): Promise<DeleteDataSourceOutput>;
+  /** Marks an evaluation as deleted. */
+  deleteEvaluation(
+    body: DeleteEvaluationInput,
+    options?: RequestOptions
+  ): Promise<DeleteEvaluationOutput>;
+  /** Marks a model as deleted. */
+  deleteMLModel(body: DeleteMLModelInput, options?: RequestOptions): Promise<DeleteMLModelOutput>;
+  /** Deletes the real-time endpoint of a model. */
+  deleteRealtimeEndpoint(
+    body: DeleteRealtimeEndpointInput,
+    options?: RequestOptions
+  ): Promise<DeleteRealtimeEndpointOutput>;
+  /** Deletes the specified tags from an ML object. */
+  deleteTags(body: DeleteTagsInput, options?: RequestOptions): Promise<DeleteTagsOutput>;
+  /** Lists the batch predictions matching the search criteria. */
+  describeBatchPredictions(
+    body?: DescribeBatchPredictionsInput,
+    options?: RequestOptions
+  ): Promise<DescribeBatchPredictionsOutput>;
+  /** Lists the data sources matching the search criteria. */
+  describeDataSources(
+    body?: DescribeDataSourcesInput,
+    options?: RequestOptions
+  ): Promise<DescribeDataSourcesOutput>;
+  /** Lists the evaluations matching the search criteria. */
+  describeEvaluations(
+    body?: DescribeEvaluationsInput,
+    options?: RequestOptions
+  ): Promise<DescribeEvaluationsOutput>;
+  /** Lists the models matching the search criteria. */
+  describeMLModels(
+    body?: DescribeMLModelsInput,
+    options?: RequestOptions
+  ): Promise<DescribeMLModelsOutput>;
+  /** Describes the tags of an ML object. */
+  describeTags(body: DescribeTagsInput, options?: RequestOptions): Promise<DescribeTagsOutput>;
+  /** Returns metadata and status for a batch prediction. */
+  getBatchPrediction(
+    body: GetBatchPredictionInput,
+    options?: RequestOptions
+  ): Promise<GetBatchPredictionOutput>;
+  /** Returns metadata, data file information and status of a data source. */
+  getDataSource(body: GetDataSourceInput, options?: RequestOptions): Promise<GetDataSourceOutput>;
+  /** Returns metadata and status of an evaluation. */
+  getEvaluation(body: GetEvaluationInput, options?: RequestOptions): Promise<GetEvaluationOutput>;
+  /** Returns metadata, data source information and status of a model. */
+  getMLModel(body: GetMLModelInput, options?: RequestOptions): Promise<GetMLModelOutput>;
+  /** Generates a prediction for an observation using a model. */
+  predict(body: PredictInput, options?: RequestOptions): Promise<PredictOutput>;
+  /** Updates the name of a batch prediction. */
+  updateBatchPrediction(
+    body: UpdateBatchPredictionInput,
+    options?: RequestOptions
+  ): Promise<UpdateBatchPredictionOutput>;
+  /** Updates the name of a data source. */
+  updateDataSource(
+    body: UpdateDataSourceInput,
+    options?: RequestOptions
+  ): Promise<UpdateDataSourceOutput>;
+  /** Updates the name of an evaluation. */
+  updateEvaluation(
+    body: UpdateEvaluationInput,
+    options?: RequestOptions
+  ): Promise<UpdateEvaluationOutput>;
+  /** Updates the name and score threshold of a model. */
+  updateMLModel(body: UpdateMLModelInput, options?: RequestOptions): Promise<UpdateMLModelOutput>;
 }
 
 /**
  * Client for Amazon Machine Learning.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff) live in
+ * {@link MachineLearningClient.call} so every endpoint method stays a thin,
+ * typed wrapper installed from the operation table.
  */
 export class MachineLearningClient {
   private readonly baseUrl: string;
@@ -822,16 +946,17 @@ export class MachineLearningClient {
 
   constructor(config: MachineLearningClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://machinelearning.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
+    this.baseUrl = (config.baseUrl ?? `https://machinelearning.${region}.amazonaws.com`).replace(
+      /\/+$/,
+      ""
+    );
     this.defaultHeaders = {
       "Content-Type": "application/x-amz-json-1.1",
       Accept: "application/json",
       ...config.headers,
     };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
+    this.timeoutMs = config.timeoutMs ?? 15000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
   }
@@ -843,295 +968,91 @@ export class MachineLearningClient {
 
   /** Path of one operation, including its `X-Amz-Target` selector. */
   operationPath(operationId: OperationId): string {
-    return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+    return targetPath(operationId);
   }
 
-  private async invoke<T>(
-    operationId: OperationId,
-    body: JsonObject | undefined,
-    options?: RequestOptions,
-    query?: Record<string, string | number | undefined>
+  /**
+   * Sends one operation and returns its parsed JSON response.
+   *
+   * Retries throttling and transient server failures with `Retry-After` aware
+   * backoff, honours the configured timeout and any external abort signal, and
+   * throws {@link MachineLearningApiError} for non-2xx responses.
+   */
+  async call<T extends JsonObject = JsonObject>(
+    op: OperationId,
+    body?: JsonObject,
+    options?: RequestOptions
   ): Promise<T> {
-    const path = appendQuery(this.operationPath(operationId), query ?? {});
-    const url = this.buildUrl(path);
+    const query = PAGED.has(op) ? { Limit: body?.Limit, NextToken: body?.NextToken } : {};
+    const url = this.buildUrl(appendQuery(this.operationPath(op), query));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       if (external !== undefined) {
-        if (external.aborted) {
-          controller.abort();
-        }
+        if (external.aborted) controller.abort();
         external.addEventListener("abort", onAbort);
       }
       try {
         const headers = new Headers(this.defaultHeaders);
-        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
+        headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${op}`);
+        for (const [key, value] of Object.entries(options?.headers ?? {})) headers.set(key, value);
         const response = await this.fetchImpl(url, {
           method: "POST",
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return parsed as T;
-        }
+        const parsed = parse(await response.text());
+        if (response.ok) return parsed as T;
         if (
           external?.aborted !== true &&
-          RETRYABLE_STATUS.has(response.status) &&
+          RETRYABLE.includes(response.status) &&
           attempt < this.maxRetries
         ) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new MachineLearningApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          `HTTP ${response.status} for ${op}`,
           response.status,
           parsed,
           errorCode(parsed)
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof MachineLearningApiError || external?.aborted === true) {
+        if (
+          error instanceof MachineLearningApiError ||
+          external?.aborted === true ||
+          attempt >= this.maxRetries
+        ) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
-  }
-
-  /** Adds one or more tags to an ML object. */
-  addTags(body: AddTagsInput, options?: RequestOptions): Promise<AddTagsOutput> {
-    return this.invoke<AddTagsOutput>("AddTags", body, options);
-  }
-
-  /** Creates a new batch prediction for a group of observations. */
-  createBatchPrediction(
-    body: CreateBatchPredictionInput,
-    options?: RequestOptions
-  ): Promise<CreateBatchPredictionOutput> {
-    return this.invoke<CreateBatchPredictionOutput>("CreateBatchPrediction", body, options);
-  }
-
-  /** Creates a data source from an Amazon RDS database. */
-  createDataSourceFromRDS(
-    body: CreateDataSourceFromRDSInput,
-    options?: RequestOptions
-  ): Promise<CreateDataSourceFromRDSOutput> {
-    return this.invoke<CreateDataSourceFromRDSOutput>("CreateDataSourceFromRDS", body, options);
-  }
-
-  /** Creates a data source from an Amazon Redshift cluster. */
-  createDataSourceFromRedshift(
-    body: CreateDataSourceFromRedshiftInput,
-    options?: RequestOptions
-  ): Promise<CreateDataSourceFromRedshiftOutput> {
-    return this.invoke<CreateDataSourceFromRedshiftOutput>(
-      "CreateDataSourceFromRedshift",
-      body,
-      options
-    );
-  }
-
-  /** Creates a data source from objects stored in Amazon S3. */
-  createDataSourceFromS3(
-    body: CreateDataSourceFromS3Input,
-    options?: RequestOptions
-  ): Promise<CreateDataSourceFromS3Output> {
-    return this.invoke<CreateDataSourceFromS3Output>("CreateDataSourceFromS3", body, options);
-  }
-
-  /** Creates a new evaluation of a model. */
-  createEvaluation(
-    body: CreateEvaluationInput,
-    options?: RequestOptions
-  ): Promise<CreateEvaluationOutput> {
-    return this.invoke<CreateEvaluationOutput>("CreateEvaluation", body, options);
-  }
-
-  /** Creates a new model from a data source and a recipe. */
-  createMLModel(body: CreateMLModelInput, options?: RequestOptions): Promise<CreateMLModelOutput> {
-    return this.invoke<CreateMLModelOutput>("CreateMLModel", body, options);
-  }
-
-  /** Creates a real-time endpoint for a model. */
-  createRealtimeEndpoint(
-    body: CreateRealtimeEndpointInput,
-    options?: RequestOptions
-  ): Promise<CreateRealtimeEndpointOutput> {
-    return this.invoke<CreateRealtimeEndpointOutput>("CreateRealtimeEndpoint", body, options);
-  }
-
-  /** Marks a batch prediction as deleted. */
-  deleteBatchPrediction(
-    body: DeleteBatchPredictionInput,
-    options?: RequestOptions
-  ): Promise<DeleteBatchPredictionOutput> {
-    return this.invoke<DeleteBatchPredictionOutput>("DeleteBatchPrediction", body, options);
-  }
-
-  /** Marks a data source as deleted. */
-  deleteDataSource(
-    body: DeleteDataSourceInput,
-    options?: RequestOptions
-  ): Promise<DeleteDataSourceOutput> {
-    return this.invoke<DeleteDataSourceOutput>("DeleteDataSource", body, options);
-  }
-
-  /** Marks an evaluation as deleted. */
-  deleteEvaluation(
-    body: DeleteEvaluationInput,
-    options?: RequestOptions
-  ): Promise<DeleteEvaluationOutput> {
-    return this.invoke<DeleteEvaluationOutput>("DeleteEvaluation", body, options);
-  }
-
-  /** Marks a model as deleted. */
-  deleteMLModel(body: DeleteMLModelInput, options?: RequestOptions): Promise<DeleteMLModelOutput> {
-    return this.invoke<DeleteMLModelOutput>("DeleteMLModel", body, options);
-  }
-
-  /** Deletes the real-time endpoint of a model. */
-  deleteRealtimeEndpoint(
-    body: DeleteRealtimeEndpointInput,
-    options?: RequestOptions
-  ): Promise<DeleteRealtimeEndpointOutput> {
-    return this.invoke<DeleteRealtimeEndpointOutput>("DeleteRealtimeEndpoint", body, options);
-  }
-
-  /** Deletes the specified tags from an ML object. */
-  deleteTags(body: DeleteTagsInput, options?: RequestOptions): Promise<DeleteTagsOutput> {
-    return this.invoke<DeleteTagsOutput>("DeleteTags", body, options);
-  }
-
-  /** Lists the batch predictions matching the search criteria. */
-  describeBatchPredictions(
-    body: DescribeBatchPredictionsInput = {},
-    options?: RequestOptions
-  ): Promise<DescribeBatchPredictionsOutput> {
-    return this.invoke<DescribeBatchPredictionsOutput>(
-      "DescribeBatchPredictions",
-      body,
-      options,
-      { Limit: body.Limit, NextToken: body.NextToken }
-    );
-  }
-
-  /** Lists the data sources matching the search criteria. */
-  describeDataSources(
-    body: DescribeDataSourcesInput = {},
-    options?: RequestOptions
-  ): Promise<DescribeDataSourcesOutput> {
-    return this.invoke<DescribeDataSourcesOutput>("DescribeDataSources", body, options, {
-      Limit: body.Limit,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the evaluations matching the search criteria. */
-  describeEvaluations(
-    body: DescribeEvaluationsInput = {},
-    options?: RequestOptions
-  ): Promise<DescribeEvaluationsOutput> {
-    return this.invoke<DescribeEvaluationsOutput>("DescribeEvaluations", body, options, {
-      Limit: body.Limit,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Lists the models matching the search criteria. */
-  describeMLModels(
-    body: DescribeMLModelsInput = {},
-    options?: RequestOptions
-  ): Promise<DescribeMLModelsOutput> {
-    return this.invoke<DescribeMLModelsOutput>("DescribeMLModels", body, options, {
-      Limit: body.Limit,
-      NextToken: body.NextToken,
-    });
-  }
-
-  /** Describes the tags of an ML object. */
-  describeTags(body: DescribeTagsInput, options?: RequestOptions): Promise<DescribeTagsOutput> {
-    return this.invoke<DescribeTagsOutput>("DescribeTags", body, options);
-  }
-
-  /** Returns metadata and status for a batch prediction. */
-  getBatchPrediction(
-    body: GetBatchPredictionInput,
-    options?: RequestOptions
-  ): Promise<GetBatchPredictionOutput> {
-    return this.invoke<GetBatchPredictionOutput>("GetBatchPrediction", body, options);
-  }
-
-  /** Returns metadata, data file information and status of a data source. */
-  getDataSource(body: GetDataSourceInput, options?: RequestOptions): Promise<GetDataSourceOutput> {
-    return this.invoke<GetDataSourceOutput>("GetDataSource", body, options);
-  }
-
-  /** Returns metadata and status of an evaluation. */
-  getEvaluation(body: GetEvaluationInput, options?: RequestOptions): Promise<GetEvaluationOutput> {
-    return this.invoke<GetEvaluationOutput>("GetEvaluation", body, options);
-  }
-
-  /** Returns metadata, data source information and status of a model. */
-  getMLModel(body: GetMLModelInput, options?: RequestOptions): Promise<GetMLModelOutput> {
-    return this.invoke<GetMLModelOutput>("GetMLModel", body, options);
-  }
-
-  /** Generates a prediction for an observation using a model. */
-  predict(body: PredictInput, options?: RequestOptions): Promise<PredictOutput> {
-    return this.invoke<PredictOutput>("Predict", body, options);
-  }
-
-  /** Updates the name of a batch prediction. */
-  updateBatchPrediction(
-    body: UpdateBatchPredictionInput,
-    options?: RequestOptions
-  ): Promise<UpdateBatchPredictionOutput> {
-    return this.invoke<UpdateBatchPredictionOutput>("UpdateBatchPrediction", body, options);
-  }
-
-  /** Updates the name of a data source. */
-  updateDataSource(
-    body: UpdateDataSourceInput,
-    options?: RequestOptions
-  ): Promise<UpdateDataSourceOutput> {
-    return this.invoke<UpdateDataSourceOutput>("UpdateDataSource", body, options);
-  }
-
-  /** Updates the name of an evaluation. */
-  updateEvaluation(
-    body: UpdateEvaluationInput,
-    options?: RequestOptions
-  ): Promise<UpdateEvaluationOutput> {
-    return this.invoke<UpdateEvaluationOutput>("UpdateEvaluation", body, options);
-  }
-
-  /** Updates the name and score threshold of a model. */
-  updateMLModel(body: UpdateMLModelInput, options?: RequestOptions): Promise<UpdateMLModelOutput> {
-    return this.invoke<UpdateMLModelOutput>("UpdateMLModel", body, options);
   }
 }
 
+/** Runtime shape of one operation method installed on the prototype. */
+type OperationMethod = (
+  this: MachineLearningClient,
+  body?: JsonObject,
+  options?: RequestOptions
+) => Promise<JsonObject>;
+
+const prototype = MachineLearningClient.prototype as unknown as Record<string, OperationMethod>;
+for (const operationId of OPERATION_IDS) {
+  prototype[methodName(operationId)] = function (body, options) {
+    return this.call(operationId, body, options);
+  };
+}
+
 /** Creates a client with the given configuration. */
-export function createClient(
-  config: MachineLearningClientConfig = {}
-): MachineLearningClient {
+export function createClient(config: MachineLearningClientConfig = {}): MachineLearningClient {
   return new MachineLearningClient(config);
 }
