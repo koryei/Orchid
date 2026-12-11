@@ -6,7 +6,21 @@
  * Every operation lives in one compact route table; the public methods are
  * derived from it at construction time, which keeps the bundle tiny while
  * `SDK_ENDPOINTS` still describes 100% of the OpenAPI document.
+ *
+ * Untrusted input crosses {@link ./guard} first: the base URL is pinned to a
+ * trusted origin, path parameters are checked for traversal, headers are
+ * checked for CRLF injection and request bodies are copied into fresh objects
+ * so `__proto__` payloads cannot pollute anything.
  */
+import {
+  assertHeaderName,
+  assertSafeBaseUrl,
+  assertSafePathValue,
+  cleanHeader,
+  hasDotSegment,
+  serializeBody,
+} from "./guard";
+import { redact } from "./credentials";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -224,7 +238,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redact(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -296,13 +310,6 @@ function camel(name: string): string {
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const DEFAULT_TIMEOUT = 15_000;
 
-function clean(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -326,6 +333,11 @@ function parseBody(text: string, ok: boolean): unknown {
 function retryDelay(response: Response, attempt: number, base: number): number {
   const after = Number(response.headers.get("Retry-After") ?? "0");
   return Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 2_000) : base * (attempt + 1);
+}
+
+/** Never let a raw token escape through an error message. */
+function errorMessage(error: unknown): string {
+  return redact(error instanceof Error ? error.message : "Unknown error");
 }
 
 /**
@@ -417,14 +429,18 @@ export class OrchidClient {
     }
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path. The base URL is pinned
+   * to a trusted origin and dot-segments are refused before the URL parser can
+   * normalise them away, so a path can never escape the API root.
+   */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    const base = assertSafeBaseUrl(this.baseUrl);
+    if (hasDotSegment(path)) {
+      throw new Error("Path traversal blocked");
     }
-    if (url.origin !== new URL(base).origin) {
+    const url = new URL(`${base.origin}${path.startsWith("/") ? path : `/${path}`}`);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
@@ -449,10 +465,10 @@ export class OrchidClient {
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${name}`);
       }
-      return encodeURIComponent(value);
+      return encodeURIComponent(assertSafePathValue(name, value));
     });
     const url = this.buildUrl(expanded, { "api-version": this.apiVersion });
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serializeBody(body);
     const retries = this.settings.maxRetries ?? 2;
     const base = this.settings.baseDelayMs ?? 50;
 
@@ -464,10 +480,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.settings.headers ?? {})) {
-          headers.set(key, clean(value));
+          headers.set(assertHeaderName(key), cleanHeader(key, String(value)));
         }
         if (this.settings.accessToken) {
-          headers.set("Authorization", `Bearer ${clean(this.settings.accessToken)}`);
+          headers.set("Authorization", `Bearer ${cleanHeader("Authorization", String(this.settings.accessToken))}`);
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -490,7 +506,7 @@ export class OrchidClient {
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
       } catch (error) {
         if (error instanceof ApiError || attempt >= retries) {
-          throw error;
+          throw error instanceof ApiError ? error : new Error(errorMessage(error));
         }
         await sleep(base * (attempt + 1));
       } finally {

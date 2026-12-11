@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type PathParams } from "./client";
+import { redact } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,12 +37,25 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-postgresql-2017-12-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest path parameter accepted by any tool (bounds ReDoS-style input). */
+const MAX_PARAM = 512;
+
 const ipv4 = z
   .string()
+  .max(15)
   .regex(
     /^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/,
     "Must be a dotted-quad IPv4 address"
   );
+
+/** Path parameter: bounded, no separators, no traversal, no control characters. */
+const pathParam = z
+  .string()
+  .min(1)
+  .max(MAX_PARAM)
+  .refine((value) => !/[/\\?#%\u0000-\u001f\u007f]/.test(value) && !value.includes(".."), {
+    message: "Unsafe path parameter (traversal or separator characters)",
+  });
 
 const PARAM_DESCRIPTIONS: Record<string, string> = {
   subscriptionId: "The subscription ID that identifies an Azure subscription.",
@@ -57,11 +71,11 @@ const PARAM_DESCRIPTIONS: Record<string, string> = {
 
 const skuSchema = z
   .object({
-    name: z.string().optional(),
+    name: z.string().max(256).optional(),
     tier: z.enum(["Basic", "GeneralPurpose", "MemoryOptimized"]).optional(),
     capacity: z.number().int().min(0).optional(),
-    size: z.string().optional(),
-    family: z.string().optional(),
+    size: z.string().max(256).optional(),
+    family: z.string().max(256).optional(),
   })
   .strict();
 
@@ -80,35 +94,35 @@ const sslSchema = z.enum(["Enabled", "Disabled"]);
 /** Request bodies, keyed by operationId; operations without an entry take none. */
 const BODIES: Record<string, z.ZodTypeAny> = {
   CheckNameAvailability_Execute: z
-    .object({ name: z.string().min(1), type: z.string().optional() })
+    .object({ name: z.string().min(1).max(256), type: z.string().max(256).optional() })
     .strict(),
   Servers_Create: z
     .object({
-      location: z.string().min(1),
+      location: z.string().min(1).max(256),
       properties: z
         .object({
           createMode: z.enum(["Default", "PointInTimeRestore", "GeoRestore", "Replica"]),
           version: versionSchema.optional(),
           sslEnforcement: sslSchema.optional(),
           storageProfile: storageProfileSchema.optional(),
-          administratorLogin: z.string().optional(),
-          administratorLoginPassword: z.string().optional(),
-          sourceServerId: z.string().optional(),
-          restorePointInTime: z.string().optional(),
+          administratorLogin: z.string().max(256).optional(),
+          administratorLoginPassword: z.string().max(1024).optional(),
+          sourceServerId: z.string().max(1024).optional(),
+          restorePointInTime: z.string().max(64).optional(),
         })
         .strict(),
       sku: skuSchema.optional(),
-      tags: z.record(z.string()).optional(),
+      tags: z.record(z.string().max(1024)).optional(),
     })
     .strict(),
   Servers_Update: z
     .object({
       sku: skuSchema.optional(),
-      tags: z.record(z.string()).optional(),
+      tags: z.record(z.string().max(1024)).optional(),
       properties: z
         .object({
-          administratorLoginPassword: z.string().optional(),
-          replicationRole: z.string().optional(),
+          administratorLoginPassword: z.string().max(1024).optional(),
+          replicationRole: z.string().max(64).optional(),
           sslEnforcement: sslSchema.optional(),
           storageProfile: storageProfileSchema.optional(),
           version: versionSchema.optional(),
@@ -122,21 +136,27 @@ const BODIES: Record<string, z.ZodTypeAny> = {
       properties: z
         .object({
           administratorType: z.literal("ActiveDirectory"),
-          login: z.string().min(1),
-          sid: z.string().min(1),
-          tenantId: z.string().min(1),
+          login: z.string().min(1).max(256),
+          sid: z.string().min(1).max(256),
+          tenantId: z.string().min(1).max(256),
         })
         .strict(),
     })
     .strict(),
   Configurations_CreateOrUpdate: z
     .object({
-      properties: z.object({ value: z.string().optional(), source: z.string().optional() }).strict().optional(),
+      properties: z
+        .object({ value: z.string().max(4096).optional(), source: z.string().max(256).optional() })
+        .strict()
+        .optional(),
     })
     .strict(),
   Databases_CreateOrUpdate: z
     .object({
-      properties: z.object({ charset: z.string().optional(), collation: z.string().optional() }).strict().optional(),
+      properties: z
+        .object({ charset: z.string().max(256).optional(), collation: z.string().max(256).optional() })
+        .strict()
+        .optional(),
     })
     .strict(),
   FirewallRules_CreateOrUpdate: z
@@ -146,7 +166,7 @@ const BODIES: Record<string, z.ZodTypeAny> = {
     .object({
       properties: z
         .object({
-          virtualNetworkSubnetId: z.string().min(1),
+          virtualNetworkSubnetId: z.string().min(1).max(2048),
           ignoreMissingVnetServiceEndpoint: z.boolean().optional(),
         })
         .strict(),
@@ -157,12 +177,12 @@ const BODIES: Record<string, z.ZodTypeAny> = {
       properties: z
         .object({
           state: z.enum(["Enabled", "Disabled"]),
-          disabledAlerts: z.array(z.string()).optional(),
+          disabledAlerts: z.array(z.string().max(256)).max(64).optional(),
           emailAccountAdmins: z.boolean().optional(),
-          emailAddresses: z.array(z.string()).optional(),
+          emailAddresses: z.array(z.string().max(320)).max(64).optional(),
           retentionDays: z.number().int().optional(),
-          storageAccountAccessKey: z.string().optional(),
-          storageEndpoint: z.string().optional(),
+          storageAccountAccessKey: z.string().max(2048).optional(),
+          storageEndpoint: z.string().max(2048).optional(),
         })
         .strict(),
     })
@@ -173,8 +193,9 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
+/** Error envelope: credentials are always redacted before they reach a client. */
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
@@ -206,7 +227,7 @@ function buildTool(client: OrchidClient, method: string, path: string, operation
   const body = BODIES[operationId];
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of names) {
-    shape[name] = z.string().min(1).describe(PARAM_DESCRIPTIONS[name] ?? `The ${name} parameter.`);
+    shape[name] = pathParam.describe(PARAM_DESCRIPTIONS[name] ?? `The ${name} parameter.`);
   }
   if (body) {
     shape.body = body;
@@ -251,10 +272,13 @@ export function createMcpServer(client: OrchidClient): McpServer {
     name: SERVER_NAME,
     version: SERVER_VERSION,
     tools,
-    listTools: () => tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
+    listTools: () =>
+      tools.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })),
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
-      return tool ? tool.handler(input) : { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      return tool
+        ? tool.handler(input)
+        : { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
     },
   };
 }
