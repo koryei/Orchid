@@ -62,71 +62,81 @@ const GATEWAY_API = `${GATEWAY_APIS}/{apiId}`;
 const AUTHORITIES = `${GATEWAY}/certificateAuthorities`;
 const AUTHORITY = `${AUTHORITIES}/{certificateId}`;
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("Subscription credentials which uniquely identify a Microsoft Azure subscription");
+/** Longest free-text value accepted by any tool schema (ReDoS/payload guard). */
+const MAX_TEXT = 512;
+/** Control characters never appear in a legitimate tool input. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+/** Traversal and origin-override fragments rejected before any URL is built. */
+const TRAVERSAL = /(?:\.\.|[/\\@?%#])/;
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .regex(/^[0-9a-zA-Z._()-]+$/)
-  .describe("The name of the resource group");
+/** A bounded, control-character-free, traversal-free identifier. */
+function identifier(pattern: RegExp, max: number, description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(pattern)
+    .refine((value) => !TRAVERSAL.test(value), { message: "Identifier must not contain traversal characters" })
+    .describe(description);
+}
 
-const serviceNameSchema = z
-  .string()
-  .min(1)
-  .max(50)
-  .regex(/^[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/)
-  .describe("The name of the API Management service");
+/** A bounded free-text value that can not carry CRLF or other control bytes. */
+function plainText(max: number, description: string, min = 0): z.ZodType<string> {
+  return z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "Value must not contain control characters" })
+    .describe(description);
+}
 
-const gatewayIdSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("Gateway entity identifier");
+const subscriptionIdSchema = identifier(
+  /^[0-9a-zA-Z._-]+$/,
+  256,
+  "Subscription credentials which uniquely identify a Microsoft Azure subscription"
+);
 
-const hostnameConfigurationIdSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("Gateway hostname configuration identifier");
+const resourceGroupNameSchema = identifier(/^[0-9a-zA-Z._()-]+$/, 90, "The name of the resource group");
 
-const apiIdSchema = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("API revision identifier");
+const serviceNameSchema = identifier(
+  /^[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/,
+  50,
+  "The name of the API Management service"
+);
 
-const certificateIdSchema = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(/^[0-9a-zA-Z._-]+$/)
-  .describe("Identifier of the certificate entity");
+const gatewayIdSchema = identifier(/^[0-9a-zA-Z_-]+$/, 80, "Gateway entity identifier");
+
+const hostnameConfigurationIdSchema = identifier(
+  /^[0-9a-zA-Z_-]+$/,
+  80,
+  "Gateway hostname configuration identifier"
+);
+
+const apiIdSchema = identifier(/^[0-9a-zA-Z._-]+$/, 256, "API revision identifier");
+
+const certificateIdSchema = identifier(/^[0-9a-zA-Z_-]+$/, 80, "Identifier of the certificate entity");
 
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/)
   .optional()
   .describe("Client API version override (defaults to 2022-04-01-preview)");
 
 const ifMatchSchema = z
   .string()
   .min(1)
+  .max(256)
   .regex(/^[^\r\n]*$/)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "ETag must not contain control characters" })
   .optional()
   .describe("ETag of the entity for optimistic concurrency control");
 
-const filterSchema = z.string().min(1).optional().describe("OData filter expression");
-const topSchema = z.number().int().min(1).optional().describe("Number of records to return");
-const skipSchema = z.number().int().min(0).optional().describe("Number of records to skip");
+const filterSchema = plainText(MAX_TEXT, "OData filter expression", 1).optional();
+
+const topSchema = z.number().int().min(1).max(10_000).optional().describe("Number of records to return");
+const skipSchema = z.number().int().min(0).max(10_000_000).optional().describe("Number of records to skip");
 
 const serviceShape = {
   subscriptionId: subscriptionIdSchema,
@@ -154,12 +164,12 @@ const gatewayUpsertSchema = z
       .object({
         properties: z
           .object({
-            description: z.string().optional().describe("Gateway description"),
+            description: plainText(1024, "Gateway description").optional(),
             locationData: z
               .object({
-                name: z.string().describe("Location name"),
-                city: z.string().optional().describe("City name"),
-                countryOrRegion: z.string().optional().describe("Country or region name"),
+                name: plainText(128, "Location name", 1),
+                city: plainText(128, "City name").optional(),
+                countryOrRegion: plainText(128, "Country or region name").optional(),
               })
               .strict()
               .optional(),
@@ -181,7 +191,12 @@ const generateTokenSchema = z
     ...gatewayShape,
     body: z
       .object({
-        expiry: z.string().min(1).describe("Expiry time of the token in ISO 8601 format"),
+        expiry: z
+          .string()
+          .min(1)
+          .max(64)
+          .refine((value) => !CONTROL_CHARS.test(value), { message: "Expiry must not contain control characters" })
+          .describe("Expiry time of the token in ISO 8601 format"),
         keyType: keyTypeSchema,
       })
       .strict(),
@@ -205,8 +220,13 @@ const hostnameUpsertSchema = z
       .object({
         properties: z
           .object({
-            certificateId: z.string().optional().describe("Resource identifier of the certificate"),
-            hostname: z.string().min(1).describe("Hostname value"),
+            certificateId: plainText(MAX_TEXT, "Resource identifier of the certificate").optional(),
+            hostname: z
+              .string()
+              .min(1)
+              .max(253)
+              .regex(/^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/)
+              .describe("Hostname value"),
             http2Enabled: z.boolean().optional().describe("Whether HTTP/2 is enabled"),
             negotiateClientCertificate: z.boolean().optional().describe("Whether client certificate is negotiated"),
             tls10Enabled: z.boolean().optional().describe("Whether TLS 1.0 is enabled"),
@@ -253,13 +273,18 @@ const authorityUpsertSchema = z
   })
   .strict();
 
+/** Strip control characters so tool output can never carry a header/CRLF payload. */
+function sanitizeText(text: string): string {
+  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "");
+}
+
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: sanitizeText(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = sanitizeText(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -272,14 +297,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const checked = schema.safeParse(input);
+  if (!checked.success) {
+    return errorResult(new Error(checked.error.issues.map((issue) => issue.message).join("; ")));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(checked.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -796,7 +819,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${sanitizeText(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
