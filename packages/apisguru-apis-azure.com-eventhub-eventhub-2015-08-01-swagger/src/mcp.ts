@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redact,
   type CheckNameAvailabilityResult,
   type ClientOptions,
   type ConsumerGroupListResult,
@@ -51,6 +52,11 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventhub-eventhub-2015-08-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Hard ceiling on tool input nodes so a hostile caller cannot exhaust memory. */
+const MAX_INPUT_NODES = 2_000;
+/** Hard ceiling on tool input nesting so recursive payloads are rejected early. */
+const MAX_INPUT_DEPTH = 12;
+
 const OPERATIONS_PATH = "/providers/Microsoft.EventHub/operations";
 const CHECK_NAME_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/CheckNameAvailability";
 const NAMESPACES_SUB_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.EventHub/namespaces";
@@ -66,40 +72,59 @@ const EH_RULE_PATH = `${EH_RULES_PATH}/{authorizationRuleName}`;
 const CONSUMER_GROUPS_PATH = `${EVENTHUB_PATH}/consumergroups`;
 const CONSUMER_GROUP_PATH = `${CONSUMER_GROUPS_PATH}/{consumerGroupName}`;
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
+/**
+ * A bounded, control-character free string. Length caps keep validation
+ * linear in the input size, so no regex can be driven into ReDoS.
+ */
+const safeString = (max: number, label: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), `${label} must not contain control characters`)
+    .refine((value) => !value.includes(".."), `${label} must not contain path traversal`)
+    .refine((value) => !value.includes("/") && !value.includes("\\"), `${label} must not contain path separators`);
+
+const apiVersionSchema = safeString(32, "apiVersion")
   .optional()
   .describe("Client API version query parameter, e.g. 2015-08-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify a Microsoft Azure subscription");
+const subscriptionIdSchema = safeString(200, "subscriptionId").describe(
+  "Subscription credentials that uniquely identify a Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("Name of the resource group within the azure subscription");
+const resourceGroupNameSchema = safeString(90, "resourceGroupName").describe(
+  "Name of the resource group within the azure subscription"
+);
 
-const namespaceNameSchema = z.string().min(6).max(50).describe("The Namespace name");
+const namespaceNameSchema = safeString(50, "namespaceName").describe("The Namespace name");
 
-const eventHubNameSchema = z.string().min(1).max(50).describe("The Event Hub name");
+const eventHubNameSchema = safeString(50, "eventHubName").describe("The Event Hub name");
 
-const authorizationRuleNameSchema = z.string().min(1).max(50).describe("The authorization rule name");
+const authorizationRuleNameSchema = safeString(50, "authorizationRuleName").describe("The authorization rule name");
 
-const consumerGroupNameSchema = z.string().min(1).max(50).describe("The consumer group name");
+const consumerGroupNameSchema = safeString(50, "consumerGroupName").describe("The consumer group name");
 
-const rightsSchema = z.array(z.enum(["Manage", "Send", "Listen"])).describe("The rights associated with the rule");
+const rightsSchema = z
+  .array(z.enum(["Manage", "Send", "Listen"]))
+  .max(3)
+  .describe("The rights associated with the rule");
 
 const policyKeySchema = z.enum(["PrimaryKey", "SecondaryKey"]).describe("Key that needs to be regenerated");
 
-const tagsSchema = z.record(z.string()).optional().describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().min(1).max(64), z.string().max(256))
+  .refine((tags) => Object.keys(tags).length <= 50, "at most 50 tags")
+  .refine(
+    (tags) => Object.keys(tags).every((key) => !/[\u0000-\u001f\u007f]/.test(key)),
+    "tag keys must not contain control characters"
+  )
+  .optional()
+  .describe("Resource tags");
 
 const skuSchema = z
   .object({
-    capacity: z.number().int().optional().describe("The Event Hubs throughput units"),
+    capacity: z.number().int().min(0).max(20).optional().describe("The Event Hubs throughput units"),
     name: z.enum(["Basic", "Standard"]).optional().describe("Name of this SKU"),
     tier: z.enum(["Basic", "Standard", "Premium"]).describe("The billing tier of this particular SKU"),
   })
@@ -107,10 +132,10 @@ const skuSchema = z
 
 const namespacePropertiesSchema = z
   .object({
-    createdAt: z.string().optional().describe("The time the Namespace was created"),
+    createdAt: z.string().max(64).optional().describe("The time the Namespace was created"),
     enabled: z.boolean().optional().describe("Specifies whether this instance is enabled"),
-    provisioningState: z.string().optional().describe("Provisioning state of the Namespace"),
-    serviceBusEndpoint: z.string().optional().describe("Endpoint used to perform Service Bus operations"),
+    provisioningState: z.string().max(64).optional().describe("Provisioning state of the Namespace"),
+    serviceBusEndpoint: z.string().max(512).optional().describe("Endpoint used to perform Service Bus operations"),
     status: z
       .enum([
         "Unknown",
@@ -129,14 +154,14 @@ const namespacePropertiesSchema = z
       ])
       .optional()
       .describe("State of the Namespace"),
-    updatedAt: z.string().optional().describe("The time the Namespace was updated"),
+    updatedAt: z.string().max(64).optional().describe("The time the Namespace was updated"),
   })
   .strict();
 
 const eventHubPropertiesSchema = z
   .object({
-    messageRetentionInDays: z.number().int().optional().describe("Number of days to retain the events"),
-    partitionCount: z.number().int().optional().describe("Number of partitions created for the Event Hub"),
+    messageRetentionInDays: z.number().int().min(1).max(7).optional().describe("Number of days to retain the events"),
+    partitionCount: z.number().int().min(1).max(32).optional().describe("Number of partitions created for the Event Hub"),
     status: z
       .enum([
         "Active",
@@ -155,7 +180,7 @@ const eventHubPropertiesSchema = z
   .strict();
 
 const consumerGroupPropertiesSchema = z
-  .object({ userMetadata: z.string().optional().describe("The user metadata") })
+  .object({ userMetadata: z.string().max(1024).optional().describe("The user metadata") })
   .strict();
 
 const rulePropertiesSchema = z.object({ rights: rightsSchema }).strict();
@@ -198,12 +223,12 @@ const consumerGroupSchema = eventHubSchema
   .strict();
 
 const checkNameSchema = subscriptionSchema
-  .extend({ name: z.string().describe("Name to check the namespace name availability") })
+  .extend({ name: safeString(50, "name").describe("Name to check the namespace name availability") })
   .strict();
 
 const namespaceBodySchema = namespaceSchema
   .extend({
-    location: z.string().describe("Namespace location"),
+    location: z.string().min(1).max(64).describe("Namespace location"),
     sku: skuSchema.optional().describe("SKU parameters supplied to the create Namespace operation"),
     tags: tagsSchema,
     properties: namespacePropertiesSchema.optional(),
@@ -216,8 +241,8 @@ const namespaceUpdateSchema = namespaceSchema
 
 const namespaceRuleBodySchema = namespaceRuleSchema
   .extend({
-    location: z.string().optional().describe("Data center location"),
-    name: z.string().optional().describe("Name of the AuthorizationRule"),
+    location: z.string().max(64).optional().describe("Data center location"),
+    name: z.string().max(50).optional().describe("Name of the AuthorizationRule"),
     properties: rulePropertiesSchema
       .optional()
       .describe("Properties supplied to create or update a shared access authorization rule"),
@@ -226,26 +251,26 @@ const namespaceRuleBodySchema = namespaceRuleSchema
 
 const eventHubBodySchema = eventHubSchema
   .extend({
-    location: z.string().describe("Location of the resource"),
-    name: z.string().optional().describe("Name of the Event Hub"),
-    type: z.string().optional().describe("ARM type of the Namespace"),
+    location: z.string().min(1).max(64).describe("Location of the resource"),
+    name: z.string().max(50).optional().describe("Name of the Event Hub"),
+    type: z.string().max(128).optional().describe("ARM type of the Namespace"),
     properties: eventHubPropertiesSchema.optional(),
   })
   .strict();
 
 const eventHubRuleBodySchema = eventHubRuleSchema
   .extend({
-    location: z.string().optional().describe("Data center location"),
-    name: z.string().optional().describe("Name of the AuthorizationRule"),
+    location: z.string().max(64).optional().describe("Data center location"),
+    name: z.string().max(50).optional().describe("Name of the AuthorizationRule"),
     properties: rulePropertiesSchema.optional(),
   })
   .strict();
 
 const consumerGroupBodySchema = consumerGroupSchema
   .extend({
-    location: z.string().describe("Location of the resource"),
-    name: z.string().optional().describe("Name of the consumer group"),
-    type: z.string().optional().describe("ARM type of the Namespace"),
+    location: z.string().min(1).max(64).describe("Location of the resource"),
+    name: z.string().max(50).optional().describe("Name of the consumer group"),
+    type: z.string().max(128).optional().describe("ARM type of the Namespace"),
     properties: consumerGroupPropertiesSchema.optional(),
   })
   .strict();
@@ -254,6 +279,39 @@ const regenerateKeysSchema = z.object({ policykey: policyKeySchema.optional() })
 
 const namespaceRegenerateSchema = namespaceRuleSchema.merge(regenerateKeysSchema);
 const eventHubRegenerateSchema = eventHubRuleSchema.merge(regenerateKeysSchema);
+
+/**
+ * Cheap pre-parse guard: rejects oversized or deeply nested payloads before
+ * Zod walks them, so a hostile caller cannot trigger quadratic work.
+ */
+function assertBoundedInput(input: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return `Input rejected: more than ${MAX_INPUT_NODES} nodes`;
+    }
+    if (item.depth > MAX_INPUT_DEPTH) {
+      return `Input rejected: nesting deeper than ${MAX_INPUT_DEPTH} levels`;
+    }
+    const current = item.value;
+    if (Array.isArray(current)) {
+      for (const entry of current) {
+        stack.push({ value: entry, depth: item.depth + 1 });
+      }
+    } else if (current !== null && typeof current === "object") {
+      for (const entry of Object.values(current)) {
+        stack.push({ value: entry, depth: item.depth + 1 });
+      }
+    }
+  }
+  return null;
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -270,12 +328,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return { content: [{ type: "text", text: redact(`Invalid input: ${detail.join("; ")}`) }], isError: true };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: redact(status > 0 ? `${status}: ${message}` : message) }],
     isError: true,
   };
 }
@@ -285,6 +343,10 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  const bounded = assertBoundedInput(input);
+  if (bounded !== null) {
+    return { content: [{ type: "text", text: bounded }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -809,7 +871,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: redact(`Unknown tool: ${name}`) }], isError: true };
       }
       return tool.handler(input);
     },
