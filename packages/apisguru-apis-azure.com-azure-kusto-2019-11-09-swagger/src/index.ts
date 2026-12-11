@@ -52,6 +52,15 @@ export {
 } from "./client";
 
 export {
+  SingleFlightTokenProvider,
+  createTokenProvider,
+  type TokenFetcher,
+  type TokenProviderOptions,
+  type TokenRequestContext,
+  type TokenSet,
+} from "./auth";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

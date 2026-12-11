@@ -427,6 +427,10 @@ function isRetryable(status: number): boolean {
   return status === 429 || status === 502 || status === 503 || status === 504;
 }
 
+function abortError(): Error {
+  return new Error("The operation was aborted.");
+}
+
 /**
  * Typed client for the Azure Kusto Management API.
  *
@@ -734,6 +738,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -774,8 +781,7 @@ export class OrchidClient {
         }
         if (isRetryable(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+          const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
           await sleep(delay);
           continue;
         }
@@ -785,6 +791,9 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
