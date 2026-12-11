@@ -10,8 +10,6 @@ export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url
 
 export type {
   ApplicationInstance,
-  ApplicationInstanceHealthStatus,
-  ApplicationInstanceStatus,
   Device,
   DeviceAggregatedStatus,
   DeviceJob,
@@ -19,13 +17,9 @@ export type {
   EndpointSpec,
   EthernetPayload,
   Job,
-  JobResourceTags,
   JobType,
   JsonObject,
-  LatestDeviceJob,
   ListDevicesSortBy,
-  ManifestOverridesPayload,
-  ManifestPayload,
   NetworkPayload,
   NextToken,
   Node,
@@ -35,7 +29,6 @@ export type {
   NodeSignal,
   NodeSignalValue,
   NtpPayload,
-  OTAJobConfig,
   PackageImportJob,
   PackageListItem,
   PackageObject,
@@ -43,17 +36,13 @@ export type {
   PageParams,
   PanoramaClientConfig,
   PatchVersion,
-  ReportedRuntimeContextState,
   RequestOptions,
-  ResourceArn,
   ResourceId,
-  S3Location,
   SortOrder,
   StaticIpConnectionInfo,
   StatusFilter,
   StorageLocation,
   TagMap,
-  TimeStamp,
 } from "./client";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
