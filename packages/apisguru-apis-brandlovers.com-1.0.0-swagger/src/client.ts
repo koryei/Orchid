@@ -3,8 +3,11 @@ import {
   assertSafeHeaderValue,
   assertSafePathValue,
   assertSafeQueryParam,
+  createTokenLoader,
   parseBaseUrl,
   sanitizeJson,
+  type TokenLoader,
+  type TokenProvider,
 } from "./security";
 import { ROWS } from "./endpoints";
 import type {
@@ -50,6 +53,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Authorization token sent in the `authorization` header. */
   authorization?: string;
+  /** Rotating OAuth token source; concurrent requests share one refresh. */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 30000). */
@@ -117,9 +122,21 @@ const DEFAULT_BASE_URL = "https://api.brandlovers.com/marketplace/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const WRITE_METHOD = /^(POST|PUT|PATCH)$/;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -170,10 +187,12 @@ function parseRow(row: string): Row {
  *
  * Path parameters, query values, headers and JSON bodies are hardened before
  * they reach the network: traversal sequences, prototype pollution keys, CRLF
- * injection and oversized payloads are refused.
+ * injection and oversized payloads are refused. Transient failures are retried
+ * with `Retry-After` aware backoff, and a rotating OAuth token is refreshed at
+ * most once for any number of concurrent requests.
  *
  * @example
- * const client = new BrandLoversClient({ authorization: process.env.BRANDLOVERS_TOKEN });
+ * const client = new BrandLoversClient({ tokenProvider: fetchOAuthToken });
  * const orders = await client.op("listOrders").call({ offset: 10, limit: 25 });
  */
 export class BrandLoversClient {
@@ -184,6 +203,8 @@ export class BrandLoversClient {
   private readonly retries: number;
   private readonly delay: number;
   private readonly fetchFn: FetchLike;
+  private readonly loader: TokenLoader | undefined;
+  private cachedToken: string | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -193,6 +214,7 @@ export class BrandLoversClient {
     this.retries = options.maxRetries ?? 2;
     this.delay = options.baseDelayMs ?? 100;
     this.fetchFn = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.loader = options.tokenProvider ? createTokenLoader(options.tokenProvider) : undefined;
   }
 
   /** Operation bound to this client, built from the route table. */
@@ -249,12 +271,36 @@ export class BrandLoversClient {
     return url;
   }
 
+  /** Token for the next attempt: explicit override, static auth, then OAuth cache. */
+  private async resolveAuth(options: RequestOptions | undefined): Promise<string | undefined> {
+    if (options?.authorization !== undefined) {
+      return options.authorization;
+    }
+    if (this.auth !== undefined || this.loader === undefined) {
+      return this.auth;
+    }
+    if (this.cachedToken === undefined) {
+      this.cachedToken = await this.loader.load();
+    }
+    return this.cachedToken;
+  }
+
+  /** True when a 401 may be recovered by refreshing the OAuth token once. */
+  private canRefresh(options: RequestOptions | undefined): boolean {
+    return this.loader !== undefined && this.auth === undefined && options?.authorization === undefined;
+  }
+
   private async send(method: string, path: string, o: CallArgs = {}): Promise<unknown> {
     const url = this.buildUrl(path, o.path, o.query);
-    const auth = o.options?.authorization ?? this.auth;
     const signal = o.options?.signal;
     const body = o.body === undefined ? undefined : sanitizeJson(o.body);
-    for (let attempt = 0; ; attempt += 1) {
+    if (signal?.aborted) {
+      throw new Error("Request aborted");
+    }
+    let attempt = 0;
+    let refreshed = false;
+    for (;;) {
+      const auth = await this.resolveAuth(o.options);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeout);
       try {
@@ -281,15 +327,30 @@ export class BrandLoversClient {
         if (response.ok) {
           return parsed;
         }
+        if (response.status === 401 && !refreshed && this.canRefresh(o.options)) {
+          refreshed = true;
+          this.cachedToken = undefined;
+          continue;
+        }
         if (!RETRYABLE_STATUS.has(response.status) || attempt >= this.retries) {
           throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        await sleep(this.retry(response, attempt));
+        const backoff = this.retry(response, attempt);
+        attempt += 1;
+        await sleep(backoff, signal);
       } catch (error) {
-        if (error instanceof ApiError || signal?.aborted || attempt >= this.retries) {
+        if (error instanceof ApiError || signal?.aborted) {
           throw error;
         }
-        await sleep(this.delay * (attempt + 1));
+        if (controller.signal.aborted) {
+          throw new ApiError(`Request timed out after ${this.timeout}ms`, 0, undefined);
+        }
+        if (attempt >= this.retries) {
+          throw error;
+        }
+        const backoff = this.delay * (attempt + 1);
+        attempt += 1;
+        await sleep(backoff, signal);
       } finally {
         clearTimeout(timer);
       }
