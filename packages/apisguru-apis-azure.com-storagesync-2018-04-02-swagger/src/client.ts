@@ -3,7 +3,18 @@
  * (`apisguru-apis-azure.com-storagesync-2018-04-02-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every hostile input (URL, path/query parameters, headers, JSON bodies) is
+ * validated by `./security` before a request is dispatched.
  */
+import { RETRYABLE_STATUS, describeFailure, retryDelay, sleep } from "./http";
+import {
+  assertSafeBaseUrl,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJsonBody,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -12,169 +23,52 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+function ep(method: string, path: string, operationId: string): EndpointSpec {
+  return { method, path, operationId };
+}
+
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourceGroups/{resourceGroupName}`;
+const SVC = `${RG}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}`;
+const SG = `${SVC}/syncGroups/{syncGroupName}`;
+const CE = `${SG}/cloudEndpoints/{cloudEndpointName}`;
+const SE = `${SG}/serverEndpoints/{serverEndpointName}`;
+
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.StorageSync/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability",
-    operationId: "StorageSyncServices_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices",
-    operationId: "StorageSyncServices_ListBySubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices",
-    operationId: "StorageSyncServices_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}",
-    operationId: "StorageSyncServices_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers",
-    operationId: "RegisteredServers_ListByStorageSyncService",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/registeredServers/{serverId}",
-    operationId: "RegisteredServers_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups",
-    operationId: "SyncGroups_ListByStorageSyncService",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}",
-    operationId: "SyncGroups_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints",
-    operationId: "CloudEndpoints_ListBySyncGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}",
-    operationId: "CloudEndpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postbackup",
-    operationId: "CloudEndpoints_PostBackup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/postrestore",
-    operationId: "CloudEndpoints_PostRestore",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prebackup",
-    operationId: "CloudEndpoints_PreBackup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/prerestore",
-    operationId: "CloudEndpoints_PreRestore",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/cloudEndpoints/{cloudEndpointName}/restoreheartbeat",
-    operationId: "CloudEndpoints_restoreheartbeat",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints",
-    operationId: "ServerEndpoints_ListBySyncGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}",
-    operationId: "ServerEndpoints_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/syncGroups/{syncGroupName}/serverEndpoints/{serverEndpointName}/recallAction",
-    operationId: "ServerEndpoints_recallAction",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}",
-    operationId: "Workflows_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}/abort",
-    operationId: "Workflows_Abort",
-  },
+  ep("GET", "/providers/Microsoft.StorageSync/operations", "Operations_List"),
+  ep("POST", `${SUB}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability`, "StorageSyncServices_CheckNameAvailability"),
+  ep("GET", `${SUB}/providers/Microsoft.StorageSync/storageSyncServices`, "StorageSyncServices_ListBySubscription"),
+  ep("GET", `${RG}/providers/Microsoft.StorageSync/storageSyncServices`, "StorageSyncServices_ListByResourceGroup"),
+  ep("DELETE", SVC, "StorageSyncServices_Delete"),
+  ep("GET", SVC, "StorageSyncServices_Get"),
+  ep("PATCH", SVC, "StorageSyncServices_Update"),
+  ep("PUT", SVC, "StorageSyncServices_Create"),
+  ep("GET", `${SVC}/registeredServers`, "RegisteredServers_ListByStorageSyncService"),
+  ep("DELETE", `${SVC}/registeredServers/{serverId}`, "RegisteredServers_Delete"),
+  ep("GET", `${SVC}/registeredServers/{serverId}`, "RegisteredServers_Get"),
+  ep("PUT", `${SVC}/registeredServers/{serverId}`, "RegisteredServers_Create"),
+  ep("GET", `${SVC}/syncGroups`, "SyncGroups_ListByStorageSyncService"),
+  ep("DELETE", SG, "SyncGroups_Delete"),
+  ep("GET", SG, "SyncGroups_Get"),
+  ep("PUT", SG, "SyncGroups_Create"),
+  ep("GET", `${SG}/cloudEndpoints`, "CloudEndpoints_ListBySyncGroup"),
+  ep("DELETE", CE, "CloudEndpoints_Delete"),
+  ep("GET", CE, "CloudEndpoints_Get"),
+  ep("PUT", CE, "CloudEndpoints_Create"),
+  ep("POST", `${CE}/postbackup`, "CloudEndpoints_PostBackup"),
+  ep("POST", `${CE}/postrestore`, "CloudEndpoints_PostRestore"),
+  ep("POST", `${CE}/prebackup`, "CloudEndpoints_PreBackup"),
+  ep("POST", `${CE}/prerestore`, "CloudEndpoints_PreRestore"),
+  ep("POST", `${CE}/restoreheartbeat`, "CloudEndpoints_restoreheartbeat"),
+  ep("GET", `${SG}/serverEndpoints`, "ServerEndpoints_ListBySyncGroup"),
+  ep("DELETE", SE, "ServerEndpoints_Delete"),
+  ep("GET", SE, "ServerEndpoints_Get"),
+  ep("PATCH", SE, "ServerEndpoints_Update"),
+  ep("PUT", SE, "ServerEndpoints_Create"),
+  ep("POST", `${SE}/recallAction`, "ServerEndpoints_recallAction"),
+  ep("GET", `${SVC}/workflows/{workflowId}`, "Workflows_Get"),
+  ep("POST", `${SVC}/workflows/{workflowId}/abort`, "Workflows_Abort"),
 ];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -266,20 +160,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-04-02";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -301,15 +181,9 @@ function fillPath(template: string, params: Record<string, string>): string {
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
 }
-
-const SERVICE_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices/{storageSyncServiceName}";
-const SYNC_GROUP_PATH = `${SERVICE_PATH}/syncGroups/{syncGroupName}`;
-const CLOUD_ENDPOINT_PATH = `${SYNC_GROUP_PATH}/cloudEndpoints/{cloudEndpointName}`;
-const SERVER_ENDPOINT_PATH = `${SYNC_GROUP_PATH}/serverEndpoints/{serverEndpointName}`;
 
 /**
  * Typed client for the Microsoft Storage Sync API.
@@ -324,6 +198,7 @@ const SERVER_ENDPOINT_PATH = `${SYNC_GROUP_PATH}/serverEndpoints/{serverEndpoint
 export class OrchidClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
+  private readonly origin: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -332,7 +207,9 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.origin = base.origin;
+    this.baseUrl = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -348,20 +225,20 @@ export class OrchidClient {
     pathParams: Record<string, string> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const resolved = fillPath(template, pathParams);
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    if (!template.startsWith("/") || template.startsWith("//")) {
+      throw new Error("Endpoint path must be a rooted absolute path");
     }
-    if (url.origin !== new URL(base).origin) {
+    const url = new URL(`${this.baseUrl}${fillPath(template, pathParams)}`);
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    url.searchParams.set("api-version", this.apiVersion);
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL must not contain credentials (SSRF blocked)");
+    }
+    url.searchParams.set("api-version", assertSafeQueryValue("api-version", this.apiVersion));
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -380,7 +257,7 @@ export class OrchidClient {
   ): Promise<unknown> {
     return this.request(
       "POST",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability",
+      `${SUB}/providers/Microsoft.StorageSync/locations/{locationName}/checkNameAvailability`,
       { subscriptionId: params.subscriptionId, locationName: params.locationName },
       {},
       body,
@@ -395,7 +272,7 @@ export class OrchidClient {
   ): Promise<unknown> {
     return this.request(
       "GET",
-      "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices",
+      `${SUB}/providers/Microsoft.StorageSync/storageSyncServices`,
       { subscriptionId: params.subscriptionId },
       {},
       undefined,
@@ -410,7 +287,7 @@ export class OrchidClient {
   ): Promise<unknown> {
     return this.request(
       "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices",
+      `${RG}/providers/Microsoft.StorageSync/storageSyncServices`,
       { subscriptionId: params.subscriptionId, resourceGroupName: params.resourceGroupName },
       {},
       undefined,
@@ -423,7 +300,7 @@ export class OrchidClient {
     params: StorageSyncServicePathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("DELETE", SERVICE_PATH, this.servicePath(params), {}, undefined, options);
+    return this.request("DELETE", SVC, this.servicePath(params), {}, undefined, options);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}` */
@@ -431,7 +308,7 @@ export class OrchidClient {
     params: StorageSyncServicePathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", SERVICE_PATH, this.servicePath(params), {}, undefined, options);
+    return this.request("GET", SVC, this.servicePath(params), {}, undefined, options);
   }
 
   /** `PATCH .../storageSyncServices/{storageSyncServiceName}` */
@@ -440,7 +317,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PATCH", SERVICE_PATH, this.servicePath(params), {}, body, options);
+    return this.request("PATCH", SVC, this.servicePath(params), {}, body, options);
   }
 
   /** `PUT .../storageSyncServices/{storageSyncServiceName}` */
@@ -449,7 +326,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PUT", SERVICE_PATH, this.servicePath(params), {}, body, options);
+    return this.request("PUT", SVC, this.servicePath(params), {}, body, options);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/registeredServers` */
@@ -457,14 +334,7 @@ export class OrchidClient {
     params: StorageSyncServicePathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${SERVICE_PATH}/registeredServers`,
-      this.servicePath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("GET", `${SVC}/registeredServers`, this.servicePath(params), {}, undefined, options);
   }
 
   /** `DELETE .../registeredServers/{serverId}` */
@@ -472,14 +342,7 @@ export class OrchidClient {
     params: RegisteredServerPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "DELETE",
-      `${SERVICE_PATH}/registeredServers/{serverId}`,
-      this.serverPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("DELETE", `${SVC}/registeredServers/{serverId}`, this.serverPath(params), {}, undefined, options);
   }
 
   /** `GET .../registeredServers/{serverId}` */
@@ -487,14 +350,7 @@ export class OrchidClient {
     params: RegisteredServerPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${SERVICE_PATH}/registeredServers/{serverId}`,
-      this.serverPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("GET", `${SVC}/registeredServers/{serverId}`, this.serverPath(params), {}, undefined, options);
   }
 
   /** `PUT .../registeredServers/{serverId}` */
@@ -503,14 +359,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "PUT",
-      `${SERVICE_PATH}/registeredServers/{serverId}`,
-      this.serverPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("PUT", `${SVC}/registeredServers/{serverId}`, this.serverPath(params), {}, body, options);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/syncGroups` */
@@ -518,17 +367,17 @@ export class OrchidClient {
     params: StorageSyncServicePathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", `${SERVICE_PATH}/syncGroups`, this.servicePath(params), {}, undefined, options);
+    return this.request("GET", `${SVC}/syncGroups`, this.servicePath(params), {}, undefined, options);
   }
 
   /** `DELETE .../syncGroups/{syncGroupName}` */
   syncGroups_Delete(params: SyncGroupPathParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("DELETE", SYNC_GROUP_PATH, this.syncGroupPath(params), {}, undefined, options);
+    return this.request("DELETE", SG, this.syncGroupPath(params), {}, undefined, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}` */
   syncGroups_Get(params: SyncGroupPathParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.request("GET", SYNC_GROUP_PATH, this.syncGroupPath(params), {}, undefined, options);
+    return this.request("GET", SG, this.syncGroupPath(params), {}, undefined, options);
   }
 
   /** `PUT .../syncGroups/{syncGroupName}` */
@@ -537,7 +386,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PUT", SYNC_GROUP_PATH, this.syncGroupPath(params), {}, body, options);
+    return this.request("PUT", SG, this.syncGroupPath(params), {}, body, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/cloudEndpoints` */
@@ -545,14 +394,7 @@ export class OrchidClient {
     params: SyncGroupPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${SYNC_GROUP_PATH}/cloudEndpoints`,
-      this.syncGroupPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("GET", `${SG}/cloudEndpoints`, this.syncGroupPath(params), {}, undefined, options);
   }
 
   /** `DELETE .../cloudEndpoints/{cloudEndpointName}` */
@@ -560,7 +402,7 @@ export class OrchidClient {
     params: CloudEndpointPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("DELETE", CLOUD_ENDPOINT_PATH, this.cloudEndpointPath(params), {}, undefined, options);
+    return this.request("DELETE", CE, this.cloudEndpointPath(params), {}, undefined, options);
   }
 
   /** `GET .../cloudEndpoints/{cloudEndpointName}` */
@@ -568,7 +410,7 @@ export class OrchidClient {
     params: CloudEndpointPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", CLOUD_ENDPOINT_PATH, this.cloudEndpointPath(params), {}, undefined, options);
+    return this.request("GET", CE, this.cloudEndpointPath(params), {}, undefined, options);
   }
 
   /** `PUT .../cloudEndpoints/{cloudEndpointName}` */
@@ -577,7 +419,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PUT", CLOUD_ENDPOINT_PATH, this.cloudEndpointPath(params), {}, body, options);
+    return this.request("PUT", CE, this.cloudEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postbackup` */
@@ -586,14 +428,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${CLOUD_ENDPOINT_PATH}/postbackup`,
-      this.cloudEndpointPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("POST", `${CE}/postbackup`, this.cloudEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postrestore` */
@@ -602,14 +437,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${CLOUD_ENDPOINT_PATH}/postrestore`,
-      this.cloudEndpointPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("POST", `${CE}/postrestore`, this.cloudEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prebackup` */
@@ -618,14 +446,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${CLOUD_ENDPOINT_PATH}/prebackup`,
-      this.cloudEndpointPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("POST", `${CE}/prebackup`, this.cloudEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prerestore` */
@@ -634,14 +455,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${CLOUD_ENDPOINT_PATH}/prerestore`,
-      this.cloudEndpointPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("POST", `${CE}/prerestore`, this.cloudEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/restoreheartbeat` */
@@ -649,14 +463,7 @@ export class OrchidClient {
     params: CloudEndpointPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${CLOUD_ENDPOINT_PATH}/restoreheartbeat`,
-      this.cloudEndpointPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("POST", `${CE}/restoreheartbeat`, this.cloudEndpointPath(params), {}, undefined, options);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/serverEndpoints` */
@@ -664,14 +471,7 @@ export class OrchidClient {
     params: SyncGroupPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${SYNC_GROUP_PATH}/serverEndpoints`,
-      this.syncGroupPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("GET", `${SG}/serverEndpoints`, this.syncGroupPath(params), {}, undefined, options);
   }
 
   /** `DELETE .../serverEndpoints/{serverEndpointName}` */
@@ -679,7 +479,7 @@ export class OrchidClient {
     params: ServerEndpointPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("DELETE", SERVER_ENDPOINT_PATH, this.serverEndpointPath(params), {}, undefined, options);
+    return this.request("DELETE", SE, this.serverEndpointPath(params), {}, undefined, options);
   }
 
   /** `GET .../serverEndpoints/{serverEndpointName}` */
@@ -687,7 +487,7 @@ export class OrchidClient {
     params: ServerEndpointPathParams,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("GET", SERVER_ENDPOINT_PATH, this.serverEndpointPath(params), {}, undefined, options);
+    return this.request("GET", SE, this.serverEndpointPath(params), {}, undefined, options);
   }
 
   /** `PATCH .../serverEndpoints/{serverEndpointName}` */
@@ -696,7 +496,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PATCH", SERVER_ENDPOINT_PATH, this.serverEndpointPath(params), {}, body, options);
+    return this.request("PATCH", SE, this.serverEndpointPath(params), {}, body, options);
   }
 
   /** `PUT .../serverEndpoints/{serverEndpointName}` */
@@ -705,7 +505,7 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request("PUT", SERVER_ENDPOINT_PATH, this.serverEndpointPath(params), {}, body, options);
+    return this.request("PUT", SE, this.serverEndpointPath(params), {}, body, options);
   }
 
   /** `POST .../serverEndpoints/{serverEndpointName}/recallAction` */
@@ -714,38 +514,17 @@ export class OrchidClient {
     body: JsonBody,
     options: RequestOptions = {}
   ): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${SERVER_ENDPOINT_PATH}/recallAction`,
-      this.serverEndpointPath(params),
-      {},
-      body,
-      options
-    );
+    return this.request("POST", `${SE}/recallAction`, this.serverEndpointPath(params), {}, body, options);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}/workflows/{workflowId}` */
   workflows_Get(params: WorkflowPathParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.request(
-      "GET",
-      `${SERVICE_PATH}/workflows/{workflowId}`,
-      this.workflowPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("GET", `${SVC}/workflows/{workflowId}`, this.workflowPath(params), {}, undefined, options);
   }
 
   /** `POST .../workflows/{workflowId}/abort` */
   workflows_Abort(params: WorkflowPathParams, options: RequestOptions = {}): Promise<unknown> {
-    return this.request(
-      "POST",
-      `${SERVICE_PATH}/workflows/{workflowId}/abort`,
-      this.workflowPath(params),
-      {},
-      undefined,
-      options
-    );
+    return this.request("POST", `${SVC}/workflows/{workflowId}/abort`, this.workflowPath(params), {}, undefined, options);
   }
 
   private servicePath(params: StorageSyncServicePathParams): Record<string, string> {
@@ -776,6 +555,21 @@ export class OrchidClient {
     return { ...this.servicePath(params), workflowId: params.workflowId };
   }
 
+  private buildHeaders(body: JsonBody | undefined): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (this.accessToken !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+    }
+    if (body !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
   private async request<T>(
     method: string,
     path: string,
@@ -785,7 +579,8 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
-    let lastError: unknown = null;
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJsonBody(body));
+    const headers = this.buildHeaders(body);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -793,22 +588,10 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
+          body: payload,
           signal: controller.signal,
         });
         const text = await response.text();
@@ -818,38 +601,30 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          describeFailure(new Error(`HTTP ${response.status}`), method, path, this.accessToken),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(describeFailure(error, method, path, this.accessToken));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 

@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import {
+  MAX_JSON_LENGTH,
+  MAX_PARAM_LENGTH,
+  sanitizeJsonBody,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,51 +48,78 @@ const SYNC_GROUP = `${BASE}/syncGroups/{syncGroupName}`;
 const CLOUD_ENDPOINT = `${SYNC_GROUP}/cloudEndpoints/{cloudEndpointName}`;
 const SERVER_ENDPOINT = `${SYNC_GROUP}/serverEndpoints/{serverEndpointName}`;
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const TRAVERSAL = /\.\.|%2e|%2f|%5c|%00/i;
+
+/**
+ * Bounded identifier schema: rejects control characters, path traversal and
+ * oversized values before they ever reach the SDK (ReDoS-safe regexes only).
+ */
+function identifier(description: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .refine((value) => !CONTROL_CHARS.test(value), "control characters are not allowed")
+    .refine((value) => !TRAVERSAL.test(value), "path traversal is not allowed")
+    .describe(description);
+}
+
 const subscriptionShape = {
-  subscriptionId: z.string().min(1).describe("The ID of the target subscription."),
+  subscriptionId: identifier("The ID of the target subscription."),
 };
 
 const resourceGroupShape = {
   ...subscriptionShape,
-  resourceGroupName: z
-    .string()
-    .min(1)
-    .max(90)
-    .describe("The name of the resource group. The name is case insensitive."),
+  resourceGroupName: identifier("The name of the resource group. The name is case insensitive."),
 };
 
 const serviceShape = {
   ...resourceGroupShape,
-  storageSyncServiceName: z.string().min(1).describe("Name of Storage Sync Service resource."),
+  storageSyncServiceName: identifier("Name of Storage Sync Service resource."),
 };
 
 const registeredServerShape = {
   ...serviceShape,
-  serverId: z.string().min(1).describe("GUID identifying the on-premises server."),
+  serverId: identifier("GUID identifying the on-premises server."),
 };
 
 const syncGroupShape = {
   ...serviceShape,
-  syncGroupName: z.string().min(1).describe("Name of Sync Group resource."),
+  syncGroupName: identifier("Name of Sync Group resource."),
 };
 
 const cloudEndpointShape = {
   ...syncGroupShape,
-  cloudEndpointName: z.string().min(1).describe("Name of Cloud Endpoint object."),
+  cloudEndpointName: identifier("Name of Cloud Endpoint object."),
 };
 
 const serverEndpointShape = {
   ...syncGroupShape,
-  serverEndpointName: z.string().min(1).describe("Name of Server Endpoint object."),
+  serverEndpointName: identifier("Name of Server Endpoint object."),
 };
 
 const workflowShape = {
   ...serviceShape,
-  workflowId: z.string().min(1).describe("Workflow Id."),
+  workflowId: identifier("Workflow Id."),
 };
 
+/**
+ * JSON body schema: bounded serialized size, bounded nesting depth, bounded
+ * string length and prototype-pollution-safe keys (via `sanitizeJsonBody`).
+ */
 const bodySchema = z
   .record(z.unknown())
+  .superRefine((value, ctx) => {
+    try {
+      sanitizeJsonBody(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Invalid JSON body",
+      });
+    }
+  })
   .describe("JSON request body as defined by the OpenAPI operation.");
 
 function textResult(data: unknown): McpToolResult {
@@ -107,11 +139,23 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+function inputSize(input: unknown): number {
+  try {
+    const serialized = JSON.stringify(input);
+    return typeof serialized === "string" ? serialized.length : 0;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  if (inputSize(input) > MAX_JSON_LENGTH) {
+    return errorResult(new Error("MCP tool input too large"));
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -173,11 +217,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: "StorageSyncServices_CheckNameAvailability",
       shape: {
         ...subscriptionShape,
-        locationName: z.string().min(1).describe("The desired region for the name check."),
+        locationName: identifier("The desired region for the name check."),
         body: bodySchema,
       },
-      call: (sdk, input) =>
-        sdk.storageSyncServices_CheckNameAvailability(input, input.body),
+      call: (sdk, input) => sdk.storageSyncServices_CheckNameAvailability(input, input.body),
     }),
     makeTool(client, {
       name: "storage_sync_services_list_by_subscription",
@@ -192,7 +235,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       name: "storage_sync_services_list_by_resource_group",
       description: "Gets the Storage Sync Services registered in a resource group.",
       method: "GET",
-      path: `${BASE.replace("/{storageSyncServiceName}", "")}`,
+      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices",
       operationId: "StorageSyncServices_ListByResourceGroup",
       shape: { ...resourceGroupShape },
       call: (sdk, input) => sdk.storageSyncServices_ListByResourceGroup(input),
