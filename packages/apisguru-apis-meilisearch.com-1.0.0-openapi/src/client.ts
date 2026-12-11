@@ -269,6 +269,15 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+function abortError(reason: unknown): Error {
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -513,9 +522,19 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    if (header !== null) {
+      const seconds = Number(header);
+      if (Number.isFinite(seconds) && seconds > 0) {
+        return Math.min(seconds * 1000, 2_000);
+      }
+      const at = Date.parse(header);
+      if (Number.isFinite(at)) {
+        const delta = at - Date.now();
+        if (delta > 0) {
+          return Math.min(delta, 2_000);
+        }
+      }
     }
     return (this.opts.baseDelayMs ?? 50) * (attempt + 1);
   }
@@ -528,10 +547,18 @@ export class OrchidClient {
       assertSafePayload(body);
     }
     const retries = this.opts.maxRetries ?? 2;
+    const timeoutMs = this.opts.timeoutMs ?? 15_000;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (input.signal?.aborted) {
+        throw abortError(input.signal.reason);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs ?? 15_000);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
       const forward = (): void => controller.abort();
       input.signal?.addEventListener("abort", forward, { once: true });
       try {
@@ -574,6 +601,12 @@ export class OrchidClient {
       } catch (error) {
         if (error instanceof ApiError || error instanceof UnsafeInputError) {
           throw error;
+        }
+        if (timedOut) {
+          throw new Error(`Request timed out after ${timeoutMs}ms`);
+        }
+        if (input.signal?.aborted) {
+          throw abortError(input.signal.reason);
         }
         if (attempt >= retries) {
           throw error;
