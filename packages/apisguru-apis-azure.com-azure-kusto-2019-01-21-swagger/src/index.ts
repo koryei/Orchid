@@ -1,47 +1,6 @@
-export {
-  ApiError,
-  KustoClient,
-  SDK_ENDPOINTS,
-  createClient,
-  type AzureCapacity,
-  type AzureResourceSku,
-  type AzureSku,
-  type CheckNameResult,
-  type ClientOptions,
-  type CloudError,
-  type CloudErrorBody,
-  type Cluster,
-  type ClusterCheckNameRequest,
-  type ClusterListResult,
-  type ClusterProperties,
-  type ClusterUpdate,
-  type DataConnection,
-  type DataConnectionCheckNameRequest,
-  type DataConnectionListResult,
-  type DataConnectionValidation,
-  type DataConnectionValidationListResult,
-  type DataConnectionValidationResult,
-  type Database,
-  type DatabaseCheckNameRequest,
-  type DatabaseListResult,
-  type DatabasePrincipal,
-  type DatabasePrincipalListRequest,
-  type DatabasePrincipalListResult,
-  type DatabaseProperties,
-  type DatabaseStatistics,
-  type DatabaseUpdate,
-  type EndpointSpec,
-  type FetchLike,
-  type ListResourceSkusResult,
-  type ListSkusResult,
-  type Operation,
-  type OperationListResult,
-  type QueryValue,
-  type RequestOptions,
-  type Resource,
-  type TokenProvider,
-} from "./client";
-
+export * from "./client";
+export * from "./types";
+export * from "./table";
 export {
   MAX_INPUT_DEPTH,
   MAX_INPUT_KEYS,
@@ -58,14 +17,4 @@ export {
   sanitizeHeaderName,
   sanitizeHeaderValue,
 } from "./security";
-
-export {
-  MCP_SERVER,
-  MCP_TOOLS,
-  createMcpServer,
-  createMcpTools,
-  type McpServer,
-  type McpTextContent,
-  type McpTool,
-  type McpToolResult,
-} from "./mcp";
+export * from "./mcp";

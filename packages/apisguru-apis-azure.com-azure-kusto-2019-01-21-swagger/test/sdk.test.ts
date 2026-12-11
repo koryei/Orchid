@@ -73,13 +73,13 @@ describe("SDK endpoint manifest", () => {
 });
 
 describe("KustoClient", () => {
-  test("listClusters targets the management host with api-version and decodes JSON", async () => {
+  test("Clusters_List targets the management host with api-version and decodes JSON", async () => {
     const payload = {
       value: [{ id: CLUSTER_PATH, name: CLUSTER, location: "westus", sku: { name: "L8", tier: "Standard" } }],
     };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = new KustoClient({ fetch, token: "secret-token" });
-    const result = await client.listClusters(SUBSCRIPTION);
+    const result = await client.call("Clusters_List", { subscriptionId: SUBSCRIPTION });
     expect(result).toEqual(payload);
     const call = calls[0];
     expect(call?.method).toBe("GET");
@@ -91,7 +91,7 @@ describe("KustoClient", () => {
     expect(call?.headers.get("Authorization")).toBe("Bearer secret-token");
   });
 
-  test("createOrUpdateCluster sends a JSON body and returns the created cluster", async () => {
+  test("Clusters_CreateOrUpdate sends a JSON body and returns the created cluster", async () => {
     const body: Cluster = {
       location: "westus",
       sku: { name: "L8", tier: "Standard", capacity: 2 },
@@ -100,7 +100,12 @@ describe("KustoClient", () => {
     const created = { ...body, id: CLUSTER_PATH, name: CLUSTER, type: "Microsoft.Kusto/clusters" };
     const { fetch, calls } = mockFetch(() => json(created, 201));
     const client = createClient({ fetch });
-    const result = await client.createOrUpdateCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, body);
+    const result = await client.call("Clusters_CreateOrUpdate", {
+      subscriptionId: SUBSCRIPTION,
+      resourceGroupName: RESOURCE_GROUP,
+      clusterName: CLUSTER,
+      body,
+    });
     expect(result).toEqual(created);
     expect(calls[0]?.method).toBe("PUT");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -114,10 +119,14 @@ describe("KustoClient", () => {
       call === 1 ? json(database) : new Response("", { status: 200 })
     );
     const client = createClient({ fetch });
-    await expect(client.updateDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE, database)).resolves.toEqual(
-      database
-    );
-    await expect(client.deleteDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE)).resolves.toBeUndefined();
+    const scope = {
+      subscriptionId: SUBSCRIPTION,
+      resourceGroupName: RESOURCE_GROUP,
+      clusterName: CLUSTER,
+      databaseName: DATABASE,
+    };
+    await expect(client.call("Databases_Update", { ...scope, body: database })).resolves.toEqual(database);
+    await expect(client.call("Databases_Delete", scope)).resolves.toBeUndefined();
     expect(calls[0]?.method).toBe("PATCH");
     expect(calls[1]?.method).toBe("DELETE");
     expect(new URL(calls[1]?.url ?? "").pathname).toBe(DATABASE_PATH);
@@ -127,16 +136,16 @@ describe("KustoClient", () => {
     const connection: DataConnection = { kind: "EventHub", properties: { consumerGroup: "testConsumerGroup1" } };
     const { fetch, calls } = mockFetch(() => json(connection));
     const client = createClient({ fetch });
-    await client.getDataConnection(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE, DATA_CONNECTION);
-    await client.updateDataConnection(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE, DATA_CONNECTION, connection);
-    await client.createOrUpdateDataConnection(
-      SUBSCRIPTION,
-      RESOURCE_GROUP,
-      CLUSTER,
-      DATABASE,
-      DATA_CONNECTION,
-      connection
-    );
+    const scope = {
+      subscriptionId: SUBSCRIPTION,
+      resourceGroupName: RESOURCE_GROUP,
+      clusterName: CLUSTER,
+      databaseName: DATABASE,
+      dataConnectionName: DATA_CONNECTION,
+    };
+    await client.call("DataConnections_Get", scope);
+    await client.call("DataConnections_Update", { ...scope, body: connection });
+    await client.call("DataConnections_CreateOrUpdate", { ...scope, body: connection });
     const expectedPath = `${DATABASE_PATH}/dataConnections/${DATA_CONNECTION}`;
     for (const call of calls) {
       expect(new URL(call.url).pathname).toBe(expectedPath);
@@ -147,8 +156,13 @@ describe("KustoClient", () => {
   test("start and stop cluster post to the action sub-resources", async () => {
     const { fetch, calls } = mockFetch(() => new Response("", { status: 202 }));
     const client = createClient({ fetch });
-    await expect(client.startCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toBeUndefined();
-    await expect(client.stopCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toBeUndefined();
+    const scope = {
+      subscriptionId: SUBSCRIPTION,
+      resourceGroupName: RESOURCE_GROUP,
+      clusterName: CLUSTER,
+    };
+    await expect(client.call("Clusters_Start", scope)).resolves.toBeUndefined();
+    await expect(client.call("Clusters_Stop", scope)).resolves.toBeUndefined();
     expect(calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual([
       `POST ${CLUSTER_PATH}/start`,
       `POST ${CLUSTER_PATH}/stop`,
@@ -161,12 +175,12 @@ describe("KustoClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json(operations)
     );
     const client = new KustoClient({ fetch: flaky.fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.listOperations()).resolves.toEqual(operations);
+    await expect(client.call("Operations_List")).resolves.toEqual(operations);
     expect(flaky.calls).toHaveLength(2);
 
     const down = mockFetch(() => json({ message: "down" }, 503));
     const failing = new KustoClient({ fetch: down.fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await failing.listClusters(SUBSCRIPTION).catch((err: unknown) => err);
+    const error = await failing.call("Clusters_List", { subscriptionId: SUBSCRIPTION }).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -177,22 +191,36 @@ describe("KustoClient", () => {
 
   test("rejects path traversal, malformed JSON, CRLF headers and cross-origin base URLs", async () => {
     const traversal = new KustoClient({ fetch: mockFetch(() => json({})).fetch });
-    await expect(traversal.getCluster(SUBSCRIPTION, RESOURCE_GROUP, "..")).rejects.toThrow(
-      "Path traversal segment rejected"
-    );
+    await expect(
+      traversal.call("Clusters_Get", {
+        subscriptionId: SUBSCRIPTION,
+        resourceGroupName: RESOURCE_GROUP,
+        clusterName: "..",
+      })
+    ).rejects.toThrow("Path traversal segment rejected");
 
     const malformed = new KustoClient({
       fetch: mockFetch(() => new Response("{not-json")).fetch,
       maxRetries: 0,
     });
-    await expect(malformed.listOperations()).rejects.toThrow("Malformed JSON response");
+    await expect(malformed.call("Operations_List")).rejects.toThrow("Malformed JSON response");
 
     const crlf = new KustoClient({ fetch: mockFetch(() => json({})).fetch, headers: { "X-Test": "a\r\nb" } });
-    await expect(crlf.listOperations()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(crlf.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence in header value");
 
     expect(() => new KustoClient({ baseUrl: "ftp://example.test" }).buildUrl("/providers")).toThrow(
       "Unsupported protocol"
     );
+  });
+
+  test("rejects unknown operations and missing path parameters before dispatch", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new KustoClient({ fetch });
+    await expect(client.call("No_Such_Operation")).rejects.toThrow("Unknown operation");
+    await expect(client.call("Clusters_Get", { subscriptionId: SUBSCRIPTION })).rejects.toThrow(
+      "Missing path parameter"
+    );
+    expect(calls).toHaveLength(0);
   });
 });
 

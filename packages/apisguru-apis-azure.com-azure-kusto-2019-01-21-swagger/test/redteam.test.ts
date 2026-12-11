@@ -10,6 +10,16 @@ import {
   sanitizeHeaderValue,
 } from "../src/security";
 
+const SUBSCRIPTION = "11111111-2222-3333-4444-555555555555";
+const RESOURCE_GROUP = "kustorptest";
+const CLUSTER = "KustoClusterRPTest4";
+const DATABASE = "KustoDatabase8";
+
+const SUB = { subscriptionId: SUBSCRIPTION };
+const SCOPE = { ...SUB, resourceGroupName: RESOURCE_GROUP };
+const CLUSTER_SCOPE = { ...SCOPE, clusterName: CLUSTER };
+const DB_SCOPE = { ...CLUSTER_SCOPE, databaseName: DATABASE };
+
 interface Recorded {
   url: string;
   method: string;
@@ -35,11 +45,6 @@ function json(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
-
-const SUBSCRIPTION = "11111111-2222-3333-4444-555555555555";
-const RESOURCE_GROUP = "kustorptest";
-const CLUSTER = "KustoClusterRPTest4";
-const DATABASE = "KustoDatabase8";
 
 describe("red team: SSRF and origin override", () => {
   test("keeps every built URL on the configured origin and rejects credentialed or opaque bases", () => {
@@ -73,7 +78,7 @@ describe("red team: SSRF and origin override", () => {
   test("never dispatches a request to an attacker controlled host", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [] }));
     const client = new KustoClient({ fetch, baseUrl: "https://management.azure.com" });
-    await client.getCluster(SUBSCRIPTION, RESOURCE_GROUP, "evil.example");
+    await client.call("Clusters_Get", { ...SCOPE, clusterName: "evil.example" });
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
     expect(url.origin).toBe("https://management.azure.com");
@@ -100,10 +105,12 @@ describe("red team: path traversal", () => {
       { value: "x".repeat(600), message: "Path parameter too long" },
     ];
     for (const entry of cases) {
-      await expect(client.getCluster(SUBSCRIPTION, RESOURCE_GROUP, entry.value)).rejects.toThrow(entry.message);
-      await expect(client.getDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, entry.value)).rejects.toThrow(
+      await expect(client.call("Clusters_Get", { ...SCOPE, clusterName: entry.value })).rejects.toThrow(
         entry.message
       );
+      await expect(
+        client.call("Databases_Get", { ...CLUSTER_SCOPE, databaseName: entry.value })
+      ).rejects.toThrow(entry.message);
     }
     expect(calls).toHaveLength(0);
   });
@@ -111,7 +118,7 @@ describe("red team: path traversal", () => {
   test("encodes legitimate identifiers without losing path segments", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new KustoClient({ fetch });
-    await client.getDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, "Kusto Database 8");
+    await client.call("Databases_Get", { ...CLUSTER_SCOPE, databaseName: "Kusto Database 8" });
     const pathname = new URL(calls[0]?.url ?? "").pathname;
     expect(pathname).toBe(
       `/subscriptions/${SUBSCRIPTION}/resourceGroups/${RESOURCE_GROUP}/providers/Microsoft.Kusto/clusters/${CLUSTER}/databases/Kusto%20Database%208`
@@ -168,28 +175,28 @@ describe("red team: CRLF and header injection", () => {
       headers: { "X-Test": "a\r\nX-Evil: 1" },
       maxRetries: 0,
     });
-    await expect(crlfValue.listOperations()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(crlfValue.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence in header value");
 
     const nulValue = new KustoClient({
       fetch: mockFetch(() => json({})).fetch,
       headers: { "X-Test": "ok\u0000bad" },
       maxRetries: 0,
     });
-    await expect(nulValue.listOperations()).rejects.toThrow("Invalid control character in header value");
+    await expect(nulValue.call("Operations_List")).rejects.toThrow("Invalid control character in header value");
 
     const badName = new KustoClient({
       fetch: mockFetch(() => json({})).fetch,
       headers: { "Bad Name": "v" },
       maxRetries: 0,
     });
-    await expect(badName.listOperations()).rejects.toThrow("Invalid header name");
+    await expect(badName.call("Operations_List")).rejects.toThrow("Invalid header name");
 
     const crlfToken = new KustoClient({
       fetch: mockFetch(() => json({})).fetch,
       token: "abc\r\nX-Evil: 1",
       maxRetries: 0,
     });
-    await expect(crlfToken.listOperations()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(crlfToken.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence in header value");
 
     expect(sanitizeHeaderName("X-Trace-Id")).toBe("X-Trace-Id");
     expect(sanitizeHeaderValue("plain-value")).toBe("plain-value");
@@ -200,7 +207,7 @@ describe("red team: CRLF and header injection", () => {
   test("no injected header reaches fetch even when several headers are hostile", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new KustoClient({ fetch, headers: { "X-One": "1", "X-Two": "b\nX-Evil: 1" }, maxRetries: 0 });
-    await expect(client.listOperations()).rejects.toThrow("Invalid CRLF sequence in header value");
+    await expect(client.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence in header value");
     expect(calls).toHaveLength(0);
   });
 });
@@ -269,7 +276,7 @@ describe("red team: token leakage and refresh races", () => {
       token: TOKEN,
       maxRetries: 0,
     });
-    const error = await leaking.listOperations().catch((err: unknown) => err);
+    const error = await leaking.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message.includes(TOKEN)).toBe(false);
@@ -281,7 +288,7 @@ describe("red team: token leakage and refresh races", () => {
   test("never embeds the token in ApiError messages for failing status codes", async () => {
     const { fetch } = mockFetch(() => json({ error: { code: "Unauthorized", message: "denied" } }, 401));
     const client = new KustoClient({ fetch, token: TOKEN, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(401);
@@ -293,14 +300,14 @@ describe("red team: token leakage and refresh races", () => {
   test("keeps concurrent requests on one consistent bearer token with no cross-talk", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [] }));
     const client = new KustoClient({ fetch, token: TOKEN });
-    await Promise.all(Array.from({ length: 25 }, () => client.listClusters(SUBSCRIPTION)));
+    await Promise.all(Array.from({ length: 25 }, () => client.call("Clusters_List", SUB)));
     expect(calls).toHaveLength(25);
     for (const call of calls) {
       expect(call.headers.get("Authorization")).toBe(`Bearer ${TOKEN}`);
     }
 
     const rotated = new KustoClient({ fetch, token: "rotated-token" });
-    await rotated.listClusters(SUBSCRIPTION);
+    await rotated.call("Clusters_List", SUB);
     expect(calls[25]?.headers.get("Authorization")).toBe("Bearer rotated-token");
     expect(calls[25]?.headers.get("Authorization")?.includes(TOKEN)).toBe(false);
   });
@@ -309,7 +316,7 @@ describe("red team: token leakage and refresh races", () => {
     const { fetch } = mockFetch(() => json({ error: { code: "Unauthorized" } }, 401));
     const client = new KustoClient({ fetch, token: TOKEN, maxRetries: 0 });
     const failures = await Promise.all(
-      Array.from({ length: 10 }, () => client.listOperations().catch((err: unknown) => err))
+      Array.from({ length: 10 }, () => client.call("Operations_List").catch((err: unknown) => err))
     );
     expect(failures).toHaveLength(10);
     for (const failure of failures) {

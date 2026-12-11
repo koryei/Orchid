@@ -45,8 +45,13 @@ if (!clusterListTool || !databaseGetTool) {
 }
 
 async function sdkDispatch(): Promise<void> {
-  await client.listClusters(SUBSCRIPTION);
-  await client.getDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE);
+  await client.call("Clusters_List", { subscriptionId: SUBSCRIPTION });
+  await client.call("Databases_Get", {
+    subscriptionId: SUBSCRIPTION,
+    resourceGroupName: RESOURCE_GROUP,
+    clusterName: CLUSTER,
+    databaseName: DATABASE,
+  });
 }
 
 async function mcpDispatch(): Promise<void> {

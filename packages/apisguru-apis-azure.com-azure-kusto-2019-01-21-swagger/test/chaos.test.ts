@@ -7,6 +7,11 @@ const RESOURCE_GROUP = "kustorptest";
 const CLUSTER = "KustoClusterRPTest4";
 const DATABASE = "KustoDatabase8";
 
+const SUB = { subscriptionId: SUBSCRIPTION };
+const SCOPE = { ...SUB, resourceGroupName: RESOURCE_GROUP };
+const CLUSTER_SCOPE = { ...SCOPE, clusterName: CLUSTER };
+const DB_SCOPE = { ...CLUSTER_SCOPE, databaseName: DATABASE };
+
 interface Call {
   readonly url: string;
   readonly method: string;
@@ -68,7 +73,7 @@ describe("chaos: 429 rate limiting and Retry-After backoff", () => {
     );
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 2, baseDelayMs: 1 });
     const started = performance.now();
-    await expect(client.listClusters(SUBSCRIPTION)).resolves.toEqual({ value: [] });
+    await expect(client.call("Clusters_List", SUB)).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(2);
     expect(performance.now() - started).toBeGreaterThanOrEqual(5);
   });
@@ -79,7 +84,7 @@ describe("chaos: 429 rate limiting and Retry-After backoff", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": past }) : json({ value: [] })
     );
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 1, baseDelayMs: 1 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(2);
   });
 
@@ -88,14 +93,14 @@ describe("chaos: 429 rate limiting and Retry-After backoff", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "not-a-date" }) : json({ value: [] })
     );
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 1, baseDelayMs: 1 });
-    await expect(client.listSkus(SUBSCRIPTION)).resolves.toEqual({ value: [] });
+    await expect(client.call("Clusters_ListSkus", SUB)).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(2);
   });
 
   test("surfaces ApiError 429 once every retry is exhausted", async () => {
     const server = mockServer(() => json({ error: { code: "TooManyRequests" } }, 429, { "Retry-After": "0" }));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 2, baseDelayMs: 1 });
-    const error = await client.listClusters(SUBSCRIPTION).catch((err: unknown) => err);
+    const error = await client.call("Clusters_List", SUB).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(429);
@@ -111,21 +116,23 @@ describe("chaos: transient outage retries", () => {
       call === 1 ? json({}, 502) : json({ value: [{ name: "L8", tier: "Standard" }] })
     );
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 2, baseDelayMs: 1 });
-    await expect(client.listSkus(SUBSCRIPTION)).resolves.toEqual({ value: [{ name: "L8", tier: "Standard" }] });
+    await expect(client.call("Clusters_ListSkus", SUB)).resolves.toEqual({
+      value: [{ name: "L8", tier: "Standard" }],
+    });
     expect(server.calls).toHaveLength(2);
   });
 
   test("rides out 503 twice within the retry budget", async () => {
     const server = mockServer((call) => (call <= 2 ? json({}, 503) : json({ value: [] })));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 2, baseDelayMs: 1 });
-    await expect(client.listDatabases(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toEqual({ value: [] });
+    await expect(client.call("Databases_ListByCluster", CLUSTER_SCOPE)).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(3);
   });
 
   test("gives up on a persistent 504 with the status preserved", async () => {
     const server = mockServer(() => json({ message: "gateway timeout" }, 504));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 1, baseDelayMs: 1 });
-    const error = await client.getCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER).catch((err: unknown) => err);
+    const error = await client.call("Clusters_Get", CLUSTER_SCOPE).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(504);
@@ -143,7 +150,7 @@ describe("chaos: transient outage retries", () => {
       return json({ value: [] });
     };
     const client = new KustoClient({ fetch: fetchImpl, maxRetries: 2, baseDelayMs: 1 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(calls).toBe(2);
   });
 
@@ -152,7 +159,7 @@ describe("chaos: transient outage retries", () => {
       throw new Error("ENOTFOUND management.azure.com");
     });
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 2, baseDelayMs: 1 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message.includes("ENOTFOUND")).toBe(true);
@@ -163,7 +170,7 @@ describe("chaos: transient outage retries", () => {
   test("does not retry deterministic 4xx failures", async () => {
     const server = mockServer(() => json({ error: { code: "BadRequest" } }, 400));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 3, baseDelayMs: 1 });
-    await expect(client.listOperations()).rejects.toBeInstanceOf(ApiError);
+    await expect(client.call("Operations_List")).rejects.toBeInstanceOf(ApiError);
     expect(server.calls).toHaveLength(1);
   });
 
@@ -174,7 +181,7 @@ describe("chaos: transient outage retries", () => {
       return status === undefined ? json({ value: [] }) : json({ message: `outage ${status}` }, status);
     });
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 3, baseDelayMs: 1 });
-    await expect(client.listClustersByResourceGroup(SUBSCRIPTION, RESOURCE_GROUP)).resolves.toEqual({ value: [] });
+    await expect(client.call("Clusters_ListByResourceGroup", SCOPE)).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(4);
   });
 });
@@ -191,7 +198,7 @@ describe("chaos: AbortController timeouts and cancellation", () => {
         signal.addEventListener("abort", () => reject(new Error("aborted by client timeout")), { once: true });
       });
     const client = new KustoClient({ fetch: hanging, timeoutMs: 5, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message).toBe("aborted by client timeout");
@@ -203,7 +210,7 @@ describe("chaos: AbortController timeouts and cancellation", () => {
     const client = new KustoClient({ fetch: server.fetch });
     const controller = new AbortController();
     controller.abort();
-    const error = await client.listOperations({ signal: controller.signal }).catch((err: unknown) => err);
+    const error = await client.call("Operations_List", {}, { signal: controller.signal }).catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.name).toBe("AbortError");
@@ -220,7 +227,7 @@ describe("chaos: AbortController timeouts and cancellation", () => {
       });
     const client = new KustoClient({ fetch: slow, timeoutMs: 5_000, maxRetries: 0 });
     const controller = new AbortController();
-    const pending = client.listOperations({ signal: controller.signal }).catch((err: unknown) => err);
+    const pending = client.call("Operations_List", {}, { signal: controller.signal }).catch((err: unknown) => err);
     setTimeout(() => controller.abort(), 5);
     const error = await pending;
     expect(error instanceof Error).toBe(true);
@@ -232,7 +239,7 @@ describe("chaos: AbortController timeouts and cancellation", () => {
   test("clears the timeout timer so fast requests leave no pending work", async () => {
     const server = mockServer(() => json({ value: [] }));
     const client = new KustoClient({ fetch: server.fetch, timeoutMs: 10 });
-    await client.listOperations();
+    await client.call("Operations_List");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(server.calls).toHaveLength(1);
   });
@@ -242,7 +249,7 @@ describe("chaos: malformed and empty payloads", () => {
   test("rejects malformed JSON on a 200 response", async () => {
     const server = mockServer(() => new Response("{not-json", { status: 200 }));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.message).toBe("Malformed JSON response");
@@ -253,7 +260,7 @@ describe("chaos: malformed and empty payloads", () => {
   test("keeps malformed error bodies as raw text", async () => {
     const server = mockServer(() => new Response("<html>bad gateway</html>", { status: 400 }));
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.body).toBe("<html>bad gateway</html>");
@@ -264,21 +271,21 @@ describe("chaos: malformed and empty payloads", () => {
   test("handles an empty 204 delete response", async () => {
     const server = mockServer(() => empty(204));
     const client = new KustoClient({ fetch: server.fetch });
-    await expect(client.deleteCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toBeUndefined();
+    await expect(client.call("Clusters_Delete", CLUSTER_SCOPE)).resolves.toBeUndefined();
     expect(server.calls[0]?.method).toBe("DELETE");
   });
 
   test("handles an empty 202 long-running response", async () => {
     const server = mockServer(() => empty(202));
     const client = new KustoClient({ fetch: server.fetch });
-    await expect(client.startCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toBeUndefined();
-    await expect(client.stopCluster(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER)).resolves.toBeUndefined();
+    await expect(client.call("Clusters_Start", CLUSTER_SCOPE)).resolves.toBeUndefined();
+    await expect(client.call("Clusters_Stop", CLUSTER_SCOPE)).resolves.toBeUndefined();
   });
 
   test("handles an empty 200 body as undefined data", async () => {
     const server = mockServer(() => empty(200));
     const client = new KustoClient({ fetch: server.fetch });
-    await expect(client.getDatabase(SUBSCRIPTION, RESOURCE_GROUP, CLUSTER, DATABASE)).resolves.toBeUndefined();
+    await expect(client.call("Databases_Get", DB_SCOPE)).resolves.toBeUndefined();
   });
 
   test("retries a truncated body that arrives with a retryable status", async () => {
@@ -286,7 +293,7 @@ describe("chaos: malformed and empty payloads", () => {
       call === 1 ? new Response('{"value":[', { status: 503 }) : json({ value: [] })
     );
     const client = new KustoClient({ fetch: server.fetch, maxRetries: 1, baseDelayMs: 1 });
-    await expect(client.listOperations()).resolves.toEqual({ value: [] });
+    await expect(client.call("Operations_List")).resolves.toEqual({ value: [] });
     expect(server.calls).toHaveLength(2);
   });
 });
@@ -299,9 +306,9 @@ describe("chaos: OAuth refresh races", () => {
       return auth === "Bearer token-v1" ? json({ error: { code: "Unauthorized" } }, 401) : json({ value: [] });
     });
     const client = new KustoClient({ fetch: server.fetch, tokenProvider: provider, maxRetries: 0 });
-    const results = await Promise.all(Array.from({ length: 10 }, () => client.listClusters(SUBSCRIPTION)));
+    const results = await Promise.all(Array.from({ length: 10 }, () => client.call("Clusters_List", SUB)));
     expect(results).toHaveLength(10);
-    expect(results.every((result) => result.value?.length === 0)).toBe(true);
+    expect(results.every((result) => (result as { value?: unknown[] }).value?.length === 0)).toBe(true);
     expect(refreshes()).toBe(1);
     const withV1 = server.calls.filter((call) => call.headers.get("Authorization") === "Bearer token-v1");
     const withV2 = server.calls.filter((call) => call.headers.get("Authorization") === "Bearer token-v2");
@@ -316,8 +323,8 @@ describe("chaos: OAuth refresh races", () => {
       return auth === "Bearer token-v1" ? json({}, 401) : json({ value: [] });
     });
     const client = new KustoClient({ fetch: server.fetch, tokenProvider: provider, maxRetries: 0 });
-    await client.listOperations();
-    await client.listOperations();
+    await client.call("Operations_List");
+    await client.call("Operations_List");
     expect(refreshes()).toBe(1);
   });
 
@@ -332,16 +339,16 @@ describe("chaos: OAuth refresh races", () => {
       return json({ value: [] });
     });
     const client = new KustoClient({ fetch: server.fetch, tokenProvider: provider, maxRetries: 0 });
-    const failed = await client.listOperations().catch((err: unknown) => err);
+    const failed = await client.call("Operations_List").catch((err: unknown) => err);
     expect(failed instanceof ApiError).toBe(true);
     expect(refreshes()).toBe(1);
 
     rejectNext = false;
-    await client.listOperations();
+    await client.call("Operations_List");
     expect(refreshes()).toBe(1);
 
     rejectNext = true;
-    await Promise.all([client.listOperations(), client.listOperations()]);
+    await Promise.all([client.call("Operations_List"), client.call("Operations_List")]);
     expect(refreshes()).toBe(2);
   });
 
@@ -359,7 +366,7 @@ describe("chaos: OAuth refresh races", () => {
     };
     const server = mockServer(() => json({}, 401));
     const client = new KustoClient({ fetch: server.fetch, tokenProvider: provider, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(refreshed).toBe(true);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
@@ -371,7 +378,7 @@ describe("chaos: OAuth refresh races", () => {
   test("surfaces a 401 as ApiError when no token provider is configured", async () => {
     const server = mockServer(() => json({ error: { code: "Unauthorized" } }, 401));
     const client = new KustoClient({ fetch: server.fetch, token: "static-token", maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(401);
@@ -386,7 +393,7 @@ describe("chaos: OAuth refresh races", () => {
       throw new Error(`socket closed while using ${secret}`);
     });
     const client = new KustoClient({ fetch: server.fetch, tokenProvider: provider, maxRetries: 0 });
-    const error = await client.listOperations().catch((err: unknown) => err);
+    const error = await client.call("Operations_List").catch((err: unknown) => err);
     expect(error instanceof Error).toBe(true);
     if (error instanceof Error) {
       expect(error.message.includes(secret)).toBe(false);
@@ -429,11 +436,7 @@ describe("chaos: MCP dispatch under failure", () => {
     if (!tool) {
       throw new Error("clusters_get tool missing");
     }
-    const result = await tool.handler({
-      subscriptionId: SUBSCRIPTION,
-      resourceGroupName: RESOURCE_GROUP,
-      clusterName: CLUSTER,
-    });
+    const result = await tool.handler(CLUSTER_SCOPE);
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe("200: Malformed JSON response");
   });
@@ -445,12 +448,7 @@ describe("chaos: MCP dispatch under failure", () => {
     if (!tool) {
       throw new Error("databases_delete tool missing");
     }
-    const result = await tool.handler({
-      subscriptionId: SUBSCRIPTION,
-      resourceGroupName: RESOURCE_GROUP,
-      clusterName: CLUSTER,
-      databaseName: DATABASE,
-    });
+    const result = await tool.handler(DB_SCOPE);
     expect(result.isError).toBeUndefined();
     expect(result.content[0]?.text).toBe("null");
   });
