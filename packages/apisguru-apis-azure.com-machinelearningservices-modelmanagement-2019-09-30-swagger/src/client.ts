@@ -342,6 +342,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Upper bound for a single retry delay in milliseconds (default 5000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -456,9 +458,32 @@ function encodeSegment(value: string | number | boolean): string {
   return encodeURIComponent(raw);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error) {
+    return reason;
+  }
+  const error = new Error("The operation was aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Sleep that rejects as soon as the caller aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError(signal));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError(signal as AbortSignal));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -492,6 +517,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -503,6 +529,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 5_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -827,23 +854,26 @@ export class OrchidClient {
     contentType = "application/json"
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    const callerSignal = options.signal;
+    if (callerSignal?.aborted) {
+      throw abortError(callerSignal);
+    }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort(abortError(callerSignal as AbortSignal));
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+      let retryDelay: number | null = null;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", contentType);
-          payload = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -854,38 +884,51 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
+          retryDelay = this.retryDelay(response, attempt);
+        } else {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (callerSignal?.aborted) {
+          throw abortError(callerSignal);
         }
-        throw error;
+        if (attempt >= this.maxRetries) {
+          throw error;
+        }
+        retryDelay = this.backoff(attempt);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
+      }
+      if (retryDelay !== null) {
+        await sleep(retryDelay, callerSignal);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
+  private backoff(attempt: number): number {
+    const exponential = this.baseDelayMs * 2 ** attempt;
+    return Math.min(exponential, this.maxDelayMs);
+  }
+
+  /** Delay for a retryable response, honouring `Retry-After` seconds or HTTP-date. */
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    if (header !== null && header.trim() !== "") {
+      const trimmed = header.trim();
+      const seconds = Number(trimmed);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, this.maxDelayMs);
+      }
+      const date = Date.parse(trimmed);
+      if (!Number.isNaN(date)) {
+        return Math.min(Math.max(date - Date.now(), 0), this.maxDelayMs);
+      }
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoff(attempt);
   }
 }
 
