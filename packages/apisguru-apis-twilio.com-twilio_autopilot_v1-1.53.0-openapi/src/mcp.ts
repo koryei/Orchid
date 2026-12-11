@@ -42,21 +42,87 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-twilio.com-twilio_autopilot_v1-1.53.0-openapi";
 const SERVER_VERSION = "1.53.0";
 
+/** Hard ceilings that keep hostile payloads from exhausting the worker. */
+export const MAX_STRING_LENGTH = 4096;
+export const MAX_PAYLOAD_BYTES = 16_384;
+export const MAX_PAYLOAD_DEPTH = 6;
+export const MAX_PAYLOAD_NODES = 256;
+
+const shortText = z.string().max(MAX_STRING_LENGTH);
 const sid = z.string().min(1).max(34).describe("Twilio resource SID or unique name");
 const pageSize = z.number().int().min(1).max(1000).optional().describe("Resources per page, default 50, max 1000");
 const page = z.number().int().min(0).optional().describe("Page index used for client state");
-const pageToken = z.string().optional().describe("Page token provided by the API");
-const language = z.string().optional().describe("ISO language-country tag such as en-US");
+const pageToken = shortText.optional().describe("Page token provided by the API");
+const language = shortText.optional().describe("ISO language-country tag such as en-US");
+
+/** Nesting depth of a JSON-like value (scalars are depth 0). */
+export function payloadDepth(value: unknown, depth = 0): number {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    return depth;
+  }
+  if (Array.isArray(value)) {
+    let max = depth;
+    for (const item of value) {
+      max = Math.max(max, payloadDepth(item, depth + 1));
+    }
+    return max;
+  }
+  if (value !== null && typeof value === "object") {
+    let max = depth;
+    for (const item of Object.values(value as Record<string, unknown>)) {
+      max = Math.max(max, payloadDepth(item, depth + 1));
+    }
+    return max;
+  }
+  return depth;
+}
+
+/** Number of nodes in a JSON-like value. */
+export function payloadNodes(value: unknown): number {
+  if (Array.isArray(value)) {
+    return 1 + value.reduce<number>((sum, item) => sum + payloadNodes(item), 0);
+  }
+  if (value !== null && typeof value === "object") {
+    return (
+      1 +
+      Object.values(value as Record<string, unknown>).reduce<number>(
+        (sum, item) => sum + payloadNodes(item),
+        0
+      )
+    );
+  }
+  return 1;
+}
+
+/**
+ * Structured JSON payload guard: bounded depth, bounded node count and a
+ * bounded serialised size, so a deeply nested or oversized document is
+ * refused instead of being walked without limit.
+ */
+export function safeJsonPayload(value: unknown): boolean {
+  if (payloadDepth(value) > MAX_PAYLOAD_DEPTH) {
+    return false;
+  }
+  if (payloadNodes(value) > MAX_PAYLOAD_NODES) {
+    return false;
+  }
+  const serialized = JSON.stringify(value);
+  return serialized === undefined || serialized.length <= MAX_PAYLOAD_BYTES;
+}
+
 const jsonish = z
-  .union([z.string(), z.record(z.unknown()), z.array(z.unknown())])
+  .union([z.string().max(MAX_PAYLOAD_BYTES), z.record(z.unknown()), z.array(z.unknown())])
+  .refine(safeJsonPayload, {
+    message: `JSON payload must be at most ${MAX_PAYLOAD_BYTES} bytes, depth ${MAX_PAYLOAD_DEPTH} and ${MAX_PAYLOAD_NODES} nodes`,
+  })
   .optional()
   .describe("JSON payload, accepted as a raw string or a structured value");
 
 const pageShape = { PageSize: pageSize, Page: page, PageToken: pageToken };
 
 const createAssistantShape = {
-  CallbackEvents: z.string().optional().describe("Reserved callback events value"),
-  CallbackUrl: z.string().optional().describe("Reserved callback URL"),
+  CallbackEvents: shortText.optional().describe("Reserved callback events value"),
+  CallbackUrl: shortText.optional().describe("Reserved callback URL"),
   Defaults: jsonish,
   FriendlyName: z.string().max(255).optional().describe("Human readable description, up to 255 chars"),
   LogQueries: z.boolean().optional().describe("Whether queries are logged after training"),
@@ -66,7 +132,7 @@ const createAssistantShape = {
 
 const updateAssistantShape = {
   ...createAssistantShape,
-  DevelopmentStage: z.string().optional().describe("String describing the state of the assistant"),
+  DevelopmentStage: shortText.optional().describe("String describing the state of the assistant"),
 };
 
 const fieldTypeShape = {
@@ -75,32 +141,31 @@ const fieldTypeShape = {
 };
 
 const fieldValueShape = {
-  Language: z.string().optional().describe("ISO language-country tag of the value"),
-  SynonymOf: z.string().optional().describe("Word the field value is a synonym of"),
-  Value: z.string().optional().describe("Field value data"),
+  Language: shortText.optional().describe("ISO language-country tag of the value"),
+  SynonymOf: shortText.optional().describe("Word the field value is a synonym of"),
+  Value: shortText.optional().describe("Field value data"),
 };
 
 const taskShape = {
   Actions: jsonish,
-  ActionsUrl: z.string().optional().describe("URL from which the Assistant can fetch actions"),
+  ActionsUrl: shortText.optional().describe("URL from which the Assistant can fetch actions"),
   FriendlyName: z.string().max(255).optional().describe("Human readable description, up to 255 chars"),
   UniqueName: z.string().max(64).optional().describe("Application defined unique identifier"),
 };
 
 const sampleShape = {
-  Language: z.string().optional().describe("ISO language-country tag of the sample"),
-  SourceChannel: z
-    .string()
+  Language: shortText.optional().describe("ISO language-country tag of the sample"),
+  SourceChannel: shortText
     .optional()
     .describe("Channel the sample was captured from: voice, sms, chat, alexa, google-assistant or slack"),
-  TaggedText: z.string().optional().describe("Example utterance, may contain field tag blocks"),
+  TaggedText: shortText.optional().describe("Example utterance, may contain field tag blocks"),
 };
 
 const webhookShape = {
-  Events: z.string().optional().describe("Space separated events this webhook subscribes to"),
+  Events: shortText.optional().describe("Space separated events this webhook subscribes to"),
   UniqueName: z.string().max(64).optional().describe("Application defined unique identifier"),
-  WebhookMethod: z.string().optional().describe("HTTP method used when calling the webhook URL"),
-  WebhookUrl: z.string().optional().describe("URL associated with this webhook"),
+  WebhookMethod: shortText.optional().describe("HTTP method used when calling the webhook URL"),
+  WebhookUrl: shortText.optional().describe("URL associated with this webhook"),
 };
 
 /** Flatten a parsed tool input into a query or form bag, dropping omitted keys. */
@@ -127,11 +192,34 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Secrets registered with the server; always stripped from tool output. */
+const secrets = new Set<string>();
+
+/** Register a credential so it is redacted from every tool result. */
+export function registerSecret(value: string | undefined): void {
+  if (value !== undefined && value.length >= 4) {
+    secrets.add(value);
+  }
+}
+
+/** Replace every registered secret and any basic-auth blob in a message. */
+export function redact(message: string): string {
+  let out = message;
+  for (const secret of secrets) {
+    out = out.split(secret).join("[redacted]");
+  }
+  return out
+    .replace(/Basic\s+[A-Za-z0-9+/=]+/gi, "Basic [redacted]")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/("(?:auth_?token|password|secret|token)"\s*:\s*")[^"]*"/gi, '$1[redacted]"');
+}
+
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -143,7 +231,13 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
+    return errorResult(
+      new Error(
+        parsed.error.issues
+          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+          .join("; ")
+      )
+    );
   }
   try {
     return textResult(await execute(parsed.data));
@@ -204,7 +298,7 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
       path: "/v1/Assistants/Restore",
       operationId: "UpdateRestoreAssistant",
       schema: z
-        .object({ Assistant: z.string().min(1).describe("SID or unique name of the Assistant to restore") })
+        .object({ Assistant: z.string().min(1).max(34).describe("SID or unique name of the Assistant to restore") })
         .strict(),
       call: (i) => client.updateRestoreAssistant(bag(i)),
     }),
@@ -336,7 +430,7 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
       schema: z
         .object({
           AssistantSid: sid,
-          StatusCallback: z.string().optional().describe("URL called with POST status updates"),
+          StatusCallback: shortText.optional().describe("URL called with POST status updates"),
           UniqueName: z.string().max(64).optional().describe("Application defined unique identifier"),
         })
         .strict(),
@@ -385,9 +479,9 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
         .object({
           AssistantSid: sid,
           Language: language,
-          ModelBuild: z.string().optional().describe("SID or unique name of the ModelBuild"),
-          Status: z.string().optional().describe("pending-review, reviewed or discarded"),
-          DialogueSid: z.string().optional().describe("SID of the Dialogue"),
+          ModelBuild: shortText.optional().describe("SID or unique name of the ModelBuild"),
+          Status: shortText.optional().describe("pending-review, reviewed or discarded"),
+          DialogueSid: shortText.optional().describe("SID of the Dialogue"),
           ...pageShape,
         })
         .strict(),
@@ -402,10 +496,10 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
       schema: z
         .object({
           AssistantSid: sid,
-          Language: z.string().min(1).describe("ISO language-country tag such as en-US"),
-          ModelBuild: z.string().optional().describe("SID or unique name of the ModelBuild to query"),
-          Query: z.string().min(1).describe("End user natural language input, up to 2048 characters"),
-          Tasks: z.string().optional().describe("Comma separated task unique names limiting the query"),
+          Language: z.string().min(1).max(35).describe("ISO language-country tag such as en-US"),
+          ModelBuild: shortText.optional().describe("SID or unique name of the ModelBuild to query"),
+          Query: z.string().min(1).max(2048).describe("End user natural language input, up to 2048 characters"),
+          Tasks: shortText.optional().describe("Comma separated task unique names limiting the query"),
         })
         .strict(),
       call: (i) => client.createQuery(i.AssistantSid, bag(i, ["AssistantSid"])),
@@ -438,8 +532,8 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
         .object({
           AssistantSid: sid,
           Sid: sid,
-          SampleSid: z.string().optional().describe("SID of the Sample created from the query"),
-          Status: z.string().optional().describe("pending-review, reviewed or discarded"),
+          SampleSid: shortText.optional().describe("SID of the Sample created from the query"),
+          Status: shortText.optional().describe("pending-review, reviewed or discarded"),
         })
         .strict(),
       call: (i) => client.updateQuery(i.AssistantSid, i.Sid, bag(i, ["AssistantSid", "Sid"])),
@@ -546,7 +640,7 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
         .object({
           AssistantSid: sid,
           TaskSid: sid,
-          FieldType: z.string().min(1).describe("Built-in field type, or unique name or SID of a custom one"),
+          FieldType: z.string().min(1).max(64).describe("Built-in field type, or unique name or SID of a custom one"),
           UniqueName: z.string().min(1).max(64).describe("Application defined unique identifier"),
         })
         .strict(),
@@ -589,9 +683,9 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
         .object({
           AssistantSid: sid,
           TaskSid: sid,
-          Language: z.string().min(1).describe("ISO language-country tag of the sample"),
-          SourceChannel: z.string().optional().describe("Channel the sample was captured from"),
-          TaggedText: z.string().min(1).describe("Example utterance, may contain field tag blocks"),
+          Language: z.string().min(1).max(35).describe("ISO language-country tag of the sample"),
+          SourceChannel: shortText.optional().describe("Channel the sample was captured from"),
+          TaggedText: z.string().min(1).max(MAX_STRING_LENGTH).describe("Example utterance, may contain field tag blocks"),
         })
         .strict(),
       call: (i) => client.createSample(i.AssistantSid, i.TaskSid, bag(i, ["AssistantSid", "TaskSid"])),
@@ -652,9 +746,9 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
         .object({
           AssistantSid: sid,
           ...webhookShape,
-          Events: z.string().min(1),
+          Events: z.string().min(1).max(MAX_STRING_LENGTH),
           UniqueName: z.string().min(1).max(64),
-          WebhookUrl: z.string().min(1),
+          WebhookUrl: z.string().min(1).max(MAX_STRING_LENGTH),
         })
         .strict(),
       call: (i) => client.createWebhook(i.AssistantSid, bag(i, ["AssistantSid"])),
@@ -717,7 +811,8 @@ export function createMcpTools(client: AutopilotClient): readonly McpTool[] {
 }
 
 /** Build a semantic MCP server over an SDK client. */
-export function createMcpServer(client: AutopilotClient): McpServer {
+export function createMcpServer(client: AutopilotClient, options: ClientOptions = {}): McpServer {
+  registerSecret(options.authToken);
   const tools = createMcpTools(client);
   return {
     name: SERVER_NAME,
@@ -732,7 +827,7 @@ export function createMcpServer(client: AutopilotClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: redact(`Unknown tool: ${name}`) }], isError: true };
       }
       return tool.handler(input);
     },

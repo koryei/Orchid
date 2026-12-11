@@ -178,8 +178,11 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://autopilot.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
 const UNSAFE_SEGMENTS = new Set<string>([".", ".."]);
 const PLACEHOLDER = /\{([^{}]+)\}/g;
+const FORBIDDEN_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -187,11 +190,31 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function sanitizeHeaderValue(value: string): string {
+/**
+ * Reject header values that could break out of the header line (CRLF) or
+ * smuggle a NUL byte into the request.
+ */
+export function assertSafeHeaderValue(value: string): string {
   if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Reject header names that are not RFC 7230 tokens. */
+export function assertSafeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  return name;
+}
+
+/** Throw when a query/form key tries to pollute an object prototype. */
+export function assertSafeKey(key: string): string {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe parameter name: ${key}`);
+  }
+  return key;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -208,9 +231,35 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+/** Detect `..`/`.` segments, encoded dots and encoded separators. */
+function hasTraversal(value: string): boolean {
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) {
+        break;
+      }
+      decoded = next;
+    } catch {
+      break;
+    }
+  }
+  if (decoded.includes("/") || decoded.includes("\\")) {
+    return true;
+  }
+  for (const segment of decoded.split(/[\\/]/)) {
+    if (UNSAFE_SEGMENTS.has(segment)) {
+      return true;
+    }
+  }
+  return /(?:^|[\\/])\.\.?(?:$|[\\/])/.test(decoded);
+}
+
 /**
  * Substitute `{Placeholder}` tokens with URL-encoded path parameter values.
- * Rejects `..` traversal segments so a caller cannot escape the API root.
+ * Rejects traversal segments, encoded dot segments and embedded slashes so a
+ * caller cannot escape the API root.
  */
 export function fillPath(template: string, params: PathParams = {}): string {
   return template.replace(PLACEHOLDER, (_match: string, key: string): string => {
@@ -218,7 +267,7 @@ export function fillPath(template: string, params: PathParams = {}): string {
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (UNSAFE_SEGMENTS.has(value) || value.includes("/") || value.includes("\\")) {
+    if (hasTraversal(value) || value.includes("/") || value.includes("\\")) {
       throw new Error(`Unsafe path parameter: ${key}`);
     }
     return encodeURIComponent(value);
@@ -242,6 +291,7 @@ function encodeForm(form: FormParams | undefined): URLSearchParams | undefined {
   }
   const body = new URLSearchParams();
   for (const [key, value] of Object.entries(form)) {
+    assertSafeKey(key);
     if (value !== undefined && value !== null) {
       body.set(key, typeof value === "string" ? value : String(value));
     }
@@ -253,7 +303,18 @@ function basicAuthHeader(accountSid: string | undefined, authToken: string | und
   if (accountSid === undefined || authToken === undefined) {
     return undefined;
   }
+  assertSafeHeaderValue(accountSid);
+  assertSafeHeaderValue(authToken);
   return `Basic ${btoa(`${accountSid}:${authToken}`)}`;
+}
+
+/** Normalise the API root; credentials embedded in the URL are refused. */
+function normalizeBaseUrl(baseUrl: string): { base: string; origin: string } {
+  const parsed = new URL(baseUrl);
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  return { base: baseUrl.replace(/\/$/, ""), origin: parsed.origin };
 }
 
 /**
@@ -265,6 +326,7 @@ function basicAuthHeader(accountSid: string | undefined, authToken: string | und
  */
 export class AutopilotClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly authorization: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -273,7 +335,9 @@ export class AutopilotClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const normalized = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = normalized.base;
+    this.origin = normalized.origin;
     this.authorization = basicAuthHeader(options.accountSid, options.authToken);
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -284,18 +348,17 @@ export class AutopilotClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: QueryParams, params?: PathParams): URL {
-    const base = this.baseUrl.replace(/\/$/, "");
     const filled = fillPath(path, params);
     const relative = filled.startsWith("/") ? filled : `/${filled}`;
-    const origin = new URL(base).origin;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    const url = new URL(`${this.baseUrl}${relative}`);
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== origin) {
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -321,7 +384,7 @@ export class AutopilotClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
         }
         if (this.authorization !== undefined) {
           headers.set("Authorization", this.authorization);
