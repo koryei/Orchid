@@ -3,7 +3,8 @@
  * (DFR) REST services (`apisguru-apis-epa.gov-dfr-0.0.0-swagger`).
  *
  * Every operation uses only Web Standards: `fetch`, `URL`, `URLSearchParams`,
- * `Headers` and `AbortController`.
+ * `Headers` and `AbortController`. The 94 OpenAPI operations are driven by one
+ * compact route table, so the client stays small without losing any endpoint.
  */
 import {
   assertSafeKey,
@@ -173,21 +174,29 @@ export const DFR_SERVICES = [
 export type DfrServiceKey = (typeof DFR_SERVICES)[number];
 
 /** Operations that stream a CSV/binary payload instead of a JSON model. */
-const DOWNLOAD_KEYS = new Set<string>([
+const DOWNLOAD_KEYS = [
   "air_3_yr_download",
   "cwa_3_yr_effluent_download",
   "cwa_3_yr_sepscs_download",
   "get_csv",
   "rcra_3_yr_download",
-]);
+] as const;
+
+type DownloadKey = (typeof DOWNLOAD_KEYS)[number];
+
+const DOWNLOAD_SET: ReadonlySet<string> = new Set(DOWNLOAD_KEYS);
 
 /** The only POST operation whose OpenAPI document declares query parameters. */
-const POST_QUERY_KEYS = new Set<string>(["get_d80d90s_details"]);
+const POST_QUERY_KEYS: ReadonlySet<string> = new Set(["get_d80d90s_details"]);
+
+type D80d90Key = "get_d80d90s_details";
 
 /** True when the operation streams a CSV/binary payload instead of JSON. */
 export function isDownloadOperation(key: string): boolean {
-  return DOWNLOAD_KEYS.has(key);
+  return DOWNLOAD_SET.has(key);
 }
+
+const VERBS = ["GET", "POST"] as const;
 
 function capitalize(part: string): string {
   return part.charAt(0).toUpperCase() + part.slice(1);
@@ -201,10 +210,9 @@ function operationId(method: HttpMethod, key: string): string {
 }
 
 /** 100% of the operations defined in the OpenAPI document (47 paths, 94 operations). */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = DFR_SERVICES.flatMap((key) => [
-  { method: "GET", path: `${SVC}${key}`, operationId: operationId("GET", key) },
-  { method: "POST", path: `${SVC}${key}`, operationId: operationId("POST", key) },
-]);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = DFR_SERVICES.flatMap((key) =>
+  VERBS.map((method) => ({ method, path: `${SVC}${key}`, operationId: operationId(method, key) }))
+);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -388,483 +396,44 @@ export class OrchidClient {
     }
     return this.baseDelayMs * attempt;
   }
-
-  private get<T>(key: DfrServiceKey, params: DfrQuery, options: RequestOptions): Promise<T> {
-    return this.call<T>("GET", key, params, options);
-  }
-
-  private post<T>(key: DfrServiceKey, params: DfrQuery, options: RequestOptions): Promise<T> {
-    return this.call<T>("POST", key, params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_dfr` - the complete Detailed Facility Report. */
-  getDfr(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_dfr", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_dfr` - the complete Detailed Facility Report. */
-  postDfr(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_dfr", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_air_compliance` - air compliance history (12 quarters). */
-  getAirCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_air_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_air_compliance` - air compliance history (12 quarters). */
-  postAirCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_air_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_air_quality` - air quality nonattainment areas. */
-  getAirQuality(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_air_quality", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_air_quality` - air quality nonattainment areas. */
-  postAirQuality(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_air_quality", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_case_formal_actions` - cases related to the facility. */
-  getCaseFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_case_formal_actions", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_case_formal_actions` - cases related to the facility. */
-  postCaseFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_case_formal_actions", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_compliance_history` - 5 year compliance monitoring history. */
-  getComplianceHistory(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_compliance_history", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_compliance_history` - 5 year compliance monitoring history. */
-  postComplianceHistory(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_compliance_history", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_compliance_summary` - compliance summary data. */
-  getComplianceSummary(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_compliance_summary", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_compliance_summary` - compliance summary data. */
-  postComplianceSummary(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_compliance_summary", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_3yr_compliance` - CWA facility level status by quarter. */
-  getCwa3yrCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_3yr_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_3yr_compliance` - CWA facility level status by quarter. */
-  postCwa3yrCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_3yr_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_3yr_d80d90_counts` - monthly/quarterly D80 and D90 counts. */
-  getCwa3yrD80d90Counts(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_3yr_d80d90_counts", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_3yr_d80d90_counts` - monthly/quarterly D80 and D90 counts. */
-  postCwa3yrD80d90Counts(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_3yr_d80d90_counts", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_cs_compliance` - CWA compliance schedule violations. */
-  getCwaCsCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_cs_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_cs_compliance` - CWA compliance schedule violations. */
-  postCwaCsCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_cs_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_eff_alr` - CWA effluent ALR exceedences. */
-  getCwaEffAlr(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_eff_alr", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_eff_alr` - CWA effluent ALR exceedences. */
-  postCwaEffAlr(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_eff_alr", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_eff_alr_exp` - expanded CWA effluent ALR exceedences. */
-  getCwaEffAlrExp(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_eff_alr_exp", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_eff_alr_exp` - expanded CWA effluent ALR exceedences. */
-  postCwaEffAlrExp(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_eff_alr_exp", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_eff_compliance` - CWA effluent compliance. */
-  getCwaEffCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_eff_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_eff_compliance` - CWA effluent compliance. */
-  postCwaEffCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_eff_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_eff_compliance_exp` - expanded CWA effluent compliance. */
-  getCwaEffComplianceExp(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_eff_compliance_exp", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_eff_compliance_exp` - expanded CWA effluent compliance. */
-  postCwaEffComplianceExp(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_eff_compliance_exp", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_ps_compliance` - CWA permit schedule violations. */
-  getCwaPsCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_ps_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_ps_compliance` - CWA permit schedule violations. */
-  postCwaPsCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_ps_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_rnc_compliance` - CWA SNC/RNC history by quarter. */
-  getCwaRncCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_rnc_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_rnc_compliance` - CWA SNC/RNC history by quarter. */
-  postCwaRncCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_rnc_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_cwa_se_compliance` - CWA single event violations. */
-  getCwaSeCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_cwa_se_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_cwa_se_compliance` - CWA single event violations. */
-  postCwaSeCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_cwa_se_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_d80d90s_details` - detailed D80/D90 information for a period. */
-  getD80d90sDetails(params: D80d90Params, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_d80d90s_details", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_d80d90s_details` - detailed D80/D90 information for a period. */
-  postD80d90sDetails(params: D80d90Params, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_d80d90s_details", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_demographics_by_id` - 2010 Census and ACS demographics. */
-  getDemographicsById(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_demographics_by_id", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_demographics_by_id` - 2010 Census and ACS demographics. */
-  postDemographicsById(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_demographics_by_id", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_ejscreen_indexes` - EJScreen environmental indexes. */
-  getEjscreenIndexes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_ejscreen_indexes", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_ejscreen_indexes` - EJScreen environmental indexes. */
-  postEjscreenIndexes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_ejscreen_indexes", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_enforcement_summary` - enforcement and compliance summary. */
-  getEnforcementSummary(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_enforcement_summary", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_enforcement_summary` - enforcement and compliance summary. */
-  postEnforcementSummary(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_enforcement_summary", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_extract_dates` - native system extract dates. */
-  getExtractDates(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_extract_dates", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_extract_dates` - native system extract dates. */
-  postExtractDates(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_extract_dates", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_formal_actions` - formal enforcement actions. */
-  getFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_formal_actions", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_formal_actions` - formal enforcement actions. */
-  postFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_formal_actions", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_icis_formal_actions` - ICIS formal enforcement actions. */
-  getIcisFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_icis_formal_actions", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_icis_formal_actions` - ICIS formal enforcement actions. */
-  postIcisFormalActions(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_icis_formal_actions", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_inspections` - inspections summary. */
-  getInspections(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_inspections", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_inspections` - inspections summary. */
-  postInspections(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_inspections", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_map` - latitude and longitude of the facility. */
-  getMap(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_map", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_map` - latitude and longitude of the facility. */
-  postMap(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_map", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_naics` - facility NAICS codes. */
-  getNaics(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_naics", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_naics` - facility NAICS codes. */
-  postNaics(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_naics", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_notices` - notices and informal actions. */
-  getNotices(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_notices", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_notices` - notices and informal actions. */
-  postNotices(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_notices", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_permits` - permits, regulatory interests and facility characteristics. */
-  getPermits(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_permits", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_permits` - permits, regulatory interests and facility characteristics. */
-  postPermits(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_permits", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_rcra_compliance` - RCRA compliance. */
-  getRcraCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_rcra_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_rcra_compliance` - RCRA compliance. */
-  postRcraCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_rcra_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sdwa_lead_and_copper` - SDWA lead and copper rule. */
-  getSdwaLeadAndCopper(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sdwa_lead_and_copper", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sdwa_lead_and_copper` - SDWA lead and copper rule. */
-  postSdwaLeadAndCopper(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sdwa_lead_and_copper", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sdwa_sanitary_surveys` - SDWA sanitary surveys. */
-  getSdwaSanitarySurveys(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sdwa_sanitary_surveys", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sdwa_sanitary_surveys` - SDWA sanitary surveys. */
-  postSdwaSanitarySurveys(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sdwa_sanitary_surveys", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sdwa_site_visits` - SDWA sanitary site visits. */
-  getSdwaSiteVisits(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sdwa_site_visits", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sdwa_site_visits` - SDWA sanitary site visits. */
-  postSdwaSiteVisits(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sdwa_site_visits", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sdwa_violations` - SDWA violations. */
-  getSdwaViolations(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sdwa_violations", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sdwa_violations` - SDWA violations. */
-  postSdwaViolations(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sdwa_violations", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sdwis_compliance` - SDWIS compliance. */
-  getSdwisCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sdwis_compliance", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sdwis_compliance` - SDWIS compliance. */
-  postSdwisCompliance(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sdwis_compliance", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_sic_codes` - facility SIC codes. */
-  getSicCodes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_sic_codes", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_sic_codes` - facility SIC codes. */
-  postSicCodes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_sic_codes", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_spatial_metadata` - facility coordinate spatial metadata. */
-  getSpatialMetadata(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_spatial_metadata", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_spatial_metadata` - facility coordinate spatial metadata. */
-  postSpatialMetadata(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_spatial_metadata", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_tri_history` - TRI history. */
-  getTriHistory(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_tri_history", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_tri_history` - TRI history. */
-  postTriHistory(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_tri_history", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_tri_releases` - TRI releases. */
-  getTriReleases(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_tri_releases", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_tri_releases` - TRI releases. */
-  postTriReleases(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_tri_releases", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_tribes` - tribes and reservations. */
-  getTribes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_tribes", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_tribes` - tribes and reservations. */
-  postTribes(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_tribes", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_water_quality` - water quality. */
-  getWaterQuality(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_water_quality", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_water_quality` - water quality. */
-  postWaterQuality(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_water_quality", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_water_quality_details` - detailed Office of Water information. */
-  getWaterQualityDetails(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_water_quality_details", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_water_quality_details` - detailed Office of Water information. */
-  postWaterQualityDetails(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_water_quality_details", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_aws_docs` - AWS documents. */
-  getAwsDocs(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.get<DfrResponse>("get_aws_docs", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_aws_docs` - AWS documents. */
-  postAwsDocs(params: DfrParams, options: RequestOptions = {}): Promise<DfrResponse> {
-    return this.post<DfrResponse>("get_aws_docs", params, options);
-  }
-
-  /** `GET /dfr_rest_services.air_3_yr_download` - Air compliance history CSV. */
-  getAir3YrDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.get<string>("air_3_yr_download", params, options);
-  }
-
-  /** `POST /dfr_rest_services.air_3_yr_download` - Air compliance history CSV. */
-  postAir3YrDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.post<string>("air_3_yr_download", params, options);
-  }
-
-  /** `GET /dfr_rest_services.cwa_3_yr_effluent_download` - NPDES effluent violations CSV. */
-  getCwa3YrEffluentDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.get<string>("cwa_3_yr_effluent_download", params, options);
-  }
-
-  /** `POST /dfr_rest_services.cwa_3_yr_effluent_download` - NPDES effluent violations CSV. */
-  postCwa3YrEffluentDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.post<string>("cwa_3_yr_effluent_download", params, options);
-  }
-
-  /** `GET /dfr_rest_services.cwa_3_yr_sepscs_download` - NPDES CS/PS/SEV information CSV. */
-  getCwa3YrSepscsDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.get<string>("cwa_3_yr_sepscs_download", params, options);
-  }
-
-  /** `POST /dfr_rest_services.cwa_3_yr_sepscs_download` - NPDES CS/PS/SEV information CSV. */
-  postCwa3YrSepscsDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.post<string>("cwa_3_yr_sepscs_download", params, options);
-  }
-
-  /** `GET /dfr_rest_services.get_csv` - a specific DFR section as CSV. */
-  getCsv(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.get<string>("get_csv", params, options);
-  }
-
-  /** `POST /dfr_rest_services.get_csv` - a specific DFR section as CSV. */
-  postCsv(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.post<string>("get_csv", params, options);
-  }
-
-  /** `GET /dfr_rest_services.rcra_3_yr_download` - RCRA compliance history CSV. */
-  getRcra3YrDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.get<string>("rcra_3_yr_download", params, options);
-  }
-
-  /** `POST /dfr_rest_services.rcra_3_yr_download` - RCRA compliance history CSV. */
-  postRcra3YrDownload(params: DfrQuery = {}, options: RequestOptions = {}): Promise<string> {
-    return this.post<string>("rcra_3_yr_download", params, options);
+}
+
+/** `get_dfr` -> `Dfr`, `cwa_3_yr_effluent_download` -> `Cwa3YrEffluentDownload`. */
+type CamelCase<S extends string> = S extends `${infer Head}_${infer Rest}`
+  ? `${Capitalize<Head>}${CamelCase<Rest>}`
+  : Capitalize<S>;
+
+type ServiceName<K extends string> = K extends `get_${infer Rest}` ? Rest : K;
+
+type MethodName<M extends HttpMethod, K extends string> = `${Lowercase<M>}${CamelCase<ServiceName<K>>}`;
+
+type ServiceParams<K extends string> = K extends D80d90Key ? D80d90Params : DfrParams;
+
+type ServiceArgs<K extends string> = K extends DownloadKey
+  ? [params?: DfrQuery, options?: RequestOptions]
+  : [params: ServiceParams<K>, options?: RequestOptions];
+
+type ServiceResult<K extends string> = K extends DownloadKey ? string : DfrResponse;
+
+/** One typed method per OpenAPI operation, e.g. `getDfr` and `postDfr`. */
+type ServiceMethods = {
+  [K in DfrServiceKey as MethodName<"GET", K>]: (...args: ServiceArgs<K>) => Promise<ServiceResult<K>>;
+} & {
+  [K in DfrServiceKey as MethodName<"POST", K>]: (...args: ServiceArgs<K>) => Promise<ServiceResult<K>>;
+};
+
+export interface OrchidClient extends ServiceMethods {}
+
+// Every operation method is installed once on the prototype from the route table.
+for (const key of DFR_SERVICES) {
+  for (const verb of VERBS) {
+    Object.defineProperty(OrchidClient.prototype, operationId(verb, key), {
+      value(this: OrchidClient, params: DfrQuery = {}, options: RequestOptions = {}) {
+        return this.call(verb, key, params, options);
+      },
+      writable: true,
+      configurable: true,
+    });
   }
 }
 
