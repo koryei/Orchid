@@ -5,9 +5,15 @@
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to
  * {@link VmwareEngineClient}.
+ *
+ * Untrusted tool arguments are screened by `assertSafeInput` before parsing
+ * and every free-form field is bounded (length, depth, node budget, forbidden
+ * prototype keys), so the schemas themselves cannot be used as a
+ * denial-of-service amplifier.
  */
 import { z } from "zod";
 import { VmwareEngineClient } from "./client";
+import { assertSafeInput } from "./security";
 
 /** A single MCP tool exposing one VMware Engine operation. */
 export interface McpTool {
@@ -30,7 +36,8 @@ interface ToolConfig<S extends z.ZodTypeAny> {
 
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
- * schema output, while the exported tool re-validates untrusted input.
+ * schema output, while the exported tool re-validates untrusted input after
+ * screening it for oversized or prototype-polluting payloads.
  */
 function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
   return {
@@ -39,10 +46,56 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: VmwareEngineClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: VmwareEngineClient): Promise<unknown> => {
+      assertSafeInput(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
+
+// ---- bounded, injection-resistant primitives ------------------------------
+
+const MAX_TEXT = 8192;
+const MAX_IDENTIFIER = 256;
+const MAX_COLLECTION = 1000;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** True when the value is a bounded, safe-to-serialize JSON tree. */
+function isSafePayload(value: unknown): boolean {
+  try {
+    assertSafeInput(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A string of bounded length that cannot smuggle CR/LF or NUL bytes. */
+function safeString(max: number = MAX_IDENTIFIER): z.ZodType<string> {
+  return z
+    .string()
+    .max(max)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" });
+}
+
+/** A map key: bounded, control-character free. */
+function safeKey(): z.ZodType<string> {
+  return z
+    .string()
+    .max(MAX_IDENTIFIER)
+    .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" });
+}
+
+/** An arbitrary JSON value constrained by depth, node and size budgets. */
+function safeJson(): z.ZodType<unknown> {
+  return z.unknown().refine(isSafePayload, { message: "payload is too large, too deep or contains unsafe keys" });
+}
+
+/** An object with string keys and bounded JSON values. */
+const jsonObject: z.ZodType<Record<string, unknown>> = z
+  .record(safeKey(), safeJson())
+  .refine(isSafePayload, { message: "object contains unsafe keys or exceeds the size budget" })
+  .describe("Arbitrary JSON object");
 
 // ---- shared parameter schemas ---------------------------------------------
 
@@ -50,57 +103,51 @@ const resourceName = z
   .string()
   .min(1)
   .max(512)
+  .refine((value) => !CONTROL_CHARS.test(value), { message: "must not contain control characters" })
   .describe("Fully qualified resource name, e.g. projects/p/locations/us-central1/privateClouds/c");
 
 const commonQuery = {
   "$.xgafv": z.enum(["1", "2"]).optional().describe("V1 error format."),
-  access_token: z.string().optional().describe("OAuth access token."),
+  access_token: safeString(4096).optional().describe("OAuth access token."),
   alt: z.enum(["json", "media", "proto"]).optional().describe("Data format for the response."),
-  callback: z.string().optional().describe("JSONP callback name."),
-  fields: z.string().optional().describe("Selector for a partial response."),
-  key: z.string().optional().describe("API key."),
-  oauth_token: z.string().optional().describe("OAuth 2.0 token for the current user."),
+  callback: safeString().optional().describe("JSONP callback name."),
+  fields: safeString(1024).optional().describe("Selector for a partial response."),
+  key: safeString(512).optional().describe("API key."),
+  oauth_token: safeString(4096).optional().describe("OAuth 2.0 token for the current user."),
   prettyPrint: z.boolean().optional().describe("Indent the response."),
-  quotaUser: z.string().optional().describe("Opaque quota identifier, up to 40 characters."),
-  uploadType: z.string().optional().describe("Legacy upload protocol."),
-  upload_protocol: z.string().optional().describe("Upload protocol."),
+  quotaUser: safeString(40).optional().describe("Opaque quota identifier, up to 40 characters."),
+  uploadType: safeString().optional().describe("Legacy upload protocol."),
+  upload_protocol: safeString().optional().describe("Upload protocol."),
 };
 
 const pageQuery = {
-  pageSize: z.number().int().positive().optional().describe("Maximum results per page."),
-  pageToken: z.string().optional().describe("Token from a previous page response."),
+  pageSize: z.number().int().positive().max(1000).optional().describe("Maximum results per page."),
+  pageToken: safeString(4096).optional().describe("Token from a previous page response."),
 };
 
 const listQuery = {
   ...pageQuery,
-  filter: z.string().optional().describe("Filter expression (AIP-160)."),
-  orderBy: z.string().optional().describe("Sort order, e.g. \"name desc\"."),
+  filter: safeString(1024).optional().describe("Filter expression (AIP-160)."),
+  orderBy: safeString(256).optional().describe("Sort order, e.g. \"name desc\"."),
 };
 
 const mutationQuery = {
-  requestId: z
-    .string()
-    .optional()
-    .describe("Idempotency key; must be a UUID other than the zero UUID."),
+  requestId: safeString().optional().describe("Idempotency key; must be a UUID other than the zero UUID."),
 };
-
-const region = z.string().min(1).max(64).describe("Region or zone id, e.g. us-central1-a");
-
-const jsonObject = z.record(z.string(), z.unknown()).describe("Arbitrary JSON object");
 
 const nodeTypeConfig = z
   .object({
-    nodeCount: z.number().int().nonnegative().optional(),
-    customCoreCount: z.number().int().nonnegative().optional(),
+    nodeCount: z.number().int().nonnegative().max(32).optional(),
+    customCoreCount: z.number().int().nonnegative().max(1024).optional(),
   })
   .strict();
 
 const clusterSchema = z
   .object({
-    name: z.string().optional(),
-    nodeTypeConfigs: z.record(z.string(), nodeTypeConfig).optional(),
+    name: safeString(512).optional(),
+    nodeTypeConfigs: z.record(safeKey(), nodeTypeConfig).optional(),
     stretchedClusterConfig: z
-      .object({ preferredLocation: z.string(), secondaryLocation: z.string() })
+      .object({ preferredLocation: safeString(512), secondaryLocation: safeString(512) })
       .strict()
       .optional(),
   })
@@ -108,24 +155,24 @@ const clusterSchema = z
 
 const vmwareEngineNetworkSchema = z
   .object({
-    name: z.string().optional(),
-    description: z.string().optional(),
-    etag: z.string().optional(),
+    name: safeString(512).optional(),
+    description: safeString(MAX_TEXT).optional(),
+    etag: safeString(256).optional(),
     type: z.enum(["TYPE_UNSPECIFIED", "LEGACY", "STANDARD"]).optional(),
   })
   .strict();
 
 const externalAddressSchema = z
   .object({
-    description: z.string().optional(),
-    internalIp: z.string().optional(),
+    description: safeString(MAX_TEXT).optional(),
+    internalIp: safeString(64).optional(),
   })
   .strict();
 
 const loggingServerSchema = z
   .object({
-    hostname: z.string(),
-    port: z.number().int(),
+    hostname: safeString(253),
+    port: z.number().int().min(1).max(65_535),
     protocol: z.enum(["PROTOCOL_UNSPECIFIED", "UDP", "TCP"]),
     sourceType: z.enum(["SOURCE_TYPE_UNSPECIFIED", "ESXI", "VCSA"]),
   })
@@ -133,16 +180,16 @@ const loggingServerSchema = z
 
 const managementDnsZoneBindingSchema = z
   .object({
-    description: z.string().optional(),
-    vpcNetwork: z.string().optional(),
-    vmwareEngineNetwork: z.string().optional(),
+    description: safeString(MAX_TEXT).optional(),
+    vpcNetwork: safeString(512).optional(),
+    vmwareEngineNetwork: safeString(512).optional(),
   })
   .strict();
 
 const networkPeeringSchema = z
   .object({
-    description: z.string().optional(),
-    peerNetwork: z.string(),
+    description: safeString(MAX_TEXT).optional(),
+    peerNetwork: safeString(512),
     peerNetworkType: z.enum([
       "PEER_NETWORK_TYPE_UNSPECIFIED",
       "STANDARD",
@@ -152,25 +199,23 @@ const networkPeeringSchema = z
       "THIRD_PARTY_SERVICE",
       "DELL_POWERSCALE",
     ]),
-    vmwareEngineNetwork: z.string(),
+    vmwareEngineNetwork: safeString(512),
     exchangeSubnetRoutes: z.boolean().optional(),
     exportCustomRoutes: z.boolean().optional(),
     importCustomRoutes: z.boolean().optional(),
     exportCustomRoutesWithPublicIp: z.boolean().optional(),
     importCustomRoutesWithPublicIp: z.boolean().optional(),
-    peerMtu: z.number().int().optional(),
+    peerMtu: z.number().int().min(0).max(65_535).optional(),
   })
   .strict();
 
-const networkServiceSchema = z
-  .object({ enabled: z.boolean().optional() })
-  .strict();
+const networkServiceSchema = z.object({ enabled: z.boolean().optional() }).strict();
 
 const networkPolicySchema = z
   .object({
-    description: z.string().optional(),
-    vmwareEngineNetwork: z.string().optional(),
-    edgeServicesCidr: z.string(),
+    description: safeString(MAX_TEXT).optional(),
+    vmwareEngineNetwork: safeString(512).optional(),
+    edgeServicesCidr: safeString(64),
     internetAccess: networkServiceSchema.optional(),
     externalIp: networkServiceSchema.optional(),
   })
@@ -178,22 +223,24 @@ const networkPolicySchema = z
 
 const ipRangeSchema = z
   .object({
-    ipAddress: z.string().optional(),
-    ipAddressRange: z.string().optional(),
-    externalAddress: z.string().optional(),
+    ipAddress: safeString(64).optional(),
+    ipAddressRange: safeString(64).optional(),
+    externalAddress: safeString(512).optional(),
   })
   .strict();
 
+const portList = z.array(safeString(32)).max(MAX_COLLECTION);
+
 const externalAccessRuleSchema = z
   .object({
-    description: z.string().optional(),
+    description: safeString(MAX_TEXT).optional(),
     priority: z.number().int().min(100).max(4096),
     action: z.enum(["ACTION_UNSPECIFIED", "ALLOW", "DENY"]),
-    ipProtocol: z.string(),
-    sourceIpRanges: z.array(ipRangeSchema).optional(),
-    sourcePorts: z.array(z.string()).optional(),
-    destinationIpRanges: z.array(ipRangeSchema).optional(),
-    destinationPorts: z.array(z.string()).optional(),
+    ipProtocol: safeString(16),
+    sourceIpRanges: z.array(ipRangeSchema).max(MAX_COLLECTION).optional(),
+    sourcePorts: portList.optional(),
+    destinationIpRanges: z.array(ipRangeSchema).max(MAX_COLLECTION).optional(),
+    destinationPorts: portList.optional(),
   })
   .strict();
 
@@ -201,7 +248,7 @@ const hcxActivationKeySchema = z.object({}).strict();
 
 const privateCloudSchema = z
   .object({
-    description: z.string().optional(),
+    description: safeString(MAX_TEXT).optional(),
     type: z.enum(["STANDARD", "TIME_LIMITED", "STRETCHED"]).optional(),
     managementCluster: jsonObject.optional(),
     networkConfig: jsonObject,
@@ -210,10 +257,10 @@ const privateCloudSchema = z
 
 const privateConnectionSchema = z
   .object({
-    description: z.string().optional(),
+    description: safeString(MAX_TEXT).optional(),
     routingMode: z.enum(["ROUTING_MODE_UNSPECIFIED", "GLOBAL", "REGIONAL"]).optional(),
-    serviceNetwork: z.string(),
-    vmwareEngineNetwork: z.string(),
+    serviceNetwork: safeString(512),
+    vmwareEngineNetwork: safeString(512),
     type: z.enum([
       "TYPE_UNSPECIFIED",
       "PRIVATE_SERVICE_ACCESS",
@@ -225,19 +272,19 @@ const privateConnectionSchema = z
   .strict();
 
 const principalSchema = z
-  .object({ user: z.string().optional(), serviceAccount: z.string().optional() })
+  .object({ user: safeString(320).optional(), serviceAccount: safeString(320).optional() })
   .strict();
 
 const policyBindingSchema = z
   .object({
-    role: z.string(),
-    members: z.array(z.string()),
+    role: safeString(256),
+    members: z.array(safeString(320)).max(MAX_COLLECTION),
     condition: z
       .object({
-        expression: z.string(),
-        title: z.string().optional(),
-        description: z.string().optional(),
-        location: z.string().optional(),
+        expression: safeString(MAX_TEXT),
+        title: safeString(256).optional(),
+        description: safeString(MAX_TEXT).optional(),
+        location: safeString(256).optional(),
       })
       .strict()
       .optional(),
@@ -246,9 +293,9 @@ const policyBindingSchema = z
 
 const policySchema = z
   .object({
-    version: z.number().int().optional(),
-    bindings: z.array(policyBindingSchema).optional(),
-    etag: z.string().optional(),
+    version: z.number().int().min(0).max(3).optional(),
+    bindings: z.array(policyBindingSchema).max(MAX_COLLECTION).optional(),
+    etag: safeString(256).optional(),
   })
   .strict();
 
@@ -264,7 +311,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "DELETE",
     path: "/v1/{name}",
     inputSchema: z
-      .object({ name: resourceName, etag: z.string().optional(), requestId: z.string().optional(), ...commonQuery })
+      .object({ name: resourceName, etag: safeString(256).optional(), requestId: safeString().optional(), ...commonQuery })
       .strict(),
     handler: (input, client) => client.deleteVmwareEngineNetwork(input.name, input),
   }),
@@ -285,7 +332,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         name: resourceName,
         body: vmwareEngineNetworkSchema,
-        updateMask: z.string().optional(),
+        updateMask: safeString(256).optional(),
         validateOnly: z.boolean().optional(),
         ...mutationQuery,
         ...commonQuery,
@@ -307,7 +354,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{name}/operations",
     inputSchema: z
-      .object({ name: resourceName, filter: z.string().optional(), ...pageQuery, ...commonQuery })
+      .object({ name: resourceName, filter: safeString(1024).optional(), ...pageQuery, ...commonQuery })
       .strict(),
     handler: (input, client) => client.listOperations(input.name, input),
   }),
@@ -319,7 +366,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         name: resourceName,
-        body: z.object({ principal: principalSchema, requestId: z.string().optional() }).strict(),
+        body: z.object({ principal: principalSchema, requestId: safeString().optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -333,7 +380,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         name: resourceName,
-        body: z.object({ requestId: z.string().optional() }).strict(),
+        body: z.object({ requestId: safeString().optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -347,7 +394,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         name: resourceName,
-        body: z.object({ principal: principalSchema, requestId: z.string().optional() }).strict(),
+        body: z.object({ principal: principalSchema, requestId: safeString().optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -359,7 +406,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "POST",
     path: "/v1/{name}:undelete",
     inputSchema: z
-      .object({ name: resourceName, body: z.object({ requestId: z.string().optional() }).strict(), ...commonQuery })
+      .object({
+        name: resourceName,
+        body: z.object({ requestId: safeString().optional() }).strict(),
+        ...commonQuery,
+      })
       .strict(),
     handler: (input, client) => client.undeletePrivateCloud(input.name, input.body, input),
   }),
@@ -388,7 +439,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: clusterSchema,
-        clusterId: z.string().optional(),
+        clusterId: safeString(63).optional(),
         validateOnly: z.boolean().optional(),
         ...mutationQuery,
         ...commonQuery,
@@ -413,7 +464,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: externalAccessRuleSchema,
-        externalAccessRuleId: z.string().optional(),
+        externalAccessRuleId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -437,7 +488,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: externalAddressSchema,
-        externalAddressId: z.string().optional(),
+        externalAddressId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -461,7 +512,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: hcxActivationKeySchema,
-        hcxActivationKeyId: z.string().optional(),
+        hcxActivationKeyId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -485,7 +536,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: loggingServerSchema,
-        loggingServerId: z.string().optional(),
+        loggingServerId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -509,7 +560,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: managementDnsZoneBindingSchema,
-        managementDnsZoneBindingId: z.string().optional(),
+        managementDnsZoneBindingId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -533,7 +584,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: networkPeeringSchema,
-        networkPeeringId: z.string().optional(),
+        networkPeeringId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -557,7 +608,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: networkPolicySchema,
-        networkPolicyId: z.string().optional(),
+        networkPolicyId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -570,7 +621,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{parent}/nodeTypes",
     inputSchema: z
-      .object({ parent: resourceName, filter: z.string().optional(), ...pageQuery, ...commonQuery })
+      .object({ parent: resourceName, filter: safeString(1024).optional(), ...pageQuery, ...commonQuery })
       .strict(),
     handler: (input, client) => client.listNodeTypes(input.parent, input),
   }),
@@ -607,7 +658,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: privateCloudSchema,
-        privateCloudId: z.string().optional(),
+        privateCloudId: safeString(63).optional(),
         validateOnly: z.boolean().optional(),
         ...mutationQuery,
         ...commonQuery,
@@ -632,7 +683,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: privateConnectionSchema,
-        privateConnectionId: z.string().optional(),
+        privateConnectionId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -664,7 +715,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       .object({
         parent: resourceName,
         body: vmwareEngineNetworkSchema,
-        vmwareEngineNetworkId: z.string().optional(),
+        vmwareEngineNetworkId: safeString(63).optional(),
         ...mutationQuery,
         ...commonQuery,
       })
@@ -679,7 +730,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         privateCloud: resourceName,
-        body: z.object({ requestId: z.string().optional() }).strict(),
+        body: z.object({ requestId: safeString().optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -693,7 +744,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         privateCloud: resourceName,
-        body: z.object({ requestId: z.string().optional(), username: z.string().optional() }).strict(),
+        body: z.object({ requestId: safeString().optional(), username: safeString(320).optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -713,7 +764,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/v1/{privateCloud}:showVcenterCredentials",
     inputSchema: z
-      .object({ privateCloud: resourceName, username: z.string().optional(), ...commonQuery })
+      .object({ privateCloud: resourceName, username: safeString(320).optional(), ...commonQuery })
       .strict(),
     handler: (input, client) => client.showVcenterCredentials(input.privateCloud, input),
   }),
@@ -739,7 +790,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         resource: resourceName,
-        body: z.object({ policy: policySchema, updateMask: z.string().optional() }).strict(),
+        body: z.object({ policy: policySchema, updateMask: safeString(256).optional() }).strict(),
         ...commonQuery,
       })
       .strict(),
@@ -753,7 +804,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     inputSchema: z
       .object({
         resource: resourceName,
-        body: z.object({ permissions: z.array(z.string()).optional() }).strict(),
+        body: z.object({ permissions: z.array(safeString(256)).max(MAX_COLLECTION).optional() }).strict(),
         ...commonQuery,
       })
       .strict(),

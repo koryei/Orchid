@@ -4,6 +4,11 @@
  * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController`. No runtime npm dependencies.
  *
+ * Every untrusted input (path parameters, query values, headers, JSON bodies)
+ * passes through the guards in `./security` before any I/O happens, so origin
+ * override, path traversal, prototype pollution, CRLF injection and token
+ * leakage are rejected at the boundary.
+ *
  * Endpoints are declared in {@link SDK_ENDPOINTS} with 100% parity against
  * `specs/valid/apisguru-apis-googleapis.com-vmwareengine-v1-openapi.json`.
  */
@@ -50,6 +55,15 @@ import type {
   UndeletePrivateCloudRequest,
   VmwareEngineNetwork,
 } from "./types";
+import {
+  UNSAFE_KEYS,
+  assertSafeInput,
+  encodePathValue,
+  guardHeaderName,
+  guardHeaderValue,
+  redactUrl,
+  resolveBaseUrl,
+} from "./security";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -130,39 +144,6 @@ const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 const DEFAULT_BASE_URL = "https://vmwareengine.googleapis.com";
 const PLACEHOLDER = /\{([^}]+)\}/g;
 
-function guardHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
-  }
-  return value;
-}
-
-/**
- * Encodes one path parameter. Resource names legitimately contain `/`
- * separators, so each segment is validated and encoded individually, which
- * keeps traversal (`.`, `..`), backslashes and control characters out.
- */
-function encodePathValue(raw: string): string {
-  if (raw.length === 0) {
-    throw new Error("Path parameter must not be empty");
-  }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
-  }
-  return raw
-    .split("/")
-    .map((segment) => {
-      if (segment === "" || segment === "." || segment === "..") {
-        throw new Error(`Unsafe path parameter segment: ${raw}`);
-      }
-      if (segment.includes("\\") || segment.includes("?")) {
-        throw new Error(`Unsafe path parameter: ${raw}`);
-      }
-      return encodeURIComponent(segment);
-    })
-    .join("/");
-}
-
 /** Returns the names of every `{placeholder}` used by a path template. */
 export function pathParamNames(pathTemplate: string): string[] {
   return [...pathTemplate.matchAll(PLACEHOLDER)].map((match) => String(match[1]));
@@ -170,7 +151,8 @@ export function pathParamNames(pathTemplate: string): string[] {
 
 /**
  * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the origin (SSRF / path traversal).
+ * input that could escape the origin (SSRF / path traversal) and any query
+ * key that could pollute an object prototype.
  */
 export function buildUrl(
   baseUrl: string,
@@ -178,10 +160,7 @@ export function buildUrl(
   pathParams?: Record<string, string>,
   query?: Record<string, string | number | boolean | undefined>
 ): string {
-  const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new Error(`Unsupported protocol: ${base.protocol}`);
-  }
+  const base = resolveBaseUrl(baseUrl);
   const resolved = pathTemplate.replace(PLACEHOLDER, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
@@ -195,8 +174,15 @@ export function buildUrl(
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Resolved URL must not embed credentials");
+  }
   if (query) {
+    assertSafeInput(query);
     for (const [key, value] of Object.entries(query)) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined) {
         url.searchParams.set(key, String(value));
       }
@@ -238,6 +224,8 @@ export class VmwareEngineClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly timeoutMs: number;
+  private cachedToken?: string;
+  private inflightToken?: Promise<string | undefined>;
 
   constructor(options: VmwareEngineClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -251,17 +239,47 @@ export class VmwareEngineClient {
     this.timeoutMs = options.timeoutMs ?? 30_000;
   }
 
+  /**
+   * Resolves the bearer token, coalescing concurrent callers onto a single
+   * in-flight refresh so parallel requests cannot race the token endpoint.
+   */
+  private async bearerToken(): Promise<string | undefined> {
+    if (this.token !== undefined) {
+      return this.token;
+    }
+    if (!this.getToken) {
+      return this.cachedToken;
+    }
+    if (this.inflightToken) {
+      return this.inflightToken;
+    }
+    const refresh = Promise.resolve()
+      .then(() => this.getToken?.())
+      .then((token) => {
+        this.cachedToken = token;
+        return token;
+      })
+      .finally(() => {
+        this.inflightToken = undefined;
+      });
+    this.inflightToken = refresh;
+    return refresh;
+  }
+
   /** Low-level JSON transport with retries, timeouts and abort support. */
   async request<T>(method: string, pathTemplate: string, opts: RequestOptions = {}): Promise<T> {
     const reserved = new Set(pathParamNames(pathTemplate));
     const query: Record<string, string | number | boolean | undefined> = {};
     for (const [key, value] of Object.entries(opts.query ?? {})) {
-      if (!reserved.has(key)) {
+      if (!reserved.has(key) && !UNSAFE_KEYS.has(key)) {
         query[key] = value;
       }
     }
     if (this.apiKey !== undefined && query["key"] === undefined) {
       query["key"] = this.apiKey;
+    }
+    if (opts.body !== undefined) {
+      assertSafeInput(opts.body);
     }
     const url = buildUrl(this.baseUrl, pathTemplate, opts.pathParams, query);
     for (let attempt = 0; ; attempt++) {
@@ -283,16 +301,16 @@ export class VmwareEngineClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, guardHeader(value));
+      headers.set(guardHeaderName(key), guardHeaderValue(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, guardHeader(value));
+        headers.set(guardHeaderName(key), guardHeaderValue(value));
       }
     }
-    const bearer = this.token ?? (this.getToken ? await this.getToken() : undefined);
+    const bearer = await this.bearerToken();
     if (bearer) {
-      headers.set("Authorization", guardHeader(`Bearer ${bearer}`));
+      headers.set("Authorization", guardHeaderValue(`Bearer ${bearer}`));
     }
     let payload: BodyInit | undefined;
     if (opts.body !== undefined) {
@@ -301,6 +319,7 @@ export class VmwareEngineClient {
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const safeUrl = redactUrl(url);
     try {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       const text = await response.text();
@@ -308,7 +327,7 @@ export class VmwareEngineClient {
       if (response.ok) {
         return parsed as T;
       }
-      const error = new VmwareEngineApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parsed);
+      const error = new VmwareEngineApiError(`HTTP ${response.status} for ${method} ${safeUrl}`, response.status, parsed);
       const retryAfter = Number(response.headers.get("Retry-After") ?? "");
       if (RETRYABLE_STATUS.has(response.status) && Number.isFinite(retryAfter) && retryAfter > 0) {
         error.retryAfterMs = Math.min(retryAfter * 1000, 5000);
