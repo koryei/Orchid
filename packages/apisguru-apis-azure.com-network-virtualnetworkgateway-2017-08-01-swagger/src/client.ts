@@ -893,6 +893,17 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw error;
+        }
+        if (controller.signal.aborted) {
+          lastError = new Error(`Request timed out after ${this.timeoutMs}ms`);
+          if (attempt < this.maxRetries) {
+            await sleep(this.baseDelayMs * (attempt + 1));
+            continue;
+          }
+          throw lastError;
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
