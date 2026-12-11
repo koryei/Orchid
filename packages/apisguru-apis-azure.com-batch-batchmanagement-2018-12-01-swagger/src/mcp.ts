@@ -1,5 +1,16 @@
+/**
+ * Semantic MCP server for the Azure Batch Management API.
+ *
+ * The tool catalogue is derived from the shared route table, so 100% endpoint
+ * parity with the SDK is structural. Every tool input is validated by a strict
+ * Zod schema whose string fields are length-bounded and checked for traversal
+ * and control characters, and whose body is checked for prototype-pollution
+ * keys and pathological nesting before the SDK is ever called.
+ */
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions, type SendRequest } from "./client";
+import { ApiError, OrchidClient } from "./client";
+import { ROUTES } from "./routes";
+import { assertSafeValue, hasControlChars, isUnsafePathSegment, redact } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,84 +47,122 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-batch-batchmanagement-2018-12-01-swagger";
 const SERVER_VERSION = "2018-12-01";
 
-const SUBSCRIPTION_ID = z.string().min(1).describe("The Azure subscription ID (GUID).");
-const RESOURCE_GROUP = z.string().min(1).describe("The resource group containing the Batch account.");
-const ACCOUNT_NAME = z.string().min(3).max(24).describe("The name of the Batch account.");
-const APPLICATION_NAME = z.string().min(1).max(64).describe("The name of the application.");
-const VERSION_NAME = z.string().min(1).max(64).describe("The version of the application package.");
-const CERTIFICATE_NAME = z.string().min(5).max(45).describe("Certificate identifier, algorithm and thumbprint separated by a dash.");
-const POOL_NAME = z.string().min(1).max(64).describe("The pool name, unique within the Batch account.");
-const API_VERSION = z.string().min(1).optional().describe("The API version to use (defaults to 2018-12-01).");
-const LOCATION_NAME = z.string().min(1).describe("The Azure region, for example japaneast.");
+/** Longest accepted free-text query value. */
+const MAX_QUERY_TEXT = 512;
+/** Longest accepted ETag header value. */
+const MAX_ETAG = 256;
+/** Largest accepted page size. */
+const MAX_PAGE_SIZE = 1_000;
 
-const subscriptionFields = { subscriptionId: SUBSCRIPTION_ID.optional() };
-const apiVersionFields = { apiVersion: API_VERSION };
-const resourceGroupFields = { ...subscriptionFields, resourceGroupName: RESOURCE_GROUP };
-const accountFields = { ...resourceGroupFields, accountName: ACCOUNT_NAME };
-const applicationFields = { ...accountFields, applicationName: APPLICATION_NAME };
-const packageFields = { ...applicationFields, versionName: VERSION_NAME };
-const certificateFields = { ...accountFields, certificateName: CERTIFICATE_NAME };
-const poolFields = { ...accountFields, poolName: POOL_NAME };
+const UNSAFE_SEGMENT = "must not contain traversal sequences, slashes or control characters";
+const CONTROL_CHARS = "must not contain control characters";
 
-const tags = z.record(z.string()).describe("User-specified tags.");
-
-const batchAccountCreateBody = z
-  .object({
-    location: z.string().min(1).describe("The region in which to create the account."),
-    tags: tags.optional(),
-    properties: z
-      .object({
-        autoStorage: z.object({ storageAccountId: z.string().min(1) }).strict().optional(),
-        poolAllocationMode: z.enum(["BatchService", "UserSubscription"]).optional(),
-        keyVaultReference: z.object({ id: z.string().min(1), url: z.string().min(1) }).strict().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const batchAccountUpdateBody = z
-  .object({
-    tags: tags.optional(),
-    properties: z
-      .object({ autoStorage: z.object({ storageAccountId: z.string().min(1) }).strict().optional() })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const certificatePropertiesBody = z
-  .object({
-    data: z.string().min(1).describe("The base64-encoded contents of the certificate."),
-    password: z.string().optional().describe("Password for a Pfx certificate; omitted for Cer."),
-    format: z.enum(["Pfx", "Cer"]).optional(),
-    thumbprint: z.string().optional(),
-    thumbprintAlgorithm: z.string().optional(),
-  })
-  .strict();
-
-const ifMatch = z.string().optional().describe("ETag for optimistic concurrency; '*' applies unconditionally.");
-const ifNoneMatch = z.string().optional().describe("Set to '*' to only create when the resource is absent.");
-
-/** Build a path-parameter record from a validated input. */
-function pickPath(input: unknown, keys: readonly string[]): Record<string, string> {
-  if (typeof input !== "object" || input === null) {
-    return {};
-  }
-  const record = input as Record<string, unknown>;
-  const out: Record<string, string> = {};
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string") {
-      out[key] = value;
-    }
-  }
-  return out;
+/** A bounded path segment that can never traverse out of its template slot. */
+function segment(label: string, min: number, max: number): z.ZodType<string> {
+  return z
+    .string()
+    .min(min)
+    .max(max)
+    .refine((value) => !isUnsafePathSegment(value), UNSAFE_SEGMENT)
+    .describe(label);
 }
 
-/** Build the api-version query entry from a validated input. */
-function versionQuery(apiVersion: string | undefined): Record<string, string> {
-  return apiVersion === undefined ? {} : { "api-version": apiVersion };
+/** A bounded free-text query value. */
+function queryText(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .max(MAX_QUERY_TEXT)
+    .refine((value) => !hasControlChars(value), CONTROL_CHARS)
+    .describe(label);
+}
+
+const API_VERSION = queryText("The API version to use (defaults to 2018-12-01).").optional();
+
+/** Schemas for every path parameter used by the API. */
+const PATH_PARAM_SCHEMAS: Record<string, z.ZodTypeAny> = {
+  subscriptionId: segment("The Azure subscription ID (GUID).", 1, 128).optional(),
+  resourceGroupName: segment("The resource group containing the Batch account.", 1, 90),
+  accountName: segment("The name of the Batch account.", 3, 24),
+  applicationName: segment("The name of the application.", 1, 64),
+  versionName: segment("The version of the application package.", 1, 64),
+  certificateName: segment("Certificate identifier, algorithm and thumbprint separated by a dash.", 5, 45),
+  poolName: segment("The pool name, unique within the Batch account.", 1, 64),
+  locationName: segment("The Azure region, for example japaneast.", 1, 64),
+};
+
+/** Fallback for an unknown placeholder: still bounded and traversal-checked. */
+const GENERIC_SEGMENT = segment("Path parameter.", 1, 128);
+
+/** Optional query fields keyed by their schema field name. */
+const QUERY_FIELDS: Record<string, z.ZodTypeAny> = {
+  maxresults: z.number().int().positive().max(MAX_PAGE_SIZE).optional().describe("The maximum number of items to return."),
+  select: queryText("Comma separated list of properties to return.").optional(),
+  filter: queryText("OData filter expression.").optional(),
+};
+
+/** Optional ETag header fields keyed by their schema field name. */
+const ETAG_FIELDS: Record<string, z.ZodTypeAny> = {
+  ifMatch: z.string().max(MAX_ETAG).refine((value) => !hasControlChars(value), CONTROL_CHARS).optional(),
+  ifNoneMatch: z.string().max(MAX_ETAG).refine((value) => !hasControlChars(value), CONTROL_CHARS).optional(),
+};
+
+/** Extra query and header fields per operation id. */
+const EXTRAS: Record<string, { query: readonly string[]; headers: readonly string[] }> = {
+  Application_List: { query: ["maxresults"], headers: [] },
+  ApplicationPackage_List: { query: ["maxresults"], headers: [] },
+  Certificate_ListByBatchAccount: { query: ["maxresults", "select", "filter"], headers: [] },
+  Pool_ListByBatchAccount: { query: ["maxresults", "select", "filter"], headers: [] },
+  Certificate_Update: { query: [], headers: ["ifMatch"] },
+  Certificate_Create: { query: [], headers: ["ifMatch", "ifNoneMatch"] },
+  Pool_Update: { query: [], headers: ["ifMatch"] },
+  Pool_Create: { query: [], headers: ["ifMatch", "ifNoneMatch"] },
+};
+
+/** Query name used on the wire for each schema field. */
+const WIRE_NAMES: Record<string, string> = {
+  maxresults: "maxresults",
+  select: "$select",
+  filter: "$filter",
+  ifMatch: "If-Match",
+  ifNoneMatch: "If-None-Match",
+};
+
+/** HTTP methods that carry a JSON request body. */
+const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
+
+/**
+ * A JSON body that is checked for prototype-pollution keys and for nesting or
+ * size blow-ups before it reaches the SDK. The check is iterative, so a hostile
+ * payload can never exhaust the stack.
+ */
+const SAFE_BODY = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    try {
+      assertSafeValue(value, "body");
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "unsafe body",
+      });
+    }
+  })
+  .describe("The JSON request body.");
+
+const PLACEHOLDER = /\{([^}]+)\}/g;
+
+/** Names of the path placeholders of a template, in order. */
+function placeholders(path: string): string[] {
+  return Array.from(path.matchAll(PLACEHOLDER), (match) => match[1] ?? "").filter((key) => key.length > 0);
+}
+
+/** `BatchAccount_ListByResourceGroup` becomes `batch_account_list_by_resource_group`. */
+function toolName(operationId: string): string {
+  return operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/_+/g, "_")
+    .toLowerCase();
 }
 
 function textResult(data: unknown): McpToolResult {
@@ -124,708 +173,95 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/** Build an error result that never echoes a credential. */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   const detail = error instanceof ApiError && error.body !== undefined ? ` ${JSON.stringify(error.body)}` : "";
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}${detail}` : message }],
+    content: [{ type: "text", text: redact(status > 0 ? `${status}: ${message}${detail}` : message) }],
     isError: true,
   };
 }
 
-async function run<Schema extends z.ZodTypeAny, Out>(
-  schema: Schema,
-  input: unknown,
-  execute: (parsed: z.infer<Schema>) => Promise<Out>
-): Promise<McpToolResult> {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ")));
+/** Build one MCP tool from a route row. */
+function buildTool(client: OrchidClient, method: string, path: string, operationId: string): McpTool {
+  const pathKeys = placeholders(path);
+  const extras = EXTRAS[operationId] ?? { query: [], headers: [] };
+  const shape: Record<string, z.ZodTypeAny> = { apiVersion: API_VERSION };
+  for (const key of pathKeys) {
+    shape[key] = PATH_PARAM_SCHEMAS[key] ?? GENERIC_SEGMENT;
   }
-  try {
-    return textResult(await execute(parsed.data));
-  } catch (error) {
-    return errorResult(error);
+  for (const field of extras.query) {
+    shape[field] = QUERY_FIELDS[field] ?? queryText(field).optional();
   }
-}
+  for (const field of extras.headers) {
+    shape[field] = ETAG_FIELDS[field] ?? queryText(field).optional();
+  }
+  if (BODY_METHODS.has(method)) {
+    shape["body"] = SAFE_BODY.optional();
+  }
+  const schema = z.object(shape).strict();
 
-interface ToolSpec<Schema extends z.ZodTypeAny> {
-  name: string;
-  description: string;
-  method: string;
-  path: string;
-  operationId: string;
-  schema: Schema;
-  execute: (parsed: z.infer<Schema>) => Promise<unknown>;
-}
-
-function makeTool<Schema extends z.ZodTypeAny>(spec: ToolSpec<Schema>): McpTool<Schema> {
   return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    operationId: spec.operationId,
-    inputSchema: spec.schema,
-    handler: (input) => run(spec.schema, input, spec.execute),
+    name: toolName(operationId),
+    description: `Calls ${operationId} (${method} ${path}).`,
+    method,
+    path,
+    operationId,
+    inputSchema: schema,
+    handler: async (input) => {
+      const parsed = schema.safeParse(input);
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
+        return errorResult(new Error(issues.join("; ")));
+      }
+      const value = parsed.data as Record<string, unknown>;
+      const pathParams: Record<string, string> = {};
+      for (const key of pathKeys) {
+        const raw = value[key];
+        if (typeof raw === "string") {
+          pathParams[key] = raw;
+        }
+      }
+      const query: Record<string, string | number> = {};
+      const apiVersion = value["apiVersion"];
+      if (typeof apiVersion === "string") {
+        query["api-version"] = apiVersion;
+      }
+      for (const field of extras.query) {
+        const raw = value[field];
+        if (typeof raw === "string" || typeof raw === "number") {
+          query[WIRE_NAMES[field] ?? field] = raw;
+        }
+      }
+      const headers: Record<string, string> = {};
+      for (const field of extras.headers) {
+        const raw = value[field];
+        if (typeof raw === "string") {
+          headers[WIRE_NAMES[field] ?? field] = raw;
+        }
+      }
+      try {
+        const data = await client.send({
+          method,
+          path,
+          pathParams,
+          query,
+          headers,
+          body: value["body"],
+        });
+        return textResult(data);
+      } catch (error) {
+        return errorResult(error);
+      }
+    },
   };
 }
 
-const ACCOUNT_PATH = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts/{accountName}";
-const APPLICATION_PATH = `${ACCOUNT_PATH}/applications/{applicationName}`;
-const PACKAGE_PATH = `${APPLICATION_PATH}/versions/{versionName}`;
-const CERTIFICATE_PATH = `${ACCOUNT_PATH}/certificates/{certificateName}`;
-const POOL_PATH = `${ACCOUNT_PATH}/pools/{poolName}`;
-
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  const call = (request: SendRequest): Promise<unknown> => client.send(request);
-
-  return [
-    makeTool({
-      name: "operations_list",
-      description: "Lists available operations for the Microsoft.Batch provider.",
-      method: "GET",
-      path: "/providers/Microsoft.Batch/operations",
-      operationId: "Operations_List",
-      schema: z.object({ ...apiVersionFields }).strict(),
-      execute: (parsed) => call({ method: "GET", path: "/providers/Microsoft.Batch/operations", query: versionQuery(parsed.apiVersion) }),
-    }),
-    makeTool({
-      name: "batch_account_list",
-      description: "Gets information about the Batch accounts associated with the subscription.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts",
-      operationId: "BatchAccount_List",
-      schema: z.object({ ...subscriptionFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/batchAccounts",
-          pathParams: pickPath(parsed, ["subscriptionId"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "location_check_name_availability",
-      description: "Checks whether the Batch account name is available in the specified region.",
-      method: "POST",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-      operationId: "Location_CheckNameAvailability",
-      schema: z
-        .object({
-          ...subscriptionFields,
-          ...apiVersionFields,
-          locationName: LOCATION_NAME,
-          body: z.object({ name: z.string().min(1), type: z.literal("Microsoft.Batch/batchAccounts") }).strict(),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/checkNameAvailability",
-          pathParams: pickPath(parsed, ["subscriptionId", "locationName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "location_get_quotas",
-      description: "Gets the Batch service quotas for the subscription at the given location.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas",
-      operationId: "Location_GetQuotas",
-      schema: z.object({ ...subscriptionFields, ...apiVersionFields, locationName: LOCATION_NAME }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: "/subscriptions/{subscriptionId}/providers/Microsoft.Batch/locations/{locationName}/quotas",
-          pathParams: pickPath(parsed, ["subscriptionId", "locationName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_list_by_resource_group",
-      description: "Gets information about the Batch accounts associated with the specified resource group.",
-      method: "GET",
-      path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-      operationId: "BatchAccount_ListByResourceGroup",
-      schema: z.object({ ...resourceGroupFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Batch/batchAccounts",
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_delete",
-      description: "Deletes the specified Batch account.",
-      method: "DELETE",
-      path: ACCOUNT_PATH,
-      operationId: "BatchAccount_Delete",
-      schema: z.object({ ...accountFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "DELETE",
-          path: ACCOUNT_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_get",
-      description: "Gets information about the specified Batch account.",
-      method: "GET",
-      path: ACCOUNT_PATH,
-      operationId: "BatchAccount_Get",
-      schema: z.object({ ...accountFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: ACCOUNT_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_update",
-      description: "Updates the properties of an existing Batch account.",
-      method: "PATCH",
-      path: ACCOUNT_PATH,
-      operationId: "BatchAccount_Update",
-      schema: z.object({ ...accountFields, ...apiVersionFields, body: batchAccountUpdateBody }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "PATCH",
-          path: ACCOUNT_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "batch_account_create",
-      description: "Creates a new Batch account with the specified parameters.",
-      method: "PUT",
-      path: ACCOUNT_PATH,
-      operationId: "BatchAccount_Create",
-      schema: z.object({ ...accountFields, ...apiVersionFields, body: batchAccountCreateBody }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "PUT",
-          path: ACCOUNT_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "application_list",
-      description: "Lists all of the applications in the specified account.",
-      method: "GET",
-      path: `${ACCOUNT_PATH}/applications`,
-      operationId: "Application_List",
-      schema: z.object({ ...accountFields, ...apiVersionFields, maxresults: z.number().int().positive().optional() }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: `${ACCOUNT_PATH}/applications`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: { ...versionQuery(parsed.apiVersion), maxresults: parsed.maxresults },
-        }),
-    }),
-    makeTool({
-      name: "application_delete",
-      description: "Deletes an application.",
-      method: "DELETE",
-      path: APPLICATION_PATH,
-      operationId: "Application_Delete",
-      schema: z.object({ ...applicationFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "DELETE",
-          path: APPLICATION_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "application_get",
-      description: "Gets information about the specified application.",
-      method: "GET",
-      path: APPLICATION_PATH,
-      operationId: "Application_Get",
-      schema: z.object({ ...applicationFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: APPLICATION_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "application_update",
-      description: "Updates settings for the specified application.",
-      method: "PATCH",
-      path: APPLICATION_PATH,
-      operationId: "Application_Update",
-      schema: z
-        .object({
-          ...applicationFields,
-          ...apiVersionFields,
-          body: z
-            .object({
-              properties: z
-                .object({
-                  displayName: z.string().optional(),
-                  allowUpdates: z.boolean().optional(),
-                  defaultVersion: z.string().optional(),
-                })
-                .strict()
-                .optional(),
-            })
-            .strict(),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "PATCH",
-          path: APPLICATION_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "application_create",
-      description: "Adds an application to the specified Batch account.",
-      method: "PUT",
-      path: APPLICATION_PATH,
-      operationId: "Application_Create",
-      schema: z
-        .object({
-          ...applicationFields,
-          ...apiVersionFields,
-          body: z
-            .object({
-              properties: z
-                .object({
-                  displayName: z.string().optional(),
-                  allowUpdates: z.boolean().optional(),
-                  defaultVersion: z.string().optional(),
-                })
-                .strict()
-                .optional(),
-            })
-            .strict()
-            .optional(),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "PUT",
-          path: APPLICATION_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "application_package_list",
-      description: "Lists all of the application packages in the specified application.",
-      method: "GET",
-      path: `${APPLICATION_PATH}/versions`,
-      operationId: "ApplicationPackage_List",
-      schema: z.object({ ...applicationFields, ...apiVersionFields, maxresults: z.number().int().positive().optional() }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: `${APPLICATION_PATH}/versions`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName"]),
-          query: { ...versionQuery(parsed.apiVersion), maxresults: parsed.maxresults },
-        }),
-    }),
-    makeTool({
-      name: "application_package_delete",
-      description: "Deletes an application package record and its associated binary file.",
-      method: "DELETE",
-      path: PACKAGE_PATH,
-      operationId: "ApplicationPackage_Delete",
-      schema: z.object({ ...packageFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "DELETE",
-          path: PACKAGE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName", "versionName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "application_package_get",
-      description: "Gets information about the specified application package.",
-      method: "GET",
-      path: PACKAGE_PATH,
-      operationId: "ApplicationPackage_Get",
-      schema: z.object({ ...packageFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: PACKAGE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName", "versionName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "application_package_create",
-      description: "Creates an application package record.",
-      method: "PUT",
-      path: PACKAGE_PATH,
-      operationId: "ApplicationPackage_Create",
-      schema: z
-        .object({
-          ...packageFields,
-          ...apiVersionFields,
-          body: z.object({ properties: z.record(z.unknown()).optional() }).strict().optional(),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "PUT",
-          path: PACKAGE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName", "versionName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "application_package_activate",
-      description: "Activates the specified application package.",
-      method: "POST",
-      path: `${PACKAGE_PATH}/activate`,
-      operationId: "ApplicationPackage_Activate",
-      schema: z.object({ ...packageFields, ...apiVersionFields, body: z.object({ format: z.string().min(1) }).strict() }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${PACKAGE_PATH}/activate`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "applicationName", "versionName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "certificate_list_by_batch_account",
-      description: "Lists all of the certificates in the specified account.",
-      method: "GET",
-      path: `${ACCOUNT_PATH}/certificates`,
-      operationId: "Certificate_ListByBatchAccount",
-      schema: z
-        .object({
-          ...accountFields,
-          ...apiVersionFields,
-          maxresults: z.number().int().positive().optional(),
-          select: z.string().optional().describe("Comma separated list of properties to return."),
-          filter: z.string().optional().describe("OData filter expression."),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: `${ACCOUNT_PATH}/certificates`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: { ...versionQuery(parsed.apiVersion), maxresults: parsed.maxresults, $select: parsed.select, $filter: parsed.filter },
-        }),
-    }),
-    makeTool({
-      name: "certificate_delete",
-      description: "Deletes the specified certificate.",
-      method: "DELETE",
-      path: CERTIFICATE_PATH,
-      operationId: "Certificate_Delete",
-      schema: z.object({ ...certificateFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "DELETE",
-          path: CERTIFICATE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "certificateName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "certificate_get",
-      description: "Gets information about the specified certificate.",
-      method: "GET",
-      path: CERTIFICATE_PATH,
-      operationId: "Certificate_Get",
-      schema: z.object({ ...certificateFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: CERTIFICATE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "certificateName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "certificate_update",
-      description: "Updates the properties of an existing certificate.",
-      method: "PATCH",
-      path: CERTIFICATE_PATH,
-      operationId: "Certificate_Update",
-      schema: z
-        .object({ ...certificateFields, ...apiVersionFields, ifMatch, body: z.object({ properties: certificatePropertiesBody.optional() }).strict() })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "PATCH",
-          path: CERTIFICATE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "certificateName"]),
-          query: versionQuery(parsed.apiVersion),
-          headers: parsed.ifMatch === undefined ? {} : { "If-Match": parsed.ifMatch },
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "certificate_create",
-      description: "Creates a new certificate inside the specified account.",
-      method: "PUT",
-      path: CERTIFICATE_PATH,
-      operationId: "Certificate_Create",
-      schema: z
-        .object({
-          ...certificateFields,
-          ...apiVersionFields,
-          ifMatch,
-          ifNoneMatch,
-          body: z.object({ properties: certificatePropertiesBody }).strict(),
-        })
-        .strict(),
-      execute: (parsed) => {
-        const headers: Record<string, string> = {};
-        if (parsed.ifMatch !== undefined) {
-          headers["If-Match"] = parsed.ifMatch;
-        }
-        if (parsed.ifNoneMatch !== undefined) {
-          headers["If-None-Match"] = parsed.ifNoneMatch;
-        }
-        return call({
-          method: "PUT",
-          path: CERTIFICATE_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "certificateName"]),
-          query: versionQuery(parsed.apiVersion),
-          headers,
-          body: parsed.body,
-        });
-      },
-    }),
-    makeTool({
-      name: "certificate_cancel_deletion",
-      description: "Cancels a failed deletion of a certificate from the specified account.",
-      method: "POST",
-      path: `${CERTIFICATE_PATH}/cancelDelete`,
-      operationId: "Certificate_CancelDeletion",
-      schema: z.object({ ...certificateFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${CERTIFICATE_PATH}/cancelDelete`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "certificateName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_get_keys",
-      description: "Gets the account keys for the specified Batch account.",
-      method: "POST",
-      path: `${ACCOUNT_PATH}/listKeys`,
-      operationId: "BatchAccount_GetKeys",
-      schema: z.object({ ...accountFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${ACCOUNT_PATH}/listKeys`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "pool_list_by_batch_account",
-      description: "Lists all of the pools in the specified account.",
-      method: "GET",
-      path: `${ACCOUNT_PATH}/pools`,
-      operationId: "Pool_ListByBatchAccount",
-      schema: z
-        .object({
-          ...accountFields,
-          ...apiVersionFields,
-          maxresults: z.number().int().positive().optional(),
-          select: z.string().optional().describe("Comma separated list of properties to return."),
-          filter: z.string().optional().describe("OData filter expression."),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: `${ACCOUNT_PATH}/pools`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: { ...versionQuery(parsed.apiVersion), maxresults: parsed.maxresults, $select: parsed.select, $filter: parsed.filter },
-        }),
-    }),
-    makeTool({
-      name: "pool_delete",
-      description: "Deletes the specified pool.",
-      method: "DELETE",
-      path: POOL_PATH,
-      operationId: "Pool_Delete",
-      schema: z.object({ ...poolFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "DELETE",
-          path: POOL_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "pool_get",
-      description: "Gets information about the specified pool.",
-      method: "GET",
-      path: POOL_PATH,
-      operationId: "Pool_Get",
-      schema: z.object({ ...poolFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "GET",
-          path: POOL_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "pool_update",
-      description: "Updates the properties of an existing pool.",
-      method: "PATCH",
-      path: POOL_PATH,
-      operationId: "Pool_Update",
-      schema: z
-        .object({
-          ...poolFields,
-          ...apiVersionFields,
-          ifMatch,
-          body: z.object({ properties: z.record(z.unknown()).optional() }).strict(),
-        })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "PATCH",
-          path: POOL_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-          headers: parsed.ifMatch === undefined ? {} : { "If-Match": parsed.ifMatch },
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "pool_create",
-      description: "Creates a new pool inside the specified account.",
-      method: "PUT",
-      path: POOL_PATH,
-      operationId: "Pool_Create",
-      schema: z
-        .object({
-          ...poolFields,
-          ...apiVersionFields,
-          ifMatch,
-          ifNoneMatch,
-          body: z.object({ properties: z.record(z.unknown()).optional() }).strict(),
-        })
-        .strict(),
-      execute: (parsed) => {
-        const headers: Record<string, string> = {};
-        if (parsed.ifMatch !== undefined) {
-          headers["If-Match"] = parsed.ifMatch;
-        }
-        if (parsed.ifNoneMatch !== undefined) {
-          headers["If-None-Match"] = parsed.ifNoneMatch;
-        }
-        return call({
-          method: "PUT",
-          path: POOL_PATH,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-          headers,
-          body: parsed.body,
-        });
-      },
-    }),
-    makeTool({
-      name: "pool_disable_auto_scale",
-      description: "Disables automatic scaling for a pool.",
-      method: "POST",
-      path: `${POOL_PATH}/disableAutoScale`,
-      operationId: "Pool_DisableAutoScale",
-      schema: z.object({ ...poolFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${POOL_PATH}/disableAutoScale`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "pool_stop_resize",
-      description: "Stops an ongoing resize operation on the pool.",
-      method: "POST",
-      path: `${POOL_PATH}/stopResize`,
-      operationId: "Pool_StopResize",
-      schema: z.object({ ...poolFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${POOL_PATH}/stopResize`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName", "poolName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-    makeTool({
-      name: "batch_account_regenerate_key",
-      description: "Regenerates the specified account key for the Batch account.",
-      method: "POST",
-      path: `${ACCOUNT_PATH}/regenerateKeys`,
-      operationId: "BatchAccount_RegenerateKey",
-      schema: z
-        .object({ ...accountFields, ...apiVersionFields, body: z.object({ keyName: z.enum(["Primary", "Secondary"]) }).strict() })
-        .strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${ACCOUNT_PATH}/regenerateKeys`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-          body: parsed.body,
-        }),
-    }),
-    makeTool({
-      name: "batch_account_synchronize_auto_storage_keys",
-      description: "Synchronizes access keys for the auto-storage account configured for the specified Batch account.",
-      method: "POST",
-      path: `${ACCOUNT_PATH}/syncAutoStorageKeys`,
-      operationId: "BatchAccount_SynchronizeAutoStorageKeys",
-      schema: z.object({ ...accountFields, ...apiVersionFields }).strict(),
-      execute: (parsed) =>
-        call({
-          method: "POST",
-          path: `${ACCOUNT_PATH}/syncAutoStorageKeys`,
-          pathParams: pickPath(parsed, ["subscriptionId", "resourceGroupName", "accountName"]),
-          query: versionQuery(parsed.apiVersion),
-        }),
-    }),
-  ];
+  return ROUTES.map(([method, path, operationId]) => buildTool(client, method, path, operationId));
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -839,7 +275,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -851,5 +287,3 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
-
-export type { ClientOptions };
