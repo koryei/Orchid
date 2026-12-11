@@ -5,6 +5,7 @@
  * AbortController. Path templates, query parameters and JSON bodies are
  * resolved here once so each endpoint method stays a thin typed wrapper.
  */
+import { assertBoundedValue, assertSafeHeader, redactBody, redactSecrets } from "./security";
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -36,16 +37,21 @@ export interface WellArchitectedClientConfig {
   signal?: AbortSignal;
 }
 
-/** Error thrown for every non-2xx response. */
+/**
+ * Error thrown for every non-2xx response.
+ *
+ * The message carries only the numeric status and the operation ID; the body
+ * is redacted so a credential echoed by the service never reaches a log.
+ */
 export class WellArchitectedApiError extends Error {
   readonly status: number;
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "WellArchitectedApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactBody(body);
   }
 }
 
@@ -91,8 +97,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Base transport shared by every generated endpoint method.
  *
- * Transport concerns (origin locking, timeouts, abort signals, retry with
- * backoff) live in one place so endpoint methods stay declarative.
+ * Transport concerns (origin locking, header validation, bounded payloads,
+ * timeouts, abort signals, retry with backoff) live in one place so endpoint
+ * methods stay declarative.
  */
 export class WellArchitectedTransport {
   private readonly baseUrl: string;
@@ -135,6 +142,13 @@ export class WellArchitectedTransport {
         throw new Error(`Missing required query parameter: ${key}`);
       }
     }
+    if (options.body !== undefined) {
+      assertBoundedValue(options.body);
+    }
+    const extraHeaders = options.headers ?? {};
+    for (const [name, value] of Object.entries(extraHeaders)) {
+      assertSafeHeader(name, String(value));
+    }
     const url = this.buildUrl(fillPath(parts.path, options.pathParams ?? {}), query);
     const payload = options.body === undefined ? undefined : JSON.stringify(options.body);
     const external = options.signal ?? this.signal;
@@ -150,7 +164,7 @@ export class WellArchitectedTransport {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {

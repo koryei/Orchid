@@ -916,3 +916,35 @@ export type WellArchitectedProfileArn = ProfileArn;
 export type WellArchitectedQuestionId = QuestionId;
 /** Risk rating, re-exported for tool consumers. */
 export type WellArchitectedRisk = z.infer<typeof riskSchema>;
+
+/**
+ * Hardening pass applied to every registered tool.
+ *
+ * Raw tool input is untrusted: it can carry `__proto__` keys, megabytes of
+ * text or 100k-deep nesting that would blow the stack inside a recursive Zod
+ * schema. `assertBoundedValue` walks the value iteratively and rejects all of
+ * that before any schema sees it.
+ */
+import { assertBoundedValue, MAX_INPUT_DEPTH, MAX_INPUT_NODES } from "./security";
+
+export { MAX_INPUT_DEPTH, MAX_INPUT_NODES };
+
+/** Limits enforced on every MCP tool input. */
+export const MCP_INPUT_LIMITS = {
+  maxDepth: MAX_INPUT_DEPTH,
+  maxNodes: MAX_INPUT_NODES,
+} as const;
+
+for (let index = 0; index < MCP_TOOLS.length; index += 1) {
+  const tool = MCP_TOOLS[index];
+  if (tool === undefined) {
+    continue;
+  }
+  MCP_TOOLS[index] = {
+    ...tool,
+    handler: (input: unknown, client?: WellArchitectedClient): Promise<unknown> => {
+      assertBoundedValue(input, MCP_INPUT_LIMITS);
+      return tool.handler(input, client);
+    },
+  };
+}

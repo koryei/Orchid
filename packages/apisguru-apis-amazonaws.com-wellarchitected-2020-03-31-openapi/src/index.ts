@@ -7,9 +7,23 @@ export {
   createClient,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
+export { appendQuery, encodePathParam, fillPath, isUnsafePathSegment, resolveSameOrigin, splitTemplate } from "./url";
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
+
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
+  UnsafeInputError,
+  assertBoundedValue,
+  assertSafeHeader,
+  createTokenRefresher,
+  redactBody,
+  redactSecrets,
+} from "./security";
+
+export type { BoundOptions, TokenRefresher } from "./security";
 
 export type {
   EndpointSpec,
@@ -104,7 +118,7 @@ export type {
   WorkloadSummary,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { MCP_INPUT_LIMITS, MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
 export type {
   McpTool,

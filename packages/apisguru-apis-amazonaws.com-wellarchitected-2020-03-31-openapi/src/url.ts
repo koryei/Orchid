@@ -2,7 +2,11 @@
  * Origin-locked URL construction for the SDK.
  *
  * Every request URL is derived from a configured base origin so a malicious
- * path or path parameter can never redirect a request to a foreign host.
+ * path or path parameter can never redirect a request to a foreign host, and
+ * every path segment is checked for traversal in its raw, percent-encoded and
+ * double-encoded forms before it is sent. Query values are always handed to
+ * `URLSearchParams`, which percent-encodes CR, LF and every other reserved
+ * character so a value can never split the request line.
  */
 
 /** Query value types accepted by {@link appendQuery}. */
@@ -44,17 +48,54 @@ export function splitTemplate(template: string): TemplateParts {
   return { path: template.slice(0, hashAt), fragmentKeys };
 }
 
+function displayable(text: string): string {
+  return text.replace(/[^\x20-\x7e]/g, "?");
+}
+
+function decodeOnce(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Returns true when `text` contains a dot segment, a backslash or a control
+ * character, either literally or after percent-decoding (twice, so
+ * double-encoded payloads are caught too).
+ */
+export function isUnsafePathSegment(text: string): boolean {
+  let current = text;
+  for (let round = 0; round < 3; round += 1) {
+    if (/[\u0000-\u001f\u007f\\]/.test(current)) {
+      return true;
+    }
+    if (/(^|[/\\])\.\.?([/\\]|$)/.test(current)) {
+      return true;
+    }
+    const decoded = decodeOnce(current);
+    if (decoded === current) {
+      return false;
+    }
+    current = decoded;
+  }
+  return false;
+}
+
 /**
  * Percent-encodes one path parameter, rejecting traversal and control-character
  * payloads. Slashes are encoded rather than rejected so ARNs stay usable.
+ *
+ * @throws Error when the value is empty or hostile.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (isUnsafePathSegment(raw)) {
+    throw new Error(`Unsafe path parameter: ${displayable(raw)}`);
   }
   return encodeURIComponent(raw);
 }
@@ -78,8 +119,13 @@ export function fillPath(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or traversal-bearing paths that would escape the base
+ * origin.
+ *
+ * Only the path portion is inspected for traversal: query values are already
+ * percent-encoded by {@link appendQuery}, so a CRLF there is inert data rather
+ * than a request-line split.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
@@ -88,6 +134,11 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   const relative = path.startsWith("/") ? path : `/${path}`;
   if (relative.startsWith("//") || relative.includes("\\")) {
     throw new Error("Refusing to send a request to a foreign origin");
+  }
+  const queryAt = relative.indexOf("?");
+  const pathOnly = queryAt < 0 ? relative : relative.slice(0, queryAt);
+  if (isUnsafePathSegment(pathOnly) || /[\u0000-\u001f\u007f]/.test(relative)) {
+    throw new Error("Refusing to send a request with a traversal-bearing path");
   }
   const url = new URL(`${base.origin}${relative}`);
   if (url.origin !== base.origin || url.protocol !== base.protocol) {
