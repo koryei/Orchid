@@ -18,6 +18,17 @@ export {
 } from "./client";
 
 export {
+  ResilientClient,
+  SingleFlightTokenProvider,
+  createResilientClient,
+  normalizeRetryAfter,
+  parseRetryAfter,
+  withTokenRefresh,
+  type AuthClientOptions,
+  type TokenRefresh,
+} from "./auth";
+
+export {
   MAX_HEADER_VALUE,
   MAX_PATH_PARAM,
   MAX_PAYLOAD_DEPTH,
