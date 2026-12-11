@@ -69,3 +69,28 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HardenedClient,
+  safeCallTool,
+  safeJsonBody,
+  singleFlightToken,
+  type HardenedClientOptions,
+  type TokenRefresh,
+} from "./secure";
+
+export {
+  MAX_CHARS,
+  MAX_DEPTH,
+  MAX_PARAM,
+  UnsafeInputError,
+  assertSafeBaseUrl,
+  assertSafeInput,
+  assertSafePayload,
+  cleanHeaderValue,
+  cleanPathValue,
+  cleanQueryKey,
+  cleanQueryValue,
+  isUnsafeKey,
+  redact,
+} from "./safety";
