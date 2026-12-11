@@ -6,7 +6,25 @@
  * The service speaks the AWS JSON protocol: every operation is an HTTP `POST`
  * to `/#X-Amz-Target=AnyScaleFrontendService.<Operation>` with an
  * `X-Amz-Target` header and a JSON request body.
+ *
+ * Every request is hardened: origin-pinned URLs (SSRF), traversal-free paths
+ * and query values, CRLF-free headers, bounded payload inspection and
+ * credential redaction in error messages. See `./hardening`.
  */
+
+import {
+  MAX_PAYLOAD_LENGTH,
+  assertHeaderName,
+  assertSameOrigin,
+  assertSafePayload,
+  encodePath,
+  encodeQueryValue,
+  redactSecrets,
+  safeJsonParse,
+  sanitizeHeaderValue,
+} from "./hardening";
+
+export * from "./hardening";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -362,24 +380,12 @@ const MAX_POLICY_NAME = 256;
 const MAX_RESOURCE_ID = 1600;
 const MAX_TAG_KEY = 128;
 const MAX_TAG_VALUE = 256;
+const MAX_QUERY_VALUE_LENGTH = 4096;
 const RESOURCE_ARN_PATTERN = /^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target\/[a-zA-Z0-9-]+$/;
+const SECRET_HEADER_PATTERN = /token|secret|password|credential|authorization|signature|key|session/i;
 
 function defaultBaseUrl(region: string): string {
   return `https://application-autoscaling.${region}.amazonaws.com`;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function encodePath(path: string): string {
-  if (/[\r\n]/.test(path)) {
-    throw new Error("Invalid CRLF sequence in path");
-  }
-  return path;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -388,12 +394,37 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** Values of credential-bearing headers, used to scrub error messages. */
+function collectSecretValues(headers: Readonly<Record<string, string>>): readonly string[] {
+  const secrets: string[] = [];
+  for (const [key, value] of Object.entries(headers)) {
+    if (SECRET_HEADER_PATTERN.test(key) && value.length >= 4) {
+      secrets.push(value);
+    }
+  }
+  return secrets;
+}
+
+/** Removes every known credential value from a message. */
+function redactKnownSecrets(text: string, secrets: readonly string[]): string {
+  let out = text;
+  for (const secret of secrets) {
+    out = out.split(secret).join("[REDACTED]");
+  }
+  return out;
+}
+
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error ? reason : new Error("Request aborted");
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return safeJsonParse(text);
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -402,15 +433,18 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function errorMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    const message = record.message ?? record.Message;
-    if (typeof message === "string" && message.length > 0) {
-      return message;
+function errorMessage(body: unknown, fallback: string, secrets: readonly string[]): string {
+  const raw = (() => {
+    if (body && typeof body === "object") {
+      const record = body as Record<string, unknown>;
+      const message = record.message ?? record.Message;
+      if (typeof message === "string" && message.length > 0) {
+        return message;
+      }
     }
-  }
-  return fallback;
+    return fallback;
+  })();
+  return redactKnownSecrets(redactSecrets(raw), secrets);
 }
 
 function assertNonEmpty(value: string, field: string, max: number): void {
@@ -485,13 +519,16 @@ export class ApplicationAutoScalingClient {
     }
     const relative = encodePath(pathTemplate.startsWith("/") ? pathTemplate : `/${pathTemplate}`);
     const url = new URL(`${base}${relative}`);
-    if (url.origin !== origin.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+    assertSameOrigin(origin, url);
+    for (const [key, raw] of Object.entries(query)) {
+      if (raw === undefined || raw === null || raw === "") {
+        continue;
       }
+      const value = encodeQueryValue(key, String(raw));
+      if (value.length > MAX_QUERY_VALUE_LENGTH) {
+        throw new RangeError(`Query parameter ${key} must be at most ${MAX_QUERY_VALUE_LENGTH} characters`);
+      }
+      url.searchParams.set(key, value);
     }
     return url;
   }
@@ -736,19 +773,32 @@ export class ApplicationAutoScalingClient {
 
   private async request<T>(operationId: string, init: RequestInit_2 = {}): Promise<T> {
     const path = targetPath(operationId);
+    assertSafePayload(init.body ?? {});
     const url = this.buildUrl(path, init.query);
     const payload = JSON.stringify(init.body ?? {});
+    if (payload.length > MAX_PAYLOAD_LENGTH) {
+      throw new RangeError(`Request payload must be at most ${MAX_PAYLOAD_LENGTH} characters`);
+    }
+    const mergedHeaders: Record<string, string> = { ...this.headers, ...(init.headers ?? {}) };
+    for (const [name, value] of Object.entries(mergedHeaders)) {
+      assertHeaderName(name);
+      sanitizeHeaderValue(value);
+    }
+    const secrets = collectSecretValues(mergedHeaders);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (init.signal?.aborted) {
+        throw abortError(init.signal);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...(init.headers ?? {}) })) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(mergedHeaders)) {
+          headers.set(key, value);
         }
         headers.set("Content-Type", JSON_CONTENT_TYPE);
         headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
@@ -771,7 +821,7 @@ export class ApplicationAutoScalingClient {
           continue;
         }
         throw new ApiError(
-          errorMessage(parsed, `HTTP ${response.status} for POST ${path}`),
+          errorMessage(parsed, `HTTP ${response.status} for POST ${path}`, secrets),
           response.status,
           parsed
         );
