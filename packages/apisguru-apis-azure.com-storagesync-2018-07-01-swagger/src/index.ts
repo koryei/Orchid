@@ -62,3 +62,26 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  HardenedStorageSyncClient,
+  MAX_BODY_LENGTH,
+  createHardenedClient,
+  type HardenedClientOptions,
+} from "./hardened";
+
+export {
+  MAX_COLLECTION_LENGTH,
+  MAX_HEADER_VALUE_LENGTH,
+  MAX_PATH_PARAM_LENGTH,
+  MAX_PAYLOAD_DEPTH,
+  assertSafeBaseUrl,
+  assertSafePayload,
+  encodePathSegment,
+  isBoundedJson,
+  isUnsafeKey,
+  redactSecret,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  setQueryParam,
+} from "./security";

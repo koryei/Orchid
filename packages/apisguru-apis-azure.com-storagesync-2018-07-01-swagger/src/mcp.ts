@@ -32,6 +32,7 @@ import {
   type Workflow,
   type WorkflowArray,
 } from "./client";
+import { safeProperties, safeSegment, safeString, safeTags } from "./mcp-schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -68,18 +69,16 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-storagesync-2018-07-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The ID of the target subscription.");
-const resourceGroupName = z
-  .string()
-  .min(1)
-  .max(90)
+const subscriptionId = safeSegment().describe("The ID of the target subscription.");
+const resourceGroupName = safeSegment()
+  .refine((value) => value.length <= 90, "Resource group name is too long")
   .describe("The name of the resource group. The name is case insensitive.");
-const storageSyncServiceName = z.string().min(1).describe("Name of Storage Sync Service resource.");
-const syncGroupName = z.string().min(1).describe("Name of Sync Group resource.");
-const cloudEndpointName = z.string().min(1).describe("Name of Cloud Endpoint object.");
-const serverEndpointName = z.string().min(1).describe("Name of Server Endpoint object.");
-const serverId = z.string().min(1).describe("GUID identifying the on-premises server.");
-const workflowId = z.string().min(1).describe("Workflow identifier.");
+const storageSyncServiceName = safeSegment().describe("Name of Storage Sync Service resource.");
+const syncGroupName = safeSegment().describe("Name of Sync Group resource.");
+const cloudEndpointName = safeSegment().describe("Name of Cloud Endpoint object.");
+const serverEndpointName = safeSegment().describe("Name of Server Endpoint object.");
+const serverId = safeSegment().describe("GUID identifying the on-premises server.");
+const workflowId = safeSegment().describe("Workflow identifier.");
 
 const scopeShape = { subscriptionId, resourceGroupName, storageSyncServiceName } as const;
 
@@ -92,16 +91,16 @@ const serverEndpointScopeSchema = z
 const registeredServerScopeSchema = z.object({ ...scopeShape, serverId }).strict();
 const workflowScopeSchema = z.object({ ...scopeShape, workflowId }).strict();
 
-const tagsSchema = z.record(z.string()).describe("Resource tags.");
+const tagsSchema = safeTags().describe("Resource tags.");
 const restoreFileSpecSchema = z
-  .object({ isdir: z.boolean().optional(), path: z.string().optional() })
+  .object({ isdir: z.boolean().optional(), path: safeString().optional() })
   .strict();
 
 const checkNameAvailabilitySchema = z
   .object({
     subscriptionId,
-    locationName: z.string().min(1).describe("The desired region for the name check."),
-    name: z.string().min(1).describe("The name to check for availability."),
+    locationName: safeSegment().describe("The desired region for the name check."),
+    name: safeString().min(1).describe("The name to check for availability."),
     type: z
       .literal("Microsoft.StorageSync/storageSyncServices")
       .describe("The resource type. Must be set to Microsoft.StorageSync/storageSyncServices"),
@@ -111,31 +110,32 @@ const checkNameAvailabilitySchema = z
 const storageSyncServiceCreateSchema = z
   .object({
     ...scopeShape,
-    location: z.string().min(1).describe("The geo-location where the resource lives."),
+    location: safeString().min(1).describe("The geo-location where the resource lives."),
     tags: tagsSchema.optional(),
   })
   .strict();
 
 const storageSyncServiceUpdateSchema = z.object({ ...scopeShape, tags: tagsSchema.optional() }).strict();
 
+const registeredServerPropertiesSchema = z
+  .object({
+    agentVersion: safeString().optional(),
+    clusterId: safeString().optional(),
+    clusterName: safeString().optional(),
+    friendlyName: safeString().optional(),
+    lastHeartBeat: safeString().optional(),
+    serverCertificate: safeString().optional(),
+    serverId: safeString().optional(),
+    serverOSVersion: safeString().optional(),
+    serverRole: safeString().optional(),
+  })
+  .strict();
+
 const registeredServerCreateSchema = z
   .object({
     ...scopeShape,
     serverId,
-    properties: z
-      .object({
-        agentVersion: z.string().optional(),
-        clusterId: z.string().optional(),
-        clusterName: z.string().optional(),
-        friendlyName: z.string().optional(),
-        lastHeartBeat: z.string().optional(),
-        serverCertificate: z.string().optional(),
-        serverId: z.string().optional(),
-        serverOSVersion: z.string().optional(),
-        serverRole: z.string().optional(),
-      })
-      .strict()
-      .optional(),
+    properties: registeredServerPropertiesSchema.optional(),
   })
   .strict();
 
@@ -143,7 +143,7 @@ const triggerRolloverSchema = z
   .object({
     ...scopeShape,
     serverId,
-    serverCertificate: z.string().optional().describe("Certificate Data"),
+    serverCertificate: safeString().optional().describe("Certificate Data"),
   })
   .strict();
 
@@ -151,7 +151,15 @@ const syncGroupCreateSchema = z
   .object({
     ...scopeShape,
     syncGroupName,
-    properties: z.record(z.unknown()).optional().describe("Sync Group Create Properties object."),
+    properties: safeProperties().optional().describe("Sync Group Create Properties object."),
+  })
+  .strict();
+
+const cloudEndpointPropertiesSchema = z
+  .object({
+    storageAccountResourceId: safeString().optional(),
+    storageAccountShareName: safeString().optional(),
+    storageAccountTenantId: safeString().optional(),
   })
   .strict();
 
@@ -160,14 +168,7 @@ const cloudEndpointCreateSchema = z
     ...scopeShape,
     syncGroupName,
     cloudEndpointName,
-    properties: z
-      .object({
-        storageAccountResourceId: z.string().optional(),
-        storageAccountShareName: z.string().optional(),
-        storageAccountTenantId: z.string().optional(),
-      })
-      .strict()
-      .optional(),
+    properties: cloudEndpointPropertiesSchema.optional(),
   })
   .strict();
 
@@ -176,7 +177,7 @@ const backupRequestSchema = z
     ...scopeShape,
     syncGroupName,
     cloudEndpointName,
-    azureFileShare: z.string().optional().describe("Azure File Share."),
+    azureFileShare: safeString().optional().describe("Azure File Share."),
   })
   .strict();
 
@@ -185,15 +186,15 @@ const preRestoreSchema = z
     ...scopeShape,
     syncGroupName,
     cloudEndpointName,
-    azureFileShareUri: z.string().optional(),
-    backupMetadataPropertyBag: z.string().optional(),
-    partition: z.string().optional(),
-    pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().optional(),
-    replicaGroup: z.string().optional(),
-    requestId: z.string().optional(),
-    restoreFileSpec: z.array(restoreFileSpecSchema).optional(),
-    sourceAzureFileShareUri: z.string().optional(),
-    status: z.string().optional(),
+    azureFileShareUri: safeString().optional(),
+    backupMetadataPropertyBag: safeString().optional(),
+    partition: safeString().optional(),
+    pauseWaitForSyncDrainTimePeriodInSeconds: z.number().int().min(0).optional(),
+    replicaGroup: safeString().optional(),
+    requestId: safeString().optional(),
+    restoreFileSpec: z.array(restoreFileSpecSchema).max(1_000).optional(),
+    sourceAzureFileShareUri: safeString().optional(),
+    status: safeString().optional(),
   })
   .strict();
 
@@ -202,23 +203,23 @@ const postRestoreSchema = z
     ...scopeShape,
     syncGroupName,
     cloudEndpointName,
-    azureFileShareUri: z.string().optional(),
-    failedFileList: z.string().optional(),
-    partition: z.string().optional(),
-    replicaGroup: z.string().optional(),
-    requestId: z.string().optional(),
-    restoreFileSpec: z.array(restoreFileSpecSchema).optional(),
-    sourceAzureFileShareUri: z.string().optional(),
-    status: z.string().optional(),
+    azureFileShareUri: safeString().optional(),
+    failedFileList: safeString().optional(),
+    partition: safeString().optional(),
+    replicaGroup: safeString().optional(),
+    requestId: safeString().optional(),
+    restoreFileSpec: z.array(restoreFileSpecSchema).max(1_000).optional(),
+    sourceAzureFileShareUri: safeString().optional(),
+    status: safeString().optional(),
   })
   .strict();
 
 const serverEndpointPropertiesSchema = z
   .object({
     cloudTiering: z.enum(["on", "off"]).optional(),
-    friendlyName: z.string().optional(),
-    serverLocalPath: z.string().optional(),
-    serverResourceId: z.string().optional(),
+    friendlyName: safeString().optional(),
+    serverLocalPath: safeString().optional(),
+    serverResourceId: safeString().optional(),
     tierFilesOlderThanDays: z.number().int().min(0).max(2147483647).optional(),
     volumeFreeSpacePercent: z.number().int().min(0).max(100).optional(),
   })
@@ -247,8 +248,8 @@ const recallActionSchema = z
     ...scopeShape,
     syncGroupName,
     serverEndpointName,
-    pattern: z.string().optional().describe("Pattern of the files."),
-    recallPath: z.string().optional().describe("Recall path."),
+    pattern: safeString().optional().describe("Pattern of the files."),
+    recallPath: safeString().optional().describe("Recall path."),
   })
   .strict();
 
