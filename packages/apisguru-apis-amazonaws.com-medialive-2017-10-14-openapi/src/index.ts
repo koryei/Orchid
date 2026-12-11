@@ -11,6 +11,21 @@ export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplat
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
 
+export {
+  MAX_BODY_CHARS,
+  MAX_BODY_DEPTH,
+  MAX_QUERY_KEYS,
+  SecurityError,
+  assertSafeHeader,
+  assertSafeQuery,
+  isPollutingKey,
+  jsonBudgetProblem,
+  ownValue,
+  redactSecrets,
+  sanitizeValue,
+  serializeBody,
+} from "./security";
+
 export type {
   ChannelClass,
   ChannelState,

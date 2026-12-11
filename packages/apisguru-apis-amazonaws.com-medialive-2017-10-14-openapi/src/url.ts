@@ -4,6 +4,7 @@
  * Every request URL is derived from the configured base origin, so a hostile
  * path or path parameter can never redirect a request to a foreign host.
  */
+import { assertSafeQuery, isPollutingKey } from "./security";
 
 /** Query value types accepted by {@link appendQuery}. */
 export type QueryValue =
@@ -25,6 +26,12 @@ export interface TemplateParts {
   readonly fragmentKeys: string[];
 }
 
+/** Pre-encoded traversal, separator or NUL escapes smuggled inside a value. */
+const SMUGGLED_ESCAPE = /%(?:2e|2f|5c|00)/i;
+
+/** Control characters that URL parsers silently strip or reinterpret. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
 /**
  * Splits a path template such as `/prod/tags/{resource-arn}#tagKeys` into the
  * HTTP path (`/prod/tags/{resource-arn}`) and the query keys named by the
@@ -45,17 +52,28 @@ export function splitTemplate(template: string): TemplateParts {
 }
 
 /**
- * Percent-encodes one path parameter, rejecting traversal and
- * control-character payloads. Slashes are encoded rather than rejected so
- * ARNs and IDs stay usable.
+ * Percent-encodes one path parameter, rejecting traversal, smuggled escapes,
+ * control characters and oversized payloads. Slashes are encoded rather than
+ * rejected so ARNs and IDs stay usable.
+ *
+ * The error message never echoes the rejected value so hostile input cannot
+ * leak credentials into logs.
+ *
+ * @throws Error when the value is empty or unsafe.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length > 2048) {
+    throw new Error("Unsafe path parameter");
+  }
+  if (/[\r\n\t\\]/.test(raw) || CONTROL_CHARS.test(raw) || SMUGGLED_ESCAPE.test(raw)) {
+    throw new Error("Unsafe path parameter");
+  }
+  if (/(^|[/\\])\.\.?([/\\]|$)/.test(raw) || raw.includes("..")) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
@@ -70,7 +88,7 @@ export function fillPath(
   params: Record<string, string | number | boolean | undefined>
 ): string {
   return path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = params[key];
+    const value = isPollutingKey(key) ? undefined : params[key];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
@@ -79,19 +97,23 @@ export function fillPath(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or control-character-obfuscated paths that would escape
+ * the base origin.
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (CONTROL_CHARS.test(relative) || relative.includes("\\")) {
+    throw new Error("Refusing to send a request to a foreign origin");
+  }
+  if (relative.startsWith("//") || relative.includes("://")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
+  if (url.origin !== base.origin || url.protocol !== base.protocol || url.host !== base.host) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
@@ -100,26 +122,33 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
 /**
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
- * values are appended once per element.
+ * values are appended once per element; prototype-polluting keys are dropped
+ * and control-character or oversized values are refused.
+ *
+ * @throws SecurityError when a query name or value is unsafe.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
+  let count = 0;
   for (const [key, value] of Object.entries(params)) {
+    if (isPollutingKey(key)) {
+      continue;
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, String(item));
-      }
-      continue;
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      const text = String(item);
+      assertSafeQuery(key, text);
+      search.append(key, text);
+      count += 1;
     }
-    search.append(key, String(value));
   }
-  const qs = search.toString();
-  if (qs.length === 0) {
+  if (count === 0) {
     return path;
   }
+  const qs = search.toString();
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);

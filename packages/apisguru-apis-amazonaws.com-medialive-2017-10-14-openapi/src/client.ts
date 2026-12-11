@@ -9,6 +9,7 @@
  * JSON body.
  */
 import { appendQuery, fillPath, resolveSameOrigin, type QueryParams } from "./url";
+import { SecurityError, assertSafeHeader, ownValue, redactSecrets, serializeBody } from "./security";
 
 /** Free-form JSON object used for request and response payloads. */
 export interface JsonObject {
@@ -39,7 +40,7 @@ export class MediaLiveApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "MediaLiveApiError";
     this.status = status;
     this.body = body;
@@ -227,6 +228,11 @@ interface TransportInput {
   [key: string]: unknown;
 }
 
+/** True for errors that must never be retried (hostile input, not a transient fault). */
+function isFatal(error: unknown): boolean {
+  return error instanceof MediaLiveApiError || error instanceof SecurityError;
+}
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -258,11 +264,32 @@ function camelKey(name: string): string {
 }
 
 /**
+ * Re-wraps `error` with every credential-looking substring redacted, so a
+ * token embedded in a URL or header never reaches a log or an error message.
+ * Already-typed errors keep their class, status and code so callers can branch
+ * on them; only their message is scrubbed.
+ */
+function redactedError(error: unknown): Error {
+  const raw = error instanceof Error ? error.message : "";
+  const message = redactSecrets(raw.length > 0 ? raw : "Request failed");
+  if (error instanceof MediaLiveApiError) {
+    return new MediaLiveApiError(message, error.status, error.body);
+  }
+  if (error instanceof SecurityError) {
+    return new SecurityError(error.code, message);
+  }
+  const out = new Error(message);
+  out.name = error instanceof Error ? error.name : "Error";
+  return out;
+}
+
+/**
  * Client for the AWS Elemental MediaLive API.
  *
- * Transport concerns (origin locking, timeouts, abort signals and retry with
- * backoff) live in one place so each endpoint method stays a thin, typed
- * wrapper generated from {@link ROUTES}.
+ * Transport concerns (origin locking, header/query validation, body
+ * sanitisation, timeouts, abort signals and retry with backoff) live in one
+ * place so each endpoint method stays a thin, typed wrapper generated from
+ * {@link ROUTES}.
  */
 export class MediaLiveClient {
   private readonly baseUrl: string;
@@ -276,6 +303,9 @@ export class MediaLiveClient {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://medialive.${region}.amazonaws.com`).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -299,14 +329,17 @@ export class MediaLiveClient {
     template: string,
     input: TransportInput = {}
   ): Promise<JsonObject> {
-    const { query, body, headers, signal, ...rest } = input;
+    const query = ownValue(input, "query") as QueryParams | undefined;
+    const body = ownValue(input, "body") as JsonObject | undefined;
+    const headers = ownValue(input, "headers") as Record<string, string> | undefined;
+    const signal = ownValue(input, "signal") as AbortSignal | undefined;
     const hashAt = template.indexOf("#");
     const path = hashAt < 0 ? template : template.slice(0, hashAt);
     const queryParams: QueryParams = { ...query };
     for (const key of hashAt < 0 ? [] : template.slice(hashAt + 1).split("&")) {
-      const value = rest[key];
+      const value = ownValue(input, key);
       if (typeof value === "string" || Array.isArray(value)) {
-        queryParams[key] = value;
+        queryParams[key] = value as string | ReadonlyArray<string>;
       }
       if (queryParams[key] === undefined || queryParams[key] === null) {
         throw new Error(`Missing required query parameter: ${key}`);
@@ -315,12 +348,12 @@ export class MediaLiveClient {
     const pathParams: Record<string, string> = {};
     for (const match of path.matchAll(/\{([^}]+)\}/g)) {
       const name = match[1];
-      const value = name === undefined ? undefined : rest[camelKey(name)];
+      const value = name === undefined ? undefined : ownValue(input, camelKey(name));
       if (name !== undefined && typeof value === "string") {
         pathParams[name] = value;
       }
     }
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : serializeBody(body);
     return this.send(
       method,
       operationId,
@@ -339,19 +372,24 @@ export class MediaLiveClient {
     extraHeaders: Record<string, string> | undefined,
     external: AbortSignal | undefined
   ): Promise<JsonObject> {
-    let lastError: unknown;
+    let lastError: Error | undefined;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.defaultHeaders)) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(extraHeaders ?? {})) {
-          headers.set(key, value);
+        for (const [name, value] of Object.entries(extraHeaders ?? {})) {
+          assertSafeHeader(name, String(value));
+          headers.set(name, String(value));
         }
         const response = await this.fetchImpl(url, {
           method,
@@ -369,21 +407,20 @@ export class MediaLiveClient {
         }
         throw new MediaLiveApiError(`HTTP ${response.status} for ${operationId}`, response.status, parsed);
       } catch (error) {
-        lastError = error;
-        if (error instanceof MediaLiveApiError) {
-          throw error;
+        if (error instanceof SecurityError) {
+          throw redactedError(error);
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
+        lastError = redactedError(error);
+        if (isFatal(error) || attempt >= this.maxRetries) {
+          throw lastError;
         }
-        throw error;
+        await sleep(backoffMs(attempt, 50, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw lastError ?? new Error("Request failed");
   }
 }
 

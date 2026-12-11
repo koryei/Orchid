@@ -1,29 +1,92 @@
 /**
  * Semantic MCP server for the AWS Elemental MediaLive API (2017-10-14).
  *
- * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
- * Zod input schema and an executable handler wired to the zero-dependency SDK
- * client.
+ * Every OpenAPI operation is exposed as exactly one MCP tool. The tool table is
+ * derived from the SDK's endpoint manifest, so the MCP surface can never drift
+ * from the SDK surface: each tool gets a strict, bounded Zod input schema built
+ * from its path template and an executable handler wired to the SDK client.
+ *
+ * The shared schemas are bounded in length, depth and size so a hostile client
+ * cannot use them for ReDoS, stack exhaustion or oversized payloads, and every
+ * parsed payload is sanitised before it reaches the transport.
  */
 import { z } from "zod";
-import { MediaLiveClient, type JsonObject } from "./client";
+import { MediaLiveClient, SDK_ENDPOINTS, type EndpointSpec, type JsonObject } from "./client";
+import { isPollutingKey, jsonBudgetProblem, sanitizeValue } from "./security";
 
-const idSchema = z.string().min(1).max(256).describe("Identifier of the resource.");
+const NO_CONTROL = /^[^\u0000-\u001f\u007f]*$/;
+
+const idSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(NO_CONTROL, "Identifiers may not contain control characters")
+  .describe("Identifier of the resource.");
 const arnSchema = z
   .string()
-  .regex(/^arn:[^:]+:[^:]+:[^:]*:[^:]*:.+$/)
+  .min(1)
+  .max(2048)
+  .regex(NO_CONTROL, "ARNs may not contain control characters")
+  .regex(/^arn:[^:]+:[^:]+:[^:]*:[^:]*:.+$/, "Expected an Amazon Resource Name")
   .describe("Amazon Resource Name, e.g. arn:aws:medialive:us-east-1:123456789012:channel:1234567.");
+const programNameSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .regex(NO_CONTROL, "Program names may not contain control characters")
+  .describe("Name of the multiplex program.");
+
 const bodySchema = z
-  .record(z.string(), z.unknown())
+  .custom<Record<string, unknown>>(
+    (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+    "Expected a JSON object body"
+  )
+  .superRefine((value, ctx) => {
+    const problem = jsonBudgetProblem(value);
+    if (problem !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  })
+  .transform((value) => sanitizeValue(value) as Record<string, unknown>)
   .describe("JSON request body; field names and shapes follow the MediaLive API model.");
-const paginationSchema = {
-  maxResults: z.number().int().min(1).max(1000).optional().describe("Maximum number of items to return."),
-  nextToken: z.string().optional().describe("Opaque token from a previous truncated response."),
-};
+
+const queryValueSchema = z.union([
+  z.string().max(2048),
+  z.number(),
+  z.boolean(),
+  z.array(z.string().max(2048)).max(64),
+]);
+
+const querySchema = z
+  .record(z.string().max(128), queryValueSchema)
+  .optional()
+  .describe("Query string values; arrays are repeated once per element.");
+
 const headersSchema = z
-  .record(z.string(), z.string())
+  .record(z.string().max(256), z.string().max(4096))
+  .superRefine((value, ctx) => {
+    for (const [name, headerValue] of Object.entries(value)) {
+      if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name) || /[\r\n\u0000-\u001f\u007f]/.test(headerValue)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Unsafe HTTP header" });
+      }
+    }
+  })
+  .transform((value) => {
+    const out: Record<string, string> = Object.create(null) as Record<string, string>;
+    for (const [name, headerValue] of Object.entries(value)) {
+      if (!isPollutingKey(name)) {
+        out[name] = headerValue;
+      }
+    }
+    return out;
+  })
   .optional()
   .describe("Extra HTTP headers merged over the client defaults.");
+
+const paginationShape = {
+  maxResults: z.number().int().min(1).max(1000).optional().describe("Maximum number of items to return."),
+  nextToken: z.string().max(2048).optional().describe("Opaque token from a previous truncated response."),
+};
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -35,13 +98,14 @@ export interface McpTool {
   readonly handler: (input: unknown, client?: MediaLiveClient) => Promise<unknown>;
 }
 
-interface ToolSpec<S extends z.ZodTypeAny> {
-  readonly name: string;
-  readonly description: string;
-  readonly method: string;
-  readonly path: string;
-  readonly inputSchema: S;
-  readonly handler: (input: z.infer<S>, client: MediaLiveClient) => Promise<unknown>;
+/** Generated SDK operation method shape used by the handlers. */
+type Operation = (input?: Record<string, unknown>) => Promise<JsonObject>;
+
+/** Values shared by every generated tool schema. */
+interface GeneratedSchema {
+  readonly shape: Record<string, z.ZodTypeAny>;
+  readonly pathParams: readonly string[];
+  readonly fragmentKeys: readonly string[];
 }
 
 let sharedClient: MediaLiveClient | null = null;
@@ -54,715 +118,159 @@ export function getSharedClient(): MediaLiveClient {
   return sharedClient;
 }
 
-function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
+/** `{name}` placeholders of a path template, in document order. */
+function pathParamNames(path: string): string[] {
+  const names: string[] = [];
+  for (const match of path.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1];
+    if (name !== undefined) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+/** Query parameter names encoded after the `#` marker of a path template. */
+function fragmentKeys(path: string): string[] {
+  const at = path.indexOf("#");
+  if (at < 0) {
+    return [];
+  }
+  return path
+    .slice(at + 1)
+    .split("&")
+    .filter((key) => key.length > 0);
+}
+
+/** Converts a dashed OpenAPI name to the camelCase key used by SDK inputs. */
+function camelKey(name: string): string {
+  return name.replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
+
+/** Schema of one path parameter, chosen by parameter name. */
+function pathParamSchema(name: string): z.ZodTypeAny {
+  if (name === "resource-arn") {
+    return arnSchema;
+  }
+  if (name === "programName") {
+    return programNameSchema;
+  }
+  return idSchema;
+}
+
+/** Schema of one fragment (query) parameter, chosen by parameter name. */
+function fragmentSchema(key: string): z.ZodTypeAny {
+  switch (key) {
+    case "accept":
+      return z.enum(["image/jpeg"]).describe("Requested thumbnail media type; only image/jpeg is supported.");
+    case "tagKeys":
+      return z.array(z.string().min(1).max(256)).min(1).max(64).describe("Tag keys to delete from the resource.");
+    case "pipelineId":
+      return z.string().min(1).max(8).describe('Pipeline ID, "0" or "1".');
+    case "thumbnailType":
+      return z.string().min(1).max(64).describe("Type of thumbnail requested.");
+    case "transferType":
+      return z.string().min(1).max(32).describe('Transfer direction, e.g. "OUTGOING" or "INCOMING".');
+    default:
+      return idSchema;
+  }
+}
+
+/** True when the operation carries a JSON request body. */
+function hasBody(method: string): boolean {
+  return method === "POST" || method === "PUT" || method === "PATCH";
+}
+
+/** True when the operation is a paginated list or schedule read. */
+function isPaginated(operationId: string): boolean {
+  return operationId.startsWith("List") || operationId === "DescribeSchedule";
+}
+
+/** Builds the strict input schema of one tool from its endpoint. */
+function buildSchema(endpoint: EndpointSpec): GeneratedSchema {
+  const pathParams = pathParamNames(endpoint.path);
+  const fragments = fragmentKeys(endpoint.path);
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of pathParams) {
+    shape[camelKey(name)] = pathParamSchema(name);
+  }
+  for (const key of fragments) {
+    shape[key] = fragmentSchema(key);
+  }
+  shape.body = hasBody(endpoint.method) ? bodySchema : bodySchema.optional();
+  shape.query = querySchema;
+  if (isPaginated(endpoint.operationId)) {
+    Object.assign(shape, paginationShape);
+  }
+  shape.headers = headersSchema;
+  return { shape, pathParams, fragmentKeys: fragments };
+}
+
+/** Copies a query bag while dropping prototype-polluting keys. */
+function mergeQuery(target: Record<string, unknown>, source: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(source)) {
+    if (!isPollutingKey(key) && value !== undefined) {
+      target[key] = value;
+    }
+  }
+}
+
+/** Builds one MCP tool: bounded schema, description and SDK-backed handler. */
+function buildTool(endpoint: EndpointSpec): McpTool {
+  const { method, path, operationId } = endpoint;
+  const generated = buildSchema(endpoint);
+  const inputSchema = z.object(generated.shape);
+  const operationName = operationId.charAt(0).toLowerCase() + operationId.slice(1);
   return {
-    name: spec.name,
-    description: spec.description,
-    method: spec.method,
-    path: spec.path,
-    inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: MediaLiveClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
-      return spec.handler(parsed, client ?? getSharedClient());
+    name: operationId,
+    description: `${operationId}: ${method} ${path.split("#")[0]} on the AWS Elemental MediaLive API.`,
+    method,
+    path,
+    inputSchema,
+    handler: async (input: unknown, client?: MediaLiveClient): Promise<unknown> => {
+      const parsed = inputSchema.parse(input) as Record<string, unknown>;
+      const target = client ?? getSharedClient();
+      const operation = (target as unknown as Record<string, Operation | undefined>)[operationName];
+      if (operation === undefined) {
+        throw new Error(`Unsupported MCP operation: ${operationId}`);
+      }
+      const call: Record<string, unknown> = {};
+      for (const name of generated.pathParams) {
+        call[camelKey(name)] = parsed[camelKey(name)];
+      }
+      const query: Record<string, unknown> = {};
+      for (const key of generated.fragmentKeys) {
+        const value = parsed[key];
+        if (value !== undefined) {
+          query[key] = value;
+        }
+      }
+      const extraQuery = parsed.query;
+      if (typeof extraQuery === "object" && extraQuery !== null) {
+        mergeQuery(query, extraQuery as Record<string, unknown>);
+      }
+      for (const key of Object.keys(paginationShape)) {
+        const value = parsed[key];
+        if (value !== undefined) {
+          query[key] = value;
+        }
+      }
+      if (Object.keys(query).length > 0) {
+        call.query = query;
+      }
+      if (parsed.body !== undefined) {
+        call.body = parsed.body;
+      }
+      if (parsed.headers !== undefined) {
+        call.headers = parsed.headers;
+      }
+      return operation(call);
     },
   };
 }
 
-const deviceIdInput = {
-  inputDeviceId: z.string().min(1).describe("Unique ID of the input device, e.g. hd-123456789abcdef."),
-};
-
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
-export const MCP_TOOLS: McpTool[] = [
-  defineTool({
-    name: "AcceptInputDeviceTransfer",
-    description: "Accept an incoming input device transfer, taking ownership of the device.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/accept",
-    inputSchema: z.object({ ...deviceIdInput, body: bodySchema.optional(), headers: headersSchema }),
-    handler: (input, client) => client.acceptInputDeviceTransfer(input),
-  }),
-  defineTool({
-    name: "BatchDelete",
-    description: "Start deletion of the channels, inputs, input security groups and multiplexes listed.",
-    method: "POST",
-    path: "/prod/batch/delete",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.batchDelete(input),
-  }),
-  defineTool({
-    name: "BatchStart",
-    description: "Start the channels and multiplexes listed in the request body.",
-    method: "POST",
-    path: "/prod/batch/start",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.batchStart(input),
-  }),
-  defineTool({
-    name: "BatchStop",
-    description: "Stop the channels and multiplexes listed in the request body.",
-    method: "POST",
-    path: "/prod/batch/stop",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.batchStop(input),
-  }),
-  defineTool({
-    name: "BatchUpdateSchedule",
-    description: "Create and delete schedule actions on a channel in a single request.",
-    method: "PUT",
-    path: "/prod/channels/{channelId}/schedule",
-    inputSchema: z.object({
-      channelId: idSchema.describe("ID of the channel whose schedule is being updated."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.batchUpdateSchedule(input),
-  }),
-  defineTool({
-    name: "DeleteSchedule",
-    description: "Delete all schedule actions on a channel.",
-    method: "DELETE",
-    path: "/prod/channels/{channelId}/schedule",
-    inputSchema: z.object({
-      channelId: idSchema.describe("ID of the channel whose schedule is being deleted."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.deleteSchedule(input),
-  }),
-  defineTool({
-    name: "DescribeSchedule",
-    description: "Get one page of the schedule of a channel.",
-    method: "GET",
-    path: "/prod/channels/{channelId}/schedule",
-    inputSchema: z.object({
-      channelId: idSchema.describe("ID of the channel whose schedule is described."),
-      ...paginationSchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) =>
-      client.describeSchedule({
-        channelId: input.channelId,
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CancelInputDeviceTransfer",
-    description: "Cancel an input device transfer that you have requested.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/cancel",
-    inputSchema: z.object({ ...deviceIdInput, body: bodySchema.optional(), headers: headersSchema }),
-    handler: (input, client) => client.cancelInputDeviceTransfer(input),
-  }),
-  defineTool({
-    name: "ClaimDevice",
-    description: "Claim an AWS Elemental device purchased from a third-party vendor.",
-    method: "POST",
-    path: "/prod/claimDevice",
-    inputSchema: z.object({
-      body: bodySchema.describe("Device claim payload containing the device id."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.claimDevice(input),
-  }),
-  defineTool({
-    name: "CreateChannel",
-    description: "Create a new channel with the given encoder settings and destinations.",
-    method: "POST",
-    path: "/prod/channels",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.createChannel(input),
-  }),
-  defineTool({
-    name: "ListChannels",
-    description: "List the channels that have been created in the account.",
-    method: "GET",
-    path: "/prod/channels",
-    inputSchema: z.object({ ...paginationSchema, headers: headersSchema }),
-    handler: (input, client) =>
-      client.listChannels({
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CreateInput",
-    description: "Create an input of the given type and source configuration.",
-    method: "POST",
-    path: "/prod/inputs",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.createInput(input),
-  }),
-  defineTool({
-    name: "ListInputs",
-    description: "List the inputs that have been created in the account.",
-    method: "GET",
-    path: "/prod/inputs",
-    inputSchema: z.object({ ...paginationSchema, headers: headersSchema }),
-    handler: (input, client) =>
-      client.listInputs({
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CreateInputSecurityGroup",
-    description: "Create an input security group for a list of whitelisted CIDR blocks.",
-    method: "POST",
-    path: "/prod/inputSecurityGroups",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.createInputSecurityGroup(input),
-  }),
-  defineTool({
-    name: "ListInputSecurityGroups",
-    description: "List the input security groups for the account.",
-    method: "GET",
-    path: "/prod/inputSecurityGroups",
-    inputSchema: z.object({ ...paginationSchema, headers: headersSchema }),
-    handler: (input, client) =>
-      client.listInputSecurityGroups({
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CreateMultiplex",
-    description: "Create a new multiplex across the given availability zones.",
-    method: "POST",
-    path: "/prod/multiplexes",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.createMultiplex(input),
-  }),
-  defineTool({
-    name: "ListMultiplexes",
-    description: "Retrieve a list of the existing multiplexes.",
-    method: "GET",
-    path: "/prod/multiplexes",
-    inputSchema: z.object({ ...paginationSchema, headers: headersSchema }),
-    handler: (input, client) =>
-      client.listMultiplexes({
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CreateMultiplexProgram",
-    description: "Create a new program in the multiplex.",
-    method: "POST",
-    path: "/prod/multiplexes/{multiplexId}/programs",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex where the program is created."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.createMultiplexProgram(input),
-  }),
-  defineTool({
-    name: "ListMultiplexPrograms",
-    description: "List the programs that currently exist for a multiplex.",
-    method: "GET",
-    path: "/prod/multiplexes/{multiplexId}/programs",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex whose programs are listed."),
-      ...paginationSchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) =>
-      client.listMultiplexPrograms({
-        multiplexId: input.multiplexId,
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "CreatePartnerInput",
-    description: "Create a partner input from an existing input.",
-    method: "POST",
-    path: "/prod/inputs/{inputId}/partners",
-    inputSchema: z.object({
-      inputId: idSchema.describe("Unique ID of the input."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.createPartnerInput(input),
-  }),
-  defineTool({
-    name: "CreateTags",
-    description: "Create tags for a MediaLive resource.",
-    method: "POST",
-    path: "/prod/tags/{resource-arn}",
-    inputSchema: z.object({
-      resourceArn: arnSchema.describe("ARN of the resource the tags are attached to."),
-      body: bodySchema.describe("Body containing a tags map of key to value."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.createTags(input),
-  }),
-  defineTool({
-    name: "ListTagsForResource",
-    description: "List the tags attached to a MediaLive resource.",
-    method: "GET",
-    path: "/prod/tags/{resource-arn}",
-    inputSchema: z.object({
-      resourceArn: arnSchema.describe("ARN of the resource whose tags are listed."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.listTagsForResource(input),
-  }),
-  defineTool({
-    name: "DeleteChannel",
-    description: "Start deletion of a channel; its associated outputs are deleted too.",
-    method: "DELETE",
-    path: "/prod/channels/{channelId}",
-    inputSchema: z.object({ channelId: idSchema.describe("Unique ID of the channel."), headers: headersSchema }),
-    handler: (input, client) => client.deleteChannel(input),
-  }),
-  defineTool({
-    name: "DescribeChannel",
-    description: "Get the details of one channel.",
-    method: "GET",
-    path: "/prod/channels/{channelId}",
-    inputSchema: z.object({ channelId: idSchema.describe("Unique ID of the channel."), headers: headersSchema }),
-    handler: (input, client) => client.describeChannel(input),
-  }),
-  defineTool({
-    name: "UpdateChannel",
-    description: "Update the configuration of an existing channel.",
-    method: "PUT",
-    path: "/prod/channels/{channelId}",
-    inputSchema: z.object({
-      channelId: idSchema.describe("Unique ID of the channel."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateChannel(input),
-  }),
-  defineTool({
-    name: "DeleteInput",
-    description: "Delete an input endpoint.",
-    method: "DELETE",
-    path: "/prod/inputs/{inputId}",
-    inputSchema: z.object({ inputId: idSchema.describe("Unique ID of the input."), headers: headersSchema }),
-    handler: (input, client) => client.deleteInput(input),
-  }),
-  defineTool({
-    name: "DescribeInput",
-    description: "Produce details about one input.",
-    method: "GET",
-    path: "/prod/inputs/{inputId}",
-    inputSchema: z.object({ inputId: idSchema.describe("Unique ID of the input."), headers: headersSchema }),
-    handler: (input, client) => client.describeInput(input),
-  }),
-  defineTool({
-    name: "UpdateInput",
-    description: "Update the configuration of an existing input.",
-    method: "PUT",
-    path: "/prod/inputs/{inputId}",
-    inputSchema: z.object({
-      inputId: idSchema.describe("Unique ID of the input."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateInput(input),
-  }),
-  defineTool({
-    name: "DeleteInputSecurityGroup",
-    description: "Delete an input security group.",
-    method: "DELETE",
-    path: "/prod/inputSecurityGroups/{inputSecurityGroupId}",
-    inputSchema: z.object({
-      inputSecurityGroupId: idSchema.describe("ID of the input security group to delete."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.deleteInputSecurityGroup(input),
-  }),
-  defineTool({
-    name: "DescribeInputSecurityGroup",
-    description: "Produce a summary of one input security group.",
-    method: "GET",
-    path: "/prod/inputSecurityGroups/{inputSecurityGroupId}",
-    inputSchema: z.object({
-      inputSecurityGroupId: idSchema.describe("ID of the input security group to describe."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeInputSecurityGroup(input),
-  }),
-  defineTool({
-    name: "UpdateInputSecurityGroup",
-    description: "Update the whitelist rules of an input security group.",
-    method: "PUT",
-    path: "/prod/inputSecurityGroups/{inputSecurityGroupId}",
-    inputSchema: z.object({
-      inputSecurityGroupId: idSchema.describe("ID of the input security group to update."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateInputSecurityGroup(input),
-  }),
-  defineTool({
-    name: "DeleteMultiplex",
-    description: "Delete a multiplex; the multiplex must be idle.",
-    method: "DELETE",
-    path: "/prod/multiplexes/{multiplexId}",
-    inputSchema: z.object({ multiplexId: idSchema.describe("ID of the multiplex."), headers: headersSchema }),
-    handler: (input, client) => client.deleteMultiplex(input),
-  }),
-  defineTool({
-    name: "DescribeMultiplex",
-    description: "Get the details of one multiplex.",
-    method: "GET",
-    path: "/prod/multiplexes/{multiplexId}",
-    inputSchema: z.object({ multiplexId: idSchema.describe("ID of the multiplex."), headers: headersSchema }),
-    handler: (input, client) => client.describeMultiplex(input),
-  }),
-  defineTool({
-    name: "UpdateMultiplex",
-    description: "Update the settings of a multiplex.",
-    method: "PUT",
-    path: "/prod/multiplexes/{multiplexId}",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex to update."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateMultiplex(input),
-  }),
-  defineTool({
-    name: "DeleteMultiplexProgram",
-    description: "Delete a program from a multiplex.",
-    method: "DELETE",
-    path: "/prod/multiplexes/{multiplexId}/programs/{programName}",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex that the program belongs to."),
-      programName: z.string().min(1).describe("Name of the multiplex program."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.deleteMultiplexProgram(input),
-  }),
-  defineTool({
-    name: "DescribeMultiplexProgram",
-    description: "Get the details of one program in a multiplex.",
-    method: "GET",
-    path: "/prod/multiplexes/{multiplexId}/programs/{programName}",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex that the program belongs to."),
-      programName: z.string().min(1).describe("Name of the multiplex program."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeMultiplexProgram(input),
-  }),
-  defineTool({
-    name: "UpdateMultiplexProgram",
-    description: "Update the settings of one program in a multiplex.",
-    method: "PUT",
-    path: "/prod/multiplexes/{multiplexId}/programs/{programName}",
-    inputSchema: z.object({
-      multiplexId: idSchema.describe("ID of the multiplex of the program to update."),
-      programName: z.string().min(1).describe("Name of the program to update."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateMultiplexProgram(input),
-  }),
-  defineTool({
-    name: "DeleteReservation",
-    description: "Delete an expired reservation.",
-    method: "DELETE",
-    path: "/prod/reservations/{reservationId}",
-    inputSchema: z.object({
-      reservationId: z.string().min(1).describe("Unique reservation ID, e.g. '1234567'."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.deleteReservation(input),
-  }),
-  defineTool({
-    name: "DescribeReservation",
-    description: "Get the details of one reservation.",
-    method: "GET",
-    path: "/prod/reservations/{reservationId}",
-    inputSchema: z.object({
-      reservationId: z.string().min(1).describe("Unique reservation ID, e.g. '1234567'."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeReservation(input),
-  }),
-  defineTool({
-    name: "UpdateReservation",
-    description: "Update the name or renewal settings of a reservation.",
-    method: "PUT",
-    path: "/prod/reservations/{reservationId}",
-    inputSchema: z.object({
-      reservationId: z.string().min(1).describe("Unique reservation ID, e.g. '1234567'."),
-      body: bodySchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateReservation(input),
-  }),
-  defineTool({
-    name: "DeleteTags",
-    description: "Remove the listed tag keys from a MediaLive resource.",
-    method: "DELETE",
-    path: "/prod/tags/{resource-arn}#tagKeys",
-    inputSchema: z.object({
-      resourceArn: arnSchema.describe("ARN of the resource the tags belong to."),
-      tagKeys: z.array(z.string().min(1)).min(1).describe("Tag keys to delete from the resource."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.deleteTags(input),
-  }),
-  defineTool({
-    name: "DescribeInputDevice",
-    description: "Get the details of one input device.",
-    method: "GET",
-    path: "/prod/inputDevices/{inputDeviceId}",
-    inputSchema: z.object({ ...deviceIdInput, headers: headersSchema }),
-    handler: (input, client) => client.describeInputDevice(input),
-  }),
-  defineTool({
-    name: "UpdateInputDevice",
-    description: "Update the name, availability zone or device settings of an input device.",
-    method: "PUT",
-    path: "/prod/inputDevices/{inputDeviceId}",
-    inputSchema: z.object({ ...deviceIdInput, body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.updateInputDevice(input),
-  }),
-  defineTool({
-    name: "DescribeInputDeviceThumbnail",
-    description: "Get the latest thumbnail that an input device sent to MediaLive.",
-    method: "GET",
-    path: "/prod/inputDevices/{inputDeviceId}/thumbnailData#accept",
-    inputSchema: z.object({
-      ...deviceIdInput,
-      accept: z.enum(["image/jpeg"]).describe("Requested thumbnail media type; only image/jpeg is supported."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeInputDeviceThumbnail(input),
-  }),
-  defineTool({
-    name: "DescribeOffering",
-    description: "Get the details of one offering.",
-    method: "GET",
-    path: "/prod/offerings/{offeringId}",
-    inputSchema: z.object({
-      offeringId: z.string().min(1).describe("Unique offering ID, e.g. '87654321'."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeOffering(input),
-  }),
-  defineTool({
-    name: "DescribeAccountConfiguration",
-    description: "Get the account configuration, including the KMS key used for encryption.",
-    method: "GET",
-    path: "/prod/accountConfiguration",
-    inputSchema: z.object({ headers: headersSchema }),
-    handler: (input, client) => client.describeAccountConfiguration({ headers: input.headers }),
-  }),
-  defineTool({
-    name: "UpdateAccountConfiguration",
-    description: "Update the account configuration, including the KMS key used for encryption.",
-    method: "PUT",
-    path: "/prod/accountConfiguration",
-    inputSchema: z.object({ body: bodySchema, headers: headersSchema }),
-    handler: (input, client) => client.updateAccountConfiguration(input),
-  }),
-  defineTool({
-    name: "DescribeThumbnails",
-    description: "Describe the latest thumbnails for a channel pipeline.",
-    method: "GET",
-    path: "/prod/channels/{channelId}/thumbnails#pipelineId&thumbnailType",
-    inputSchema: z.object({
-      channelId: idSchema.describe("Unique ID of the channel."),
-      pipelineId: z.string().min(1).describe('Pipeline ID, "0" or "1".'),
-      thumbnailType: z.string().min(1).describe("Type of thumbnail requested."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.describeThumbnails(input),
-  }),
-  defineTool({
-    name: "ListInputDeviceTransfers",
-    description: "List input devices currently being transferred to or from the account.",
-    method: "GET",
-    path: "/prod/inputDeviceTransfers#transferType",
-    inputSchema: z.object({
-      transferType: z.string().min(1).describe('Transfer direction, e.g. "OUTGOING" or "INCOMING".'),
-      ...paginationSchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) =>
-      client.listInputDeviceTransfers({
-        transferType: input.transferType,
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "ListInputDevices",
-    description: "List the input devices in the account.",
-    method: "GET",
-    path: "/prod/inputDevices",
-    inputSchema: z.object({ ...paginationSchema, headers: headersSchema }),
-    handler: (input, client) =>
-      client.listInputDevices({
-        query: { maxResults: input.maxResults, nextToken: input.nextToken },
-        headers: input.headers,
-      }),
-  }),
-  defineTool({
-    name: "ListOfferings",
-    description: "List offerings available for purchase, optionally filtered by class, codec or resolution.",
-    method: "GET",
-    path: "/prod/offerings",
-    inputSchema: z.object({
-      channelClass: z.string().optional().describe('Filter by channel class, "STANDARD" or "SINGLE_PIPELINE".'),
-      channelConfiguration: z.string().optional().describe("Filter to offerings matching an existing channel ID."),
-      codec: z.string().optional().describe('Filter by codec, e.g. "AVC", "HEVC", "MPEG2", "AUDIO" or "LINK".'),
-      duration: z.string().optional().describe('Filter by offering duration, e.g. "12".'),
-      maximumBitrate: z.string().optional().describe('Filter by bitrate, "MAX_10_MBPS", "MAX_20_MBPS" or "MAX_50_MBPS".'),
-      maximumFramerate: z.string().optional().describe('Filter by framerate, "MAX_30_FPS" or "MAX_60_FPS".'),
-      resolution: z.string().optional().describe('Filter by resolution, "SD", "HD", "FHD" or "UHD".'),
-      resourceType: z.string().optional().describe('Filter by resource type, "INPUT", "OUTPUT", "MULTIPLEX" or "CHANNEL".'),
-      specialFeature: z.string().optional().describe('Filter by special feature, "ADVANCED_AUDIO" or "AUDIO_NORMALIZATION".'),
-      videoQuality: z.string().optional().describe('Filter by video quality, "STANDARD", "ENHANCED" or "PREMIUM".'),
-      ...paginationSchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => {
-      const { headers, ...query } = input;
-      return client.listOfferings({ query, headers });
-    },
-  }),
-  defineTool({
-    name: "ListReservations",
-    description: "List purchased reservations, optionally filtered by class, codec or resolution.",
-    method: "GET",
-    path: "/prod/reservations",
-    inputSchema: z.object({
-      channelClass: z.string().optional().describe('Filter by channel class, "STANDARD" or "SINGLE_PIPELINE".'),
-      codec: z.string().optional().describe('Filter by codec, e.g. "AVC", "HEVC", "MPEG2", "AUDIO" or "LINK".'),
-      maximumBitrate: z.string().optional().describe('Filter by bitrate, "MAX_10_MBPS", "MAX_20_MBPS" or "MAX_50_MBPS".'),
-      maximumFramerate: z.string().optional().describe('Filter by framerate, "MAX_30_FPS" or "MAX_60_FPS".'),
-      resolution: z.string().optional().describe('Filter by resolution, "SD", "HD", "FHD" or "UHD".'),
-      resourceType: z.string().optional().describe('Filter by resource type, "INPUT", "OUTPUT", "MULTIPLEX" or "CHANNEL".'),
-      specialFeature: z.string().optional().describe('Filter by special feature, "ADVANCED_AUDIO" or "AUDIO_NORMALIZATION".'),
-      videoQuality: z.string().optional().describe('Filter by video quality, "STANDARD", "ENHANCED" or "PREMIUM".'),
-      ...paginationSchema,
-      headers: headersSchema,
-    }),
-    handler: (input, client) => {
-      const { headers, ...query } = input;
-      return client.listReservations({ query, headers });
-    },
-  }),
-  defineTool({
-    name: "PurchaseOffering",
-    description: "Purchase an offering and create a reservation from it.",
-    method: "POST",
-    path: "/prod/offerings/{offeringId}/purchase",
-    inputSchema: z.object({
-      offeringId: z.string().min(1).describe("Offering to purchase, e.g. '87654321'."),
-      body: bodySchema.describe("Purchase payload with count and optional name, renewal settings and tags."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.purchaseOffering(input),
-  }),
-  defineTool({
-    name: "RebootInputDevice",
-    description: "Send a reboot command to an input device.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/reboot",
-    inputSchema: z.object({
-      ...deviceIdInput,
-      body: z
-        .object({ force: z.enum(["NO", "YES"]).optional().describe("Force the reboot even if the device is in use.") })
-        .optional(),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.rebootInputDevice(input),
-  }),
-  defineTool({
-    name: "RejectInputDeviceTransfer",
-    description: "Reject the transfer of an input device to your account.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/reject",
-    inputSchema: z.object({ ...deviceIdInput, body: bodySchema.optional(), headers: headersSchema }),
-    handler: (input, client) => client.rejectInputDeviceTransfer(input),
-  }),
-  defineTool({
-    name: "StartChannel",
-    description: "Start an existing channel.",
-    method: "POST",
-    path: "/prod/channels/{channelId}/start",
-    inputSchema: z.object({ channelId: idSchema.describe("Unique ID of the channel to start."), headers: headersSchema }),
-    handler: (input, client) => client.startChannel(input),
-  }),
-  defineTool({
-    name: "StartInputDeviceMaintenanceWindow",
-    description: "Start a maintenance window so an input device can install software updates.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/startInputDeviceMaintenanceWindow",
-    inputSchema: z.object({ ...deviceIdInput, headers: headersSchema }),
-    handler: (input, client) => client.startInputDeviceMaintenanceWindow(input),
-  }),
-  defineTool({
-    name: "StartMultiplex",
-    description: "Start (run) a multiplex; channels must still be started individually.",
-    method: "POST",
-    path: "/prod/multiplexes/{multiplexId}/start",
-    inputSchema: z.object({ multiplexId: idSchema.describe("ID of the multiplex to start."), headers: headersSchema }),
-    handler: (input, client) => client.startMultiplex(input),
-  }),
-  defineTool({
-    name: "StopChannel",
-    description: "Stop a running channel.",
-    method: "POST",
-    path: "/prod/channels/{channelId}/stop",
-    inputSchema: z.object({ channelId: idSchema.describe("Unique ID of the channel to stop."), headers: headersSchema }),
-    handler: (input, client) => client.stopChannel(input),
-  }),
-  defineTool({
-    name: "StopMultiplex",
-    description: "Stop a running multiplex; a no-op when it is not running.",
-    method: "POST",
-    path: "/prod/multiplexes/{multiplexId}/stop",
-    inputSchema: z.object({ multiplexId: idSchema.describe("ID of the multiplex to stop."), headers: headersSchema }),
-    handler: (input, client) => client.stopMultiplex(input),
-  }),
-  defineTool({
-    name: "TransferInputDevice",
-    description: "Start a transfer of an input device to another AWS account.",
-    method: "POST",
-    path: "/prod/inputDevices/{inputDeviceId}/transfer",
-    inputSchema: z.object({
-      ...deviceIdInput,
-      body: z
-        .object({
-          targetCustomerId: z.string().optional().describe("12 digit account ID of the receiving account."),
-          targetRegion: z.string().optional().describe("Region of the receiving account."),
-          transferMessage: z.string().optional().describe("Message shown to the receiving account."),
-        })
-        .optional(),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.transferInputDevice(input),
-  }),
-  defineTool({
-    name: "UpdateChannelClass",
-    description: "Change the class of a channel between STANDARD and SINGLE_PIPELINE.",
-    method: "PUT",
-    path: "/prod/channels/{channelId}/channelClass",
-    inputSchema: z.object({
-      channelId: idSchema.describe("Unique ID of the channel whose class is updated."),
-      body: z
-        .object({
-          channelClass: z.enum(["STANDARD", "SINGLE_PIPELINE"]).describe("New class for the channel."),
-          destinations: z.array(z.record(z.string(), z.unknown())).optional().describe("New destinations for the channel."),
-        })
-        .describe("Channel class update payload."),
-      headers: headersSchema,
-    }),
-    handler: (input, client) => client.updateChannelClass(input),
-  }),
-];
+export const MCP_TOOLS: McpTool[] = SDK_ENDPOINTS.map((endpoint) => buildTool(endpoint));
 
 /** Returns the tool registered under `name`, if any. */
 export function findTool(name: string): McpTool | undefined {
