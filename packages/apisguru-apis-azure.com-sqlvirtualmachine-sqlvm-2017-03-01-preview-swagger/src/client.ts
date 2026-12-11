@@ -1,6 +1,6 @@
 /**
  * Zero-dependency TypeScript SDK for the Azure SQL Virtual Machine management
- * API (`2017-03-01-preview`).
+ * API (`2017-03-01-preview`), built from a compact endpoint table.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
@@ -11,96 +11,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.SqlVirtualMachine/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups",
-    operationId: "SqlVirtualMachineGroups_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines",
-    operationId: "SqlVirtualMachines_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups",
-    operationId: "SqlVirtualMachineGroups_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}",
-    operationId: "SqlVirtualMachineGroups_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}",
-    operationId: "SqlVirtualMachineGroups_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}",
-    operationId: "SqlVirtualMachineGroups_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}",
-    operationId: "SqlVirtualMachineGroups_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}/availabilityGroupListeners",
-    operationId: "AvailabilityGroupListeners_ListByGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}/availabilityGroupListeners/{availabilityGroupListenerName}",
-    operationId: "AvailabilityGroupListeners_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}/availabilityGroupListeners/{availabilityGroupListenerName}",
-    operationId: "AvailabilityGroupListeners_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}/availabilityGroupListeners/{availabilityGroupListenerName}",
-    operationId: "AvailabilityGroupListeners_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}/sqlVirtualMachines",
-    operationId: "SqlVirtualMachines_ListBySqlVmGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines",
-    operationId: "SqlVirtualMachines_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/{sqlVirtualMachineName}",
-    operationId: "SqlVirtualMachines_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/{sqlVirtualMachineName}",
-    operationId: "SqlVirtualMachines_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/{sqlVirtualMachineName}",
-    operationId: "SqlVirtualMachines_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines/{sqlVirtualMachineName}",
-    operationId: "SqlVirtualMachines_CreateOrUpdate",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -348,7 +258,7 @@ export interface SqlVirtualMachineListResult {
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
+  /** API root, defaults to the management endpoint. */
   baseUrl?: string;
   /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
@@ -406,6 +316,69 @@ export interface SqlVirtualMachineParams extends ResourceGroupParams {
   expand?: string;
 }
 
+/** Typed surface of {@link OrchidClient}, one method per OpenAPI operation. */
+export interface OrchidApi {
+  operationsList(params?: OperationsListParams, options?: RequestOptions): Promise<OperationListResult>;
+  sqlVirtualMachineGroupsList(
+    params: SubscriptionParams,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineGroupListResult>;
+  sqlVirtualMachinesList(params: SubscriptionParams, options?: RequestOptions): Promise<SqlVirtualMachineListResult>;
+  sqlVirtualMachineGroupsListByResourceGroup(
+    params: ResourceGroupParams,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineGroupListResult>;
+  sqlVirtualMachineGroupsGet(params: SqlVmGroupParams, options?: RequestOptions): Promise<SqlVirtualMachineGroup>;
+  sqlVirtualMachineGroupsCreateOrUpdate(
+    params: SqlVmGroupParams,
+    body: SqlVirtualMachineGroup,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineGroup>;
+  sqlVirtualMachineGroupsUpdate(
+    params: SqlVmGroupParams,
+    body: SqlVirtualMachineGroupUpdate,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineGroup>;
+  sqlVirtualMachineGroupsDelete(params: SqlVmGroupParams, options?: RequestOptions): Promise<undefined>;
+  availabilityGroupListenersListByGroup(
+    params: SqlVmGroupParams,
+    options?: RequestOptions
+  ): Promise<AvailabilityGroupListenerListResult>;
+  availabilityGroupListenersGet(
+    params: AvailabilityGroupListenerParams,
+    options?: RequestOptions
+  ): Promise<AvailabilityGroupListener>;
+  availabilityGroupListenersCreateOrUpdate(
+    params: AvailabilityGroupListenerParams,
+    body: AvailabilityGroupListener,
+    options?: RequestOptions
+  ): Promise<AvailabilityGroupListener>;
+  availabilityGroupListenersDelete(
+    params: AvailabilityGroupListenerParams,
+    options?: RequestOptions
+  ): Promise<undefined>;
+  sqlVirtualMachinesListBySqlVmGroup(
+    params: SqlVmGroupParams,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineListResult>;
+  sqlVirtualMachinesListByResourceGroup(
+    params: ResourceGroupParams,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachineListResult>;
+  sqlVirtualMachinesGet(params: SqlVirtualMachineParams, options?: RequestOptions): Promise<SqlVirtualMachine>;
+  sqlVirtualMachinesCreateOrUpdate(
+    params: SqlVirtualMachineParams,
+    body: SqlVirtualMachine,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachine>;
+  sqlVirtualMachinesUpdate(
+    params: SqlVirtualMachineParams,
+    body: SqlVirtualMachineUpdate,
+    options?: RequestOptions
+  ): Promise<SqlVirtualMachine>;
+  sqlVirtualMachinesDelete(params: SqlVirtualMachineParams, options?: RequestOptions): Promise<undefined>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -419,25 +392,66 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2017-03-01-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+type Row = readonly [method: string, path: string, operationId: string];
 
-function sanitizeHeaderValue(value: string): string {
+const OPS = "/providers/Microsoft.SqlVirtualMachine/operations";
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.SqlVirtualMachine";
+const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.SqlVirtualMachine";
+const GROUP = `${RG}/sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}`;
+const LISTENER = `${GROUP}/availabilityGroupListeners/{availabilityGroupListenerName}`;
+const VM = `${RG}/sqlVirtualMachines/{sqlVirtualMachineName}`;
+
+/** Every operation of the OpenAPI document, one compact row each. */
+const ROWS: readonly Row[] = [
+  ["GET", OPS, "Operations_List"],
+  ["GET", `${SUB}/sqlVirtualMachineGroups`, "SqlVirtualMachineGroups_List"],
+  ["GET", `${SUB}/sqlVirtualMachines`, "SqlVirtualMachines_List"],
+  ["GET", `${RG}/sqlVirtualMachineGroups`, "SqlVirtualMachineGroups_ListByResourceGroup"],
+  ["DELETE", GROUP, "SqlVirtualMachineGroups_Delete"],
+  ["GET", GROUP, "SqlVirtualMachineGroups_Get"],
+  ["PATCH", GROUP, "SqlVirtualMachineGroups_Update"],
+  ["PUT", GROUP, "SqlVirtualMachineGroups_CreateOrUpdate"],
+  ["GET", `${GROUP}/availabilityGroupListeners`, "AvailabilityGroupListeners_ListByGroup"],
+  ["DELETE", LISTENER, "AvailabilityGroupListeners_Delete"],
+  ["GET", LISTENER, "AvailabilityGroupListeners_Get"],
+  ["PUT", LISTENER, "AvailabilityGroupListeners_CreateOrUpdate"],
+  ["GET", `${GROUP}/sqlVirtualMachines`, "SqlVirtualMachines_ListBySqlVmGroup"],
+  ["GET", `${RG}/sqlVirtualMachines`, "SqlVirtualMachines_ListByResourceGroup"],
+  ["DELETE", VM, "SqlVirtualMachines_Delete"],
+  ["GET", VM, "SqlVirtualMachines_Get"],
+  ["PATCH", VM, "SqlVirtualMachines_Update"],
+  ["PUT", VM, "SqlVirtualMachines_CreateOrUpdate"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2017-03-01-preview";
+
+function encodeParam(value: unknown, key: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Missing required path parameter: ${key}`);
+  }
+  return encodeURIComponent(value);
+}
+
+function headerValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function segment(value: string, label: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing required path parameter: ${label}`);
-  }
-  return encodeURIComponent(value);
+function fillPath(path: string, params: Record<string, unknown>): string {
+  return path.replace(/\{(\w+)\}/g, (_match, key: string) => encodeParam(params[key], key));
 }
 
-function sleep(ms: number): Promise<void> {
+function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
@@ -457,8 +471,16 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
+function methodName(operationId: string): string {
+  const parts = operationId.split("_");
+  const head = parts[0] ?? "";
+  return head.charAt(0).toLowerCase() + head.slice(1) + (parts[1] ?? "");
+}
+
 /**
  * Typed client for the Azure SQL Virtual Machine management API.
+ *
+ * One method per OpenAPI operation is bound from the endpoint table above.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -475,8 +497,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -488,8 +510,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -504,357 +525,66 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.SqlVirtualMachine/operations` — list available operations. */
-  async operationsList(params: OperationsListParams = {}, options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.SqlVirtualMachine/operations",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/.../sqlVirtualMachineGroups` — list groups in a subscription. */
-  async sqlVirtualMachineGroupsList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineGroupListResult> {
-    return this.request<SqlVirtualMachineGroupListResult>(
-      "GET",
-      `${this.subscriptionPath(params)}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachineGroups`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/.../sqlVirtualMachines` — list SQL VMs in a subscription. */
-  async sqlVirtualMachinesList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineListResult> {
-    return this.request<SqlVirtualMachineListResult>(
-      "GET",
-      `${this.subscriptionPath(params)}/providers/Microsoft.SqlVirtualMachine/sqlVirtualMachines`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../sqlVirtualMachineGroups` — list groups in a group. */
-  async sqlVirtualMachineGroupsListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineGroupListResult> {
-    return this.request<SqlVirtualMachineGroupListResult>(
-      "GET",
-      `${this.groupCollectionPath(params)}/sqlVirtualMachineGroups`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}` — get a SQL virtual machine group. */
-  async sqlVirtualMachineGroupsGet(
-    params: SqlVmGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineGroup> {
-    return this.request<SqlVirtualMachineGroup>(
-      "GET",
-      this.sqlVmGroupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}` — create or update a group. */
-  async sqlVirtualMachineGroupsCreateOrUpdate(
-    params: SqlVmGroupParams,
-    body: SqlVirtualMachineGroup,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineGroup> {
-    return this.request<SqlVirtualMachineGroup>(
-      "PUT",
-      this.sqlVmGroupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}` — update group tags. */
-  async sqlVirtualMachineGroupsUpdate(
-    params: SqlVmGroupParams,
-    body: SqlVirtualMachineGroupUpdate,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineGroup> {
-    return this.request<SqlVirtualMachineGroup>(
-      "PATCH",
-      this.sqlVmGroupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../sqlVirtualMachineGroups/{sqlVirtualMachineGroupName}` — delete a group. */
-  async sqlVirtualMachineGroupsDelete(
-    params: SqlVmGroupParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.sqlVmGroupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sqlVirtualMachineGroups/{name}/availabilityGroupListeners` — list listeners in a group. */
-  async availabilityGroupListenersListByGroup(
-    params: SqlVmGroupParams,
-    options: RequestOptions = {}
-  ): Promise<AvailabilityGroupListenerListResult> {
-    return this.request<AvailabilityGroupListenerListResult>(
-      "GET",
-      `${this.sqlVmGroupPath(params)}/availabilityGroupListeners`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../availabilityGroupListeners/{availabilityGroupListenerName}` — get a listener. */
-  async availabilityGroupListenersGet(
-    params: AvailabilityGroupListenerParams,
-    options: RequestOptions = {}
-  ): Promise<AvailabilityGroupListener> {
-    return this.request<AvailabilityGroupListener>(
-      "GET",
-      this.listenerPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../availabilityGroupListeners/{availabilityGroupListenerName}` — create or update a listener. */
-  async availabilityGroupListenersCreateOrUpdate(
-    params: AvailabilityGroupListenerParams,
-    body: AvailabilityGroupListener,
-    options: RequestOptions = {}
-  ): Promise<AvailabilityGroupListener> {
-    return this.request<AvailabilityGroupListener>(
-      "PUT",
-      this.listenerPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../availabilityGroupListeners/{availabilityGroupListenerName}` — delete a listener. */
-  async availabilityGroupListenersDelete(
-    params: AvailabilityGroupListenerParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.listenerPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sqlVirtualMachineGroups/{name}/sqlVirtualMachines` — list SQL VMs of a group. */
-  async sqlVirtualMachinesListBySqlVmGroup(
-    params: SqlVmGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineListResult> {
-    return this.request<SqlVirtualMachineListResult>(
-      "GET",
-      `${this.sqlVmGroupPath(params)}/sqlVirtualMachines`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/.../sqlVirtualMachines` — list SQL VMs in a group. */
-  async sqlVirtualMachinesListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachineListResult> {
-    return this.request<SqlVirtualMachineListResult>(
-      "GET",
-      `${this.groupCollectionPath(params)}/sqlVirtualMachines`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../sqlVirtualMachines/{sqlVirtualMachineName}` — get a SQL virtual machine. */
-  async sqlVirtualMachinesGet(
-    params: SqlVirtualMachineParams,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachine> {
-    return this.request<SqlVirtualMachine>(
-      "GET",
-      this.sqlVmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion, $expand: params.expand },
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../sqlVirtualMachines/{sqlVirtualMachineName}` — create or update a SQL virtual machine. */
-  async sqlVirtualMachinesCreateOrUpdate(
-    params: SqlVirtualMachineParams,
-    body: SqlVirtualMachine,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachine> {
-    return this.request<SqlVirtualMachine>(
-      "PUT",
-      this.sqlVmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `PATCH .../sqlVirtualMachines/{sqlVirtualMachineName}` — update a SQL virtual machine. */
-  async sqlVirtualMachinesUpdate(
-    params: SqlVirtualMachineParams,
-    body: SqlVirtualMachineUpdate,
-    options: RequestOptions = {}
-  ): Promise<SqlVirtualMachine> {
-    return this.request<SqlVirtualMachine>(
-      "PATCH",
-      this.sqlVmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  /** `DELETE .../sqlVirtualMachines/{sqlVirtualMachineName}` — delete a SQL virtual machine. */
-  async sqlVirtualMachinesDelete(
-    params: SqlVirtualMachineParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.request<undefined>(
-      "DELETE",
-      this.sqlVmPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private subscriptionPath(params: SubscriptionParams): string {
-    return `/subscriptions/${segment(params.subscriptionId, "subscriptionId")}`;
-  }
-
-  private groupCollectionPath(params: ResourceGroupParams): string {
-    return (
-      `${this.subscriptionPath(params)}/resourceGroups/` +
-      `${segment(params.resourceGroupName, "resourceGroupName")}/providers/Microsoft.SqlVirtualMachine`
-    );
-  }
-
-  private sqlVmGroupPath(params: SqlVmGroupParams): string {
-    return (
-      `${this.groupCollectionPath(params)}/sqlVirtualMachineGroups/` +
-      segment(params.sqlVirtualMachineGroupName, "sqlVirtualMachineGroupName")
-    );
-  }
-
-  private listenerPath(params: AvailabilityGroupListenerParams): string {
-    return `${this.sqlVmGroupPath(params)}/availabilityGroupListeners/${segment(
-      params.availabilityGroupListenerName,
-      "availabilityGroupListenerName"
-    )}`;
-  }
-
-  private sqlVmPath(params: SqlVirtualMachineParams): string {
-    return (
-      `${this.groupCollectionPath(params)}/sqlVirtualMachines/` +
-      segment(params.sqlVirtualMachineName, "sqlVirtualMachineName")
-    );
-  }
-
-  private async request<T>(
+  /** Execute one table row: interpolate path parameters, retry, parse. */
+  async send(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
+    params: Record<string, unknown> = {},
+    body?: unknown,
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    const url = this.buildUrl(fillPath(path, params), {
+      "api-version": (params.apiVersion as string) ?? this.apiVersion,
+      $expand: params.expand as QueryValue,
+    });
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const caller = options.signal;
+      const signal = caller === undefined ? controller.signal : AbortSignal.any([controller.signal, caller]);
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, headerValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${headerValue(this.accessToken)}`);
         }
-        const init: RequestInit = { method, headers, signal: controller.signal };
+        const init: RequestInit = { method, headers, signal };
         if (body !== undefined) {
           headers.set("Content-Type", "application/json");
           init.body = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
-          return parsed as T;
+          return parsed;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+        const status = response.status;
+        const retryable = status === 429 || (status > 501 && status < 505);
+        if (retryable && attempt < this.maxRetries) {
+          await wait(this.delay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await wait(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
-  private retryDelay(response: Response, attempt: number): number {
+  private delay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter * 1000, 2_000);
@@ -862,6 +592,33 @@ export class OrchidClient {
     return this.baseDelayMs * (attempt + 1);
   }
 }
+
+/** One typed method per OpenAPI operation, bound from {@link ROWS}. */
+export interface OrchidClient extends OrchidApi {}
+
+type Bound = (this: OrchidClient, first?: unknown, second?: unknown, third?: unknown) => Promise<unknown>;
+
+const METHODS: Record<string, Bound> = {};
+
+for (const [method, path, operationId] of ROWS) {
+  const writes = method === "PUT" || method === "PATCH";
+  METHODS[methodName(operationId)] = function bound(
+    this: OrchidClient,
+    first?: unknown,
+    second?: unknown,
+    third?: unknown
+  ): Promise<unknown> {
+    return this.send(
+      method,
+      path,
+      (first ?? {}) as Record<string, unknown>,
+      writes ? second : undefined,
+      (writes ? third : second) as RequestOptions | undefined
+    );
+  };
+}
+
+Object.assign(OrchidClient.prototype, METHODS);
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
