@@ -8,6 +8,13 @@
  * operation, and a JSON body.
  */
 import { appendQuery } from "./query";
+import {
+  MAX_BODY_CHARS,
+  assertSafeHeader,
+  assertSafeOperationId,
+  redactSecrets,
+  sanitizeJson,
+} from "./safety";
 import { resolveSameOrigin } from "./url";
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -39,16 +46,31 @@ export interface AcmPcaClientConfig {
   signal?: AbortSignal;
 }
 
+const MAX_ERROR_BODY_CHARS = 2048;
+
+function describeBody(body: unknown): string {
+  if (body === undefined || body === null) {
+    return "no body";
+  }
+  const text = typeof body === "string" ? body : JSON.stringify(body) ?? "";
+  return redactSecrets(text).slice(0, MAX_ERROR_BODY_CHARS);
+}
+
 /** Error thrown for every non-2xx response. */
 export class AcmPcaApiError extends Error {
   readonly status: number;
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "AcmPcaApiError";
     this.status = status;
     this.body = body;
+  }
+
+  /** One-line diagnostic that never contains credentials from the request. */
+  override toString(): string {
+    return `${this.name} ${this.status}: ${this.message} (${describeBody(this.body)})`;
   }
 }
 
@@ -342,6 +364,7 @@ export interface DescribeCertificateAuthorityAuditReportRequest extends JsonObje
 }
 
 export interface DescribeCertificateAuthorityAuditReportResponse extends JsonObject {
+  AuditReportId?: AuditReportId;
   AuditReportStatus?: AuditReportStatus;
   S3BucketName?: S3BucketName;
   S3Key?: S3Key;
@@ -596,7 +619,7 @@ function parseBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    return text.slice(0, MAX_ERROR_BODY_CHARS);
   }
 }
 
@@ -612,6 +635,15 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
     return Math.min(seconds * 1000, 2000);
   }
   return baseDelayMs * (attempt + 1);
+}
+
+/** Serializes a payload after stripping prototype keys and bounding its size. */
+function serializeBody(body: JsonObject): string {
+  const payload = JSON.stringify(sanitizeJson(body));
+  if (payload.length > MAX_BODY_CHARS) {
+    throw new Error("Request payload exceeds the maximum body size");
+  }
+  return payload;
 }
 
 /**
@@ -636,6 +668,9 @@ export class AcmPcaClient {
       Accept: "application/json",
       ...config.headers,
     };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -653,8 +688,9 @@ export class AcmPcaClient {
     body: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
+    assertSafeOperationId(operationId);
     const url = this.buildUrl(path);
-    const payload = JSON.stringify(body);
+    const payload = serializeBody(body);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -667,6 +703,7 @@ export class AcmPcaClient {
         const headers = new Headers(this.defaultHeaders);
         headers.set("X-Amz-Target", `${SERVICE_TARGET_PREFIX}.${operationId}`);
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {

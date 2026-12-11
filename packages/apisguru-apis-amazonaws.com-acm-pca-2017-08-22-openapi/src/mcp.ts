@@ -37,227 +37,34 @@ import {
   type UntagCertificateAuthorityRequest,
   type UpdateCertificateAuthorityRequest,
 } from "./client";
+import {
+  accountIdSchema,
+  actionListSchema,
+  apiPassthroughSchema,
+  arnSchema,
+  auditReportIdSchema,
+  caStatusSchema,
+  certificateAuthorityConfigurationSchema,
+  certificateSerialSchema,
+  idempotencyTokenSchema,
+  maxResultsSchema,
+  nextTokenSchema,
+  pemSchema,
+  policySchema,
+  principalSchema,
+  revocationConfigurationSchema,
+  revocationReasonSchema,
+  s3BucketNameSchema,
+  signingAlgorithmSchema,
+  tagListSchema,
+  validitySchema,
+} from "./schemas";
+import { assertSafeOperationId, sanitizeJson } from "./safety";
 
 /** Canonical request path for an AWS JSON 1.1 operation. */
 export function operationPath(operationId: string): string {
-  return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${operationId}`;
+  return `/#X-Amz-Target=${SERVICE_TARGET_PREFIX}.${assertSafeOperationId(operationId)}`;
 }
-
-const arnSchema = z
-  .string()
-  .min(5)
-  .max(200)
-  .regex(/^arn:[\w+=/,.@-]+:[\w+=/,.@-]+:[\w+=/,.@-]*:[0-9]*:[\w+=,.@-]+(\/[\w+=,.@-]+)*$/)
-  .describe(
-    "Amazon Resource Name, e.g. arn:aws:acm-pca:us-east-1:123456789012:certificate-authority/12345678-1234-1234-1234-123456789012."
-  );
-
-const accountIdSchema = z
-  .string()
-  .regex(/^[0-9]+$/)
-  .min(12)
-  .max(12)
-  .describe("Twelve digit AWS account identifier.");
-
-const nextTokenSchema = z
-  .string()
-  .min(1)
-  .max(500)
-  .describe("Opaque pagination token returned by a previous call.");
-
-const maxResultsSchema = z
-  .number()
-  .int()
-  .min(1)
-  .max(1000)
-  .describe("Maximum number of items to return on one page.");
-
-const auditReportIdSchema = z
-  .string()
-  .min(36)
-  .max(36)
-  .regex(/^[a-z0-9]{8}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{12}$/)
-  .describe("Audit report identifier returned by CreateCertificateAuthorityAuditReport.");
-
-const s3BucketNameSchema = z
-  .string()
-  .min(3)
-  .max(63)
-  .describe("Name of the S3 bucket that will contain the audit report.");
-
-const pemSchema = z
-  .string()
-  .min(1)
-  .max(32768)
-  .describe("Base64 PEM-encoded certificate, certificate chain or certificate signing request.");
-
-const policySchema = z
-  .string()
-  .min(1)
-  .max(20480)
-  .describe("JSON-formatted IAM resource-based policy document.");
-
-const tagKeySchema = z
-  .string()
-  .min(1)
-  .max(128)
-  .regex(/^([\p{L}\p{Z}\p{N}_.:/=+\-@]*)$/u)
-  .describe("Tag key.");
-
-const tagValueSchema = z
-  .string()
-  .max(256)
-  .regex(/^([\p{L}\p{Z}\p{N}_.:/=+\-@]*)$/u)
-  .describe("Tag value.");
-
-const tagSchema = z
-  .object({ Key: tagKeySchema, Value: tagValueSchema.optional() })
-  .describe("A key-value label attached to a private CA.");
-
-const tagListSchema = z
-  .array(tagSchema)
-  .min(1)
-  .max(50)
-  .describe("One or more tags applied to a private CA.");
-
-const validitySchema = z
-  .object({
-    Value: z.number().int().min(1).describe("A long integer interpreted according to Type."),
-    Type: z
-      .enum(["END_DATE", "ABSOLUTE", "DAYS", "MONTHS", "YEARS"])
-      .describe("How Value is interpreted: absolute time, end date, or a relative span."),
-  })
-  .describe("Validity window of a certificate.");
-
-const asn1SubjectSchema = z
-  .object({
-    Country: z.string().length(2).optional(),
-    Organization: z.string().max(64).optional(),
-    OrganizationalUnit: z.string().max(64).optional(),
-    DistinguishedNameQualifier: z.string().max(64).optional(),
-    State: z.string().max(128).optional(),
-    CommonName: z.string().max(64).optional(),
-    SerialNumber: z.string().max(64).optional(),
-    Locality: z.string().max(128).optional(),
-    Title: z.string().max(64).optional(),
-    Surname: z.string().max(40).optional(),
-    GivenName: z.string().max(16).optional(),
-    Initials: z.string().max(5).optional(),
-    Pseudonym: z.string().max(128).optional(),
-    GenerationQualifier: z.string().max(3).optional(),
-    CustomAttributes: z
-      .array(z.object({ ObjectIdentifier: z.string().max(64), Value: z.string().min(1).max(256) }))
-      .min(1)
-      .max(30)
-      .optional(),
-  })
-  .describe("X.500 distinguished name information for the certificate subject.");
-
-const keyUsageSchema = z
-  .object({
-    DigitalSignature: z.boolean().optional(),
-    NonRepudiation: z.boolean().optional(),
-    KeyEncipherment: z.boolean().optional(),
-    DataEncipherment: z.boolean().optional(),
-    KeyAgreement: z.boolean().optional(),
-    KeyCertSign: z.boolean().optional(),
-    CRLSign: z.boolean().optional(),
-    EncipherOnly: z.boolean().optional(),
-    DecipherOnly: z.boolean().optional(),
-  })
-  .describe("Purposes for which the certificate key can be used.");
-
-const cnameSchema = z
-  .string()
-  .max(253)
-  .regex(/^[-a-zA-Z0-9;/?:@&=+$,%_.!~*()']*$/)
-  .describe("Canonical name without a protocol prefix, e.g. crl.example.com.");
-
-const crlConfigurationSchema = z
-  .object({
-    Enabled: z.boolean().describe("Whether the CRL is enabled."),
-    ExpirationInDays: z.number().int().min(1).max(5000).optional(),
-    CustomCname: cnameSchema.optional(),
-    S3BucketName: z.string().min(3).max(255).optional(),
-    S3ObjectAcl: z.enum(["PUBLIC_READ", "BUCKET_OWNER_FULL_CONTROL"]).optional(),
-  })
-  .describe("Configuration of the certificate revocation list.");
-
-const ocspConfigurationSchema = z
-  .object({
-    Enabled: z.boolean().describe("Whether OCSP validation is enabled."),
-    OcspCustomCname: cnameSchema.optional(),
-  })
-  .describe("Configuration of Online Certificate Status Protocol support.");
-
-const revocationConfigurationSchema = z
-  .object({
-    CrlConfiguration: crlConfigurationSchema.optional(),
-    OcspConfiguration: ocspConfigurationSchema.optional(),
-  })
-  .describe("Certificate revocation settings of a private CA.");
-
-const csrExtensionsSchema = z
-  .object({
-    KeyUsage: keyUsageSchema.optional(),
-    SubjectInformationAccess: z
-      .array(
-        z.object({
-          AccessMethod: z.object({
-            CustomObjectIdentifier: z.string().max(64).optional(),
-            AccessMethodType: z
-              .enum(["CA_REPOSITORY", "RESOURCE_PKI_MANIFEST", "RESOURCE_PKI_NOTIFY"])
-              .optional(),
-          }),
-          AccessLocation: z.record(z.unknown()).describe("Location of the access information."),
-        })
-      )
-      .optional(),
-  })
-  .describe("Certificate extensions to add to the certificate signing request.");
-
-const certificateAuthorityConfigurationSchema = z
-  .object({
-    KeyAlgorithm: z.enum(["RSA_2048", "RSA_4096", "EC_prime256v1", "EC_secp384r1"]),
-    SigningAlgorithm: z.enum([
-      "SHA256WITHECDSA",
-      "SHA384WITHECDSA",
-      "SHA512WITHECDSA",
-      "SHA256WITHRSA",
-      "SHA384WITHRSA",
-      "SHA512WITHRSA",
-    ]),
-    Subject: asn1SubjectSchema,
-    CsrExtensions: csrExtensionsSchema.optional(),
-  })
-  .describe("Key algorithm, signing algorithm and subject of the private CA.");
-
-const caStatusSchema = z.enum([
-  "CREATING",
-  "PENDING_CERTIFICATE",
-  "ACTIVE",
-  "DELETED",
-  "DISABLED",
-  "EXPIRED",
-  "FAILED",
-]);
-
-const actionListSchema = z
-  .array(z.enum(["IssueCertificate", "GetCertificate", "ListPermissions"]))
-  .min(1)
-  .max(3)
-  .describe("Actions the service principal may perform.");
-
-const revocationReasonSchema = z.enum([
-  "UNSPECIFIED",
-  "KEY_COMPROMISE",
-  "CERTIFICATE_AUTHORITY_COMPROMISE",
-  "AFFILIATION_CHANGED",
-  "SUPERSEDED",
-  "CESSATION_OF_OPERATION",
-  "PRIVILEGE_WITHDRAWN",
-  "A_A_COMPROMISE",
-]);
 
 /** Context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -295,6 +102,18 @@ export function getSharedClient(): AcmPcaClient {
   return sharedClient;
 }
 
+/**
+ * Strips prototype-mutating keys and bounds the payload before validation, so
+ * a schema never inspects an attacker-controlled deep or oversized document.
+ */
+function prepareInput(input: unknown): unknown {
+  try {
+    return sanitizeJson(input);
+  } catch {
+    return {};
+  }
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.operationId,
@@ -303,7 +122,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: operationPath(spec.operationId),
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: AcmPcaClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = spec.inputSchema.parse(prepareInput(input)) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },
@@ -319,7 +138,7 @@ export const MCP_TOOLS: McpTool[] = [
       CertificateAuthorityConfiguration: certificateAuthorityConfigurationSchema,
       CertificateAuthorityType: z.enum(["ROOT", "SUBORDINATE"]),
       RevocationConfiguration: revocationConfigurationSchema.optional(),
-      IdempotencyToken: z.string().min(1).max(36).optional(),
+      IdempotencyToken: idempotencyTokenSchema.optional(),
       KeyStorageSecurityStandard: z
         .enum(["FIPS_140_2_LEVEL_2_OR_HIGHER", "FIPS_140_2_LEVEL_3_OR_HIGHER"])
         .optional(),
@@ -347,11 +166,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Grants one or more permissions on a private CA to a service principal.",
     inputSchema: z.object({
       CertificateAuthorityArn: arnSchema,
-      Principal: z
-        .string()
-        .max(128)
-        .regex(/^[^*]+$/)
-        .describe("Service principal that receives the permission, e.g. acm.amazonaws.com."),
+      Principal: principalSchema,
       SourceAccount: accountIdSchema.optional(),
       Actions: actionListSchema,
     }),
@@ -372,7 +187,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Revokes permissions on a private CA granted to the ACM service principal.",
     inputSchema: z.object({
       CertificateAuthorityArn: arnSchema,
-      Principal: z.string().max(128).regex(/^[^*]+$/),
+      Principal: principalSchema,
       SourceAccount: accountIdSchema.optional(),
     }),
     handler: (input, client) => client.deletePermission(input as DeletePermissionRequest),
@@ -451,23 +266,14 @@ export const MCP_TOOLS: McpTool[] = [
     operationId: "IssueCertificate",
     description: "Uses your private CA to issue a certificate and returns its ARN.",
     inputSchema: z.object({
-      ApiPassthrough: z
-        .object({ Extensions: z.record(z.unknown()).optional(), Subject: asn1SubjectSchema.optional() })
-        .optional(),
+      ApiPassthrough: apiPassthroughSchema.optional(),
       CertificateAuthorityArn: arnSchema,
       Csr: pemSchema.describe("PEM-encoded certificate signing request."),
-      SigningAlgorithm: z.enum([
-        "SHA256WITHECDSA",
-        "SHA384WITHECDSA",
-        "SHA512WITHECDSA",
-        "SHA256WITHRSA",
-        "SHA384WITHRSA",
-        "SHA512WITHRSA",
-      ]),
+      SigningAlgorithm: signingAlgorithmSchema,
       TemplateArn: arnSchema.optional(),
       Validity: validitySchema,
       ValidityNotBefore: validitySchema.optional(),
-      IdempotencyToken: z.string().min(1).max(36).optional(),
+      IdempotencyToken: idempotencyTokenSchema.optional(),
     }),
     handler: (input, client) => client.issueCertificate(input as IssueCertificateRequest),
   }),
@@ -520,11 +326,7 @@ export const MCP_TOOLS: McpTool[] = [
     description: "Revokes a certificate that was issued by ACM Private CA.",
     inputSchema: z.object({
       CertificateAuthorityArn: arnSchema,
-      CertificateSerial: z
-        .string()
-        .min(1)
-        .max(128)
-        .describe("Hex-encoded serial number of the certificate to revoke."),
+      CertificateSerial: certificateSerialSchema,
       RevocationReason: revocationReasonSchema,
     }),
     handler: (input, client) => client.revokeCertificate(input as RevokeCertificateRequest),
@@ -569,7 +371,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error("Unknown MCP tool");
   }
   return tool.handler(input, client);
 }

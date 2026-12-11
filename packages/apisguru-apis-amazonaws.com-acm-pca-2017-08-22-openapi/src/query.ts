@@ -2,11 +2,13 @@
  * Query-string helpers for AWS-style JSON endpoints whose operation selector
  * lives in the URL fragment (`/#X-Amz-Target=...`).
  */
+import { assertSafeQuery } from "./safety";
 
 /**
  * Inserts query parameters before the `#fragment` of `path` so pagination
  * parameters stay on the wire without disturbing the operation selector.
- * `undefined` and empty values are dropped.
+ * `undefined` and empty values are dropped; keys and values that could inject
+ * markup are refused.
  */
 export function appendQuery(
   path: string,
@@ -17,7 +19,9 @@ export function appendQuery(
     if (value === undefined || value === "") {
       continue;
     }
-    entries.push([key, String(value)]);
+    const text = String(value);
+    assertSafeQuery(key, text);
+    entries.push([key, text]);
   }
   if (entries.length === 0) {
     return path;
