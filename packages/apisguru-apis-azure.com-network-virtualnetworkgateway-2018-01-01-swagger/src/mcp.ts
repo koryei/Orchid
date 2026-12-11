@@ -3,7 +3,7 @@ import {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
-  type ClientOptions,
+  templatePlaceholders,
   type EndpointSpec,
   type ResourceGroupParams,
 } from "./client";
@@ -56,6 +56,7 @@ const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const BEARER = /Bearer\s+\S+/gi;
 const AUTH_PAIR = /\b(authorization|sharedkey|shared-key|api-key|api_key)\b\s*[:=]\s*\S+/gi;
 const SECRET_PAIR = /\b([\w-]*(?:token|secret|password|credential|key))\b\s*[:=]\s*("[^"]*"|'[^']*'|\S+)/gi;
+const MAX_INPUT_DEPTH = 32;
 
 /**
  * Redact credentials from any text that leaves the server. Bearer tokens,
@@ -94,9 +95,6 @@ export function sanitizeInput(input: unknown, depth = 0): unknown {
   }
   return out;
 }
-
-/** Maximum accepted input nesting depth (guards deep-nesting DoS). */
-const MAX_INPUT_DEPTH = 32;
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
@@ -147,82 +145,8 @@ async function run<Out>(
   }
 }
 
-function scope(parsed: {
-  subscriptionId: string;
-  resourceGroupName: string;
-  apiVersion?: string;
-}): ResourceGroupParams {
-  return {
-    subscriptionId: parsed.subscriptionId,
-    resourceGroupName: parsed.resourceGroupName,
-    apiVersion: parsed.apiVersion,
-  };
-}
-
 /** Path parameter names of a template, in order of appearance. */
-export function templateParams(template: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of template.matchAll(/\{(\w+)\}/g)) {
-    const name = match[1];
-    if (name !== undefined && !names.includes(name)) {
-      names.push(name);
-    }
-  }
-  return names;
-}
-
-/** One row describes one MCP tool: the operation plus its non-path inputs. */
-export interface ToolRow {
-  readonly operationId: string;
-  readonly name: string;
-  readonly description: string;
-  /** Extra query parameters (optional strings). */
-  readonly query?: readonly string[];
-  /** Body schema, when the operation takes a request body. */
-  readonly body?: z.ZodTypeAny;
-}
-
-/**
- * Build a tool from one row. The input schema is generated from the path
- * parameters of the operation's template, so no schema is typed by hand.
- */
-export function makeTool(client: OrchidClient, row: ToolRow): McpTool {
-  const spec = op(row.operationId);
-  const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of templateParams(spec.path)) {
-    shape[name] = name === "subscriptionId" ? subscriptionId : name === "resourceGroupName" ? resourceGroupName : resourceName;
-  }
-  shape.apiVersion = apiVersion;
-  for (const name of row.query ?? []) {
-    shape[name] = queryValue;
-  }
-  if (row.body !== undefined) {
-    shape.body = row.body;
-  }
-  const schema = z.object(shape).strict();
-  return {
-    name: row.name,
-    description: row.description,
-    method: spec.method,
-    path: spec.path,
-    operationId: spec.operationId,
-    inputSchema: schema,
-    handler: (input) =>
-      run(schema, input, async (parsed) => {
-        const bag = parsed as Record<string, unknown>;
-        const params: Record<string, string | undefined> = {};
-        for (const name of templateParams(spec.path)) {
-          const value = bag[name];
-          params[name] = typeof value === "string" ? value : undefined;
-        }
-        for (const name of row.query ?? []) {
-          const value = bag[name];
-          params[name] = typeof value === "string" ? value : undefined;
-        }
-        return client.requestOperation(spec.operationId, params, bag.body);
-      }),
-  };
-}
+export const templateParams = templatePlaceholders;
 
 const subscriptionId = z.string().min(1).max(256).describe("Azure subscription identifier");
 const resourceGroupName = z.string().min(1).max(256).describe("Resource group name");
@@ -259,6 +183,9 @@ const gatewayReference = z
   })
   .strict();
 
+const connectionStatus = z.enum(["Unknown", "Connecting", "Connected", "NotConnected"]);
+const connectionType = z.enum(["IPsec", "Vnet2Vnet", "ExpressRoute", "VPNClient"]);
+
 const bgpSettingsSchema = z
   .object({
     asn: z.number().int().optional(),
@@ -283,7 +210,7 @@ const ipsecPolicySchema = z
 const tunnelHealthSchema = z
   .object({
     tunnel: boundedString.optional(),
-    connectionStatus: z.enum(["Unknown", "Connecting", "Connected", "NotConnected"]).optional(),
+    connectionStatus: connectionStatus.optional(),
     ingressBytesTransferred: z.number().optional(),
     egressBytesTransferred: z.number().optional(),
     lastConnectionEstablishedUtcTime: boundedString.optional(),
@@ -297,8 +224,8 @@ const connectionBodySchema = resourceEnvelope.extend({
       virtualNetworkGateway1: gatewayReference,
       virtualNetworkGateway2: gatewayReference.optional(),
       localNetworkGateway2: gatewayReference.optional(),
-      connectionType: z.enum(["IPsec", "Vnet2Vnet", "ExpressRoute", "VPNClient"]),
-      connectionStatus: z.enum(["Unknown", "Connecting", "Connected", "NotConnected"]).optional(),
+      connectionType,
+      connectionStatus: connectionStatus.optional(),
       routingWeight: z.number().int().optional(),
       sharedKey: boundedText.optional(),
       peer: subResource.optional(),
@@ -407,163 +334,98 @@ const vpnDeviceScriptSchema = z
   })
   .strict();
 
+/** One row describes one MCP tool: the operation plus its non-path inputs. */
+export interface ToolRow {
+  readonly operationId: string;
+  readonly name: string;
+  readonly description: string;
+  /** Extra query parameters (optional strings). */
+  readonly query?: readonly string[];
+  /** Body schema, when the operation takes a request body. */
+  readonly body?: z.ZodTypeAny;
+}
+
+/**
+ * Body schema per operation id. Operations that are not listed here take no
+ * request body, so their tool exposes no `body` field at all.
+ */
+const BODY_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  VirtualNetworkGatewayConnections_UpdateTags: tagsObjectSchema,
+  VirtualNetworkGatewayConnections_CreateOrUpdate: connectionBodySchema,
+  VirtualNetworkGatewayConnections_SetSharedKey: sharedKeyBodySchema,
+  VirtualNetworkGatewayConnections_ResetSharedKey: resetSharedKeyBodySchema,
+  VirtualNetworkGateways_VpnDeviceConfigurationScript: vpnDeviceScriptSchema,
+  LocalNetworkGateways_UpdateTags: tagsObjectSchema,
+  LocalNetworkGateways_CreateOrUpdate: localGatewayBodySchema,
+  VirtualNetworkGateways_UpdateTags: tagsObjectSchema,
+  VirtualNetworkGateways_CreateOrUpdate: gatewayBodySchema,
+  VirtualNetworkGateways_Generatevpnclientpackage: vpnClientParametersSchema,
+  VirtualNetworkGateways_GenerateVpnProfile: vpnClientParametersSchema,
+};
+
+/** Extra query parameters per operation id. */
+const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  VirtualNetworkGateways_GetAdvertisedRoutes: ["peer"],
+  VirtualNetworkGateways_GetBgpPeerStatus: ["peer"],
+  VirtualNetworkGateways_Reset: ["gatewayVip"],
+};
+
+/** Snake-case tool name of an operation id, e.g. `VirtualNetworkGateways_Get` -> `virtual_network_gateways_get`. */
+function toolName(operationId: string): string {
+  return operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .replace(/_+/g, "_")
+    .toLowerCase();
+}
+
 /** One row per OpenAPI operation, in manifest order. */
-export const TOOL_ROWS: readonly ToolRow[] = [
-  {
-    operationId: "VirtualNetworkGatewayConnections_List",
-    name: "virtual_network_gateway_connections_list",
-    description: "List every virtual network gateway connection in a resource group.",
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_Delete",
-    name: "virtual_network_gateway_connections_delete",
-    description: "Delete a virtual network gateway connection.",
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_Get",
-    name: "virtual_network_gateway_connections_get",
-    description: "Get a virtual network gateway connection by name.",
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_UpdateTags",
-    name: "virtual_network_gateway_connections_update_tags",
-    description: "Update the tags of a virtual network gateway connection.",
-    body: tagsObjectSchema,
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_CreateOrUpdate",
-    name: "virtual_network_gateway_connections_create_or_update",
-    description: "Create or update a virtual network gateway connection.",
-    body: connectionBodySchema,
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_GetSharedKey",
-    name: "virtual_network_gateway_connections_get_shared_key",
-    description: "Get the shared key of a virtual network gateway connection.",
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_SetSharedKey",
-    name: "virtual_network_gateway_connections_set_shared_key",
-    description: "Set the shared key of a virtual network gateway connection.",
-    body: sharedKeyBodySchema,
-  },
-  {
-    operationId: "VirtualNetworkGatewayConnections_ResetSharedKey",
-    name: "virtual_network_gateway_connections_reset_shared_key",
-    description: "Reset the shared key of a virtual network gateway connection.",
-    body: resetSharedKeyBodySchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_VpnDeviceConfigurationScript",
-    name: "virtual_network_gateways_vpn_device_configuration_script",
-    description: "Get the XML VPN device configuration script for a connection.",
-    body: vpnDeviceScriptSchema,
-  },
-  {
-    operationId: "LocalNetworkGateways_List",
-    name: "local_network_gateways_list",
-    description: "List every local network gateway in a resource group.",
-  },
-  {
-    operationId: "LocalNetworkGateways_Delete",
-    name: "local_network_gateways_delete",
-    description: "Delete a local network gateway.",
-  },
-  {
-    operationId: "LocalNetworkGateways_Get",
-    name: "local_network_gateways_get",
-    description: "Get a local network gateway by name.",
-  },
-  {
-    operationId: "LocalNetworkGateways_UpdateTags",
-    name: "local_network_gateways_update_tags",
-    description: "Update the tags of a local network gateway.",
-    body: tagsObjectSchema,
-  },
-  {
-    operationId: "LocalNetworkGateways_CreateOrUpdate",
-    name: "local_network_gateways_create_or_update",
-    description: "Create or update a local network gateway.",
-    body: localGatewayBodySchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_List",
-    name: "virtual_network_gateways_list",
-    description: "List every virtual network gateway in a resource group.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_Delete",
-    name: "virtual_network_gateways_delete",
-    description: "Delete a virtual network gateway.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_Get",
-    name: "virtual_network_gateways_get",
-    description: "Get a virtual network gateway by name.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_UpdateTags",
-    name: "virtual_network_gateways_update_tags",
-    description: "Update the tags of a virtual network gateway.",
-    body: tagsObjectSchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_CreateOrUpdate",
-    name: "virtual_network_gateways_create_or_update",
-    description: "Create or update a virtual network gateway.",
-    body: gatewayBodySchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_ListConnections",
-    name: "virtual_network_gateways_list_connections",
-    description: "List every connection of a virtual network gateway.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_Generatevpnclientpackage",
-    name: "virtual_network_gateways_generatevpnclientpackage",
-    description: "Generate the VPN client package for a virtual network gateway.",
-    body: vpnClientParametersSchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_GenerateVpnProfile",
-    name: "virtual_network_gateways_generate_vpn_profile",
-    description: "Generate the VPN profile for a virtual network gateway.",
-    body: vpnClientParametersSchema,
-  },
-  {
-    operationId: "VirtualNetworkGateways_GetAdvertisedRoutes",
-    name: "virtual_network_gateways_get_advertised_routes",
-    description: "List the routes a virtual network gateway advertises to a peer.",
-    query: ["peer"],
-  },
-  {
-    operationId: "VirtualNetworkGateways_GetBgpPeerStatus",
-    name: "virtual_network_gateways_get_bgp_peer_status",
-    description: "Retrieve the status of all BGP peers of a virtual network gateway.",
-    query: ["peer"],
-  },
-  {
-    operationId: "VirtualNetworkGateways_GetLearnedRoutes",
-    name: "virtual_network_gateways_get_learned_routes",
-    description: "List the routes a virtual network gateway learned, including BGP routes.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_GetVpnProfilePackageUrl",
-    name: "virtual_network_gateways_get_vpn_profile_package_url",
-    description: "Get the pre-generated VPN profile package URL of a virtual network gateway.",
-  },
-  {
-    operationId: "VirtualNetworkGateways_Reset",
-    name: "virtual_network_gateways_reset",
-    description: "Reset the primary instance of a virtual network gateway.",
-    query: ["gatewayVip"],
-  },
-  {
-    operationId: "VirtualNetworkGateways_SupportedVpnDevices",
-    name: "virtual_network_gateways_supported_vpn_devices",
-    description: "Get the XML representation of the supported VPN devices.",
-  },
-];
+export const TOOL_ROWS: readonly ToolRow[] = SDK_ENDPOINTS.map((entry) => ({
+  operationId: entry.operationId,
+  name: toolName(entry.operationId),
+  description: `${entry.method} ${entry.path}`,
+  query: QUERY_PARAMS[entry.operationId],
+  body: BODY_SCHEMAS[entry.operationId],
+}));
+
+/**
+ * Build a tool from one row. The input schema is generated from the path
+ * parameters of the operation's template, so no schema is typed by hand.
+ */
+export function makeTool(client: OrchidClient, row: ToolRow): McpTool {
+  const spec = op(row.operationId);
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of templateParams(spec.path)) {
+    shape[name] =
+      name === "subscriptionId" ? subscriptionId : name === "resourceGroupName" ? resourceGroupName : resourceName;
+  }
+  shape.apiVersion = apiVersion;
+  for (const name of row.query ?? []) {
+    shape[name] = queryValue;
+  }
+  if (row.body !== undefined) {
+    shape.body = row.body;
+  }
+  const schema = z.object(shape).strict();
+  return {
+    name: row.name,
+    description: row.description,
+    method: spec.method,
+    path: spec.path,
+    operationId: spec.operationId,
+    inputSchema: schema,
+    handler: (input) =>
+      run(schema, input, async (parsed) => {
+        const bag = parsed as Record<string, unknown>;
+        const params: Record<string, string | undefined> = {};
+        for (const name of [...templateParams(spec.path), ...(row.query ?? [])]) {
+          const value = bag[name];
+          params[name] = typeof value === "string" ? value : undefined;
+        }
+        return client.requestOperation(spec.operationId, params, bag.body);
+      }),
+  };
+}
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
@@ -599,4 +461,5 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
-export type { ClientOptions };
+/** Parameters accepted by a tool call: subscription scope plus path values. */
+export type ToolParams = ResourceGroupParams & Record<string, string | undefined>;
