@@ -3,7 +3,20 @@
  * API (`apisguru-apis-azure.com-cosmos-db-2016-03-31-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All hostile input is normalised by `./security` before a URL or a header is
+ * ever built.
  */
+
+import {
+  SecurityError,
+  cleanPayload,
+  isSafeFilter,
+  redactSecrets,
+  safeHeaderName,
+  safeHeaderValue,
+  safePathParam,
+  safeQueryValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -257,7 +270,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -268,13 +281,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2016-03-31";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const PATH_TOKEN = /\{([^}]+)\}/g;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -293,6 +299,13 @@ function parseBody(text: string, ok: boolean): unknown {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
+  }
+}
+
+/** Throw when an OData filter could be a ReDoS or injection payload. */
+function assertFilter(filter: string): void {
+  if (!isSafeFilter(filter)) {
+    throw new SecurityError("UNSAFE_FILTER", "Potentially catastrophic filter pattern rejected");
   }
 }
 
@@ -415,6 +428,11 @@ export interface OrchidClient {
 /**
  * Typed client for the Azure Cosmos DB resource provider API.
  *
+ * Every hostile input (origin override, traversal, CRLF, prototype pollution,
+ * oversized or deeply nested payload, ReDoS-shaped filter) is neutralised or
+ * refused before a request is issued, and error messages never echo a
+ * credential.
+ *
  * @example
  * const client = new OrchidClient({ accessToken: process.env.ARM_TOKEN });
  * const account = await client.getDatabaseAccount({
@@ -437,7 +455,8 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.accessToken =
+      options.accessToken === undefined ? undefined : safeHeaderValue("Authorization", options.accessToken);
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -449,28 +468,37 @@ export class OrchidClient {
   buildUrl(template: string, params: object = {}, filter?: string): URL {
     const entries = new Map(Object.entries(params) as [string, unknown][]);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    let baseUrl: URL;
+    try {
+      baseUrl = new URL(base);
+    } catch {
+      throw new SecurityError("INVALID_ORIGIN", "Invalid base URL");
+    }
     const path = template.replace(PATH_TOKEN, (_token: string, name: string) => {
       const value = entries.get(name);
       entries.delete(name);
-      if (value === undefined || value === null || value === "") {
-        throw new Error(`Missing path parameter: ${name}`);
-      }
-      return encodeURIComponent(String(value));
+      return encodeURIComponent(safePathParam(name, value));
     });
-    const url = new URL(`${base}${path}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    let url: URL;
+    try {
+      url = new URL(`${base}${path}`);
+    } catch {
+      throw new SecurityError("INVALID_URL", "Request URL could not be assembled");
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new SecurityError("UNSUPPORTED_PROTOCOL", `Unsupported protocol: ${url.protocol}`);
+    }
+    if (url.origin !== baseUrl.origin || url.host !== baseUrl.host) {
+      throw new SecurityError("SSRF_BLOCKED", "URL origin mismatch (SSRF blocked)");
     }
     if (filter !== undefined && filter !== "") {
+      assertFilter(filter);
       url.searchParams.set("$filter", filter);
     }
     for (const [key, value] of entries) {
       if (value === undefined || value === null || value === "") continue;
       if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeQueryValue(key, value));
       }
     }
     if (!url.searchParams.has("api-version")) {
@@ -488,6 +516,7 @@ export class OrchidClient {
     body?: unknown
   ): Promise<T> {
     const url = this.buildUrl(template, params, options.filter);
+    const payload = body === undefined ? undefined : JSON.stringify(cleanPayload(body));
     const cacheKey = `${method} ${url.toString()}`;
     if (method === "GET" && this.cache.has(cacheKey)) {
       return this.cache.get(cacheKey) as T;
@@ -502,16 +531,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(safeHeaderName(key), safeHeaderValue(key, value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${this.accessToken}`);
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, {
@@ -537,7 +564,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${template}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError || options.signal?.aborted) {
+        if (error instanceof ApiError || error instanceof SecurityError || options.signal?.aborted) {
           throw error;
         }
         lastError = error;
@@ -552,7 +579,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${template}`);
   }

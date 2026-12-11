@@ -5,8 +5,11 @@
  * single in-flight refresh (single-flight), so a burst of 401 responses never
  * stampedes the identity endpoint. {@link oauthFetch} wraps a fetch
  * implementation and refreshes exactly once when an upstream call is rejected
- * with 401.
+ * with 401. Tokens are validated before they reach a header and are never
+ * echoed in an error message.
  */
+
+import { SecurityError, redactSecrets, safeHeaderValue } from "./security";
 
 /** Minimal fetch signature used by the OAuth wrapper. */
 export type FetchImpl = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -31,11 +34,21 @@ export interface TokenProviderOptions {
 
 const defaultFetch: FetchImpl = (input, init) => fetch(input, init);
 
+/** Reject a token that could break out of the Authorization header. */
+function assertHeaderSafe(token: string): string {
+  try {
+    return safeHeaderValue("Authorization", token);
+  } catch {
+    throw new SecurityError("HEADER_INJECTION", "Invalid bearer token");
+  }
+}
+
 /**
  * Build a single-flight token provider.
  *
  * Concurrent callers share one refresh promise; a rejected refresh clears the
- * in-flight slot so the next caller can try again.
+ * in-flight slot so the next caller can try again. Refresh failures are
+ * re-thrown with any credential-looking text redacted.
  */
 export function createTokenProvider(options: TokenProviderOptions): TokenProvider {
   let token: string | undefined = options.initialToken;
@@ -52,13 +65,14 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
     refreshCount += 1;
     inflight = options.refresh().then(
       (value: string) => {
-        token = value;
+        token = assertHeaderSafe(value);
         inflight = null;
-        return value;
+        return token;
       },
       (error: unknown) => {
         inflight = null;
-        throw error;
+        const message = error instanceof Error ? error.message : "token refresh failed";
+        throw new SecurityError("TOKEN_REFRESH", redactSecrets(message));
       }
     );
     return inflight;
@@ -82,19 +96,26 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
  * Wrap a fetch implementation with bearer authentication.
  *
  * On 401 the stale token is invalidated, a fresh token is awaited (shared with
- * every other concurrent 401) and the request is replayed once.
+ * every other concurrent 401) and the request is replayed once. Transport
+ * failures are re-thrown with credentials redacted.
  */
 export function oauthFetch(provider: TokenProvider, baseFetch: FetchImpl = defaultFetch): FetchImpl {
   return async (input, init) => {
-    const token = await provider.getToken();
+    const token = assertHeaderSafe(await provider.getToken());
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${token}`);
-    const first = await baseFetch(input, { ...init, headers });
+    let first: Response;
+    try {
+      first = await baseFetch(input, { ...init, headers });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "request failed";
+      throw new Error(redactSecrets(message));
+    }
     if (first.status !== 401) {
       return first;
     }
     provider.invalidate(token);
-    const refreshed = await provider.getToken();
+    const refreshed = assertHeaderSafe(await provider.getToken());
     if (refreshed === token) {
       return first;
     }
@@ -104,6 +125,11 @@ export function oauthFetch(provider: TokenProvider, baseFetch: FetchImpl = defau
       // the rejected response body is already closed
     }
     headers.set("Authorization", `Bearer ${refreshed}`);
-    return baseFetch(input, { ...init, headers });
+    try {
+      return await baseFetch(input, { ...init, headers });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "request failed";
+      throw new Error(redactSecrets(message));
+    }
   };
 }
