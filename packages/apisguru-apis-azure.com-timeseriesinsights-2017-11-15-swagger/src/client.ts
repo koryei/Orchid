@@ -4,6 +4,14 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafeKeys,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -472,21 +480,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-11-15";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -501,9 +494,9 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
+      throw new ApiError("Malformed JSON response", status, redactSecrets(text.slice(0, 512)));
     }
-    return text;
+    return redactSecrets(text.slice(0, 512));
   }
 }
 
@@ -525,6 +518,7 @@ export class OrchidClient {
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
   private tokenPromise: Promise<string> | null = null;
+  private cachedToken: string | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -538,16 +532,19 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   *
+   * Path parameters are refused when they contain traversal, encoded slashes
+   * or control characters, the origin of the result must match the configured
+   * base URL, and query values are refused when they contain CR/LF.
+   */
   buildUrl(
     pathTemplate: string,
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = assertSafeBaseUrl(this.baseUrl);
     const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = key === "subscriptionId" && pathParams[key] === undefined ? this.subscriptionId : pathParams[key];
       if (value === undefined || value === "") {
@@ -558,12 +555,13 @@ export class OrchidClient {
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
+    if (url.origin !== base.origin || url.host !== base.host) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        sanitizeHeaderName(key);
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -738,22 +736,35 @@ export class OrchidClient {
     await this.request<unknown>("DELETE", REFERENCE_DATA_SET, { ...params }, undefined, options);
   }
 
+  /**
+   * Resolve the bearer token once and cache it, so concurrent requests share a
+   * single refresh and a rotated token can never leak into an error message.
+   */
   private async resolveToken(): Promise<string | undefined> {
     const source = this.accessToken;
     if (typeof source !== "function") {
       return source;
     }
-    const existing = this.tokenPromise;
-    if (existing !== null) {
-      return existing;
+    if (this.cachedToken !== null) {
+      return this.cachedToken;
     }
-    const pending: Promise<string> = Promise.resolve(source());
-    this.tokenPromise = pending;
-    try {
-      return await pending;
-    } finally {
-      this.tokenPromise = null;
+    if (this.tokenPromise === null) {
+      this.tokenPromise = Promise.resolve()
+        .then(() => source())
+        .then((token) => {
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.tokenPromise = null;
+        });
     }
+    return this.tokenPromise;
+  }
+
+  /** Drop the cached token so the next request performs a fresh refresh. */
+  invalidateToken(): void {
+    this.cachedToken = null;
   }
 
   private async request<T>(
@@ -767,6 +778,9 @@ export class OrchidClient {
       "api-version": options.apiVersion ?? this.apiVersion,
       $expand: options.expand,
     });
+    if (body !== undefined) {
+      assertSafeKeys(body);
+    }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     let lastError: unknown = null;
 
@@ -778,7 +792,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
@@ -786,7 +800,7 @@ export class OrchidClient {
         }
         const token = await this.resolveToken();
         if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });

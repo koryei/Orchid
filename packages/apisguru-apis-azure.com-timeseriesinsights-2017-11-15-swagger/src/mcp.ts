@@ -21,6 +21,7 @@ import {
   type ReferenceDataSetResource,
   type ReferenceDataSetUpdateParameters,
 } from "./client";
+import { MAX_INPUT_BYTES, assertSafeKeys, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -70,6 +71,9 @@ const EVENT_SOURCE = `${EVENT_SOURCES}/{eventSourceName}`;
 const REFERENCE_DATA_SETS = `${ENVIRONMENT}/referenceDataSets`;
 const REFERENCE_DATA_SET = `${REFERENCE_DATA_SETS}/{referenceDataSetName}`;
 
+/** Short, bounded text used for names, descriptions and identifiers. */
+const shortText = (max: number) => z.string().min(1).max(max);
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -77,9 +81,7 @@ const subscriptionIdSchema = z
   .regex(/^[0-9a-zA-Z._-]+$/)
   .describe("Azure Subscription ID.");
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
+const apiVersionSchema = shortText(32)
   .optional()
   .describe("Version of the API to be used with the client request (defaults to 2017-11-15).");
 
@@ -118,9 +120,7 @@ const referenceDataSetNameSchema = z
   .regex(/^[A-Za-z0-9]/)
   .describe("The name of the Time Series Insights reference data set associated with the specified environment.");
 
-const expandSchema = z
-  .string()
-  .min(1)
+const expandSchema = shortText(64)
   .optional()
   .describe(
     "Setting $expand=status will include the status of the internal services of the environment in the Time Series Insights service."
@@ -140,7 +140,7 @@ const skuSchema = z
 
 const partitionKeySchema = z
   .object({
-    name: z.string().min(1).optional().describe("The name of the property."),
+    name: shortText(256).optional().describe("The name of the property."),
     type: z.enum(["String"]).optional().describe("The type of the property."),
   })
   .strict();
@@ -151,12 +151,12 @@ const storageLimitSchema = z
 
 const creationPropertiesSchema = z
   .object({
-    dataRetentionTime: z
-      .string()
-      .min(1)
-      .describe("ISO8601 timespan specifying the minimum number of days events remain available for query."),
+    dataRetentionTime: shortText(64).describe(
+      "ISO8601 timespan specifying the minimum number of days events remain available for query."
+    ),
     partitionKeyProperties: z
       .array(partitionKeySchema)
+      .max(16)
       .optional()
       .describe("Partition keys according to which the environment data is ordered."),
     storageLimitExceededBehavior: storageLimitSchema.optional(),
@@ -165,8 +165,8 @@ const creationPropertiesSchema = z
 
 const mutablePropertiesSchema = z
   .object({
-    dataRetentionTime: z.string().min(1).optional(),
-    partitionKeyProperties: z.array(partitionKeySchema).optional(),
+    dataRetentionTime: shortText(64).optional(),
+    partitionKeyProperties: z.array(partitionKeySchema).max(16).optional(),
     storageLimitExceededBehavior: storageLimitSchema.optional(),
   })
   .strict();
@@ -232,8 +232,8 @@ const referenceDataSetSchema = z
   })
   .strict();
 
-const tagsSchema = z.record(z.string()).optional().describe("Key-value pairs of additional properties.");
-const locationSchema = z.string().min(1).describe("The location of the resource.");
+const tagsSchema = z.record(z.string().max(256)).optional().describe("Key-value pairs of additional properties.");
+const locationSchema = shortText(256).describe("The location of the resource.");
 
 const environmentBodySchema = z
   .object({
@@ -259,20 +259,18 @@ const accessPolicyRoleSchema = z.enum(["Reader", "Contributor"]);
 
 const accessPolicyPropertiesSchema = z
   .object({
-    description: z.string().optional().describe("A description of the access policy."),
-    principalObjectId: z
-      .string()
-      .min(1)
+    description: z.string().max(1_024).optional().describe("A description of the access policy."),
+    principalObjectId: shortText(128)
       .optional()
       .describe("The objectId of the principal in Azure Active Directory."),
-    roles: z.array(accessPolicyRoleSchema).optional().describe("The roles assigned to the principal."),
+    roles: z.array(accessPolicyRoleSchema).max(8).optional().describe("The roles assigned to the principal."),
   })
   .strict();
 
 const accessPolicyMutableSchema = z
   .object({
-    description: z.string().optional(),
-    roles: z.array(accessPolicyRoleSchema).optional(),
+    description: z.string().max(1_024).optional(),
+    roles: z.array(accessPolicyRoleSchema).max(8).optional(),
   })
   .strict();
 
@@ -289,30 +287,30 @@ const eventSourceKindSchema = z.enum(["Microsoft.EventHub", "Microsoft.IoTHub"])
 const localTimestampSchema = z
   .object({
     format: z.enum(["Embedded", "Iana", "TimeSpan"]).optional(),
-    timeZoneOffset: z.object({ propertyName: z.string().optional() }).strict().optional(),
+    timeZoneOffset: z.object({ propertyName: shortText(256).optional() }).strict().optional(),
   })
   .strict();
 
 const eventHubPropertiesSchema = z
   .object({
-    eventSourceResourceId: z.string().min(1).describe("The resource id of the event source in Azure Resource Manager."),
-    serviceBusNamespace: z.string().min(1).describe("The name of the service bus that contains the event hub."),
-    eventHubName: z.string().min(1).describe("The name of the event hub."),
-    consumerGroupName: z.string().min(1).describe("The consumer group holding the partitions to read from."),
-    keyName: z.string().min(1).describe("The SAS key granting access to the event hub."),
-    sharedAccessKey: z.string().min(1).describe("The value of the shared access key."),
-    timestampPropertyName: z.string().optional(),
+    eventSourceResourceId: shortText(1_024).describe("The resource id of the event source in Azure Resource Manager."),
+    serviceBusNamespace: shortText(256).describe("The name of the service bus that contains the event hub."),
+    eventHubName: shortText(256).describe("The name of the event hub."),
+    consumerGroupName: shortText(256).describe("The consumer group holding the partitions to read from."),
+    keyName: shortText(256).describe("The SAS key granting access to the event hub."),
+    sharedAccessKey: shortText(1_024).describe("The value of the shared access key."),
+    timestampPropertyName: shortText(256).optional(),
   })
   .strict();
 
 const ioTHubPropertiesSchema = z
   .object({
-    eventSourceResourceId: z.string().min(1).describe("The resource id of the event source in Azure Resource Manager."),
-    iotHubName: z.string().min(1).describe("The name of the iot hub."),
-    consumerGroupName: z.string().min(1).describe("The consumer group holding the partitions to read from."),
-    keyName: z.string().min(1).describe("The shared access policy key granting access to the iot hub."),
-    sharedAccessKey: z.string().min(1).describe("The value of the shared access key."),
-    timestampPropertyName: z.string().optional(),
+    eventSourceResourceId: shortText(1_024).describe("The resource id of the event source in Azure Resource Manager."),
+    iotHubName: shortText(256).describe("The name of the iot hub."),
+    consumerGroupName: shortText(256).describe("The consumer group holding the partitions to read from."),
+    keyName: shortText(256).describe("The shared access policy key granting access to the iot hub."),
+    sharedAccessKey: shortText(1_024).describe("The value of the shared access key."),
+    timestampPropertyName: shortText(256).optional(),
   })
   .strict();
 
@@ -331,8 +329,8 @@ const eventSourcePatchSchema = eventSourceSchema
     properties: z
       .object({
         localTimestamp: localTimestampSchema.optional(),
-        timestampPropertyName: z.string().optional(),
-        sharedAccessKey: z.string().min(1).optional(),
+        timestampPropertyName: shortText(256).optional(),
+        sharedAccessKey: shortText(1_024).optional(),
       })
       .strict()
       .optional(),
@@ -341,7 +339,7 @@ const eventSourcePatchSchema = eventSourceSchema
 
 const referenceDataSetKeyPropertySchema = z
   .object({
-    name: z.string().min(1).optional().describe("The name of the key property."),
+    name: shortText(256).optional().describe("The name of the key property."),
     type: z.enum(["String", "Double", "Bool", "DateTime"]).optional(),
   })
   .strict();
@@ -349,7 +347,7 @@ const referenceDataSetKeyPropertySchema = z
 const referenceDataSetPropertiesSchema = z
   .object({
     dataStringComparisonBehavior: z.enum(["Ordinal", "OrdinalIgnoreCase"]).optional(),
-    keyProperties: z.array(referenceDataSetKeyPropertySchema).min(1),
+    keyProperties: z.array(referenceDataSetKeyPropertySchema).min(1).max(3),
   })
   .strict();
 
@@ -424,7 +422,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -432,19 +431,43 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/** Reject oversize or deeply nested caller input before any schema work. */
+function guardInput(input: unknown): void {
+  if (typeof input === "string") {
+    if (input.length > MAX_INPUT_BYTES) {
+      throw new Error("Input too large");
+    }
+    return;
+  }
+  if (input !== null && typeof input === "object") {
+    assertSafeKeys(input);
+    const serialized = JSON.stringify(input);
+    if (serialized !== undefined && serialized.length > MAX_INPUT_BYTES) {
+      throw new Error("Input too large");
+    }
+  }
+}
+
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    guardInput(input);
   } catch (error) {
     return errorResult(error);
   }
+  const validated = schema.safeParse(input);
+  if (!validated.success) {
+    const issues = validated.error.issues
+      .slice(0, 4)
+      .map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`)
+      .join("; ");
+    return errorResult(new Error(`Invalid input (${issues})`));
+  }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(validated.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -607,6 +630,12 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           return null;
         }),
     },
+  ];
+}
+
+/** Additional MCP tools for the event source and reference data set families. */
+export function createNestedMcpTools(client: OrchidClient): readonly McpTool[] {
+  return [
     {
       name: "event_sources_list_by_environment",
       description: "Lists all the available event sources within the specified resource group and environment.",
@@ -751,9 +780,14 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
   ];
 }
 
+/** Every MCP tool: environments/access policies plus the nested families. */
+export function createAllMcpTools(client: OrchidClient): readonly McpTool[] {
+  return [...createMcpTools(client), ...createNestedMcpTools(client)];
+}
+
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: OrchidClient): McpServer {
-  const tools = createMcpTools(client);
+  const tools = createAllMcpTools(client);
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -763,7 +797,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
@@ -771,7 +805,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
 }
 
 /** Tool catalogue of the default server instance (100% of OpenAPI operations). */
-export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
+export const MCP_TOOLS: readonly McpTool[] = createAllMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
