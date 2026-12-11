@@ -5,6 +5,7 @@ export {
   DEFAULT_REGION,
   SDK_ENDPOINTS,
   appendQuery,
+  buildHeaders,
   createClient,
   fillPath,
   resolveSameOrigin,
@@ -70,6 +71,30 @@ export type {
   WebhooksResult,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_NODES,
+  MAX_INPUT_STRING,
+  TokenRefresher,
+  assertBoundedInput,
+  assertSafeHeader,
+  assertSafePathValue,
+  collectSecrets,
+  isForbiddenKey,
+  isSecretKey,
+  redactSecrets,
+  sanitizePayload,
+  scrubSecrets,
+} from "./security";
+
+export {
+  MCP_TOOLS,
+  callTool,
+  findTool,
+  getSharedClient,
+  isBoundedRecord,
+  isDomainName,
+  listTools,
+} from "./mcp";
 
 export type { McpTool, McpToolContext } from "./mcp";

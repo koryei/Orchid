@@ -3,8 +3,14 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Untrusted tool input is bounded before it reaches a schema: nesting depth,
+ * node count, string length and prototype-polluting keys are all refused, and
+ * rejection messages carry only a field path and an issue code so a submitted
+ * value (and any credential inside it) is never echoed back.
  */
 import { z } from "zod";
+import { assertBoundedInput } from "./security";
 import {
   AmplifyClient,
   type CreateAppRequest,
@@ -52,7 +58,7 @@ const environmentNameSchema = z
 const domainNameSchema = z
   .string()
   .max(64)
-  .regex(/^(((?!-)[A-Za-z0-9-]{0,62}[A-Za-z0-9])\.)+((?!-)[A-Za-z0-9-]{1,62}[A-Za-z0-9])(\.)?$/)
+  .refine(isDomainName, { message: "Not a valid fully qualified domain name" })
   .describe("Fully qualified domain name, e.g. example.com.");
 
 const webhookIdSchema = z
@@ -97,10 +103,12 @@ const jobTypeSchema = z
 
 const environmentVariablesSchema = z
   .record(z.string().max(5500))
+  .refine(isBoundedRecord, { message: "At most 50 environment variables" })
   .describe("Map of environment variable name to value.");
 
 const tagMapSchema = z
   .record(z.string().max(256))
+  .refine(isBoundedRecord, { message: "At most 50 tags" })
   .describe("Map of tag key to tag value, at most 50 entries.");
 
 const customRulesSchema = z
@@ -112,6 +120,7 @@ const customRulesSchema = z
       condition: z.string().max(2048).optional().describe("Condition such as a country code."),
     })
   )
+  .max(100)
   .describe("Custom rewrite and redirect rules for the app.");
 
 const autoBranchCreationConfigSchema = z
@@ -141,6 +150,7 @@ const subDomainSettingsSchema = z
 
 const autoSubDomainPatternsSchema = z
   .array(z.string().min(1).max(2048))
+  .max(100)
   .describe("Branch patterns for automatic subdomain creation.");
 
 const autoSubDomainRoleSchema = z
@@ -184,19 +194,53 @@ export function getSharedClient(): AmplifyClient {
   return sharedClient;
 }
 
+/** Mutable view of a tool, used to install the hardened schema in place. */
+interface HardenedToolView {
+  inputSchema: z.ZodTypeAny;
+}
+
+/**
+ * Wraps `schema` with the shared hostile-input limits so oversized, deeply
+ * nested or prototype-polluting payloads are refused before any field
+ * validation runs.
+ */
+function boundedSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
+  return z.unknown().superRefine((value, ctx) => {
+    try {
+      assertBoundedInput(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "Invalid tool input",
+      });
+      return;
+    }
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `${issue.path.join(".") || "(root)"}: ${issue.code}`,
+        });
+      }
+    }
+  });
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
-  return {
+  const tool: McpTool = {
     name: spec.name,
     description: spec.description,
     method: spec.method,
     path: spec.path,
-    inputSchema: spec.inputSchema,
+    inputSchema: boundedSchema(spec.inputSchema),
     handler: (input: unknown, client?: AmplifyClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = tool.inputSchema.parse(input) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },
   };
+  return tool;
 }
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
@@ -224,7 +268,7 @@ export const MCP_TOOLS: McpTool[] = [
       buildSpec: z.string().min(1).max(25000).optional(),
       customHeaders: z.string().max(25000).optional(),
       enableAutoBranchCreation: z.boolean().optional(),
-      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).optional(),
+      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).max(100).optional(),
       autoBranchCreationConfig: autoBranchCreationConfigSchema.optional(),
     }),
     handler: (input, client) => client.createApp(input as CreateAppRequest),
@@ -424,7 +468,7 @@ export const MCP_TOOLS: McpTool[] = [
       buildSpec: z.string().min(1).max(25000).optional(),
       customHeaders: z.string().max(25000).optional(),
       enableAutoBranchCreation: z.boolean().optional(),
-      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).optional(),
+      autoBranchCreationPatterns: z.array(z.string().min(1).max(2048)).max(100).optional(),
       autoBranchCreationConfig: autoBranchCreationConfigSchema.optional(),
       repository: z.string().max(1000).optional(),
       oauthToken: z.string().max(1000).optional(),
@@ -746,4 +790,40 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     description: tool.description,
     inputSchema: tool.inputSchema,
   }));
+}
+
+/** Maximum number of environment variables or tags accepted in one call. */
+export const MAX_RECORD_ENTRIES = 50;
+
+/**
+ * True when `value` is a DNS name whose labels are 1-63 characters, contain no
+ * leading or trailing hyphen, and whose total length is at most 253. Splitting
+ * first keeps the check linear: no regex backtracking on hostile input.
+ */
+export function isDomainName(value: string): boolean {
+  const trimmed = value.endsWith(".") ? value.slice(0, -1) : value;
+  if (trimmed.length === 0 || trimmed.length > 253) {
+    return false;
+  }
+  const labels = trimmed.split(".");
+  for (const label of labels) {
+    if (label.length === 0 || label.length > 63) {
+      return false;
+    }
+    if (label.startsWith("-") || label.endsWith("-")) {
+      return false;
+    }
+    for (const char of label) {
+      const isAlnum = (char >= "a" && char <= "z") || (char >= "A" && char <= "Z") || (char >= "0" && char <= "9");
+      if (!isAlnum && char !== "-") {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** True when a record stays within {@link MAX_RECORD_ENTRIES} entries. */
+export function isBoundedRecord(value: Record<string, string>): boolean {
+  return Object.keys(value).length <= MAX_RECORD_ENTRIES;
 }

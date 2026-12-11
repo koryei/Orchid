@@ -5,7 +5,20 @@
  * AbortController. Every operation is a plain REST call against
  * `https://amplify.{region}.amazonaws.com`, signed with AWS Signature V4
  * (the `Authorization` header is supplied by the caller).
+ *
+ * Untrusted input is hardened at the edges: path parameters are checked for
+ * traversal, headers for CRLF injection, bodies for prototype pollution and
+ * oversize, and error messages for credential leakage.
  */
+import {
+  assertSafeHeader,
+  assertSafePathValue,
+  collectSecrets,
+  redactSecrets,
+  sanitizePayload,
+  scrubSecrets,
+  TokenRefresher,
+} from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -34,6 +47,8 @@ export interface AmplifyClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Exchanges a credential for a fresh token; shared single-flight. */
+  tokenExchange?: () => Promise<string>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -450,7 +465,10 @@ export type QueryParams = Record<string, string | number | readonly string[] | u
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
  *
- * @throws Error when a placeholder has no matching value.
+ * Values are refused when they would escape their path segment (traversal,
+ * encoded dot segments, control characters) once decoded.
+ *
+ * @throws Error when a placeholder has no matching value or is unsafe.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
@@ -458,6 +476,7 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
+    assertSafePathValue(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -500,10 +519,30 @@ export function appendQuery(path: string, params: QueryParams = {}): string {
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const url = new URL(path, base);
-  if (path.includes("\\") || url.origin !== base.origin) {
+  if (
+    path.includes("\\") ||
+    url.origin !== base.origin ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
+}
+
+/**
+ * Builds a `Headers` instance, refusing CRLF / control characters in names and
+ * values so a header cannot be split into an injected response.
+ *
+ * @throws Error when any header is unsafe.
+ */
+export function buildHeaders(entries: Iterable<[string, string]>): Headers {
+  const headers = new Headers();
+  for (const [name, value] of entries) {
+    assertSafeHeader(name, value);
+    headers.set(name, value);
+  }
+  return headers;
 }
 
 function parseBody(text: string): unknown {
@@ -532,6 +571,16 @@ function backoffMs(attempt: number, retryAfter?: string | null): number {
     : 50 * (attempt + 1);
 }
 
+/** Validates a header map, returning it as ordered pairs. */
+function assertHeaderMap(headers: Record<string, string> | undefined): Array<[string, string]> {
+  const pairs: Array<[string, string]> = [];
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    assertSafeHeader(name, value);
+    pairs.push([name, value]);
+  }
+  return pairs;
+}
+
 /**
  * Client for the AWS Amplify API.
  *
@@ -545,20 +594,59 @@ export class AmplifyClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly refresher: TokenRefresher | null;
 
   constructor(config: AmplifyClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://amplify.${region}.amazonaws.com`).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    assertHeaderMap(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.refresher = config.tokenExchange ? new TokenRefresher(config.tokenExchange) : null;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
+  }
+
+  /** True while a shared token exchange is in flight. */
+  get refreshing(): boolean {
+    return this.refresher !== null && this.refresher.inFlight;
+  }
+
+  /**
+   * Exchanges the configured credential for a fresh token. Concurrent callers
+   * share one exchange, so a burst of expired-token responses cannot race.
+   */
+  refreshToken(): Promise<string> {
+    if (this.refresher === null) {
+      throw new Error("No token exchange configured");
+    }
+    return this.refresher.refresh();
+  }
+
+  private async dispatch(
+    method: string,
+    path: string,
+    payload: string | undefined,
+    extraHeaders: Record<string, string>,
+    controller: AbortController
+  ): Promise<Response> {
+    const headers = buildHeaders([
+      ...Object.entries(this.defaultHeaders),
+      ...(payload === undefined ? [] : [["Content-Type", "application/json"] as [string, string]]),
+      ...Object.entries(extraHeaders),
+    ]);
+    return this.fetchImpl(this.buildUrl(path), {
+      method,
+      headers,
+      signal: controller.signal,
+      body: payload,
+    });
   }
 
   private async request<T>(
@@ -567,8 +655,12 @@ export class AmplifyClient {
     body: JsonObject | undefined,
     options?: RequestOptions
   ): Promise<T> {
-    const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
+    const extraHeaders = assertHeaderMap(options?.headers);
+    const secrets = collectSecrets([
+      ...Object.entries(this.defaultHeaders),
+      ...extraHeaders,
+    ]);
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -578,19 +670,7 @@ export class AmplifyClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, {
-          method,
-          headers,
-          signal: controller.signal,
-          body: payload,
-        });
+        const response = await this.dispatch(method, path, payload, options?.headers ?? {}, controller);
         const text = await response.text();
         const parsed = parseBody(text);
         if (response.ok) {
@@ -600,7 +680,11 @@ export class AmplifyClient {
           await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
-        throw new AmplifyApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new AmplifyApiError(
+          scrubSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets),
+          response.status,
+          redactSecrets(parsed, secrets)
+        );
       } catch (error) {
         lastError = error;
         if (error instanceof AmplifyApiError) {
@@ -610,7 +694,8 @@ export class AmplifyClient {
           await sleep(backoffMs(attempt));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(scrubSecrets(`${method} ${path} failed: ${message}`, secrets));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
@@ -619,7 +704,7 @@ export class AmplifyClient {
     throw lastError;
   }
 
-  private call<T>(
+  private async call<T>(
     method: string,
     template: string,
     params: Record<string, string>,
