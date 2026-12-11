@@ -929,11 +929,32 @@ export class OrchidClient {
     return pending;
   }
 
+  /** Sleep that wakes up immediately when the caller aborts. */
+  private async pause(ms: number, signal?: AbortSignal): Promise<void> {
+    if (!signal) {
+      await sleep(ms);
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(finish, ms);
+      function finish(): void {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      }
+      signal.addEventListener("abort", finish, { once: true });
+    });
+  }
+
   /** Low-level request executor shared by every operation. */
   async send<T>(method: HttpMethod, template: string, options: CallOptions = {}): Promise<T> {
     const path = this.resolvePath(template, options.pathParams ?? {});
     const url = this.buildUrl(path, { "api-version": this.apiVersion, ...(options.query ?? {}) });
     const body = options.body === undefined ? undefined : sanitizeJsonValue(options.body);
+    const caller = options.signal;
+    if (caller?.aborted) {
+      throw new Error(`Request aborted: ${method} ${path}`);
+    }
     const token = await this.resolveToken();
     let attempt = 0;
     let lastError: unknown = null;
@@ -942,7 +963,7 @@ export class OrchidClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      caller?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -964,7 +985,7 @@ export class OrchidClient {
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           attempt += 1;
-          await sleep(this.retryDelay(response, attempt));
+          await this.pause(this.retryDelay(response, attempt), caller);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -973,14 +994,15 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt >= this.maxRetries) {
+        // A caller abort is final: never retry or wait on behalf of a cancelled request.
+        if (caller?.aborted || attempt >= this.maxRetries) {
           throw new Error(redactSecrets(errorMessage(error, method, path), [token]));
         }
         attempt += 1;
-        await sleep(this.baseDelayMs * attempt);
+        await this.pause(this.baseDelayMs * attempt, caller);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
       }
     }
 
