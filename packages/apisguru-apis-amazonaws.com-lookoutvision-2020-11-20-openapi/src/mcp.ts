@@ -4,6 +4,7 @@ import {
   LookoutVisionClient,
   OPERATION_IDS,
   SDK_ENDPOINTS,
+  redactSecrets,
   type OperationId,
 } from "./client";
 import { buildCall, type ToolPlan } from "./tool-call";
@@ -50,6 +51,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-amazonaws.com-lookoutvision-2020-11-20-openapi";
 const SERVER_VERSION = "2020-11-20";
 
+/** Maximum length of an error message echoed back to an MCP client. */
+const MAX_ERROR_LENGTH = 300;
+
 const projectName = z
   .string()
   .min(1)
@@ -79,6 +83,10 @@ const resourceArn = z
   .string()
   .min(1)
   .max(1011)
+  .regex(
+    /^arn:[a-z0-9-]+:[a-z0-9-]*:[a-z0-9-]*:[0-9]{0,12}:[A-Za-z0-9-_/.:]+$/,
+    "Resource ARNs are arn:partition:service:region:account:resource"
+  )
   .describe("The Amazon Resource Name (ARN) of the model");
 
 const clientToken = z
@@ -90,8 +98,8 @@ const clientToken = z
 
 const nextToken = z.string().max(2048).describe("Pagination token from a previous call");
 const maxResults = z.number().int().min(1).max(100).describe("Maximum results per page (1-100)");
-const maxResultsAlias = z.string().describe("Pagination limit");
-const nextTokenAlias = z.string().describe("Pagination token");
+const maxResultsAlias = z.string().max(16).describe("Pagination limit");
+const nextTokenAlias = z.string().max(2048).describe("Pagination token");
 
 const tagKey = z
   .string()
@@ -134,11 +142,17 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function safeMessage(message: string): string {
+  const redacted = redactSecrets(message);
+  return redacted.length > MAX_ERROR_LENGTH ? `${redacted.slice(0, MAX_ERROR_LENGTH)}…` : redacted;
+}
+
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = safeMessage(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -383,8 +397,13 @@ export function createMcpTools(client: LookoutVisionClient): readonly McpTool[] 
             .string()
             .min(1)
             .max(255)
+            .regex(/^[a-z]+\/[a-z0-9.+-]+$/i, "Media types look like image/png or image/jpeg")
             .describe("Image media type: image/png or image/jpeg"),
-          Body: z.string().min(1).describe("The unencrypted image bytes"),
+          Body: z
+            .string()
+            .min(1)
+            .max(5_242_880)
+            .describe("The unencrypted image bytes"),
         })
         .strict(),
       {
@@ -410,8 +429,8 @@ export function createMcpTools(client: LookoutVisionClient): readonly McpTool[] 
             .regex(/^(normal|anomaly)$/)
             .optional()
             .describe("Filter by 'normal' or 'anomaly'"),
-          createdBefore: z.string().optional().describe("ISO-8601 upper bound on creation time"),
-          createdAfter: z.string().optional().describe("ISO-8601 lower bound on creation time"),
+          createdBefore: z.string().max(64).optional().describe("ISO-8601 upper bound on creation time"),
+          createdAfter: z.string().max(64).optional().describe("ISO-8601 lower bound on creation time"),
           sourceRefContains: z
             .string()
             .min(1)
@@ -591,7 +610,7 @@ export function createMcpServer(client: LookoutVisionClient): McpServer {
     callTool: async (toolName, input) => {
       const tool = tools.find((entry) => entry.name === toolName);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${toolName}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

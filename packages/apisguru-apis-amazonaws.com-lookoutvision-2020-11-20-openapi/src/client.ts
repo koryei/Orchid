@@ -1,25 +1,19 @@
-/**
- * Zero-dependency TypeScript SDK for the Amazon Lookout for Vision API
- * (`apisguru-apis-amazonaws.com-lookoutvision-2020-11-20-openapi`).
- *
- * The OpenAPI document describes a REST surface under `/2020-11-20/...` with
- * path, query and header parameters plus JSON request bodies. Every operation
- * is implemented one-to-one using pure Web Standards only: `fetch`, `URL`,
- * `Headers` and `AbortController`.
- */
 import {
   ApiError,
   RETRYABLE_STATUS,
+  TokenSource,
   asResponse,
   encodePathParam,
   parseBody,
+  redactSecrets,
+  sanitizeHeaderName,
   sanitizeHeaderValue,
   sleep,
   type FetchLike,
 } from "./http";
-import type { PathParams, Query } from "./query-value";
+import { isSafeKey, type PathParams, type Query } from "./query-value";
 
-export { ApiError } from "./http";
+export { ApiError, TokenSource, redactSecrets } from "./http";
 export type { FetchLike } from "./http";
 export type { PathParams, Query, QueryValue } from "./query-value";
 
@@ -557,6 +551,8 @@ export interface ClientOptions {
   readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
+  /** Optional bearer credential provider, refreshed single-flight on 401. */
+  readonly tokenProvider?: () => Promise<string>;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
@@ -628,6 +624,7 @@ export class LookoutVisionClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly tokens: TokenSource | null;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -637,6 +634,7 @@ export class LookoutVisionClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.tokens = options.tokenProvider ? new TokenSource(options.tokenProvider) : null;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -652,6 +650,9 @@ export class LookoutVisionClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("URL credentials are not allowed (SSRF blocked)");
+    }
     const rawPath = pathTemplate.split("#")[0] ?? pathTemplate;
     const resolved = rawPath.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams?.[key];
@@ -666,7 +667,7 @@ export class LookoutVisionClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value === undefined || value === null || value === "") {
+      if (!isSafeKey(key) || value === undefined || value === null || value === "") {
         continue;
       }
       if (Array.isArray(value)) {
@@ -952,6 +953,7 @@ export class LookoutVisionClient {
     const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
     const extraHeaders = args.headers ?? {};
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -961,11 +963,14 @@ export class LookoutVisionClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined && !headers.has("Content-Type")) {
           headers.set("Content-Type", "application/json");
+        }
+        if (this.tokens !== null && !headers.has("Authorization")) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${await this.tokens.get()}`));
         }
 
         const response = await this.fetchFn(url, {
@@ -983,12 +988,17 @@ export class LookoutVisionClient {
           }
           return parsed;
         }
+        if (response.status === 401 && this.tokens !== null && !refreshed) {
+          refreshed = true;
+          this.tokens.invalidate();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for ${args.method} ${args.operationId}`,
+          redactSecrets(`HTTP ${response.status} for ${args.method} ${args.operationId}`),
           response.status,
           parsed
         );
@@ -1001,7 +1011,7 @@ export class LookoutVisionClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
       } finally {
         clearTimeout(timer);
         args.signal?.removeEventListener("abort", forwardAbort);
@@ -1009,7 +1019,7 @@ export class LookoutVisionClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${args.method} ${args.operationId}`);
   }

@@ -1,4 +1,4 @@
-import { compactQuery, type Query } from "./query-value";
+import { compactQuery, safeAssign, type Query } from "./query-value";
 
 /** Result of splitting validated tool input into SDK call pieces. */
 export interface ToolCall {
@@ -26,15 +26,15 @@ export function buildCall(
   for (const key of plan.pathKeys) {
     const value = input[key];
     if (value !== undefined && value !== null) {
-      pathParams[key] = String(value);
+      safeAssign(pathParams, key, String(value));
     }
   }
 
   const querySource: Record<string, unknown> = {};
   const queryKeys = plan.queryKeys ?? Object.keys(input).filter((key) => !plan.pathKeys.includes(key));
   for (const key of queryKeys) {
-    if (key in input) {
-      querySource[key] = input[key];
+    if (Object.prototype.hasOwnProperty.call(input, key)) {
+      safeAssign(querySource, key, input[key]);
     }
   }
   const query = compactQuery(querySource);
@@ -45,7 +45,7 @@ export function buildCall(
     for (const key of plan.bodyKeys) {
       const value = input[key];
       if (value !== undefined) {
-        payload[key] = value;
+        safeAssign(payload, key, value);
       }
     }
     body = payload;
@@ -55,7 +55,7 @@ export function buildCall(
   for (const key of plan.headerKeys ?? []) {
     const value = input[key];
     if (typeof value === "string") {
-      headers[key] = value;
+      safeAssign(headers, key, value);
     }
   }
 
