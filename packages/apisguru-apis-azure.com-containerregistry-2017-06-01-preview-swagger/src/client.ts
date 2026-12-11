@@ -6,6 +6,10 @@
  * `AbortController` and `setTimeout`. All untrusted values (path parameters,
  * query keys, header names/values, JSON bodies) pass through the guards in
  * `./security` before they can influence a request.
+ *
+ * Every operation lives in one compact route table ({@link ROUTES}); the typed
+ * methods, the `SDK_ENDPOINTS` manifest and the MCP tool catalogue are derived
+ * from it, which keeps the bundle small and the parity guarantees mechanical.
  */
 import {
   assertSameOrigin,
@@ -22,126 +26,6 @@ export interface EndpointSpec {
   readonly path: string;
   readonly operationId: string;
 }
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.ContainerRegistry/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/checkNameAvailability",
-    operationId: "Registries_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/registries",
-    operationId: "Registries_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries",
-    operationId: "Registries_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}",
-    operationId: "Registries_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}",
-    operationId: "Registries_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}",
-    operationId: "Registries_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}",
-    operationId: "Registries_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/listCredentials",
-    operationId: "Registries_ListCredentials",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/listUsages",
-    operationId: "Registries_ListUsages",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/regenerateCredential",
-    operationId: "Registries_RegenerateCredential",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/replications",
-    operationId: "Replications_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/replications/{replicationName}",
-    operationId: "Replications_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/replications/{replicationName}",
-    operationId: "Replications_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/replications/{replicationName}",
-    operationId: "Replications_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/replications/{replicationName}",
-    operationId: "Replications_Create",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks",
-    operationId: "Webhooks_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}",
-    operationId: "Webhooks_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}",
-    operationId: "Webhooks_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}",
-    operationId: "Webhooks_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}",
-    operationId: "Webhooks_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}/getCallbackConfig",
-    operationId: "Webhooks_GetCallbackConfig",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}/listEvents",
-    operationId: "Webhooks_ListEvents",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries/{registryName}/webhooks/{webhookName}/ping",
-    operationId: "Webhooks_Ping",
-  },
-];
 
 /** Minimal fetch signature the SDK depends on (a Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -446,6 +330,50 @@ export interface OperationsListParams {
   readonly apiVersion?: string;
 }
 
+/** Path and body arguments of one generated operation. */
+export interface OpArgs {
+  readonly subscriptionId?: string;
+  readonly resourceGroupName?: string;
+  readonly registryName?: string;
+  readonly replicationName?: string;
+  readonly webhookName?: string;
+  readonly apiVersion?: string;
+  readonly body?: unknown;
+}
+
+/** One SDK method generated from a compact route table entry. */
+export interface Operation<Return> {
+  (params?: OpArgs, options?: RequestOptions): Promise<Return>;
+}
+
+/** Every operation of the container registry API, keyed by camelCase name. */
+export interface OrchidClient {
+  readonly operationsList: Operation<OperationListResult>;
+  readonly registriesCheckNameAvailability: Operation<RegistryNameStatus>;
+  readonly registriesList: Operation<RegistryListResult>;
+  readonly registriesListByResourceGroup: Operation<RegistryListResult>;
+  readonly registriesDelete: Operation<undefined>;
+  readonly registriesGet: Operation<Registry>;
+  readonly registriesUpdate: Operation<Registry>;
+  readonly registriesCreate: Operation<Registry>;
+  readonly registriesListCredentials: Operation<RegistryListCredentialsResult>;
+  readonly registriesListUsages: Operation<RegistryUsageListResult>;
+  readonly registriesRegenerateCredential: Operation<RegistryListCredentialsResult>;
+  readonly replicationsList: Operation<ReplicationListResult>;
+  readonly replicationsDelete: Operation<undefined>;
+  readonly replicationsGet: Operation<Replication>;
+  readonly replicationsUpdate: Operation<Replication>;
+  readonly replicationsCreate: Operation<Replication>;
+  readonly webhooksList: Operation<WebhookListResult>;
+  readonly webhooksDelete: Operation<undefined>;
+  readonly webhooksGet: Operation<Webhook>;
+  readonly webhooksUpdate: Operation<Webhook>;
+  readonly webhooksCreate: Operation<Webhook>;
+  readonly webhooksGetCallbackConfig: Operation<CallbackConfig>;
+  readonly webhooksListEvents: Operation<EventListResult>;
+  readonly webhooksPing: Operation<EventInfo>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -463,6 +391,63 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-06-01-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 30_000;
+const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
+const RESOURCE_GROUPS = `${SUBSCRIPTIONS}/resourceGroups/{resourceGroupName}`;
+const REGISTRIES = `${RESOURCE_GROUPS}/providers/Microsoft.ContainerRegistry/registries`;
+const REGISTRY = `${REGISTRIES}/{registryName}`;
+const REPLICATION = `${REGISTRY}/replications/{replicationName}`;
+const WEBHOOK = `${REGISTRY}/webhooks/{webhookName}`;
+
+/**
+ * Compact route table, one entry per OpenAPI operation in document order:
+ * `operationId METHOD path [body]`. The trailing `body` flag marks operations
+ * that send a JSON request body; the client method is the camelCase form of
+ * the operation id.
+ */
+export const ROUTES: readonly string[] = [
+  "operationsList GET /providers/Microsoft.ContainerRegistry/operations",
+  `registriesCheckNameAvailability POST ${SUBSCRIPTIONS}/providers/Microsoft.ContainerRegistry/checkNameAvailability body`,
+  `registriesList GET ${SUBSCRIPTIONS}/providers/Microsoft.ContainerRegistry/registries`,
+  `registriesListByResourceGroup GET ${REGISTRIES}`,
+  `registriesDelete DELETE ${REGISTRY}`,
+  `registriesGet GET ${REGISTRY}`,
+  `registriesUpdate PATCH ${REGISTRY} body`,
+  `registriesCreate PUT ${REGISTRY} body`,
+  `registriesListCredentials POST ${REGISTRY}/listCredentials`,
+  `registriesListUsages GET ${REGISTRY}/listUsages`,
+  `registriesRegenerateCredential POST ${REGISTRY}/regenerateCredential body`,
+  `replicationsList GET ${REGISTRY}/replications`,
+  `replicationsDelete DELETE ${REPLICATION}`,
+  `replicationsGet GET ${REPLICATION}`,
+  `replicationsUpdate PATCH ${REPLICATION} body`,
+  `replicationsCreate PUT ${REPLICATION} body`,
+  `webhooksList GET ${REGISTRY}/webhooks`,
+  `webhooksDelete DELETE ${WEBHOOK}`,
+  `webhooksGet GET ${WEBHOOK}`,
+  `webhooksUpdate PATCH ${WEBHOOK} body`,
+  `webhooksCreate PUT ${WEBHOOK} body`,
+  `webhooksGetCallbackConfig POST ${WEBHOOK}/getCallbackConfig`,
+  `webhooksListEvents POST ${WEBHOOK}/listEvents`,
+  `webhooksPing POST ${WEBHOOK}/ping`,
+];
+
+/** `[operationId, method, path, bodyFlag]` tuples of the route table. */
+const R = ROUTES.map((entry) => entry.split(" "));
+
+/** `registriesListByResourceGroup` becomes `Registries_ListByResourceGroup`. */
+function operationIdOf(name: string): string {
+  const match = /^([a-z]+)(.*)$/.exec(name);
+  const group = match?.[1] ?? name;
+  const tail = match?.[2] ?? "";
+  return `${group.charAt(0).toUpperCase()}${group.slice(1)}${tail.length > 0 ? `_${tail}` : ""}`;
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = R.map(([name = "", method = "", path = ""]) => ({
+  method,
+  path,
+  operationId: operationIdOf(name),
+}));
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -484,20 +469,12 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function registryPath(scope: RegistryScope): string {
-  return (
-    `/subscriptions/${safePathSegment(scope.subscriptionId, "subscriptionId")}` +
-    `/resourceGroups/${safePathSegment(scope.resourceGroupName, "resourceGroupName")}` +
-    `/providers/Microsoft.ContainerRegistry/registries/${safePathSegment(scope.registryName, "registryName")}`
+/** Fill a path template with validated, encoded path parameters. */
+function fillPath(template: string, args: OpArgs): string {
+  const values = args as unknown as Record<string, unknown>;
+  return template.replace(/\{(\w+)\}/g, (_match, name: string) =>
+    safePathSegment(typeof values[name] === "string" ? (values[name] as string) : "", name)
   );
-}
-
-function replicationPath(scope: ReplicationScope): string {
-  return `${registryPath(scope)}/replications/${safePathSegment(scope.replicationName, "replicationName")}`;
-}
-
-function webhookPath(scope: WebhookScope): string {
-  return `${registryPath(scope)}/webhooks/${safePathSegment(scope.webhookName, "webhookName")}`;
 }
 
 /**
@@ -526,6 +503,11 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const slots = this as unknown as Record<string, unknown>;
+    for (const [name = "", method = "", path = "", flag] of R) {
+      slots[name] = async (args: OpArgs = {}, callOptions: RequestOptions = {}) =>
+        this.call(method, fillPath(path, args), args.apiVersion, flag === "body" ? args.body : undefined, callOptions);
+    }
   }
 
   /**
@@ -552,231 +534,6 @@ export class OrchidClient {
   /** Strip every known credential from a message before it is surfaced. */
   private redact(message: string): string {
     return redactSecrets(message, [this.accessToken]);
-  }
-
-  /** `GET /providers/Microsoft.ContainerRegistry/operations` — list available operations. */
-  async operationsList(
-    params: OperationsListParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.call<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.ContainerRegistry/operations",
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../checkNameAvailability` — check whether a registry name is available. */
-  async registriesCheckNameAvailability(
-    params: SubscriptionScope & { readonly body: RegistryNameCheckRequest },
-    options: RequestOptions = {}
-  ): Promise<RegistryNameStatus> {
-    return this.call<RegistryNameStatus>(
-      "POST",
-      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.ContainerRegistry/checkNameAvailability",
-      params.apiVersion,
-      params.body,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/.../registries` — list registries in a subscription. */
-  async registriesList(params: SubscriptionScope, options: RequestOptions = {}): Promise<RegistryListResult> {
-    return this.call<RegistryListResult>(
-      "GET",
-      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerRegistry/registries`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/.../registries` — list registries in a resource group. */
-  async registriesListByResourceGroup(
-    params: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<RegistryListResult> {
-    return this.call<RegistryListResult>(
-      "GET",
-      `/subscriptions/${safePathSegment(params.subscriptionId, "subscriptionId")}` +
-        `/resourceGroups/${safePathSegment(params.resourceGroupName, "resourceGroupName")}` +
-        "/providers/Microsoft.ContainerRegistry/registries",
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../registries/{registryName}` — delete a container registry. */
-  async registriesDelete(params: RegistryScope, options: RequestOptions = {}): Promise<undefined> {
-    return this.call<undefined>("DELETE", registryPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `GET .../registries/{registryName}` — get the properties of a registry. */
-  async registriesGet(params: RegistryScope, options: RequestOptions = {}): Promise<Registry> {
-    return this.call<Registry>("GET", registryPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `PATCH .../registries/{registryName}` — update a container registry. */
-  async registriesUpdate(
-    params: RegistryScope & { readonly body: RegistryUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Registry> {
-    return this.call<Registry>("PATCH", registryPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `PUT .../registries/{registryName}` — create or update a container registry. */
-  async registriesCreate(
-    params: RegistryScope & { readonly body: Registry },
-    options: RequestOptions = {}
-  ): Promise<Registry> {
-    return this.call<Registry>("PUT", registryPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `POST .../listCredentials` — list the login credentials of a registry. */
-  async registriesListCredentials(
-    params: RegistryScope,
-    options: RequestOptions = {}
-  ): Promise<RegistryListCredentialsResult> {
-    return this.call<RegistryListCredentialsResult>(
-      "POST",
-      `${registryPath(params)}/listCredentials`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../listUsages` — get the quota usages of a registry. */
-  async registriesListUsages(
-    params: RegistryScope,
-    options: RequestOptions = {}
-  ): Promise<RegistryUsageListResult> {
-    return this.call<RegistryUsageListResult>(
-      "GET",
-      `${registryPath(params)}/listUsages`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../regenerateCredential` — regenerate one login credential. */
-  async registriesRegenerateCredential(
-    params: RegistryScope & { readonly body: RegenerateCredentialParameters },
-    options: RequestOptions = {}
-  ): Promise<RegistryListCredentialsResult> {
-    return this.call<RegistryListCredentialsResult>(
-      "POST",
-      `${registryPath(params)}/regenerateCredential`,
-      params.apiVersion,
-      params.body,
-      options
-    );
-  }
-
-  /** `GET .../replications` — list the replications of a registry. */
-  async replicationsList(params: RegistryScope, options: RequestOptions = {}): Promise<ReplicationListResult> {
-    return this.call<ReplicationListResult>(
-      "GET",
-      `${registryPath(params)}/replications`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../replications/{replicationName}` — delete a replication. */
-  async replicationsDelete(params: ReplicationScope, options: RequestOptions = {}): Promise<undefined> {
-    return this.call<undefined>("DELETE", replicationPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `GET .../replications/{replicationName}` — get one replication. */
-  async replicationsGet(params: ReplicationScope, options: RequestOptions = {}): Promise<Replication> {
-    return this.call<Replication>("GET", replicationPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `PATCH .../replications/{replicationName}` — update a replication. */
-  async replicationsUpdate(
-    params: ReplicationScope & { readonly body: ReplicationUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Replication> {
-    return this.call<Replication>("PATCH", replicationPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `PUT .../replications/{replicationName}` — create or update a replication. */
-  async replicationsCreate(
-    params: ReplicationScope & { readonly body: Replication },
-    options: RequestOptions = {}
-  ): Promise<Replication> {
-    return this.call<Replication>("PUT", replicationPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `GET .../webhooks` — list the webhooks of a registry. */
-  async webhooksList(params: RegistryScope, options: RequestOptions = {}): Promise<WebhookListResult> {
-    return this.call<WebhookListResult>(
-      "GET",
-      `${registryPath(params)}/webhooks`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../webhooks/{webhookName}` — delete a webhook. */
-  async webhooksDelete(params: WebhookScope, options: RequestOptions = {}): Promise<undefined> {
-    return this.call<undefined>("DELETE", webhookPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `GET .../webhooks/{webhookName}` — get one webhook. */
-  async webhooksGet(params: WebhookScope, options: RequestOptions = {}): Promise<Webhook> {
-    return this.call<Webhook>("GET", webhookPath(params), params.apiVersion, undefined, options);
-  }
-
-  /** `PATCH .../webhooks/{webhookName}` — update a webhook. */
-  async webhooksUpdate(
-    params: WebhookScope & { readonly body: WebhookUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Webhook> {
-    return this.call<Webhook>("PATCH", webhookPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `PUT .../webhooks/{webhookName}` — create or update a webhook. */
-  async webhooksCreate(
-    params: WebhookScope & { readonly body: WebhookCreateParameters },
-    options: RequestOptions = {}
-  ): Promise<Webhook> {
-    return this.call<Webhook>("PUT", webhookPath(params), params.apiVersion, params.body, options);
-  }
-
-  /** `POST .../getCallbackConfig` — get the service URI and headers of a webhook. */
-  async webhooksGetCallbackConfig(params: WebhookScope, options: RequestOptions = {}): Promise<CallbackConfig> {
-    return this.call<CallbackConfig>(
-      "POST",
-      `${webhookPath(params)}/getCallbackConfig`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../listEvents` — list recent events of a webhook. */
-  async webhooksListEvents(params: WebhookScope, options: RequestOptions = {}): Promise<EventListResult> {
-    return this.call<EventListResult>(
-      "POST",
-      `${webhookPath(params)}/listEvents`,
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../ping` — trigger a ping event for a webhook. */
-  async webhooksPing(params: WebhookScope, options: RequestOptions = {}): Promise<EventInfo> {
-    return this.call<EventInfo>("POST", `${webhookPath(params)}/ping`, params.apiVersion, undefined, options);
   }
 
   private async call<T>(
