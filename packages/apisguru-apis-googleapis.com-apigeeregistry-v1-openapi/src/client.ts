@@ -6,49 +6,19 @@
  * Every path parameter, header and body is validated by `./security` before
  * it can reach the network, and every transient failure is retried by the
  * policy helpers in `./resilience`.
+ *
+ * The operation catalogue lives in `./endpoints` as a compact table of
+ * `METHOD path operationId` rows, and every typed method is a one-line
+ * projection of a row through the single generic `send` pipeline.
  */
-import { assertSafeHeaders, createTokenSource, encodeResourceName, redactSecrets, sanitizeJson } from "./security";
+import { assertSafeHeaders, encodeResourceName, redactSecrets, sanitizeJson } from "./security";
 import type { TokenSource } from "./security";
 import { AbortedError, backoffDelay, isRetryableStatus, parseRetryAfter, sleepAbortable } from "./resilience";
+import { SDK_ENDPOINTS } from "./endpoints";
+import type { EndpointSpec } from "./endpoints";
 
-export { encodeResourceName } from "./security";
-
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "DELETE", path: "/v1/{name}", operationId: "apigeeregistry.projects.locations.operations.delete" },
-  { method: "GET", path: "/v1/{name}", operationId: "apigeeregistry.projects.locations.operations.get" },
-  { method: "PATCH", path: "/v1/{name}", operationId: "apigeeregistry.projects.locations.apis.versions.specs.patch" },
-  { method: "PUT", path: "/v1/{name}", operationId: "apigeeregistry.projects.locations.artifacts.replaceArtifact" },
-  { method: "GET", path: "/v1/{name}/locations", operationId: "apigeeregistry.projects.locations.list" },
-  { method: "GET", path: "/v1/{name}/operations", operationId: "apigeeregistry.projects.locations.operations.list" },
-  { method: "POST", path: "/v1/{name}:cancel", operationId: "apigeeregistry.projects.locations.operations.cancel" },
-  { method: "DELETE", path: "/v1/{name}:deleteRevision", operationId: "apigeeregistry.projects.locations.apis.versions.specs.deleteRevision" },
-  { method: "GET", path: "/v1/{name}:getContents", operationId: "apigeeregistry.projects.locations.artifacts.getContents" },
-  { method: "GET", path: "/v1/{name}:listRevisions", operationId: "apigeeregistry.projects.locations.apis.versions.specs.listRevisions" },
-  { method: "POST", path: "/v1/{name}:rollback", operationId: "apigeeregistry.projects.locations.apis.versions.specs.rollback" },
-  { method: "POST", path: "/v1/{name}:tagRevision", operationId: "apigeeregistry.projects.locations.apis.versions.specs.tagRevision" },
-  { method: "GET", path: "/v1/{parent}/apis", operationId: "apigeeregistry.projects.locations.apis.list" },
-  { method: "POST", path: "/v1/{parent}/apis", operationId: "apigeeregistry.projects.locations.apis.create" },
-  { method: "GET", path: "/v1/{parent}/artifacts", operationId: "apigeeregistry.projects.locations.artifacts.list" },
-  { method: "POST", path: "/v1/{parent}/artifacts", operationId: "apigeeregistry.projects.locations.artifacts.create" },
-  { method: "GET", path: "/v1/{parent}/deployments", operationId: "apigeeregistry.projects.locations.apis.deployments.list" },
-  { method: "POST", path: "/v1/{parent}/deployments", operationId: "apigeeregistry.projects.locations.apis.deployments.create" },
-  { method: "POST", path: "/v1/{parent}/instances", operationId: "apigeeregistry.projects.locations.instances.create" },
-  { method: "GET", path: "/v1/{parent}/specs", operationId: "apigeeregistry.projects.locations.apis.versions.specs.list" },
-  { method: "POST", path: "/v1/{parent}/specs", operationId: "apigeeregistry.projects.locations.apis.versions.specs.create" },
-  { method: "GET", path: "/v1/{parent}/versions", operationId: "apigeeregistry.projects.locations.apis.versions.list" },
-  { method: "POST", path: "/v1/{parent}/versions", operationId: "apigeeregistry.projects.locations.apis.versions.create" },
-  { method: "GET", path: "/v1/{resource}:getIamPolicy", operationId: "apigeeregistry.projects.locations.runtime.getIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:setIamPolicy", operationId: "apigeeregistry.projects.locations.runtime.setIamPolicy" },
-  { method: "POST", path: "/v1/{resource}:testIamPermissions", operationId: "apigeeregistry.projects.locations.runtime.testIamPermissions" },
-];
+export { SDK_ENDPOINTS, encodeResourceName };
+export type { EndpointSpec };
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -437,41 +407,31 @@ interface RequestConfig {
 
 const DEFAULT_BASE_URL = "https://apigeeregistry.googleapis.com";
 
-function commonQuery(params: CommonParams | undefined): Record<string, QueryValue> {
-  if (!params) {
-    return {};
+/** Wire names that differ from the TypeScript parameter names. */
+const WIRE: Record<string, string> = {
+  xgafv: "$.xgafv",
+  accessToken: "access_token",
+  oauthToken: "oauth_token",
+  uploadProtocol: "upload_protocol",
+  requestedPolicyVersion: "options.requestedPolicyVersion",
+};
+
+/** Every query parameter the API accepts, as a compact lookup table. */
+const KEYS =
+  "xgafv accessToken alt callback fields key oauthToken prettyPrint quotaUser uploadProtocol uploadType pageSize pageToken filter orderBy updateMask allowMissing force apiId apiSpecId apiVersionId apiDeploymentId artifactId instanceId requestedPolicyVersion".split(
+    " "
+  );
+
+function buildQuery(params: object): Record<string, QueryValue> {
+  const source = params as Record<string, QueryValue | undefined>;
+  const out: Record<string, QueryValue> = {};
+  for (const key of KEYS) {
+    const value = source[key];
+    if (value !== undefined) {
+      out[WIRE[key] ?? key] = value;
+    }
   }
-  return {
-    "$.xgafv": params.xgafv,
-    access_token: params.accessToken,
-    alt: params.alt,
-    callback: params.callback,
-    fields: params.fields,
-    key: params.key,
-    oauth_token: params.oauthToken,
-    prettyPrint: params.prettyPrint,
-    quotaUser: params.quotaUser,
-    upload_protocol: params.uploadProtocol,
-    uploadType: params.uploadType,
-  };
-}
-
-function listQuery(params: ListParams | undefined): Record<string, QueryValue> {
-  return {
-    ...commonQuery(params),
-    filter: params?.filter,
-    orderBy: params?.orderBy,
-    pageSize: params?.pageSize,
-    pageToken: params?.pageToken,
-  };
-}
-
-function updateQuery(params: UpdateParams | undefined): Record<string, QueryValue> {
-  return {
-    ...commonQuery(params),
-    allowMissing: params?.allowMissing,
-    updateMask: params?.updateMask,
-  };
+  return out;
 }
 
 function fillPath(template: string, params: Record<string, string> | undefined): string {
@@ -566,28 +526,21 @@ export class OrchidClient {
     return url;
   }
 
-  private safeMessage(message: string): string {
+  private safe(message: string): string {
     return redactSecrets(message, this.secrets);
   }
 
-  /**
-   * Retry-After honoured for a response, clamped by `maxDelayMs`.
-   * Exposed for chaos tests that assert the backoff decision.
-   */
-  retryDelayMs(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After");
-    return backoffDelay(attempt, this.baseDelayMs, parseRetryAfter(header), this.maxDelayMs);
+  private delayMs(response: Response, attempt: number): number {
+    return backoffDelay(attempt, this.baseDelayMs, parseRetryAfter(response.headers.get("Retry-After")), this.maxDelayMs);
   }
 
   private async authHeaders(): Promise<Headers> {
-    const entries = assertSafeHeaders({ ...this.headers });
     const headers = new Headers();
-    for (const [key, value] of Object.entries(entries)) {
+    for (const [key, value] of Object.entries(assertSafeHeaders({ ...this.headers }))) {
       headers.set(key, value);
     }
     if (this.tokenSource !== undefined) {
-      const token = await this.tokenSource.getToken();
-      headers.set("Authorization", `Bearer ${token}`);
+      headers.set("Authorization", `Bearer ${await this.tokenSource.getToken()}`);
     }
     headers.set("Accept", "application/json");
     return headers;
@@ -595,56 +548,44 @@ export class OrchidClient {
 
   private async send<T>(cfg: RequestConfig): Promise<T> {
     const url = this.buildUrl(cfg.path, cfg.pathParams, cfg.query);
-    const sanitizedBody = cfg.body === undefined ? undefined : sanitizeJson(cfg.body);
-    const outerSignal = cfg.options?.signal;
-    let lastStatus = 0;
-    let lastBody: unknown;
+    const payload = cfg.body === undefined ? undefined : JSON.stringify(sanitizeJson(cfg.body));
+    const signal = cfg.options?.signal;
+    const label = `${cfg.method} ${cfg.path}`;
+    let status = 0;
+    let last: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (outerSignal?.aborted) {
+      if (signal?.aborted) {
         throw new AbortedError();
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      outerSignal?.addEventListener("abort", forwardAbort, { once: true });
-      let timedOut = false;
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = await this.authHeaders();
-        let payload: string | undefined;
-        if (sanitizedBody !== undefined) {
-          payload = JSON.stringify(sanitizedBody);
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-
         const response = await this.fetchFn(url, {
           method: cfg.method,
           headers,
           body: payload,
           signal: controller.signal,
         });
-        lastStatus = response.status;
+        status = response.status;
         const text = await response.text();
 
         if (response.ok) {
           try {
             return parseBody(text) as T;
-          } catch (parseError) {
-            const retry = attempt < this.maxRetries;
-            if (retry) {
-              await sleepAbortable(this.retryDelayFor(response, attempt), outerSignal);
+          } catch {
+            if (attempt < this.maxRetries) {
+              await sleepAbortable(this.delayMs(response, attempt), signal);
               continue;
             }
-            lastBody = text;
-            if (parseError instanceof Error) {
-              throw new ApiError(
-                this.safeMessage(`Invalid JSON body for ${cfg.method} ${cfg.path}`),
-                response.status,
-                text,
-                attempt + 1
-              );
-            }
-            throw parseError;
+            last = text;
+            throw new ApiError(this.safe(`Invalid JSON body for ${label}`), status, text, attempt + 1);
           }
         }
 
@@ -654,197 +595,198 @@ export class OrchidClient {
         } catch {
           parsed = text;
         }
-        lastBody = parsed;
+        last = parsed;
 
-        if (isRetryableStatus(response.status) && attempt < this.maxRetries) {
-          await sleepAbortable(this.retryDelayFor(response, attempt), outerSignal);
+        if (isRetryableStatus(status) && attempt < this.maxRetries) {
+          await sleepAbortable(this.delayMs(response, attempt), signal);
           continue;
         }
-        throw new ApiError(
-          this.safeMessage(`HTTP ${response.status} for ${cfg.method} ${cfg.path}`),
-          response.status,
-          parsed,
-          attempt + 1
-        );
+        throw new ApiError(this.safe(`HTTP ${status} for ${label}`), status, parsed, attempt + 1);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (outerSignal?.aborted) {
+        if (signal?.aborted) {
           throw new AbortedError();
         }
-        if (controller.signal.aborted) {
-          timedOut = true;
-        }
         if (attempt < this.maxRetries) {
-          await sleepAbortable(backoffDelay(attempt, this.baseDelayMs, undefined, this.maxDelayMs), outerSignal);
+          await sleepAbortable(backoffDelay(attempt, this.baseDelayMs, undefined, this.maxDelayMs), signal);
           continue;
         }
-        const reason = timedOut
-          ? `Request timed out after ${this.timeoutMs}ms for ${cfg.method} ${cfg.path}`
+        const reason = controller.signal.aborted
+          ? `Request timed out after ${this.timeoutMs}ms for ${label}`
           : error instanceof Error
             ? error.message
-            : `Request failed for ${cfg.method} ${cfg.path}`;
-        throw new Error(this.safeMessage(reason));
+            : `Request failed for ${label}`;
+        throw new Error(this.safe(reason));
       } finally {
         clearTimeout(timer);
-        outerSignal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
 
-    throw new ApiError(
-      this.safeMessage(`HTTP ${lastStatus} for ${cfg.method} ${cfg.path}`),
-      lastStatus,
-      lastBody,
-      this.maxRetries + 1
-    );
+    throw new ApiError(this.safe(`HTTP ${status} for ${label}`), status, last, this.maxRetries + 1);
   }
 
-  private retryDelayFor(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After");
-    return backoffDelay(attempt, this.baseDelayMs, parseRetryAfter(header), this.maxDelayMs);
+  /** Run one catalogue row through the shared request pipeline. */
+  private call<T>(
+    method: string,
+    path: string,
+    ref: object,
+    params: object = {},
+    body?: unknown,
+    options: RequestOptions = {}
+  ): Promise<T> {
+    return this.send<T>({
+      method,
+      path,
+      pathParams: ref as Record<string, string>,
+      query: buildQuery(params),
+      body,
+      options,
+    });
   }
 
   // ------------------------------------------------- long-running operations
 
   /** `DELETE /v1/{name}` */
-  async deleteOperation(ref: NameRef, params: ForceParams = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.send({ method: "DELETE", path: "/v1/{name}", pathParams: { ...ref }, query: { ...commonQuery(params), force: params.force }, options });
+  deleteOperation(ref: NameRef, params: ForceParams = {}, options: RequestOptions = {}): Promise<Empty> {
+    return this.call("DELETE", "/v1/{name}", ref, params, undefined, options);
   }
 
   /** `GET /v1/{name}` */
-  async getOperation(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<Operation> {
-    return this.send({ method: "GET", path: "/v1/{name}", pathParams: { ...ref }, query: commonQuery(params), options });
+  getOperation(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<Operation> {
+    return this.call("GET", "/v1/{name}", ref, params, undefined, options);
   }
 
   /** `POST /v1/{name}:cancel` */
-  async cancelOperation(ref: NameRef, body: CancelOperationRequest = {}, params: CommonParams = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.send({ method: "POST", path: "/v1/{name}:cancel", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  cancelOperation(ref: NameRef, body: CancelOperationRequest = {}, params: CommonParams = {}, options: RequestOptions = {}): Promise<Empty> {
+    return this.call("POST", "/v1/{name}:cancel", ref, params, body, options);
   }
 
   // ---------------------------------------------------------------- api specs
 
   /** `PATCH /v1/{name}` */
-  async patchApiSpec(ref: NameRef, body: ApiSpec, params: UpdateParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({ method: "PATCH", path: "/v1/{name}", pathParams: { ...ref }, query: updateQuery(params), body, options });
+  patchApiSpec(ref: NameRef, body: ApiSpec, params: UpdateParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
+    return this.call("PATCH", "/v1/{name}", ref, params, body, options);
   }
 
   /** `DELETE /v1/{name}:deleteRevision` */
-  async deleteApiSpecRevision(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({ method: "DELETE", path: "/v1/{name}:deleteRevision", pathParams: { ...ref }, query: commonQuery(params), options });
+  deleteApiSpecRevision(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
+    return this.call("DELETE", "/v1/{name}:deleteRevision", ref, params, undefined, options);
   }
 
   /** `GET /v1/{name}:listRevisions` */
-  async listApiSpecRevisions(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiSpecRevisionsResponse> {
-    return this.send({ method: "GET", path: "/v1/{name}:listRevisions", pathParams: { ...ref }, query: listQuery(params), options });
+  listApiSpecRevisions(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiSpecRevisionsResponse> {
+    return this.call("GET", "/v1/{name}:listRevisions", ref, params, undefined, options);
   }
 
   /** `POST /v1/{name}:rollback` */
-  async rollbackApiSpec(ref: NameRef, body: RollbackApiSpecRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({ method: "POST", path: "/v1/{name}:rollback", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  rollbackApiSpec(ref: NameRef, body: RollbackApiSpecRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
+    return this.call("POST", "/v1/{name}:rollback", ref, params, body, options);
   }
 
   /** `POST /v1/{name}:tagRevision` */
-  async tagApiSpecRevision(ref: NameRef, body: TagApiSpecRevisionRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({ method: "POST", path: "/v1/{name}:tagRevision", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  tagApiSpecRevision(ref: NameRef, body: TagApiSpecRevisionRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
+    return this.call("POST", "/v1/{name}:tagRevision", ref, params, body, options);
   }
 
   // --------------------------------------------------------------- artifacts
 
   /** `PUT /v1/{name}` */
-  async replaceArtifact(ref: NameRef, body: Artifact, params: CommonParams = {}, options: RequestOptions = {}): Promise<Artifact> {
-    return this.send({ method: "PUT", path: "/v1/{name}", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  replaceArtifact(ref: NameRef, body: Artifact, params: CommonParams = {}, options: RequestOptions = {}): Promise<Artifact> {
+    return this.call("PUT", "/v1/{name}", ref, params, body, options);
   }
 
   /** `GET /v1/{name}:getContents` */
-  async getArtifactContents(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<HttpBody> {
-    return this.send({ method: "GET", path: "/v1/{name}:getContents", pathParams: { ...ref }, query: commonQuery(params), options });
+  getArtifactContents(ref: NameRef, params: CommonParams = {}, options: RequestOptions = {}): Promise<HttpBody> {
+    return this.call("GET", "/v1/{name}:getContents", ref, params, undefined, options);
   }
 
   /** `GET /v1/{parent}/artifacts` */
-  async listArtifacts(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListArtifactsResponse> {
-    return this.send({ method: "GET", path: "/v1/{parent}/artifacts", pathParams: { ...ref }, query: listQuery(params), options });
+  listArtifacts(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListArtifactsResponse> {
+    return this.call("GET", "/v1/{parent}/artifacts", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/artifacts` */
-  async createArtifact(ref: ParentRef, body: Artifact, params: { artifactId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Artifact> {
-    return this.send({ method: "POST", path: "/v1/{parent}/artifacts", pathParams: { ...ref }, query: { ...commonQuery(params), artifactId: params.artifactId }, body, options });
+  createArtifact(ref: ParentRef, body: Artifact, params: { artifactId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Artifact> {
+    return this.call("POST", "/v1/{parent}/artifacts", ref, params, body, options);
   }
 
   // ---------------------------------------------------------------- locations
 
   /** `GET /v1/{name}/locations` */
-  async listLocations(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListLocationsResponse> {
-    return this.send({ method: "GET", path: "/v1/{name}/locations", pathParams: { ...ref }, query: listQuery(params), options });
+  listLocations(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListLocationsResponse> {
+    return this.call("GET", "/v1/{name}/locations", ref, params, undefined, options);
   }
 
   /** `GET /v1/{name}/operations` */
-  async listOperations(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListOperationsResponse> {
-    return this.send({ method: "GET", path: "/v1/{name}/operations", pathParams: { ...ref }, query: listQuery(params), options });
+  listOperations(ref: NameRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListOperationsResponse> {
+    return this.call("GET", "/v1/{name}/operations", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/instances` */
-  async createInstance(ref: ParentRef, body: Instance, params: { instanceId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Operation> {
-    return this.send({ method: "POST", path: "/v1/{parent}/instances", pathParams: { ...ref }, query: { ...commonQuery(params), instanceId: params.instanceId }, body, options });
+  createInstance(ref: ParentRef, body: Instance, params: { instanceId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Operation> {
+    return this.call("POST", "/v1/{parent}/instances", ref, params, body, options);
   }
 
   // --------------------------------------------------------------------- apis
 
   /** `GET /v1/{parent}/apis` */
-  async listApis(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApisResponse> {
-    return this.send({ method: "GET", path: "/v1/{parent}/apis", pathParams: { ...ref }, query: listQuery(params), options });
+  listApis(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApisResponse> {
+    return this.call("GET", "/v1/{parent}/apis", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/apis` */
-  async createApi(ref: ParentRef, body: Api, params: { apiId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Api> {
-    return this.send({ method: "POST", path: "/v1/{parent}/apis", pathParams: { ...ref }, query: { ...commonQuery(params), apiId: params.apiId }, body, options });
+  createApi(ref: ParentRef, body: Api, params: { apiId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<Api> {
+    return this.call("POST", "/v1/{parent}/apis", ref, params, body, options);
   }
 
   /** `GET /v1/{parent}/deployments` */
-  async listApiDeployments(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiDeploymentsResponse> {
-    return this.send({ method: "GET", path: "/v1/{parent}/deployments", pathParams: { ...ref }, query: listQuery(params), options });
+  listApiDeployments(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiDeploymentsResponse> {
+    return this.call("GET", "/v1/{parent}/deployments", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/deployments` */
-  async createApiDeployment(ref: ParentRef, body: ApiDeployment, params: { apiDeploymentId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiDeployment> {
-    return this.send({ method: "POST", path: "/v1/{parent}/deployments", pathParams: { ...ref }, query: { ...commonQuery(params), apiDeploymentId: params.apiDeploymentId }, body, options });
+  createApiDeployment(ref: ParentRef, body: ApiDeployment, params: { apiDeploymentId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiDeployment> {
+    return this.call("POST", "/v1/{parent}/deployments", ref, params, body, options);
   }
 
   /** `GET /v1/{parent}/versions` */
-  async listApiVersions(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiVersionsResponse> {
-    return this.send({ method: "GET", path: "/v1/{parent}/versions", pathParams: { ...ref }, query: listQuery(params), options });
+  listApiVersions(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiVersionsResponse> {
+    return this.call("GET", "/v1/{parent}/versions", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/versions` */
-  async createApiVersion(ref: ParentRef, body: ApiVersion, params: { apiVersionId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiVersion> {
-    return this.send({ method: "POST", path: "/v1/{parent}/versions", pathParams: { ...ref }, query: { ...commonQuery(params), apiVersionId: params.apiVersionId }, body, options });
+  createApiVersion(ref: ParentRef, body: ApiVersion, params: { apiVersionId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiVersion> {
+    return this.call("POST", "/v1/{parent}/versions", ref, params, body, options);
   }
 
   /** `GET /v1/{parent}/specs` */
-  async listApiSpecs(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiSpecsResponse> {
-    return this.send({ method: "GET", path: "/v1/{parent}/specs", pathParams: { ...ref }, query: listQuery(params), options });
+  listApiSpecs(ref: ParentRef, params: ListParams = {}, options: RequestOptions = {}): Promise<ListApiSpecsResponse> {
+    return this.call("GET", "/v1/{parent}/specs", ref, params, undefined, options);
   }
 
   /** `POST /v1/{parent}/specs` */
-  async createApiSpec(ref: ParentRef, body: ApiSpec, params: { apiSpecId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
-    return this.send({ method: "POST", path: "/v1/{parent}/specs", pathParams: { ...ref }, query: { ...commonQuery(params), apiSpecId: params.apiSpecId }, body, options });
+  createApiSpec(ref: ParentRef, body: ApiSpec, params: { apiSpecId?: string } & CommonParams = {}, options: RequestOptions = {}): Promise<ApiSpec> {
+    return this.call("POST", "/v1/{parent}/specs", ref, params, body, options);
   }
 
   // ---------------------------------------------------------------------- IAM
 
   /** `GET /v1/{resource}:getIamPolicy` */
-  async getIamPolicy(ref: ResourceRef, params: { requestedPolicyVersion?: number } & CommonParams = {}, options: RequestOptions = {}): Promise<Policy> {
-    return this.send({ method: "GET", path: "/v1/{resource}:getIamPolicy", pathParams: { ...ref }, query: { ...commonQuery(params), "options.requestedPolicyVersion": params.requestedPolicyVersion }, options });
+  getIamPolicy(ref: ResourceRef, params: { requestedPolicyVersion?: number } & CommonParams = {}, options: RequestOptions = {}): Promise<Policy> {
+    return this.call("GET", "/v1/{resource}:getIamPolicy", ref, params, undefined, options);
   }
 
   /** `POST /v1/{resource}:setIamPolicy` */
-  async setIamPolicy(ref: ResourceRef, body: SetIamPolicyRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<Policy> {
-    return this.send({ method: "POST", path: "/v1/{resource}:setIamPolicy", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  setIamPolicy(ref: ResourceRef, body: SetIamPolicyRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<Policy> {
+    return this.call("POST", "/v1/{resource}:setIamPolicy", ref, params, body, options);
   }
 
   /** `POST /v1/{resource}:testIamPermissions` */
-  async testIamPermissions(ref: ResourceRef, body: TestIamPermissionsRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<TestIamPermissionsResponse> {
-    return this.send({ method: "POST", path: "/v1/{resource}:testIamPermissions", pathParams: { ...ref }, query: commonQuery(params), body, options });
+  testIamPermissions(ref: ResourceRef, body: TestIamPermissionsRequest, params: CommonParams = {}, options: RequestOptions = {}): Promise<TestIamPermissionsResponse> {
+    return this.call("POST", "/v1/{resource}:testIamPermissions", ref, params, body, options);
   }
 }
 
@@ -852,5 +794,3 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
-
-export { createTokenSource };
