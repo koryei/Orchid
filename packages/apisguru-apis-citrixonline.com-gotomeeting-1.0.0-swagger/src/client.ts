@@ -11,6 +11,9 @@ import {
  * (`apisguru-apis-citrixonline.com-gotomeeting-1.0.0-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * The operation table below is the single source of truth: the exported
+ * endpoint manifest, the typed surface and every request function are derived
+ * from it, so the minified bundle stays tiny without losing an operation.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -20,49 +23,57 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** `operationId` → `METHOD /path` for 100% of the OpenAPI operations. */
+const ROUTES: Readonly<Record<string, string>> = {
+  getGroups: "GET /groups",
+  getGroupAttendees: "GET /groups/{groupKey}/attendees",
+  getGroupHistoricalMeetings: "GET /groups/{groupKey}/historicalMeetings",
+  getGroupMeetings: "GET /groups/{groupKey}/meetings",
+  getGroupOrganizers: "GET /groups/{groupKey}/organizers",
+  createGroupOrganizer: "POST /groups/{groupKey}/organizers",
+  getGroupUpcomingMeetings: "GET /groups/{groupKey}/upcomingMeetings",
+  getHistoricalMeetings: "GET /historicalMeetings",
+  getMeetings: "GET /meetings",
+  createMeeting: "POST /meetings",
+  deleteMeeting: "DELETE /meetings/{meetingId}",
+  getMeeting: "GET /meetings/{meetingId}",
+  updateMeeting: "PUT /meetings/{meetingId}",
+  getMeetingAttendees: "GET /meetings/{meetingId}/attendees",
+  startMeeting: "GET /meetings/{meetingId}/start",
+  deleteOrganizerByEmail: "DELETE /organizers",
+  getOrganizers: "GET /organizers",
+  createOrganizer: "POST /organizers",
+  deleteOrganizer: "DELETE /organizers/{organizerKey}",
+  getOrganizer: "GET /organizers/{organizerKey}",
+  updateOrganizer: "PUT /organizers/{organizerKey}",
+  getOrganizerAttendees: "GET /organizers/{organizerKey}/attendees",
+  getOrganizerHistoricalMeetings: "GET /organizers/{organizerKey}/historicalMeetings",
+  getOrganizerMeetings: "GET /organizers/{organizerKey}/meetings",
+  getOrganizerUpcomingMeetings: "GET /organizers/{organizerKey}/upcomingMeetings",
+  getUpcomingMeetings: "GET /upcomingMeetings",
+};
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/groups", operationId: "getGroups" },
-  { method: "GET", path: "/groups/{groupKey}/attendees", operationId: "getGroupAttendees" },
-  { method: "GET", path: "/groups/{groupKey}/historicalMeetings", operationId: "getGroupHistoricalMeetings" },
-  { method: "GET", path: "/groups/{groupKey}/meetings", operationId: "getGroupMeetings" },
-  { method: "GET", path: "/groups/{groupKey}/organizers", operationId: "getGroupOrganizers" },
-  { method: "POST", path: "/groups/{groupKey}/organizers", operationId: "createGroupOrganizer" },
-  { method: "GET", path: "/groups/{groupKey}/upcomingMeetings", operationId: "getGroupUpcomingMeetings" },
-  { method: "GET", path: "/historicalMeetings", operationId: "getHistoricalMeetings" },
-  { method: "GET", path: "/meetings", operationId: "getMeetings" },
-  { method: "POST", path: "/meetings", operationId: "createMeeting" },
-  { method: "DELETE", path: "/meetings/{meetingId}", operationId: "deleteMeeting" },
-  { method: "GET", path: "/meetings/{meetingId}", operationId: "getMeeting" },
-  { method: "PUT", path: "/meetings/{meetingId}", operationId: "updateMeeting" },
-  { method: "GET", path: "/meetings/{meetingId}/attendees", operationId: "getMeetingAttendees" },
-  { method: "GET", path: "/meetings/{meetingId}/start", operationId: "startMeeting" },
-  { method: "DELETE", path: "/organizers", operationId: "deleteOrganizerByEmail" },
-  { method: "GET", path: "/organizers", operationId: "getOrganizers" },
-  { method: "POST", path: "/organizers", operationId: "createOrganizer" },
-  { method: "DELETE", path: "/organizers/{organizerKey}", operationId: "deleteOrganizer" },
-  { method: "GET", path: "/organizers/{organizerKey}", operationId: "getOrganizer" },
-  { method: "PUT", path: "/organizers/{organizerKey}", operationId: "updateOrganizer" },
-  { method: "GET", path: "/organizers/{organizerKey}/attendees", operationId: "getOrganizerAttendees" },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/historicalMeetings",
-    operationId: "getOrganizerHistoricalMeetings",
-  },
-  { method: "GET", path: "/organizers/{organizerKey}/meetings", operationId: "getOrganizerMeetings" },
-  {
-    method: "GET",
-    path: "/organizers/{organizerKey}/upcomingMeetings",
-    operationId: "getOrganizerUpcomingMeetings",
-  },
-  { method: "GET", path: "/upcomingMeetings", operationId: "getUpcomingMeetings" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(ROUTES).map(
+  ([operationId, route]): EndpointSpec => {
+    const cut = route.indexOf(" ");
+    return { method: route.slice(0, cut), path: route.slice(cut + 1), operationId };
+  }
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Parameters of one operation: path placeholders, query keys and `body`. */
+export type Params = Record<string, unknown>;
+
+/** Per-call options. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
 
 /** The meeting type. */
 export type MeetingType = "immediate" | "recurring" | "scheduled";
@@ -99,17 +110,7 @@ export interface Organizer {
 }
 
 /** Describes an organizer within a specified group. */
-export interface OrganizerByGroup {
-  lastName: string;
-  groupId: number;
-  groupName: string;
-  status: Status;
-  email: string;
-  organizerKey: number;
-  firstName: string;
-  products: Product[];
-  maxNumAttendeesAllowed: number;
-}
+export interface OrganizerByGroup extends Organizer {}
 
 /** Describes a newly created organizer. */
 export interface OrganizerShort {
@@ -178,27 +179,8 @@ export interface AttendeeByMeeting {
 }
 
 /** Describes an attendee of a meeting instance held by a specified organizer. */
-export interface AttendeeByOrganizer {
-  attendeeEmail: string;
-  attendeeName: string;
-  conferenceCallInfo: string;
-  duration: number;
-  email: string;
-  endTime: string;
-  firstName: string;
-  groupName: string;
-  joinTime: string;
-  lastName: string;
-  leaveTime: string;
-  meetingId: number;
-  meetingInstanceKey: number;
-  meetingType: MeetingType;
-  name: string;
+export interface AttendeeByOrganizer extends AttendeeByMeeting {
   newMeetingId: string;
-  numAttendees: number;
-  organizerkey: number;
-  startTime: string;
-  subject: string;
 }
 
 /** Describes a historical meeting within specified dates. */
@@ -337,15 +319,7 @@ export interface MeetingReqCreate {
 }
 
 /** Describes the information required to update a meeting. */
-export interface MeetingReqUpdate {
-  subject: string;
-  starttime: string;
-  endtime: string;
-  passwordrequired: boolean;
-  conferencecallinfo: string;
-  timezonekey: string;
-  meetingtype: MeetingType;
-}
+export interface MeetingReqUpdate extends MeetingReqCreate {}
 
 /** Describes a scheduled meeting. */
 export interface MeetingScheduled {
@@ -436,11 +410,6 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-/** Per-call options. */
-export interface RequestOptions {
-  signal?: AbortSignal;
-}
-
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -478,7 +447,7 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function fillPath(template: string, params: Record<string, string | number>): string {
+function fillPath(template: string, params: Params): string {
   return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match: string, key: string): string => {
     const value = params[key];
     if (value === undefined) {
@@ -494,6 +463,66 @@ function retryAfterDelay(response: Response, attempt: number, baseDelayMs: numbe
     return Math.min(retryAfter * 1000, MAX_RETRY_DELAY_MS);
   }
   return baseDelayMs * (attempt + 1);
+}
+
+/**
+ * Typed surface of {@link OrchidClient}: one method per OpenAPI operation.
+ * This is a type-only declaration, so it costs nothing in the bundle; the
+ * runtime implementations are generated from the operation table.
+ */
+export interface OrchidClient {
+  /** `GET /groups` */
+  getGroups(o?: RequestOptions): Promise<Group[]>;
+  /** `GET /groups/{groupKey}/attendees` */
+  getGroupAttendees(p: { groupKey: number; startDate?: string; endDate?: string }, o?: RequestOptions): Promise<AttendeeByGroup[]>;
+  /** `GET /groups/{groupKey}/historicalMeetings` */
+  getGroupHistoricalMeetings(p: { groupKey: number; startDate: string; endDate: string }, o?: RequestOptions): Promise<HistoricalMeetingByGroup[]>;
+  /** `GET /groups/{groupKey}/meetings` */
+  getGroupMeetings(p: { groupKey: number; history: boolean; startDate: string; endDate: string }, o?: RequestOptions): Promise<HistoryMeetingByGroup[]>;
+  /** `GET /groups/{groupKey}/organizers` */
+  getGroupOrganizers(p: { groupKey: number }, o?: RequestOptions): Promise<OrganizerByGroup[]>;
+  /** `POST /groups/{groupKey}/organizers` */
+  createGroupOrganizer(p: { groupKey: number; body: OrganizerReq }, o?: RequestOptions): Promise<OrganizerShort[]>;
+  /** `GET /groups/{groupKey}/upcomingMeetings` */
+  getGroupUpcomingMeetings(p: { groupKey: number }, o?: RequestOptions): Promise<UpcomingMeetingByGroup[]>;
+  /** `GET /historicalMeetings` */
+  getHistoricalMeetings(p: { startDate: string; endDate: string }, o?: RequestOptions): Promise<HistoricalMeeting[]>;
+  /** `GET /meetings` */
+  getMeetings(p?: { history?: boolean; startDate?: string; endDate?: string }, o?: RequestOptions): Promise<MeetingHistory[]>;
+  /** `POST /meetings` */
+  createMeeting(p: { body: MeetingReqCreate }, o?: RequestOptions): Promise<MeetingCreated[]>;
+  /** `DELETE /meetings/{meetingId}` */
+  deleteMeeting(p: { meetingId: number }, o?: RequestOptions): Promise<void>;
+  /** `GET /meetings/{meetingId}` */
+  getMeeting(p: { meetingId: number }, o?: RequestOptions): Promise<MeetingById[]>;
+  /** `PUT /meetings/{meetingId}` */
+  updateMeeting(p: { meetingId: number; body: MeetingReqUpdate }, o?: RequestOptions): Promise<void>;
+  /** `GET /meetings/{meetingId}/attendees` */
+  getMeetingAttendees(p: { meetingId: number }, o?: RequestOptions): Promise<AttendeeByMeeting[]>;
+  /** `GET /meetings/{meetingId}/start` */
+  startMeeting(p: { meetingId: number }, o?: RequestOptions): Promise<StartUrl>;
+  /** `DELETE /organizers` */
+  deleteOrganizerByEmail(p: { email: string }, o?: RequestOptions): Promise<void>;
+  /** `GET /organizers` */
+  getOrganizers(p?: { email?: string }, o?: RequestOptions): Promise<Organizer[]>;
+  /** `POST /organizers` */
+  createOrganizer(p: { body: OrganizerReq }, o?: RequestOptions): Promise<OrganizerShort[]>;
+  /** `DELETE /organizers/{organizerKey}` */
+  deleteOrganizer(p: { organizerKey: number }, o?: RequestOptions): Promise<void>;
+  /** `GET /organizers/{organizerKey}` */
+  getOrganizer(p: { organizerKey: number }, o?: RequestOptions): Promise<Organizer[]>;
+  /** `PUT /organizers/{organizerKey}` */
+  updateOrganizer(p: { organizerKey: number; body: OrganizerStatus }, o?: RequestOptions): Promise<void>;
+  /** `GET /organizers/{organizerKey}/attendees` */
+  getOrganizerAttendees(p: { organizerKey: number; startDate: string; endDate: string }, o?: RequestOptions): Promise<AttendeeByOrganizer[]>;
+  /** `GET /organizers/{organizerKey}/historicalMeetings` */
+  getOrganizerHistoricalMeetings(p: { organizerKey: number; startDate: string; endDate: string }, o?: RequestOptions): Promise<HistoricalMeeting[]>;
+  /** `GET /organizers/{organizerKey}/meetings` */
+  getOrganizerMeetings(p: { organizerKey: number; scheduled?: boolean; history?: boolean; startDate?: string; endDate?: string }, o?: RequestOptions): Promise<MeetingByOrganizer[]>;
+  /** `GET /organizers/{organizerKey}/upcomingMeetings` */
+  getOrganizerUpcomingMeetings(p: { organizerKey: number }, o?: RequestOptions): Promise<UpcomingMeeting[]>;
+  /** `GET /upcomingMeetings` */
+  getUpcomingMeetings(o?: RequestOptions): Promise<UpcomingMeeting[]>;
 }
 
 /**
@@ -566,289 +595,26 @@ export class OrchidClient {
     return this.refreshPromise === null ? 0 : 1;
   }
 
-  /** `GET /groups` — list all groups of the account. */
-  async getGroups(options: RequestOptions = {}): Promise<Group[]> {
-    return this.request<Group[]>("GET", "/groups", { signal: options.signal });
-  }
-
-  /** `GET /groups/{groupKey}/attendees` — attendees of all meetings in a group. */
-  async getGroupAttendees(
-    params: { groupKey: number; startDate?: string; endDate?: string },
-    options: RequestOptions = {}
-  ): Promise<AttendeeByGroup[]> {
-    return this.request<AttendeeByGroup[]>(
-      "GET",
-      fillPath("/groups/{groupKey}/attendees", { groupKey: params.groupKey }),
-      { query: { startDate: params.startDate, endDate: params.endDate }, signal: options.signal }
-    );
-  }
-
-  /** `GET /groups/{groupKey}/historicalMeetings` — historical meetings of a group. */
-  async getGroupHistoricalMeetings(
-    params: { groupKey: number; startDate: string; endDate: string },
-    options: RequestOptions = {}
-  ): Promise<HistoricalMeetingByGroup[]> {
-    return this.request<HistoricalMeetingByGroup[]>(
-      "GET",
-      fillPath("/groups/{groupKey}/historicalMeetings", { groupKey: params.groupKey }),
-      { query: { startDate: params.startDate, endDate: params.endDate }, signal: options.signal }
-    );
-  }
-
-  /** `GET /groups/{groupKey}/meetings` — deprecated grouped meeting history. */
-  async getGroupMeetings(
-    params: { groupKey: number; history: boolean; startDate: string; endDate: string },
-    options: RequestOptions = {}
-  ): Promise<HistoryMeetingByGroup[]> {
-    return this.request<HistoryMeetingByGroup[]>(
-      "GET",
-      fillPath("/groups/{groupKey}/meetings", { groupKey: params.groupKey }),
-      {
-        query: { history: params.history, startDate: params.startDate, endDate: params.endDate },
-        signal: options.signal,
+  /**
+   * Dispatch one operation by `operationId`. A `body` key is serialized as the
+   * JSON request body; every other key fills a path placeholder or, when the
+   * route has no such placeholder, becomes a query parameter.
+   */
+  async call<T>(operationId: string, params: Params, options: RequestOptions): Promise<T> {
+    const route = ROUTES[operationId] ?? "";
+    const cut = route.indexOf(" ");
+    const template = route.slice(cut + 1);
+    const query: Record<string, QueryValue> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (key !== "body" && !template.includes(`{${key}}`)) {
+        query[key] = value as QueryValue;
       }
-    );
-  }
-
-  /** `GET /groups/{groupKey}/organizers` — organizers of a group. */
-  async getGroupOrganizers(
-    params: { groupKey: number },
-    options: RequestOptions = {}
-  ): Promise<OrganizerByGroup[]> {
-    return this.request<OrganizerByGroup[]>(
-      "GET",
-      fillPath("/groups/{groupKey}/organizers", { groupKey: params.groupKey }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST /groups/{groupKey}/organizers` — create an organizer inside a group. */
-  async createGroupOrganizer(
-    params: { groupKey: number; body: OrganizerReq },
-    options: RequestOptions = {}
-  ): Promise<OrganizerShort[]> {
-    return this.request<OrganizerShort[]>(
-      "POST",
-      fillPath("/groups/{groupKey}/organizers", { groupKey: params.groupKey }),
-      { body: params.body, signal: options.signal }
-    );
-  }
-
-  /** `GET /groups/{groupKey}/upcomingMeetings` — upcoming meetings of a group. */
-  async getGroupUpcomingMeetings(
-    params: { groupKey: number },
-    options: RequestOptions = {}
-  ): Promise<UpcomingMeetingByGroup[]> {
-    return this.request<UpcomingMeetingByGroup[]>(
-      "GET",
-      fillPath("/groups/{groupKey}/upcomingMeetings", { groupKey: params.groupKey }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /historicalMeetings` — historical meetings of the authenticated organizer. */
-  async getHistoricalMeetings(
-    params: { startDate: string; endDate: string },
-    options: RequestOptions = {}
-  ): Promise<HistoricalMeeting[]> {
-    return this.request<HistoricalMeeting[]>("GET", "/historicalMeetings", {
-      query: { startDate: params.startDate, endDate: params.endDate },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /meetings` — deprecated meeting history of the authenticated organizer. */
-  async getMeetings(
-    params: { history?: boolean; startDate?: string; endDate?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<MeetingHistory[]> {
-    return this.request<MeetingHistory[]>("GET", "/meetings", {
-      query: { history: params.history, startDate: params.startDate, endDate: params.endDate },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /meetings` — create a meeting. */
-  async createMeeting(
-    params: { body: MeetingReqCreate },
-    options: RequestOptions = {}
-  ): Promise<MeetingCreated[]> {
-    return this.request<MeetingCreated[]>("POST", "/meetings", {
+    }
+    return this.request<T>(route.slice(0, cut), fillPath(template, params), {
+      query,
       body: params.body,
       signal: options.signal,
     });
-  }
-
-  /** `DELETE /meetings/{meetingId}` — delete a meeting. */
-  async deleteMeeting(params: { meetingId: number }, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", fillPath("/meetings/{meetingId}", { meetingId: params.meetingId }), {
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /meetings/{meetingId}` — meeting details. */
-  async getMeeting(params: { meetingId: number }, options: RequestOptions = {}): Promise<MeetingById[]> {
-    return this.request<MeetingById[]>(
-      "GET",
-      fillPath("/meetings/{meetingId}", { meetingId: params.meetingId }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT /meetings/{meetingId}` — update a meeting. */
-  async updateMeeting(
-    params: { meetingId: number; body: MeetingReqUpdate },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>("PUT", fillPath("/meetings/{meetingId}", { meetingId: params.meetingId }), {
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /meetings/{meetingId}/attendees` — attendees of a historical meeting. */
-  async getMeetingAttendees(
-    params: { meetingId: number },
-    options: RequestOptions = {}
-  ): Promise<AttendeeByMeeting[]> {
-    return this.request<AttendeeByMeeting[]>(
-      "GET",
-      fillPath("/meetings/{meetingId}/attendees", { meetingId: params.meetingId }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /meetings/{meetingId}/start` — host URL to start a meeting. */
-  async startMeeting(params: { meetingId: number }, options: RequestOptions = {}): Promise<StartUrl> {
-    return this.request<StartUrl>(
-      "GET",
-      fillPath("/meetings/{meetingId}/start", { meetingId: params.meetingId }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `DELETE /organizers` — delete an organizer by email address. */
-  async deleteOrganizerByEmail(params: { email: string }, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>("DELETE", "/organizers", {
-      query: { email: params.email },
-      signal: options.signal,
-    });
-  }
-
-  /** `GET /organizers` — one organizer by email, or all organizers. */
-  async getOrganizers(params: { email?: string } = {}, options: RequestOptions = {}): Promise<Organizer[]> {
-    return this.request<Organizer[]>("GET", "/organizers", {
-      query: { email: params.email },
-      signal: options.signal,
-    });
-  }
-
-  /** `POST /organizers` — create an organizer. */
-  async createOrganizer(
-    params: { body: OrganizerReq },
-    options: RequestOptions = {}
-  ): Promise<OrganizerShort[]> {
-    return this.request<OrganizerShort[]>("POST", "/organizers", {
-      body: params.body,
-      signal: options.signal,
-    });
-  }
-
-  /** `DELETE /organizers/{organizerKey}` — delete an organizer by key. */
-  async deleteOrganizer(params: { organizerKey: number }, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      fillPath("/organizers/{organizerKey}", { organizerKey: params.organizerKey }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}` — organizer details. */
-  async getOrganizer(params: { organizerKey: number }, options: RequestOptions = {}): Promise<Organizer[]> {
-    return this.request<Organizer[]>(
-      "GET",
-      fillPath("/organizers/{organizerKey}", { organizerKey: params.organizerKey }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT /organizers/{organizerKey}` — update organizer products/status. */
-  async updateOrganizer(
-    params: { organizerKey: number; body: OrganizerStatus },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request<void>(
-      "PUT",
-      fillPath("/organizers/{organizerKey}", { organizerKey: params.organizerKey }),
-      { body: params.body, signal: options.signal }
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/attendees` — attendees of an organizer's meetings. */
-  async getOrganizerAttendees(
-    params: { organizerKey: number; startDate: string; endDate: string },
-    options: RequestOptions = {}
-  ): Promise<AttendeeByOrganizer[]> {
-    return this.request<AttendeeByOrganizer[]>(
-      "GET",
-      fillPath("/organizers/{organizerKey}/attendees", { organizerKey: params.organizerKey }),
-      { query: { startDate: params.startDate, endDate: params.endDate }, signal: options.signal }
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/historicalMeetings` — historical meetings of an organizer. */
-  async getOrganizerHistoricalMeetings(
-    params: { organizerKey: number; startDate: string; endDate: string },
-    options: RequestOptions = {}
-  ): Promise<HistoricalMeeting[]> {
-    return this.request<HistoricalMeeting[]>(
-      "GET",
-      fillPath("/organizers/{organizerKey}/historicalMeetings", { organizerKey: params.organizerKey }),
-      { query: { startDate: params.startDate, endDate: params.endDate }, signal: options.signal }
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/meetings` — deprecated meetings by organizer. */
-  async getOrganizerMeetings(
-    params: {
-      organizerKey: number;
-      scheduled?: boolean;
-      history?: boolean;
-      startDate?: string;
-      endDate?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<MeetingByOrganizer[]> {
-    return this.request<MeetingByOrganizer[]>(
-      "GET",
-      fillPath("/organizers/{organizerKey}/meetings", { organizerKey: params.organizerKey }),
-      {
-        query: {
-          scheduled: params.scheduled,
-          history: params.history,
-          startDate: params.startDate,
-          endDate: params.endDate,
-        },
-        signal: options.signal,
-      }
-    );
-  }
-
-  /** `GET /organizers/{organizerKey}/upcomingMeetings` — upcoming meetings of an organizer. */
-  async getOrganizerUpcomingMeetings(
-    params: { organizerKey: number },
-    options: RequestOptions = {}
-  ): Promise<UpcomingMeeting[]> {
-    return this.request<UpcomingMeeting[]>(
-      "GET",
-      fillPath("/organizers/{organizerKey}/upcomingMeetings", { organizerKey: params.organizerKey }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `GET /upcomingMeetings` — upcoming meetings of the authenticated organizer. */
-  async getUpcomingMeetings(options: RequestOptions = {}): Promise<UpcomingMeeting[]> {
-    return this.request<UpcomingMeeting[]>("GET", "/upcomingMeetings", { signal: options.signal });
   }
 
   private buildHeaders(body: unknown): Headers {
@@ -944,6 +710,33 @@ export class OrchidClient {
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }
+}
+
+/** True when a value is a per-call options bag rather than operation params. */
+function isOptions(value: unknown): value is RequestOptions {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "signal" in value &&
+    Object.keys(value).length === 1
+  );
+}
+
+/** Attach the real implementation of every operation to the prototype. */
+for (const operationId of Object.keys(ROUTES)) {
+  Object.defineProperty(OrchidClient.prototype, operationId, {
+    value: function dispatch(
+      this: OrchidClient,
+      params?: Params,
+      options?: RequestOptions
+    ): Promise<unknown> {
+      return isOptions(params)
+        ? this.call(operationId, {}, params)
+        : this.call(operationId, params ?? {}, options ?? {});
+    },
+    writable: true,
+    configurable: true,
+  });
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
