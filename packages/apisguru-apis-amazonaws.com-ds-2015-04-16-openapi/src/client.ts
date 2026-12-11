@@ -52,6 +52,11 @@ export const SERVICE_TARGET_PREFIX = "DirectoryService_20150416";
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
+/** Whether a signal has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 /** Identifier of an Directory Service directory, e.g. d-9267633c56. */
 export type DirectoryId = string;
 /** Identifier of a shared directory in the directory consumer account. */
@@ -1531,12 +1536,19 @@ function parseBody(text: string): unknown {
 }
 
 function errorCode(body: unknown): string | undefined {
-  if (body !== null && typeof body === "object" && "__type" in body) {
-    const raw = (body as Record<string, unknown>)["__type"];
-    if (typeof raw === "string") {
-      const at = raw.indexOf("#");
-      return at < 0 ? raw : raw.slice(at + 1);
+  if (body === null || typeof body !== "object") {
+    return undefined;
+  }
+  const record = body as Record<string, unknown>;
+  for (const key of ["__type", "code", "Code"]) {
+    const raw = record[key];
+    if (typeof raw !== "string" || raw.length === 0) {
+      continue;
     }
+    const hash = raw.indexOf("#");
+    const scoped = hash < 0 ? raw : raw.slice(hash + 1);
+    const colon = scoped.lastIndexOf(":");
+    return colon < 0 ? scoped : scoped.slice(colon + 1);
   }
   return undefined;
 }
@@ -1613,13 +1625,13 @@ export class DsClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(external)) {
+        throw new Error(`Request for ${operationId} aborted before it was sent`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       if (external !== undefined) {
-        if (external.aborted) {
-          controller.abort();
-        }
         external.addEventListener("abort", onAbort);
       }
       try {
@@ -1639,7 +1651,8 @@ export class DsClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (external?.aborted !== true && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        const retryable = RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries;
+        if (retryable && !isAborted(external)) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
@@ -1651,11 +1664,7 @@ export class DsClient {
         );
       } catch (error) {
         lastError = error;
-        if (
-          error instanceof DsApiError ||
-          error instanceof UnsafeInputError ||
-          external?.aborted === true
-        ) {
+        if (error instanceof DsApiError || error instanceof UnsafeInputError || isAborted(external)) {
           throw error;
         }
         if (attempt < this.maxRetries) {

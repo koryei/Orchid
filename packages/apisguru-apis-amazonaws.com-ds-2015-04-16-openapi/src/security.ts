@@ -149,11 +149,18 @@ export interface TokenProvider {
 /**
  * Single-flight token provider: concurrent callers share one refresh, so a
  * burst of requests can never race and invalidate each other's token.
+ *
+ * Invalidation is generation-based: a refresh that was started before the
+ * last `invalidate()` may still resolve for the callers already waiting on it,
+ * but it can never repopulate the cache, and later callers always start a
+ * fresh refresh instead of joining the stale one.
  */
 export class SingleFlightTokenProvider implements TokenProvider {
   private readonly refreshToken: () => Promise<string>;
   private cached: string | null = null;
   private inflight: Promise<string> | null = null;
+  private generation = 0;
+  private inflightGeneration = -1;
 
   constructor(refreshToken: () => Promise<string>) {
     this.refreshToken = refreshToken;
@@ -165,14 +172,20 @@ export class SingleFlightTokenProvider implements TokenProvider {
       return Promise.resolve(this.cached);
     }
     if (this.inflight === null) {
+      const generation = this.generation;
+      this.inflightGeneration = generation;
       this.inflight = this.refreshToken().then(
         (token: string) => {
-          this.cached = token;
-          this.inflight = null;
+          if (this.inflightGeneration === generation) {
+            this.cached = token;
+            this.inflight = null;
+          }
           return token;
         },
         (error: unknown) => {
-          this.inflight = null;
+          if (this.inflightGeneration === generation) {
+            this.inflight = null;
+          }
           throw error;
         }
       );
@@ -183,5 +196,8 @@ export class SingleFlightTokenProvider implements TokenProvider {
   /** Drops the cached token so the next call refreshes it. */
   invalidate(): void {
     this.cached = null;
+    this.inflight = null;
+    this.inflightGeneration = -1;
+    this.generation += 1;
   }
 }
