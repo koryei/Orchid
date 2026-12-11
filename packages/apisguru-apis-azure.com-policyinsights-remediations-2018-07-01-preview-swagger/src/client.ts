@@ -1,8 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Policy Insights Remediations API
- * (`apisguru-apis-azure.com-policyinsights-remediations-2018-07-01-preview-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Policy Insights Remediations API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of a compact table; methods, the endpoint manifest
+ * and the MCP tool catalogue are all derived from it. Only Web Standards are
+ * used: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import {
   assertPlainJson,
@@ -21,135 +22,11 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Remediations OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations",
-    operationId: "Remediations_ListForManagementGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_DeleteAtManagementGroup",
-  },
-  {
-    method: "GET",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_GetAtManagementGroup",
-  },
-  {
-    method: "PUT",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_CreateOrUpdateAtManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-    operationId: "Remediations_CancelAtManagementGroup",
-  },
-  {
-    method: "POST",
-    path: "/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-    operationId: "Remediations_ListDeploymentsAtManagementGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations",
-    operationId: "Remediations_ListForSubscription",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_DeleteAtSubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_GetAtSubscription",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_CreateOrUpdateAtSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-    operationId: "Remediations_CancelAtSubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-    operationId: "Remediations_ListDeploymentsAtSubscription",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations",
-    operationId: "Remediations_ListForResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_DeleteAtResourceGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_GetAtResourceGroup",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_CreateOrUpdateAtResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-    operationId: "Remediations_CancelAtResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-    operationId: "Remediations_ListDeploymentsAtResourceGroup",
-  },
-  {
-    method: "GET",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations",
-    operationId: "Remediations_ListForResource",
-  },
-  {
-    method: "DELETE",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_DeleteAtResource",
-  },
-  {
-    method: "GET",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_GetAtResource",
-  },
-  {
-    method: "PUT",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-    operationId: "Remediations_CreateOrUpdateAtResource",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-    operationId: "Remediations_CancelAtResource",
-  },
-  {
-    method: "POST",
-    path: "/{resourceId}/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-    operationId: "Remediations_ListDeploymentsAtResource",
-  },
-];
+/** Value accepted as a query-string parameter. */
+export type QueryValue = string | number | boolean | null | undefined;
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
 
 /** Scenario specific error details. */
 export interface TypedErrorInfo {
@@ -273,11 +150,44 @@ export class ApiError extends Error {
   }
 }
 
+const BASE = "/providers/Microsoft.PolicyInsights/remediations";
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-07-01-preview";
 const DEFAULT_MANAGEMENT_GROUPS_NAMESPACE = "Microsoft.Management";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set(["resourceId"]);
+
+/** One scope prefix and the PascalCase scope name used by its operation ids. */
+const SCOPES: readonly (readonly [string, string])[] = [
+  ["/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}", "ManagementGroup"],
+  ["/subscriptions/{subscriptionId}", "Subscription"],
+  ["/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}", "ResourceGroup"],
+  ["/{resourceId}", "Resource"],
+];
+
+/** One operation shape shared by every scope: method, path suffix and verb. */
+const OPS: readonly (readonly [string, string, string])[] = [
+  ["GET", "", "ListFor"],
+  ["DELETE", "/{remediationName}", "Delete"],
+  ["GET", "/{remediationName}", "Get"],
+  ["PUT", "/{remediationName}", "CreateOrUpdate"],
+  ["POST", "/{remediationName}/cancel", "Cancel"],
+  ["POST", "/{remediationName}/listDeployments", "ListDeployments"],
+];
+
+function joinName(verb: string, scope: string): string {
+  return `${verb}${verb === "ListFor" ? "" : "At"}${scope}`;
+}
+
+/** 100% of the operations defined in the Remediations OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = SCOPES.flatMap(
+  ([scope, scopeName]): EndpointSpec[] =>
+    OPS.map(([method, suffix, verb]) => ({
+      method,
+      path: `${scope}${BASE}${suffix}`,
+      operationId: `Remediations_${joinName(verb, scopeName)}`,
+    }))
+);
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -303,19 +213,14 @@ function encodeResourcePath(value: string): string {
   const checked = assertSafePathParam("resourceId", value);
   const segments: string[] = [];
   for (const part of checked.split("/")) {
-    if (part.length === 0) {
-      continue;
+    if (part.length > 0) {
+      segments.push(encodeURIComponent(part));
     }
-    segments.push(encodeURIComponent(part));
   }
   if (segments.length === 0) {
     throw new Error("Missing path parameter: resourceId");
   }
   return `/${segments.join("/")}`;
-}
-
-function encodeSegment(key: string, value: string): string {
-  return encodeURIComponent(assertSafePathParam(key, value));
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
@@ -325,7 +230,9 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return PATH_LIKE_PARAMS.has(key) ? encodeResourcePath(value) : encodeSegment(key, value);
+    return PATH_LIKE_PARAMS.has(key)
+      ? encodeResourcePath(value)
+      : encodeURIComponent(assertSafePathParam(key, value));
   });
   return assertSafePath(filled.replace(/\/{2,}/g, "/"));
 }
@@ -342,6 +249,17 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+function pathParamNames(path: string): readonly string[] {
+  const names: string[] = [];
+  for (const match of path.match(/\{([^}]+)\}/g) ?? []) {
+    const name = match.slice(1, -1).trim();
+    if (name !== "managementGroupsNamespace") {
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 /**
@@ -421,449 +339,8 @@ export class RemediationsClient {
     return result.data;
   }
 
-  // --- Management group scope -------------------------------------------------
-
-  /** `GET` remediations for a management group. */
-  async listForManagementGroup(
-    managementGroupId: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationListResult> {
-    return this.send<RemediationListResult>(
-      "GET",
-      this.mgPath("/providers/Microsoft.PolicyInsights/remediations", managementGroupId),
-      { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
-    );
-  }
-
-  /** `GET` one remediation at management group scope. */
-  async getAtManagementGroup(
-    managementGroupId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "GET",
-      this.mgPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", managementGroupId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT` a remediation at management group scope. */
-  async createOrUpdateAtManagementGroup(
-    managementGroupId: string,
-    remediationName: string,
-    body: Remediation,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "PUT",
-      this.mgPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", managementGroupId, {
-        remediationName,
-      }),
-      { body, signal: options.signal }
-    );
-  }
-
-  /** `DELETE` a remediation at management group scope. */
-  async deleteAtManagementGroup(
-    managementGroupId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation | undefined> {
-    const result = await this.sendRaw(
-      "DELETE",
-      this.mgPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", managementGroupId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-    return result.data as Remediation | undefined;
-  }
-
-  /** `POST` cancel a remediation at management group scope. */
-  async cancelAtManagementGroup(
-    managementGroupId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "POST",
-      this.mgPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel", managementGroupId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST` list deployments for a remediation at management group scope. */
-  async listDeploymentsAtManagementGroup(
-    managementGroupId: string,
-    remediationName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationDeploymentsListResult> {
-    return this.send<RemediationDeploymentsListResult>(
-      "POST",
-      this.mgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-        managementGroupId,
-        { remediationName }
-      ),
-      { query: { "$top": params.top }, signal: options.signal }
-    );
-  }
-
-  // --- Subscription scope -----------------------------------------------------
-
-  /** `GET` remediations for a subscription. */
-  async listForSubscription(
-    subscriptionId: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationListResult> {
-    return this.send<RemediationListResult>(
-      "GET",
-      this.subPath("/providers/Microsoft.PolicyInsights/remediations", subscriptionId),
-      { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
-    );
-  }
-
-  /** `GET` one remediation at subscription scope. */
-  async getAtSubscription(
-    subscriptionId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "GET",
-      this.subPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", subscriptionId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT` a remediation at subscription scope. */
-  async createOrUpdateAtSubscription(
-    subscriptionId: string,
-    remediationName: string,
-    body: Remediation,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "PUT",
-      this.subPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", subscriptionId, {
-        remediationName,
-      }),
-      { body, signal: options.signal }
-    );
-  }
-
-  /** `DELETE` a remediation at subscription scope. */
-  async deleteAtSubscription(
-    subscriptionId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation | undefined> {
-    const result = await this.sendRaw(
-      "DELETE",
-      this.subPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", subscriptionId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-    return result.data as Remediation | undefined;
-  }
-
-  /** `POST` cancel a remediation at subscription scope. */
-  async cancelAtSubscription(
-    subscriptionId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "POST",
-      this.subPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel", subscriptionId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST` list deployments for a remediation at subscription scope. */
-  async listDeploymentsAtSubscription(
-    subscriptionId: string,
-    remediationName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationDeploymentsListResult> {
-    return this.send<RemediationDeploymentsListResult>(
-      "POST",
-      this.subPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-        subscriptionId,
-        { remediationName }
-      ),
-      { query: { "$top": params.top }, signal: options.signal }
-    );
-  }
-
-  // --- Resource group scope ---------------------------------------------------
-
-  /** `GET` remediations for a resource group. */
-  async listForResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationListResult> {
-    return this.send<RemediationListResult>(
-      "GET",
-      this.rgPath("/providers/Microsoft.PolicyInsights/remediations", subscriptionId, resourceGroupName),
-      { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
-    );
-  }
-
-  /** `GET` one remediation at resource group scope. */
-  async getAtResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "GET",
-      this.rgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-        subscriptionId,
-        resourceGroupName,
-        { remediationName }
-      ),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT` a remediation at resource group scope. */
-  async createOrUpdateAtResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    remediationName: string,
-    body: Remediation,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "PUT",
-      this.rgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-        subscriptionId,
-        resourceGroupName,
-        { remediationName }
-      ),
-      { body, signal: options.signal }
-    );
-  }
-
-  /** `DELETE` a remediation at resource group scope. */
-  async deleteAtResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation | undefined> {
-    const result = await this.sendRaw(
-      "DELETE",
-      this.rgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}",
-        subscriptionId,
-        resourceGroupName,
-        { remediationName }
-      ),
-      { signal: options.signal }
-    );
-    return result.data as Remediation | undefined;
-  }
-
-  /** `POST` cancel a remediation at resource group scope. */
-  async cancelAtResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "POST",
-      this.rgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel",
-        subscriptionId,
-        resourceGroupName,
-        { remediationName }
-      ),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST` list deployments for a remediation at resource group scope. */
-  async listDeploymentsAtResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    remediationName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationDeploymentsListResult> {
-    return this.send<RemediationDeploymentsListResult>(
-      "POST",
-      this.rgPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-        subscriptionId,
-        resourceGroupName,
-        { remediationName }
-      ),
-      { query: { "$top": params.top }, signal: options.signal }
-    );
-  }
-
-  // --- Individual resource scope ---------------------------------------------
-
-  /** `GET` remediations for an individual resource. */
-  async listForResource(
-    resourceId: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationListResult> {
-    return this.send<RemediationListResult>(
-      "GET",
-      this.resPath("/providers/Microsoft.PolicyInsights/remediations", resourceId),
-      { query: { "$top": params.top, "$filter": params.filter }, signal: options.signal }
-    );
-  }
-
-  /** `GET` one remediation at resource scope. */
-  async getAtResource(
-    resourceId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "GET",
-      this.resPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", resourceId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `PUT` a remediation at resource scope. */
-  async createOrUpdateAtResource(
-    resourceId: string,
-    remediationName: string,
-    body: Remediation,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "PUT",
-      this.resPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", resourceId, {
-        remediationName,
-      }),
-      { body, signal: options.signal }
-    );
-  }
-
-  /** `DELETE` a remediation at resource scope. */
-  async deleteAtResource(
-    resourceId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation | undefined> {
-    const result = await this.sendRaw(
-      "DELETE",
-      this.resPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}", resourceId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-    return result.data as Remediation | undefined;
-  }
-
-  /** `POST` cancel a remediation at resource scope. */
-  async cancelAtResource(
-    resourceId: string,
-    remediationName: string,
-    options: RequestOptions = {}
-  ): Promise<Remediation> {
-    return this.send<Remediation>(
-      "POST",
-      this.resPath("/providers/Microsoft.PolicyInsights/remediations/{remediationName}/cancel", resourceId, {
-        remediationName,
-      }),
-      { signal: options.signal }
-    );
-  }
-
-  /** `POST` list deployments for a remediation at resource scope. */
-  async listDeploymentsAtResource(
-    resourceId: string,
-    remediationName: string,
-    params: ListParams = {},
-    options: RequestOptions = {}
-  ): Promise<RemediationDeploymentsListResult> {
-    return this.send<RemediationDeploymentsListResult>(
-      "POST",
-      this.resPath(
-        "/providers/Microsoft.PolicyInsights/remediations/{remediationName}/listDeployments",
-        resourceId,
-        { remediationName }
-      ),
-      { query: { "$top": params.top }, signal: options.signal }
-    );
-  }
-
-  // --- Internals --------------------------------------------------------------
-
-  private mgPath(
-    suffix: string,
-    managementGroupId: string,
-    extra: Record<string, string> = {}
-  ): string {
-    return fillPath(
-      `/providers/{managementGroupsNamespace}/managementGroups/{managementGroupId}${suffix}`,
-      { managementGroupsNamespace: this.managementGroupsNamespace, managementGroupId, ...extra }
-    );
-  }
-
-  private subPath(suffix: string, subscriptionId: string, extra: Record<string, string> = {}): string {
-    return fillPath(`/subscriptions/{subscriptionId}${suffix}`, { subscriptionId, ...extra });
-  }
-
-  private rgPath(
-    suffix: string,
-    subscriptionId: string,
-    resourceGroupName: string,
-    extra: Record<string, string> = {}
-  ): string {
-    return fillPath(
-      `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}${suffix}`,
-      { subscriptionId, resourceGroupName, ...extra }
-    );
-  }
-
-  private resPath(suffix: string, resourceId: string, extra: Record<string, string> = {}): string {
-    return fillPath(`/{resourceId}${suffix}`, { resourceId, ...extra });
-  }
-
-  /** Strip every credential this client knows about from an outgoing message. */
-  private scrub(message: string): string {
-    return redactSecrets(message, [this.token, ...Object.values(this.headers)]);
-  }
-
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
-    return result.data as T;
-  }
-
-  private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
+  /** Perform one request, retrying transient failures. */
+  async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     if (options.body !== undefined) {
       assertPlainJson(options.body);
@@ -889,14 +366,8 @@ export class RemediationsClient {
           headers.set("Authorization", `Bearer ${assertSafeHeaderValue("Authorization", this.token)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const response = await this.fetchFn(url, { method, headers, body: bodyText, signal: controller.signal });
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
@@ -915,8 +386,7 @@ export class RemediationsClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? this.scrub(error.message) : "Request failed";
-        throw new Error(message);
+        throw new Error(error instanceof Error ? this.scrub(error.message) : "Request failed");
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -929,6 +399,11 @@ export class RemediationsClient {
     throw new Error(this.scrub(`Request failed: ${method} ${path}`));
   }
 
+  /** Strip every credential this client knows about from an outgoing message. */
+  private scrub(message: string): string {
+    return redactSecrets(message, [this.token, ...Object.values(this.headers)]);
+  }
+
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
@@ -936,6 +411,179 @@ export class RemediationsClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Typed façade over the generated operations. */
+export interface RemediationsClient {
+  listForManagementGroup(
+    managementGroupId: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationListResult>;
+  deleteAtManagementGroup(
+    managementGroupId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation | undefined>;
+  getAtManagementGroup(
+    managementGroupId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  createOrUpdateAtManagementGroup(
+    managementGroupId: string,
+    remediationName: string,
+    body: Remediation,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  cancelAtManagementGroup(
+    managementGroupId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  listDeploymentsAtManagementGroup(
+    managementGroupId: string,
+    remediationName: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationDeploymentsListResult>;
+  listForSubscription(
+    subscriptionId: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationListResult>;
+  deleteAtSubscription(
+    subscriptionId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation | undefined>;
+  getAtSubscription(
+    subscriptionId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  createOrUpdateAtSubscription(
+    subscriptionId: string,
+    remediationName: string,
+    body: Remediation,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  cancelAtSubscription(
+    subscriptionId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  listDeploymentsAtSubscription(
+    subscriptionId: string,
+    remediationName: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationDeploymentsListResult>;
+  listForResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationListResult>;
+  deleteAtResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation | undefined>;
+  getAtResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  createOrUpdateAtResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    remediationName: string,
+    body: Remediation,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  cancelAtResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  listDeploymentsAtResourceGroup(
+    subscriptionId: string,
+    resourceGroupName: string,
+    remediationName: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationDeploymentsListResult>;
+  listForResource(resourceId: string, params?: ListParams, options?: RequestOptions): Promise<RemediationListResult>;
+  deleteAtResource(
+    resourceId: string,
+    remediationName: string,
+    options?: RequestOptions
+  ): Promise<Remediation | undefined>;
+  getAtResource(resourceId: string, remediationName: string, options?: RequestOptions): Promise<Remediation>;
+  createOrUpdateAtResource(
+    resourceId: string,
+    remediationName: string,
+    body: Remediation,
+    options?: RequestOptions
+  ): Promise<Remediation>;
+  cancelAtResource(resourceId: string, remediationName: string, options?: RequestOptions): Promise<Remediation>;
+  listDeploymentsAtResource(
+    resourceId: string,
+    remediationName: string,
+    params?: ListParams,
+    options?: RequestOptions
+  ): Promise<RemediationDeploymentsListResult>;
+}
+
+/** Build the runtime implementation of one generated operation. */
+function buildMethod(entry: EndpointSpec): (this: RemediationsClient, ...args: unknown[]) => Promise<unknown> {
+  const names = pathParamNames(entry.path);
+  const isList = entry.operationId.includes("List");
+  const isPut = entry.method === "PUT";
+  const hasFilter = !entry.path.endsWith("listDeployments");
+  return async function generated(this: RemediationsClient, ...args: unknown[]): Promise<unknown> {
+    const pathParams: Record<string, string> = { managementGroupsNamespace: this.managementGroupsNamespace };
+    let index = 0;
+    for (const name of names) {
+      const value = args[index];
+      index += 1;
+      if (value === undefined || value === null || String(value).length === 0) {
+        throw new Error(`Missing path parameter: ${name}`);
+      }
+      pathParams[name] = String(value);
+    }
+    const query: Record<string, QueryValue> = {};
+    if (isList) {
+      const params = (args[index] ?? {}) as ListParams;
+      index += 1;
+      query["$top"] = params.top;
+      if (hasFilter) {
+        query["$filter"] = params.filter;
+      }
+    }
+    const body = isPut ? args[index] : undefined;
+    if (isPut) {
+      index += 1;
+    }
+    const options = (args[index] ?? {}) as RequestOptions;
+    const result = await this.sendRaw(entry.method, fillPath(entry.path, pathParams), {
+      query,
+      body,
+      signal: options.signal,
+    });
+    return result.data;
+  };
+}
+
+const PROTOTYPE = RemediationsClient.prototype as unknown as Record<string, unknown>;
+for (const entry of SDK_ENDPOINTS) {
+  const verb = entry.operationId.slice("Remediations_".length);
+  const name = verb.charAt(0).toLowerCase() + verb.slice(1);
+  PROTOTYPE[name] = buildMethod(entry);
 }
 
 /** Convenience factory mirroring `new RemediationsClient(options)`. */
