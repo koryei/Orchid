@@ -1,10 +1,7 @@
 /**
- * Zero-dependency TypeScript SDK for the Microsoft Storage Sync Service API
- * (`apisguru-apis-azure.com-storagesync-2019-06-01-swagger`).
- *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * All hostile-input defenses (SSRF, traversal, prototype pollution, CRLF,
- * token leakage, refresh races) live in `./security`.
+ * Zero-dependency TypeScript SDK for the Microsoft Storage Sync Service API.
+ * Uses Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Hostile-input defenses live in `./security`.
  */
 
 import {
@@ -17,13 +14,6 @@ import {
   type QueryPrimitive,
 } from "./security";
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
-
 /** Any JSON value returned by the service. */
 export type Json = unknown;
 
@@ -33,20 +23,20 @@ export type QueryValue = QueryPrimitive;
 /** Path parameters substituted into an operation path template. */
 export type PathParams = { readonly [key: string]: string | undefined };
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
+/** Minimal fetch signature the SDK depends on. */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** One OpenAPI operation exposed by this SDK. */
+export type EndpointSpec = {
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+};
+
 /** Identity fields shared by every ARM resource. */
-export interface ResourceIdentity {
-  readonly id?: string;
-  readonly name?: string;
-  readonly type?: string;
-}
+export type ResourceIdentity = { readonly id?: string; readonly name?: string; readonly type?: string };
 
-/* ------------------------------------------------------------------ *
- * Scope types (path parameters)
- * ------------------------------------------------------------------ */
-
+/* Scope types (path parameters). */
 export type SubscriptionScope = { subscriptionId: string };
 export type LocationScope = SubscriptionScope & { locationName: string };
 export type ResourceGroupScope = SubscriptionScope & { resourceGroupName: string };
@@ -59,262 +49,115 @@ export type RegisteredServerScope = ServiceScope & { serverId: string };
 export type WorkflowScope = ServiceScope & { workflowId: string };
 export type OperationScope = ResourceGroupLocationScope & { workflowId: string; operationId: string };
 
-/* ------------------------------------------------------------------ *
- * Model types
- * ------------------------------------------------------------------ */
-
-export interface StorageSyncServiceProperties {
-  readonly storageSyncServiceStatus?: number;
-  readonly storageSyncServiceUid?: string;
-}
-
-export interface StorageSyncService extends ResourceIdentity {
-  readonly location: string;
-  readonly tags?: Record<string, string>;
-  readonly properties?: StorageSyncServiceProperties;
-}
-
-export interface StorageSyncServiceArray {
-  readonly value?: StorageSyncService[];
-}
-
-export interface StorageSyncServiceCreateParameters {
-  readonly location: string;
-  readonly tags?: Record<string, string>;
-  readonly properties?: Record<string, Json>;
-}
-
-export interface StorageSyncServiceUpdateParameters {
-  readonly tags?: Record<string, string>;
-  readonly properties?: Record<string, Json>;
-}
-
-export interface SyncGroupProperties {
-  readonly syncGroupStatus?: string;
-  readonly uniqueId?: string;
-}
-
-export interface SyncGroup extends ResourceIdentity {
-  readonly properties?: SyncGroupProperties;
-}
-
-export interface SyncGroupArray {
-  readonly value?: SyncGroup[];
-}
-
-export interface SyncGroupCreateParameters {
-  readonly properties?: Record<string, Json>;
-}
-
-export interface CloudEndpointProperties {
-  readonly azureFileShareName?: string;
-  readonly backupEnabled?: string;
-  readonly friendlyName?: string;
-  readonly lastOperationName?: string;
-  readonly lastWorkflowId?: string;
-  readonly partnershipId?: string;
-  readonly provisioningState?: string;
-  readonly storageAccountResourceId?: string;
-  readonly storageAccountTenantId?: string;
-}
-
-export interface CloudEndpoint extends ResourceIdentity {
-  readonly properties?: CloudEndpointProperties;
-}
-
-export interface CloudEndpointArray {
-  readonly value?: CloudEndpoint[];
-}
-
-export interface CloudEndpointCreateParameters {
-  readonly properties?: CloudEndpointProperties;
-}
-
-export interface BackupRequest {
-  readonly azureFileShare?: string;
-}
-
-export interface PostBackupResponseProperties {
-  readonly cloudEndpointName?: string;
-}
-
-export interface PostBackupResponse {
-  readonly backupMetadata?: PostBackupResponseProperties;
-}
-
-export interface RestoreFileSpec {
-  readonly isdir?: boolean;
-  readonly path?: string;
-}
-
-export interface PreRestoreRequest {
-  readonly azureFileShareUri?: string;
-  readonly backupMetadataPropertyBag?: string;
-  readonly partition?: string;
-  readonly pauseWaitForSyncDrainTimePeriodInSeconds?: number;
-  readonly replicaGroup?: string;
-  readonly requestId?: string;
-  readonly restoreFileSpec?: RestoreFileSpec[];
-  readonly sourceAzureFileShareUri?: string;
-  readonly status?: string;
-}
-
-export interface PostRestoreRequest {
-  readonly azureFileShareUri?: string;
-  readonly failedFileList?: string;
-  readonly partition?: string;
-  readonly replicaGroup?: string;
-  readonly requestId?: string;
-  readonly restoreFileSpec?: RestoreFileSpec[];
-  readonly sourceAzureFileShareUri?: string;
-  readonly status?: string;
-}
-
-export interface TriggerChangeDetectionParameters {
-  readonly changeDetectionMode?: "Default" | "Recursive";
-  readonly directoryPath?: string;
-  readonly paths?: string[];
-}
-
-export interface RecallActionParameters {
-  readonly pattern?: string;
-  readonly recallPath?: string;
-}
-
-export interface RegisteredServerProperties {
-  readonly agentVersion?: string;
-  readonly clusterId?: string;
-  readonly clusterName?: string;
-  readonly discoveryEndpointUri?: string;
-  readonly friendlyName?: string;
-  readonly lastHeartBeat?: string;
-  readonly lastOperationName?: string;
-  readonly lastWorkflowId?: string;
-  readonly managementEndpointUri?: string;
-  readonly monitoringConfiguration?: string;
-  readonly provisioningState?: string;
-  readonly resourceLocation?: string;
-  readonly serverCertificate?: string;
-  readonly serverId?: string;
-  readonly serverManagementErrorCode?: number;
-  readonly serverOSVersion?: string;
-  readonly serverRole?: string;
-  readonly serviceLocation?: string;
-  readonly storageSyncServiceUid?: string;
-}
-
-export interface RegisteredServer extends ResourceIdentity {
-  readonly properties?: RegisteredServerProperties;
-}
-
-export interface RegisteredServerArray {
-  readonly value?: RegisteredServer[];
-}
-
-export interface RegisteredServerCreateParameters {
-  readonly properties?: RegisteredServerProperties;
-}
-
-export interface TriggerRolloverRequest {
-  readonly serverCertificate?: string;
-}
-
-export interface ServerEndpointProperties {
-  readonly cloudTiering?: "on" | "off";
-  readonly friendlyName?: string;
-  readonly lastOperationName?: string;
-  readonly lastWorkflowId?: string;
-  readonly offlineDataTransfer?: "on" | "off";
-  readonly offlineDataTransferShareName?: string;
-  readonly offlineDataTransferStorageAccountResourceId?: string;
-  readonly offlineDataTransferStorageAccountTenantId?: string;
-  readonly provisioningState?: string;
-  readonly serverLocalPath?: string;
-  readonly serverResourceId?: string;
-  readonly tierFilesOlderThanDays?: number;
-  readonly volumeFreeSpacePercent?: number;
-}
-
-export interface ServerEndpoint extends ResourceIdentity {
-  readonly properties?: ServerEndpointProperties;
-}
-
-export interface ServerEndpointArray {
-  readonly value?: ServerEndpoint[];
-}
-
-export interface ServerEndpointCreateParameters {
-  readonly properties?: ServerEndpointProperties;
-}
-
-export interface ServerEndpointUpdateParameters {
-  readonly properties?: ServerEndpointProperties;
-}
-
-export interface WorkflowProperties {
-  readonly lastOperationId?: string;
-  readonly lastStepName?: string;
-  readonly operation?: "do" | "undo" | "cancel";
-  readonly status?: "active" | "expired" | "succeeded" | "aborted" | "failed";
-  readonly steps?: string;
-}
-
-export interface Workflow extends ResourceIdentity {
-  readonly properties?: WorkflowProperties;
-}
-
-export interface WorkflowArray {
-  readonly value?: Workflow[];
-}
-
-export interface OperationDisplayInfo {
-  readonly description?: string;
-  readonly operation?: string;
-  readonly provider?: string;
-  readonly resource?: string;
-}
-
-export interface OperationEntity {
-  readonly display?: OperationDisplayInfo;
-  readonly name?: string;
-  readonly origin?: string;
-}
-
-export interface OperationEntityListResult {
-  readonly nextLink?: string;
-  readonly value?: OperationEntity[];
-}
-
-export interface StorageSyncApiError {
-  readonly code?: string;
-  readonly message?: string;
-  readonly target?: string;
-  readonly details?: { code?: string; message?: string; target?: string };
-}
-
-export interface StorageSyncError {
-  readonly error?: StorageSyncApiError;
-  readonly innererror?: StorageSyncApiError;
-}
-
-export interface OperationStatus {
-  readonly endTime?: string;
-  readonly error?: StorageSyncApiError;
-  readonly name?: string;
-  readonly startTime?: string;
-  readonly status?: string;
-}
-
-export interface CheckNameAvailabilityParameters {
-  readonly name: string;
-  readonly type: "Microsoft.StorageSync/storageSyncServices";
-}
-
-export interface CheckNameAvailabilityResult {
-  readonly message?: string;
-  readonly nameAvailable?: boolean;
-  readonly reason?: "Invalid" | "AlreadyExists";
-}
+/* Model types (structural, all fields optional except documented required ones). */
+export type StorageSyncServiceProperties = {
+  storageSyncServiceStatus?: number;
+  storageSyncServiceUid?: string;
+};
+export type StorageSyncService = ResourceIdentity & {
+  location?: string;
+  tags?: Record<string, string>;
+  properties?: StorageSyncServiceProperties;
+};
+export type StorageSyncServiceArray = { value?: StorageSyncService[] };
+export type StorageSyncServiceCreateParameters = {
+  location: string;
+  tags?: Record<string, string>;
+  properties?: Record<string, Json>;
+};
+export type StorageSyncServiceUpdateParameters = {
+  tags?: Record<string, string>;
+  properties?: Record<string, Json>;
+};
+export type SyncGroupProperties = { syncGroupStatus?: string; uniqueId?: string };
+export type SyncGroup = ResourceIdentity & { properties?: SyncGroupProperties };
+export type SyncGroupArray = { value?: SyncGroup[] };
+export type SyncGroupCreateParameters = { properties?: Record<string, Json> };
+export type CloudEndpointProperties = Record<string, Json>;
+export type CloudEndpoint = ResourceIdentity & { properties?: CloudEndpointProperties };
+export type CloudEndpointArray = { value?: CloudEndpoint[] };
+export type CloudEndpointCreateParameters = { properties?: CloudEndpointProperties };
+export type BackupRequest = { azureFileShare?: string };
+export type PostBackupResponseProperties = { cloudEndpointName?: string };
+export type PostBackupResponse = { backupMetadata?: PostBackupResponseProperties };
+export type RestoreFileSpec = { isdir?: boolean; path?: string };
+export type PreRestoreRequest = {
+  azureFileShareUri?: string;
+  backupMetadataPropertyBag?: string;
+  partition?: string;
+  pauseWaitForSyncDrainTimePeriodInSeconds?: number;
+  replicaGroup?: string;
+  requestId?: string;
+  restoreFileSpec?: RestoreFileSpec[];
+  sourceAzureFileShareUri?: string;
+  status?: string;
+};
+export type PostRestoreRequest = {
+  azureFileShareUri?: string;
+  failedFileList?: string;
+  partition?: string;
+  replicaGroup?: string;
+  requestId?: string;
+  restoreFileSpec?: RestoreFileSpec[];
+  sourceAzureFileShareUri?: string;
+  status?: string;
+};
+export type TriggerChangeDetectionParameters = {
+  changeDetectionMode?: "Default" | "Recursive";
+  directoryPath?: string;
+  paths?: string[];
+};
+export type RecallActionParameters = { pattern?: string; recallPath?: string };
+export type RegisteredServerProperties = Record<string, Json>;
+export type RegisteredServer = ResourceIdentity & { properties?: RegisteredServerProperties };
+export type RegisteredServerArray = { value?: RegisteredServer[] };
+export type RegisteredServerCreateParameters = { properties?: RegisteredServerProperties };
+export type TriggerRolloverRequest = { serverCertificate?: string };
+export type ServerEndpointProperties = Record<string, Json>;
+export type ServerEndpoint = ResourceIdentity & { properties?: ServerEndpointProperties };
+export type ServerEndpointArray = { value?: ServerEndpoint[] };
+export type ServerEndpointCreateParameters = { properties?: ServerEndpointProperties };
+export type ServerEndpointUpdateParameters = { properties?: ServerEndpointProperties };
+export type WorkflowProperties = {
+  lastOperationId?: string;
+  lastStepName?: string;
+  operation?: "do" | "undo" | "cancel";
+  status?: "active" | "expired" | "succeeded" | "aborted" | "failed";
+  steps?: string;
+};
+export type Workflow = ResourceIdentity & { properties?: WorkflowProperties };
+export type WorkflowArray = { value?: Workflow[] };
+export type OperationDisplayInfo = {
+  description?: string;
+  operation?: string;
+  provider?: string;
+  resource?: string;
+};
+export type OperationEntity = { display?: OperationDisplayInfo; name?: string; origin?: string };
+export type OperationEntityListResult = { nextLink?: string; value?: OperationEntity[] };
+export type StorageSyncApiError = {
+  code?: string;
+  message?: string;
+  target?: string;
+  details?: { code?: string; message?: string; target?: string };
+};
+export type StorageSyncError = { error?: StorageSyncApiError; innererror?: StorageSyncApiError };
+export type OperationStatus = {
+  endTime?: string;
+  error?: StorageSyncApiError;
+  name?: string;
+  startTime?: string;
+  status?: string;
+};
+export type CheckNameAvailabilityParameters = {
+  name: string;
+  type: "Microsoft.StorageSync/storageSyncServices";
+};
+export type CheckNameAvailabilityResult = {
+  message?: string;
+  nameAvailable?: boolean;
+  reason?: "Invalid" | "AlreadyExists";
+};
 
 /* ------------------------------------------------------------------ *
  * Operation catalogue
@@ -332,7 +175,7 @@ const WF = `${SVC}/workflows/{workflowId}`;
 
 /**
  * Every `(operationId, method, path)` triple of the OpenAPI document.
- * The order mirrors the document and covers 100% of its operations.
+ * Order mirrors the document and covers 100% of its operations.
  */
 export const OPERATIONS = [
   ["Operations_List", "GET", "/providers/Microsoft.StorageSync/operations"],
@@ -388,12 +231,22 @@ const OPERATION_INDEX: ReadonlyMap<string, { method: string; path: string }> = n
   OPERATIONS.map(([operationId, method, path]) => [operationId, { method, path }])
 );
 
+/** camelCase method name of an operation id (`SyncGroups_Get` -> `syncGroupsGet`). */
+function methodName(operationId: string): string {
+  const [head = "", ...rest] = operationId.split("_");
+  return (
+    head.charAt(0).toLowerCase() +
+    head.slice(1) +
+    rest.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("")
+  );
+}
+
 /* ------------------------------------------------------------------ *
  * Client
  * ------------------------------------------------------------------ */
 
 /** Constructor options for {@link OrchidClient}. */
-export interface ClientOptions {
+export type ClientOptions = {
   /** API root, defaults to the server of the OpenAPI document. */
   baseUrl?: string;
   /** Default `api-version` query parameter (defaults to the spec version). */
@@ -412,14 +265,31 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
-}
+};
 
 /** Per-call options. */
-export interface RequestOptions {
+export type RequestOptions = {
   readonly signal?: AbortSignal;
   readonly query?: Record<string, QueryValue>;
   readonly headers?: Record<string, string>;
-}
+};
+
+/** Arguments accepted by a generated resource method. */
+export type MethodParams = RequestOptions & { readonly [key: string]: unknown };
+
+/** Method name of an operation id at the type level. */
+type OpMethod<S extends string> = S extends `${infer A}_${infer B}`
+  ? `${Uncapitalize<A>}${Capitalize<B>}`
+  : Uncapitalize<S>;
+
+/** One generated method per OpenAPI operation. */
+export type GeneratedMethods = {
+  [K in OperationId as OpMethod<K>]: (
+    params?: MethodParams,
+    body?: Json,
+    options?: RequestOptions
+  ) => Promise<Json>;
+};
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01";
@@ -445,30 +315,30 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): Json {
-  if (text.length === 0) {
-    return undefined;
-  }
+  if (text.length === 0) return undefined;
   try {
     return JSON.parse(text) as Json;
   } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
+    if (ok) throw new ApiError("Malformed JSON response", 200, text);
     return text;
   }
 }
 
-/**
- * Typed client for the Microsoft Storage Sync Service API.
- *
- * @example
- * const client = new OrchidClient({ accessToken: token });
- * const services = await client.storageSyncServicesListByResourceGroup({
- *   subscriptionId: "sub",
- *   resourceGroupName: "rg",
- * });
- */
-export class OrchidClient {
+/** Shared implementation of every generated resource method. */
+export interface ClientCore {
+  readonly baseUrl: string;
+  buildUrl(path: string, query?: Record<string, QueryValue>): URL;
+  call<T = Json>(
+    operationId: OperationId | string,
+    params?: PathParams,
+    options?: RequestOptions & { body?: Json }
+  ): Promise<T>;
+}
+
+/** Typed client for the Microsoft Storage Sync Service API. */
+export type OrchidClient = ClientCore & GeneratedMethods;
+
+class Sdk implements ClientCore {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
@@ -490,6 +360,7 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    attachMethods(this);
   }
 
   /**
@@ -498,17 +369,12 @@ export class OrchidClient {
    */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    if (url.username.length > 0 || url.password.length > 0) {
-      throw new Error("URL credentials blocked");
-    }
+    if (url.origin !== new URL(base).origin) throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.username.length > 0 || url.password.length > 0) throw new Error("URL credentials blocked");
     assertSafePath(url.pathname);
     for (const [key, value] of Object.entries(sanitizeQuery(query ?? {}))) {
       if (value !== undefined && value !== null && value !== "") {
@@ -518,19 +384,14 @@ export class OrchidClient {
     return url;
   }
 
-  /**
-   * Invoke any operation of the catalogue by its `operationId`.
-   * Path parameters are validated and percent-encoded from `params`.
-   */
+  /** Invoke any operation of the catalogue by its `operationId`. */
   async call<T = Json>(
     operationId: OperationId | string,
     params: PathParams = {},
     options: RequestOptions & { body?: Json } = {}
   ): Promise<T> {
     const operation = OPERATION_INDEX.get(operationId);
-    if (!operation) {
-      throw new Error(`Unknown operation: ${operationId}`);
-    }
+    if (!operation) throw new Error(`Unknown operation: ${operationId}`);
     return this.request<T>(
       operation.method,
       this.expand(operation.path, params),
@@ -543,9 +404,7 @@ export class OrchidClient {
   private expand(template: string, params: PathParams): string {
     return template.replace(/\{(\w+)\}/g, (_match, name: string) => {
       const value = params[name];
-      if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${name}`);
-      }
+      if (value === undefined) throw new Error(`Missing required path parameter: ${name}`);
       assertSafePathParameter(name, value);
       return encodeURIComponent(value);
     });
@@ -553,16 +412,10 @@ export class OrchidClient {
 
   /** Single-flight token resolution so concurrent callers never race a refresh. */
   private async resolveToken(forceRefresh = false): Promise<string | undefined> {
-    if (this.accessToken !== undefined) {
-      return this.accessToken;
-    }
+    if (this.accessToken !== undefined) return this.accessToken;
     const provider = this.tokenProvider;
-    if (provider === undefined) {
-      return undefined;
-    }
-    if (forceRefresh) {
-      this.tokenPromise = null;
-    }
+    if (provider === undefined) return undefined;
+    if (forceRefresh) this.tokenPromise = null;
     if (this.tokenPromise === null) {
       this.tokenPromise = Promise.resolve()
         .then(() => provider())
@@ -581,9 +434,7 @@ export class OrchidClient {
     body: Json,
     options: RequestOptions
   ): Promise<T> {
-    if (body !== undefined) {
-      assertSafeJson(body);
-    }
+    if (body !== undefined) assertSafeJson(body);
     const url = this.buildUrl(path, query);
     let lastError: unknown = null;
     let refreshed = false;
@@ -616,9 +467,7 @@ export class OrchidClient {
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
-        if (response.ok) {
-          return parsed as T;
-        }
+        if (response.ok) return parsed as T;
         if (response.status === 401 && !refreshed && this.accessToken === undefined && this.tokenProvider) {
           refreshed = true;
           attempt -= 1;
@@ -630,9 +479,7 @@ export class OrchidClient {
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
+        if (error instanceof ApiError) throw error;
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
@@ -645,315 +492,48 @@ export class OrchidClient {
       }
     }
 
-    if (lastError instanceof Error) {
-      throw this.scrub(lastError, undefined);
-    }
+    if (lastError instanceof Error) throw this.scrub(lastError, undefined);
     throw new Error(`Request failed: ${method} ${path}`);
   }
 
   /** Strip bearer credentials from anything that may reach a log or error surface. */
   private scrub(error: unknown, token: string | undefined): unknown {
-    if (!(error instanceof Error)) {
-      return error;
-    }
+    if (!(error instanceof Error)) return error;
     let message = redactSecret(error.message, token);
     message = message.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]");
-    if (message === error.message) {
-      return error;
-    }
+    if (message === error.message) return error;
     return new Error(message);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
+    if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 2_000);
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /* ---------------------------------------------------------------- *
-   * Resource provider
-   * ---------------------------------------------------------------- */
-
-  /** `GET /providers/Microsoft.StorageSync/operations` */
-  operationsList(options: RequestOptions = {}): Promise<OperationEntityListResult> {
-    return this.call("Operations_List", {}, options);
-  }
-
-  /* ---------------------------------------------------------------- *
-   * StorageSyncServices
-   * ---------------------------------------------------------------- */
-
-  /** `POST .../locations/{locationName}/checkNameAvailability` */
-  storageSyncServicesCheckNameAvailability(
-    params: LocationScope,
-    body: CheckNameAvailabilityParameters,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResult> {
-    return this.call("StorageSyncServices_CheckNameAvailability", params, { ...options, body });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices` */
-  storageSyncServicesListBySubscription(
-    params: SubscriptionScope,
-    options: RequestOptions = {}
-  ): Promise<StorageSyncServiceArray> {
-    return this.call("StorageSyncServices_ListBySubscription", params, options);
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices` */
-  storageSyncServicesListByResourceGroup(
-    params: ResourceGroupScope,
-    options: RequestOptions = {}
-  ): Promise<StorageSyncServiceArray> {
-    return this.call("StorageSyncServices_ListByResourceGroup", params, options);
-  }
-
-  /** `GET .../storageSyncServices/{storageSyncServiceName}` */
-  storageSyncServicesGet(params: ServiceScope, options: RequestOptions = {}): Promise<StorageSyncService> {
-    return this.call("StorageSyncServices_Get", params, options);
-  }
-
-  /** `PUT .../storageSyncServices/{storageSyncServiceName}` */
-  storageSyncServicesCreate(
-    params: ServiceScope,
-    body: StorageSyncServiceCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<StorageSyncService> {
-    return this.call("StorageSyncServices_Create", params, { ...options, body });
-  }
-
-  /** `PATCH .../storageSyncServices/{storageSyncServiceName}` */
-  storageSyncServicesUpdate(
-    params: ServiceScope,
-    body: StorageSyncServiceUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<StorageSyncService> {
-    return this.call("StorageSyncServices_Update", params, { ...options, body });
-  }
-
-  /** `DELETE .../storageSyncServices/{storageSyncServiceName}` */
-  storageSyncServicesDelete(params: ServiceScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("StorageSyncServices_Delete", params, options);
-  }
-
-  /* ---------------------------------------------------------------- *
-   * RegisteredServers
-   * ---------------------------------------------------------------- */
-
-  /** `GET .../storageSyncServices/{storageSyncServiceName}/registeredServers` */
-  registeredServersList(
-    params: ServiceScope,
-    options: RequestOptions = {}
-  ): Promise<RegisteredServerArray> {
-    return this.call("RegisteredServers_ListByStorageSyncService", params, options);
-  }
-
-  /** `GET .../registeredServers/{serverId}` */
-  registeredServersGet(params: RegisteredServerScope, options: RequestOptions = {}): Promise<RegisteredServer> {
-    return this.call("RegisteredServers_Get", params, options);
-  }
-
-  /** `PUT .../registeredServers/{serverId}` */
-  registeredServersCreate(
-    params: RegisteredServerScope,
-    body: RegisteredServerCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<RegisteredServer> {
-    return this.call("RegisteredServers_Create", params, { ...options, body });
-  }
-
-  /** `DELETE .../registeredServers/{serverId}` */
-  registeredServersDelete(params: RegisteredServerScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("RegisteredServers_Delete", params, options);
-  }
-
-  /** `POST .../registeredServers/{serverId}/triggerRollover` */
-  registeredServersTriggerRollover(
-    params: RegisteredServerScope,
-    body: TriggerRolloverRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("RegisteredServers_triggerRollover", params, { ...options, body });
-  }
-
-  /* ---------------------------------------------------------------- *
-   * SyncGroups
-   * ---------------------------------------------------------------- */
-
-  /** `GET .../storageSyncServices/{storageSyncServiceName}/syncGroups` */
-  syncGroupsList(params: ServiceScope, options: RequestOptions = {}): Promise<SyncGroupArray> {
-    return this.call("SyncGroups_ListByStorageSyncService", params, options);
-  }
-
-  /** `GET .../syncGroups/{syncGroupName}` */
-  syncGroupsGet(params: SyncGroupScope, options: RequestOptions = {}): Promise<SyncGroup> {
-    return this.call("SyncGroups_Get", params, options);
-  }
-
-  /** `PUT .../syncGroups/{syncGroupName}` */
-  syncGroupsCreate(
-    params: SyncGroupScope,
-    body: SyncGroupCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<SyncGroup> {
-    return this.call("SyncGroups_Create", params, { ...options, body });
-  }
-
-  /** `DELETE .../syncGroups/{syncGroupName}` */
-  syncGroupsDelete(params: SyncGroupScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("SyncGroups_Delete", params, options);
-  }
-
-  /* ---------------------------------------------------------------- *
-   * CloudEndpoints
-   * ---------------------------------------------------------------- */
-
-  /** `GET .../syncGroups/{syncGroupName}/cloudEndpoints` */
-  cloudEndpointsList(params: SyncGroupScope, options: RequestOptions = {}): Promise<CloudEndpointArray> {
-    return this.call("CloudEndpoints_ListBySyncGroup", params, options);
-  }
-
-  /** `GET .../cloudEndpoints/{cloudEndpointName}` */
-  cloudEndpointsGet(params: CloudEndpointScope, options: RequestOptions = {}): Promise<CloudEndpoint> {
-    return this.call("CloudEndpoints_Get", params, options);
-  }
-
-  /** `PUT .../cloudEndpoints/{cloudEndpointName}` */
-  cloudEndpointsCreate(
-    params: CloudEndpointScope,
-    body: CloudEndpointCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<CloudEndpoint> {
-    return this.call("CloudEndpoints_Create", params, { ...options, body });
-  }
-
-  /** `DELETE .../cloudEndpoints/{cloudEndpointName}` */
-  cloudEndpointsDelete(params: CloudEndpointScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("CloudEndpoints_Delete", params, options);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/prebackup` */
-  cloudEndpointsPreBackup(
-    params: CloudEndpointScope,
-    body: BackupRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("CloudEndpoints_PreBackup", params, { ...options, body });
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/postbackup` */
-  cloudEndpointsPostBackup(
-    params: CloudEndpointScope,
-    body: BackupRequest,
-    options: RequestOptions = {}
-  ): Promise<PostBackupResponse> {
-    return this.call("CloudEndpoints_PostBackup", params, { ...options, body });
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/prerestore` */
-  cloudEndpointsPreRestore(
-    params: CloudEndpointScope,
-    body: PreRestoreRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("CloudEndpoints_PreRestore", params, { ...options, body });
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/postrestore` */
-  cloudEndpointsPostRestore(
-    params: CloudEndpointScope,
-    body: PostRestoreRequest,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("CloudEndpoints_PostRestore", params, { ...options, body });
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/restoreheartbeat` */
-  cloudEndpointsRestoreHeartbeat(params: CloudEndpointScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("CloudEndpoints_restoreheartbeat", params, options);
-  }
-
-  /** `POST .../cloudEndpoints/{cloudEndpointName}/triggerChangeDetection` */
-  cloudEndpointsTriggerChangeDetection(
-    params: CloudEndpointScope,
-    body: TriggerChangeDetectionParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("CloudEndpoints_TriggerChangeDetection", params, { ...options, body });
-  }
-
-  /* ---------------------------------------------------------------- *
-   * ServerEndpoints
-   * ---------------------------------------------------------------- */
-
-  /** `GET .../syncGroups/{syncGroupName}/serverEndpoints` */
-  serverEndpointsList(params: SyncGroupScope, options: RequestOptions = {}): Promise<ServerEndpointArray> {
-    return this.call("ServerEndpoints_ListBySyncGroup", params, options);
-  }
-
-  /** `GET .../serverEndpoints/{serverEndpointName}` */
-  serverEndpointsGet(params: ServerEndpointScope, options: RequestOptions = {}): Promise<ServerEndpoint> {
-    return this.call("ServerEndpoints_Get", params, options);
-  }
-
-  /** `PUT .../serverEndpoints/{serverEndpointName}` */
-  serverEndpointsCreate(
-    params: ServerEndpointScope,
-    body: ServerEndpointCreateParameters,
-    options: RequestOptions = {}
-  ): Promise<ServerEndpoint> {
-    return this.call("ServerEndpoints_Create", params, { ...options, body });
-  }
-
-  /** `PATCH .../serverEndpoints/{serverEndpointName}` */
-  serverEndpointsUpdate(
-    params: ServerEndpointScope,
-    body: ServerEndpointUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<ServerEndpoint> {
-    return this.call("ServerEndpoints_Update", params, { ...options, body });
-  }
-
-  /** `DELETE .../serverEndpoints/{serverEndpointName}` */
-  serverEndpointsDelete(params: ServerEndpointScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("ServerEndpoints_Delete", params, options);
-  }
-
-  /** `POST .../serverEndpoints/{serverEndpointName}/recallAction` */
-  serverEndpointsRecallAction(
-    params: ServerEndpointScope,
-    body: RecallActionParameters,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.call("ServerEndpoints_recallAction", params, { ...options, body });
-  }
-
-  /* ---------------------------------------------------------------- *
-   * Workflows & operation status
-   * ---------------------------------------------------------------- */
-
-  /** `GET .../storageSyncServices/{storageSyncServiceName}/workflows` */
-  workflowsList(params: ServiceScope, options: RequestOptions = {}): Promise<WorkflowArray> {
-    return this.call("Workflows_ListByStorageSyncService", params, options);
-  }
-
-  /** `GET .../workflows/{workflowId}` */
-  workflowsGet(params: WorkflowScope, options: RequestOptions = {}): Promise<Workflow> {
-    return this.call("Workflows_Get", params, options);
-  }
-
-  /** `POST .../workflows/{workflowId}/abort` */
-  workflowsAbort(params: WorkflowScope, options: RequestOptions = {}): Promise<void> {
-    return this.call("Workflows_Abort", params, options);
-  }
-
-  /** `GET .../workflows/{workflowId}/operations/{operationId}` */
-  operationStatusGet(params: OperationScope, options: RequestOptions = {}): Promise<OperationStatus> {
-    return this.call("OperationStatus_Get", params, options);
+/** Bind one thin method per operation onto a client instance. */
+function attachMethods(target: ClientCore): void {
+  const self = target as ClientCore & Record<string, unknown>;
+  for (const [operationId] of OPERATIONS) {
+    self[methodName(operationId)] = (
+      params: MethodParams = {},
+      body?: Json,
+      options: RequestOptions = {}
+    ): Promise<Json> => {
+      const values = params as Record<string, unknown>;
+      const merged: RequestOptions = {
+        signal: options.signal ?? (values.signal as AbortSignal | undefined),
+        query: options.query ?? (values.query as Record<string, QueryValue> | undefined),
+        headers: options.headers ?? (values.headers as Record<string, string> | undefined),
+      };
+      return self.call(operationId, values as unknown as PathParams, { ...merged, body });
+    };
   }
 }
+
+/** Client constructor exposing 100% of the OpenAPI operations as methods. */
+export const OrchidClient = Sdk as unknown as new (options?: ClientOptions) => OrchidClient;
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
