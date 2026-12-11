@@ -5,6 +5,9 @@
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
  * AbortController. Every operation mirrors the OpenAPI document at
  * `specs/valid/apisguru-apis-amazonaws.com-migrationhubstrategy-2020-02-19-openapi.json`.
+ *
+ * The whole surface is table driven: one compact row per OpenAPI operation and
+ * one generic request function, which keeps the minified bundle tiny.
  */
 import { appendQuery, fillPath, resolveSameOrigin } from "./url";
 
@@ -54,8 +57,6 @@ export class MigrationHubStrategyApiError extends Error {
 
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://migrationhub-strategy.${DEFAULT_REGION}.amazonaws.com`;
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /* ------------------------------------------------------------------ *
  * Shared scalar and enum types
@@ -181,7 +182,6 @@ export interface PaginationQuery {
   maxResults?: number | string;
   nextToken?: string;
 }
-
 /* ------------------------------------------------------------------ *
  * Shared object types
  * ------------------------------------------------------------------ */
@@ -375,7 +375,6 @@ export interface RecommendationReportDetails {
   status?: RecommendationReportStatus;
   statusMessage?: string;
 }
-
 /* ------------------------------------------------------------------ *
  * Request bodies
  * ------------------------------------------------------------------ */
@@ -540,60 +539,52 @@ export interface StartImportFileTaskResponse extends JsonObject {
 export interface StartRecommendationReportGenerationResponse extends JsonObject {
   id?: string;
 }
-
 /* ------------------------------------------------------------------ *
- * Endpoint catalogue
+ * Endpoint catalogue (one compact row per OpenAPI operation)
  * ------------------------------------------------------------------ */
 
-interface EndpointDefinition {
+/** Method, path template and operation id of one OpenAPI operation. */
+export interface EndpointDefinition {
   readonly operationId: string;
   readonly method: "GET" | "POST";
   readonly path: string;
 }
 
-const ENDPOINTS: readonly EndpointDefinition[] = [
-  {
-    operationId: "GetApplicationComponentDetails",
-    method: "GET",
-    path: "/get-applicationcomponent-details/{applicationComponentId}",
-  },
-  {
-    operationId: "GetApplicationComponentStrategies",
-    method: "GET",
-    path: "/get-applicationcomponent-strategies/{applicationComponentId}",
-  },
-  { operationId: "GetAssessment", method: "GET", path: "/get-assessment/{id}" },
-  { operationId: "GetImportFileTask", method: "GET", path: "/get-import-file-task/{id}" },
-  { operationId: "GetLatestAssessmentId", method: "GET", path: "/get-latest-assessment-id" },
-  { operationId: "GetPortfolioPreferences", method: "GET", path: "/get-portfolio-preferences" },
-  { operationId: "GetPortfolioSummary", method: "GET", path: "/get-portfolio-summary" },
-  {
-    operationId: "GetRecommendationReportDetails",
-    method: "GET",
-    path: "/get-recommendation-report-details/{id}",
-  },
-  { operationId: "GetServerDetails", method: "GET", path: "/get-server-details/{serverId}" },
-  { operationId: "GetServerStrategies", method: "GET", path: "/get-server-strategies/{serverId}" },
-  { operationId: "ListApplicationComponents", method: "POST", path: "/list-applicationcomponents" },
-  { operationId: "ListCollectors", method: "GET", path: "/list-collectors" },
-  { operationId: "ListImportFileTask", method: "GET", path: "/list-import-file-task" },
-  { operationId: "ListServers", method: "POST", path: "/list-servers" },
-  { operationId: "PutPortfolioPreferences", method: "POST", path: "/put-portfolio-preferences" },
-  { operationId: "StartAssessment", method: "POST", path: "/start-assessment" },
-  { operationId: "StartImportFileTask", method: "POST", path: "/start-import-file-task" },
-  {
-    operationId: "StartRecommendationReportGeneration",
-    method: "POST",
-    path: "/start-recommendation-report-generation",
-  },
-  { operationId: "StopAssessment", method: "POST", path: "/stop-assessment" },
-  {
-    operationId: "UpdateApplicationComponentConfig",
-    method: "POST",
-    path: "/update-applicationcomponent-config/",
-  },
-  { operationId: "UpdateServerConfig", method: "POST", path: "/update-server-config/" },
+/** Operation ids supported by this SDK. */
+export type OperationId = string;
+
+const ROWS: readonly string[] = [
+  "GET /get-applicationcomponent-details/{applicationComponentId} GetApplicationComponentDetails",
+  "GET /get-applicationcomponent-strategies/{applicationComponentId} GetApplicationComponentStrategies",
+  "GET /get-assessment/{id} GetAssessment",
+  "GET /get-import-file-task/{id} GetImportFileTask",
+  "GET /get-latest-assessment-id GetLatestAssessmentId",
+  "GET /get-portfolio-preferences GetPortfolioPreferences",
+  "GET /get-portfolio-summary GetPortfolioSummary",
+  "GET /get-recommendation-report-details/{id} GetRecommendationReportDetails",
+  "GET /get-server-details/{serverId} GetServerDetails",
+  "GET /get-server-strategies/{serverId} GetServerStrategies",
+  "POST /list-applicationcomponents ListApplicationComponents",
+  "GET /list-collectors ListCollectors",
+  "GET /list-import-file-task ListImportFileTask",
+  "POST /list-servers ListServers",
+  "POST /put-portfolio-preferences PutPortfolioPreferences",
+  "POST /start-assessment StartAssessment",
+  "POST /start-import-file-task StartImportFileTask",
+  "POST /start-recommendation-report-generation StartRecommendationReportGeneration",
+  "POST /stop-assessment StopAssessment",
+  "POST /update-applicationcomponent-config/ UpdateApplicationComponentConfig",
+  "POST /update-server-config/ UpdateServerConfig",
 ];
+
+const ENDPOINTS: readonly EndpointDefinition[] = ROWS.map((row) => {
+  const [method = "GET", path = "", operationId = ""] = row.split(" ");
+  return { method: method === "POST" ? "POST" : "GET", path, operationId };
+});
+
+const BY_ID: Readonly<Record<string, EndpointDefinition>> = Object.fromEntries(
+  ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint])
+);
 
 /**
  * Canonical operation id to OpenAPI path map. Path templates keep their
@@ -602,9 +593,6 @@ const ENDPOINTS: readonly EndpointDefinition[] = [
 export const OPERATION_PATHS: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint.path]))
 );
-
-/** Operation ids supported by this SDK. */
-export type OperationId = (typeof ENDPOINTS)[number]["operationId"];
 
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: EndpointSpec[] = ENDPOINTS.map((endpoint) => ({
@@ -616,6 +604,11 @@ export const SDK_ENDPOINTS: EndpointSpec[] = ENDPOINTS.map((endpoint) => ({
 /* ------------------------------------------------------------------ *
  * Transport helpers
  * ------------------------------------------------------------------ */
+
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const QUERY_KEYS = ["maxResults", "nextToken"] as const;
+
+type QueryValues = Record<string, string | number | boolean | undefined>;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -662,7 +655,8 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
  * Client for AWS Migration Hub Strategy Recommendations.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place and every operation is dispatched from the endpoint table, so the
+ * public surface stays complete while the bundle stays tiny.
  */
 export class MigrationHubStrategyClient {
   private readonly baseUrl: string;
@@ -693,7 +687,27 @@ export class MigrationHubStrategyClient {
     return resolveSameOrigin(this.baseUrl, path);
   }
 
-  private async request<T>(
+  /** Dispatches one table row with path, query and body parameters. */
+  invoke(
+    endpoint: EndpointDefinition,
+    input: JsonObject,
+    query: JsonObject,
+    options?: RequestOptions
+  ): Promise<JsonObject> {
+    const path = fillPath(endpoint.path, input as QueryValues);
+    if (endpoint.method === "POST") {
+      return this.request(endpoint.operationId, endpoint.method, appendQuery(path, query as QueryValues), input, options);
+    }
+    const params: JsonObject = {};
+    for (const key of QUERY_KEYS) {
+      if (input[key] !== undefined) {
+        params[key] = input[key];
+      }
+    }
+    return this.request(endpoint.operationId, endpoint.method, appendQuery(path, params as QueryValues), undefined, options);
+  }
+
+  private async request<T = JsonObject>(
     operationId: string,
     method: string,
     path: string,
@@ -754,250 +768,126 @@ export class MigrationHubStrategyClient {
     }
     throw lastError;
   }
+}
+/* ------------------------------------------------------------------ *
+ * Typed method surface (declarations only: erased from the bundle)
+ * ------------------------------------------------------------------ */
 
-  /* ---------------------------- GET operations ---------------------------- */
-
-  /** Retrieves details about an application component. */
+export interface MigrationHubStrategyClient {
   getApplicationComponentDetails(
     params: { applicationComponentId: string },
     options?: RequestOptions
-  ): Promise<GetApplicationComponentDetailsResponse> {
-    const path = fillPath(OPERATION_PATHS.GetApplicationComponentDetails ?? "", params);
-    return this.request("GetApplicationComponentDetails", "GET", path, undefined, options);
-  }
-
-  /** Retrieves the recommended strategies and tools for an application component. */
+  ): Promise<GetApplicationComponentDetailsResponse>;
   getApplicationComponentStrategies(
     params: { applicationComponentId: string },
     options?: RequestOptions
-  ): Promise<GetApplicationComponentStrategiesResponse> {
-    const path = fillPath(OPERATION_PATHS.GetApplicationComponentStrategies ?? "", params);
-    return this.request("GetApplicationComponentStrategies", "GET", path, undefined, options);
-  }
-
-  /** Retrieves the status of an on-going assessment. */
-  getAssessment(params: { id: string }, options?: RequestOptions): Promise<GetAssessmentResponse> {
-    const path = fillPath(OPERATION_PATHS.GetAssessment ?? "", params);
-    return this.request("GetAssessment", "GET", path, undefined, options);
-  }
-
-  /** Retrieves details about a specific import task. */
+  ): Promise<GetApplicationComponentStrategiesResponse>;
+  getAssessment(params: { id: string }, options?: RequestOptions): Promise<GetAssessmentResponse>;
   getImportFileTask(
     params: { id: string },
     options?: RequestOptions
-  ): Promise<GetImportFileTaskResponse> {
-    const path = fillPath(OPERATION_PATHS.GetImportFileTask ?? "", params);
-    return this.request("GetImportFileTask", "GET", path, undefined, options);
-  }
-
-  /** Retrieves the latest ID of a specific assessment task. */
-  getLatestAssessmentId(options?: RequestOptions): Promise<GetLatestAssessmentIdResponse> {
-    return this.request(
-      "GetLatestAssessmentId",
-      "GET",
-      OPERATION_PATHS.GetLatestAssessmentId ?? "",
-      undefined,
-      options
-    );
-  }
-
-  /** Retrieves your migration and modernization preferences. */
-  getPortfolioPreferences(options?: RequestOptions): Promise<GetPortfolioPreferencesResponse> {
-    return this.request(
-      "GetPortfolioPreferences",
-      "GET",
-      OPERATION_PATHS.GetPortfolioPreferences ?? "",
-      undefined,
-      options
-    );
-  }
-
-  /** Retrieves the overall portfolio summary including servers and anti-patterns. */
-  getPortfolioSummary(options?: RequestOptions): Promise<GetPortfolioSummaryResponse> {
-    return this.request(
-      "GetPortfolioSummary",
-      "GET",
-      OPERATION_PATHS.GetPortfolioSummary ?? "",
-      undefined,
-      options
-    );
-  }
-
-  /** Retrieves detailed information about the specified recommendation report. */
+  ): Promise<GetImportFileTaskResponse>;
+  getLatestAssessmentId(options?: RequestOptions): Promise<GetLatestAssessmentIdResponse>;
+  getPortfolioPreferences(options?: RequestOptions): Promise<GetPortfolioPreferencesResponse>;
+  getPortfolioSummary(options?: RequestOptions): Promise<GetPortfolioSummaryResponse>;
   getRecommendationReportDetails(
     params: { id: string },
     options?: RequestOptions
-  ): Promise<GetRecommendationReportDetailsResponse> {
-    const path = fillPath(OPERATION_PATHS.GetRecommendationReportDetails ?? "", params);
-    return this.request("GetRecommendationReportDetails", "GET", path, undefined, options);
-  }
-
-  /** Retrieves detailed information about a specified server. */
+  ): Promise<GetRecommendationReportDetailsResponse>;
   getServerDetails(
     params: { serverId: string } & PaginationQuery,
     options?: RequestOptions
-  ): Promise<GetServerDetailsResponse> {
-    const path = appendQuery(
-      fillPath(OPERATION_PATHS.GetServerDetails ?? "", { serverId: params.serverId }),
-      { maxResults: params.maxResults, nextToken: params.nextToken }
-    );
-    return this.request("GetServerDetails", "GET", path, undefined, options);
-  }
-
-  /** Retrieves recommended strategies and tools for the specified server. */
+  ): Promise<GetServerDetailsResponse>;
   getServerStrategies(
     params: { serverId: string },
     options?: RequestOptions
-  ): Promise<GetServerStrategiesResponse> {
-    const path = fillPath(OPERATION_PATHS.GetServerStrategies ?? "", params);
-    return this.request("GetServerStrategies", "GET", path, undefined, options);
-  }
-
-  /* ---------------------------- List operations --------------------------- */
-
-  /** Retrieves a list of all the application components (processes). */
+  ): Promise<GetServerStrategiesResponse>;
   listApplicationComponents(
     body: ListApplicationComponentsRequest,
-    query: PaginationQuery = {},
+    query?: PaginationQuery,
     options?: RequestOptions
-  ): Promise<ListApplicationComponentsResponse> {
-    const path = appendQuery(OPERATION_PATHS.ListApplicationComponents ?? "", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request("ListApplicationComponents", "POST", path, body, options);
-  }
-
-  /** Retrieves a list of all the installed collectors. */
+  ): Promise<ListApplicationComponentsResponse>;
   listCollectors(
-    query: PaginationQuery = {},
+    query?: PaginationQuery,
     options?: RequestOptions
-  ): Promise<ListCollectorsResponse> {
-    const path = appendQuery(OPERATION_PATHS.ListCollectors ?? "", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request("ListCollectors", "GET", path, undefined, options);
-  }
-
-  /** Retrieves a list of all the imports performed. */
+  ): Promise<ListCollectorsResponse>;
   listImportFileTask(
-    query: PaginationQuery = {},
+    query?: PaginationQuery,
     options?: RequestOptions
-  ): Promise<ListImportFileTaskResponse> {
-    const path = appendQuery(OPERATION_PATHS.ListImportFileTask ?? "", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request("ListImportFileTask", "GET", path, undefined, options);
-  }
-
-  /** Returns a list of all the servers. */
+  ): Promise<ListImportFileTaskResponse>;
   listServers(
     body: ListServersRequest,
-    query: PaginationQuery = {},
+    query?: PaginationQuery,
     options?: RequestOptions
-  ): Promise<ListServersResponse> {
-    const path = appendQuery(OPERATION_PATHS.ListServers ?? "", {
-      maxResults: query.maxResults,
-      nextToken: query.nextToken,
-    });
-    return this.request("ListServers", "POST", path, body, options);
-  }
-
-  /* --------------------------- Mutation operations ------------------------ */
-
-  /** Saves the specified migration and modernization preferences. */
+  ): Promise<ListServersResponse>;
   putPortfolioPreferences(
     body: PutPortfolioPreferencesRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "PutPortfolioPreferences",
-      "POST",
-      OPERATION_PATHS.PutPortfolioPreferences ?? "",
-      body,
-      options
-    );
-  }
-
-  /** Starts the assessment of an on-premises environment. */
+  ): Promise<JsonObject>;
   startAssessment(
     body: StartAssessmentRequest,
     options?: RequestOptions
-  ): Promise<StartAssessmentResponse> {
-    return this.request(
-      "StartAssessment",
-      "POST",
-      OPERATION_PATHS.StartAssessment ?? "",
-      body,
-      options
-    );
-  }
-
-  /** Starts a file import. */
+  ): Promise<StartAssessmentResponse>;
   startImportFileTask(
     body: StartImportFileTaskRequest,
     options?: RequestOptions
-  ): Promise<StartImportFileTaskResponse> {
-    return this.request(
-      "StartImportFileTask",
-      "POST",
-      OPERATION_PATHS.StartImportFileTask ?? "",
-      body,
-      options
-    );
-  }
-
-  /** Starts generating a recommendation report. */
+  ): Promise<StartImportFileTaskResponse>;
   startRecommendationReportGeneration(
     body: StartRecommendationReportGenerationRequest,
     options?: RequestOptions
-  ): Promise<StartRecommendationReportGenerationResponse> {
-    return this.request(
-      "StartRecommendationReportGeneration",
-      "POST",
-      OPERATION_PATHS.StartRecommendationReportGeneration ?? "",
-      body,
-      options
-    );
-  }
-
-  /** Stops the assessment of an on-premises environment. */
-  stopAssessment(body: StopAssessmentRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "StopAssessment",
-      "POST",
-      OPERATION_PATHS.StopAssessment ?? "",
-      body,
-      options
-    );
-  }
-
-  /** Updates the configuration of an application component. */
+  ): Promise<StartRecommendationReportGenerationResponse>;
+  stopAssessment(body: StopAssessmentRequest, options?: RequestOptions): Promise<JsonObject>;
   updateApplicationComponentConfig(
     body: UpdateApplicationComponentConfigRequest,
     options?: RequestOptions
-  ): Promise<JsonObject> {
-    return this.request(
-      "UpdateApplicationComponentConfig",
-      "POST",
-      OPERATION_PATHS.UpdateApplicationComponentConfig ?? "",
-      body,
-      options
-    );
-  }
+  ): Promise<JsonObject>;
+  updateServerConfig(body: UpdateServerConfigRequest, options?: RequestOptions): Promise<JsonObject>;
+}
 
-  /** Updates the configuration of the specified server. */
-  updateServerConfig(body: UpdateServerConfigRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.request(
-      "UpdateServerConfig",
-      "POST",
-      OPERATION_PATHS.UpdateServerConfig ?? "",
-      body,
-      options
-    );
+/** Operations that accept `maxResults` / `nextToken` query parameters. */
+const QUERY_OPS = new Set([
+  "GetServerDetails",
+  "ListCollectors",
+  "ListImportFileTask",
+  "ListApplicationComponents",
+  "ListServers",
+]);
+
+type Dispatch = (this: MigrationHubStrategyClient, ...args: unknown[]) => Promise<JsonObject>;
+
+function dispatch(
+  client: MigrationHubStrategyClient,
+  endpoint: EndpointDefinition,
+  args: unknown[]
+): Promise<JsonObject> {
+  const hasQuery = QUERY_OPS.has(endpoint.operationId);
+  let input: JsonObject = {};
+  let query: JsonObject = {};
+  let options: RequestOptions | undefined;
+  if (endpoint.method === "POST") {
+    input = (args[0] ?? {}) as JsonObject;
+    if (hasQuery) {
+      query = (args[1] ?? {}) as JsonObject;
+      options = args[2] as RequestOptions | undefined;
+    } else {
+      options = args[1] as RequestOptions | undefined;
+    }
+  } else if (endpoint.path.includes("{") || hasQuery) {
+    input = (args[0] ?? {}) as JsonObject;
+    options = args[1] as RequestOptions | undefined;
+  } else {
+    options = args[0] as RequestOptions | undefined;
   }
+  return client.invoke(endpoint, input, query, options);
+}
+
+const prototype = MigrationHubStrategyClient.prototype as unknown as Record<string, Dispatch>;
+
+for (const endpoint of ENDPOINTS) {
+  const name = endpoint.operationId.charAt(0).toLowerCase() + endpoint.operationId.slice(1);
+  prototype[name] = function (this: MigrationHubStrategyClient, ...args: unknown[]): Promise<JsonObject> {
+    return dispatch(this, endpoint, args);
+  };
 }
 
 /** Creates a client with the given configuration. */
@@ -1006,6 +896,8 @@ export function createClient(
 ): MigrationHubStrategyClient {
   return new MigrationHubStrategyClient(config);
 }
+
+export { BY_ID as OPERATIONS };
 
 /* ------------------------------------------------------------------ *
  * Single-flight OAuth token refresh
