@@ -7,6 +7,7 @@ import {
   type CallArgs,
   type JsonObject,
 } from "./client";
+import { isSafePathValue, payloadProblem, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,6 +44,7 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-getpostman.com-1.20.0-openapi";
 const SERVER_VERSION = "1.20.0";
 const PARAM = /\{([^}]+)\}/g;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -50,7 +52,8 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -81,20 +84,66 @@ function paramNames(path: string): string[] {
   return names;
 }
 
+/**
+ * Schema of one path parameter.
+ *
+ * Traversal payloads are refused here, before any request is built, even when
+ * they are hidden behind several layers of percent-encoding.
+ */
+export function pathParamSchema(name: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(200)
+    .refine(isSafePathValue, `Unsafe path parameter ${name}`)
+    .describe(`Path parameter ${name}`);
+}
+
+/** Schema of the optional `workspace` query parameter. */
+export function queryParamSchema(): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(200)
+    .refine((value) => !CONTROL.test(value), "Unsafe query parameter workspace")
+    .optional()
+    .describe("Workspace context of the request");
+}
+
+/**
+ * Schema of a JSON body.
+ *
+ * The value is inspected without being rebuilt, so prototype pollution keys
+ * are still visible when they are checked, and both deep nesting and huge
+ * payloads are refused before the SDK serialises anything.
+ */
+export function bodySchema(): z.ZodTypeAny {
+  return z
+    .unknown()
+    .refine((value) => value !== undefined, "JSON body is required")
+    .superRefine((value, ctx) => {
+      const problem = payloadProblem(value, true);
+      if (problem !== null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+      }
+    })
+    .describe("JSON body of the request");
+}
+
 /** Strict Zod input schema generated from an operation's path and arguments. */
 export function schemaFor(path: string, code: string): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of paramNames(path)) {
-    shape[name] = z.string().min(1).max(200).describe(`Path parameter ${name}`);
+    shape[name] = pathParamSchema(name);
   }
   if (code.includes("q")) {
-    shape.workspace = z.string().min(1).max(200).optional().describe("Workspace context of the request");
+    shape.workspace = queryParamSchema();
   }
   if (code.includes("b")) {
-    shape[wrapperKey(path)] = z.record(z.unknown()).describe("JSON body of the request");
+    shape[wrapperKey(path)] = bodySchema();
   }
   if (code.includes("t")) {
-    shape.payload = z.string().min(1).describe("Payload of the request");
+    shape.payload = z.string().min(1).max(100_000).describe("Payload of the request");
   }
   return z.object(shape).strict();
 }

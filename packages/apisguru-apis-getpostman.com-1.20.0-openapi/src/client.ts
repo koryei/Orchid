@@ -4,6 +4,14 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafePathValue,
+  isForbiddenKey,
+  redactSecrets,
+  sanitizeHeaderValue,
+  sanitizePayload,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -238,18 +246,11 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://api.getpostman.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_SEGMENT = /[\\/]/;
 const MAX_RETRY_DELAY_MS = 2_000;
 const PLACEHOLDER = /\{([^}]+)\}/g;
-const CRLF = /[\r\n]/;
 const SECONDS = /^\d+(?:\.\d+)?$/;
-
-function sanitizeHeaderValue(value: string): string {
-  if (CRLF.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const UNSAFE_REQUEST_PATH = /[\\\u0000-\u001f\u007f]/;
+const MAX_QUERY_VALUE = 2_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -261,7 +262,8 @@ function sleep(ms: number): Promise<void> {
  * Substitute `{name}` segments of an OpenAPI path template.
  *
  * Values are percent-encoded and rejected when they could escape their path
- * segment, so a hostile id cannot traverse to another resource.
+ * segment, even behind several layers of percent-encoding, so a hostile id
+ * cannot traverse to another resource.
  */
 export function fillPath(template: string, raw?: object): string {
   const params = (raw ?? {}) as Record<string, unknown>;
@@ -274,9 +276,7 @@ export function fillPath(template: string, raw?: object): string {
     if (text.length === 0) {
       throw new Error(`Empty path parameter: ${key}`);
     }
-    if (UNSAFE_SEGMENT.test(text) || text === "." || text === "..") {
-      throw new Error(`Unsafe path parameter: ${key}`);
-    }
+    assertSafePathValue(text, key);
     return encodeURIComponent(text);
   });
 }
@@ -284,9 +284,14 @@ export function fillPath(template: string, raw?: object): string {
 function appendQuery(url: URL, raw?: object): void {
   if (!raw) return;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (isForbiddenKey(key)) continue;
     if (value === undefined || value === null || value === "") continue;
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-      url.searchParams.set(key, String(value));
+      const text = String(value);
+      if (text.length > MAX_QUERY_VALUE) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
   }
 }
@@ -329,6 +334,17 @@ function encodeBody(body: unknown, contentType: string): BodyInit {
   if (body instanceof URLSearchParams) return body;
   if (contentType.includes("json")) return JSON.stringify(body);
   return String(body);
+}
+
+/** Reject prototype pollution and oversized payloads before serialising. */
+function prepareBody(body: unknown, contentType: string): BodyInit {
+  const binary =
+    body instanceof Uint8Array ||
+    body instanceof ArrayBuffer ||
+    body instanceof Blob ||
+    body instanceof FormData ||
+    body instanceof URLSearchParams;
+  return encodeBody(binary ? body : sanitizePayload(body), contentType);
 }
 
 /** Map the positional arguments of a generated method onto {@link CallArgs}. */
@@ -390,11 +406,15 @@ export class OrchidClient {
   buildUrl(path: string, query?: object): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (relative.startsWith("//") || UNSAFE_REQUEST_PATH.test(relative)) {
+      throw new Error("Unsafe request path");
+    }
+    const origin = new URL(base);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     appendQuery(url, query);
@@ -406,7 +426,7 @@ export class OrchidClient {
     const url = this.buildUrl(fillPath(template, args.path), args.query);
     const hasBody = args.body !== undefined;
     const contentType = args.contentType ?? "application/json";
-    const payload = hasBody ? encodeBody(args.body, contentType) : undefined;
+    const payload = hasBody ? prepareBody(args.body, contentType) : undefined;
     const label = `${method} ${template}`;
     const external = args.options?.signal;
     let attempt = 0;
@@ -470,7 +490,8 @@ export class OrchidClient {
         if (external?.aborted) {
           throw error;
         }
-        const failure = timedOut ? new Error(`Request timed out after ${this.timeoutMs}ms: ${label}`) : error;
+        const reason = timedOut ? new Error(`Request timed out after ${this.timeoutMs}ms: ${label}`) : error;
+        const failure = reason instanceof Error ? new Error(redactSecrets(reason.message)) : reason;
         if (attempt < this.maxRetries) {
           attempt += 1;
           await sleep(this.baseDelayMs * attempt);
