@@ -8,6 +8,15 @@
  * `AbortController`.
  */
 import { ROWS, methodName } from "./endpoints";
+import {
+  assertSafeBaseUrl,
+  assertSafeEndpointPath,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathParam,
+  assertSafeQueryValue,
+  redact,
+} from "./security";
 import type {
   ClientOptions,
   Cluster,
@@ -60,20 +69,14 @@ export class ApiError extends Error {
 /** Interpolate `{name}` placeholders from the parameter bag. */
 function fill(template: string, params: OperationParams): string {
   const bag = params as unknown as Record<string, string | undefined>;
-  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+  const path = template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = bag[key];
     if (!value) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertSafePathParam(key, value));
   });
-}
-
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence");
-  }
-  return value;
+  return assertSafeEndpointPath(path);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -85,6 +88,7 @@ function sleep(ms: number): Promise<void> {
 /** Typed client for the Azure Service Fabric Resource Provider. */
 export class OrchidClient {
   readonly baseUrl: string;
+  private readonly origin: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -95,6 +99,7 @@ export class OrchidClient {
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.origin = new URL(this.baseUrl).origin;
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -104,16 +109,22 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Credential-free description of an error, safe for logs and MCP output. */
+  describeError(error: unknown): string {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return redact(message, [this.accessToken, ...Object.values(this.headers)]);
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    const base = assertSafeBaseUrl(this.baseUrl);
+    const url = new URL(base.origin + assertSafeEndpointPath(path));
+    if (url.origin !== base.origin) {
+      throw new Error("Refusing cross-origin request target");
     }
-    const url = new URL(base.origin + path);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, assertSafeQueryValue(key, String(value)));
       }
     }
     return url;
@@ -123,6 +134,9 @@ export class OrchidClient {
   async request<T>(method: string, path: string, params: OperationParams, options: RequestOptions): Promise<T> {
     const url = this.buildUrl(fill(path, params), { "api-version": params.apiVersion ?? this.apiVersion });
     const body = params.body;
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -132,11 +146,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitize(value));
+          headers.set(key, assertSafeHeader(key, value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${assertSafeHeader("authorization", this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -171,7 +185,7 @@ export class OrchidClient {
           throw error;
         }
         if (attempt >= this.maxRetries) {
-          throw error;
+          throw this.scrub(error);
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
@@ -181,6 +195,15 @@ export class OrchidClient {
     }
 
     throw new Error(`Request failed`);
+  }
+
+  /** Strip credentials from an error before it can reach a log or a caller. */
+  private scrub(error: unknown): unknown {
+    const safe = this.describeError(error);
+    if (error instanceof Error && safe !== error.message) {
+      return new Error(safe);
+    }
+    return error;
   }
 
   private retryDelay(response: Response, attempt: number): number {

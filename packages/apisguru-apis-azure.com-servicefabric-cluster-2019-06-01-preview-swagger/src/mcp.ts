@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { OrchidClient, ApiError } from "./client";
 import { ROWS, methodName } from "./endpoints";
+import {
+  MAX_API_VERSION_LENGTH,
+  MAX_JSON_DEPTH,
+  MAX_PATH_PARAM_LENGTH,
+  assertSafeEndpointPath,
+  assertSafeJson,
+  isSafeJson,
+  isSafePathParam,
+} from "./security";
 import type { ClientOptions, OperationParams } from "./types";
 
 /** Text content block returned by an MCP tool handler. */
@@ -42,28 +51,38 @@ const API_VERSION = "2019-06-01-preview";
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(MAX_API_VERSION_LENGTH)
   .optional()
   .describe(`The version of the Service Fabric resource provider API, defaults to ${API_VERSION}`);
 
 const bodySchema = z
   .record(z.unknown())
+  .refine(isSafeJson, {
+    message: `Body must be plain JSON without prototype keys and at most ${MAX_JSON_DEPTH} levels deep`,
+  })
   .describe("The JSON request body of the operation");
+
+const ENVIRONMENT = z.enum(["Windows", "Linux"]);
+
+const PATH_DESCRIPTIONS: Record<string, string> = {
+  subscriptionId: "The customer subscription identifier",
+  resourceGroupName: "The name of the resource group",
+  clusterName: "The name of the cluster resource",
+  location: "The location for the cluster code versions, which differs from the cluster location",
+  clusterVersion: "The Service Fabric runtime code version, e.g. 6.1.480.9494",
+};
 
 /** Zod schema for one path parameter, keyed by its OpenAPI name. */
 function pathParamSchema(name: string): z.ZodTypeAny {
   if (name === "environment") {
-    return z
-      .enum(["Windows", "Linux"])
-      .describe("The operating system of the cluster; the default means all");
+    return ENVIRONMENT.describe("The operating system of the cluster; the default means all");
   }
-  const descriptions: Record<string, string> = {
-    subscriptionId: "The customer subscription identifier",
-    resourceGroupName: "The name of the resource group",
-    clusterName: "The name of the cluster resource",
-    location: "The location for the cluster code versions, which differs from the cluster location",
-    clusterVersion: "The Service Fabric runtime code version, e.g. 6.1.480.9494",
-  };
-  return z.string().min(1).describe(descriptions[name] ?? name);
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_LENGTH)
+    .refine(isSafePathParam, { message: "Unsafe path parameter (traversal or control characters)" })
+    .describe(PATH_DESCRIPTIONS[name] ?? name);
 }
 
 /** Path parameter names of a route template, in order of appearance. */
@@ -103,12 +122,12 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+function errorResult(client: OrchidClient, error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = client.describeError(error);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -128,12 +147,12 @@ async function run(
   try {
     params = schema.parse(input) as OperationParams;
   } catch (error) {
-    return errorResult(error);
+    return errorResult(client, error);
   }
   try {
     return textResult(await client.request(method, path, params, {}));
   } catch (error) {
-    return errorResult(error);
+    return errorResult(client, error);
   }
 }
 
@@ -143,7 +162,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
     const schema = schemaFor(method, path);
     return {
       name: snake(operationId),
-      description: `${operationId} from ${method} ${path}.`,
+      description: `${operationId} from ${method} ${assertSafeEndpointPath(path)}.`,
       method,
       path,
       operationId,
