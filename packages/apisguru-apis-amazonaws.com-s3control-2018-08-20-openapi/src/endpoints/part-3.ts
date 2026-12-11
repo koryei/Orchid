@@ -1,0 +1,23 @@
+/** S3 Control multi-region access point, listing and job update operations (part 3). */
+export const PART_3 = [
+  ["GET", "/v20180820/async-requests/mrap/{request_token}#x-amz-account-id", "DescribeMultiRegionAccessPointOperation"],
+  ["GET", "/v20180820/accesspointforobjectlambda/{name}/configuration#x-amz-account-id", "GetAccessPointConfigurationForObjectLambda"],
+  ["PUT", "/v20180820/accesspointforobjectlambda/{name}/configuration#x-amz-account-id", "PutAccessPointConfigurationForObjectLambda"],
+  ["GET", "/v20180820/accesspoint/{name}/policyStatus#x-amz-account-id", "GetAccessPointPolicyStatus"],
+  ["GET", "/v20180820/accesspointforobjectlambda/{name}/policyStatus#x-amz-account-id", "GetAccessPointPolicyStatusForObjectLambda"],
+  ["GET", "/v20180820/bucket/{name}/versioning#x-amz-account-id", "GetBucketVersioning"],
+  ["PUT", "/v20180820/bucket/{name}/versioning#x-amz-account-id", "PutBucketVersioning"],
+  ["GET", "/v20180820/mrap/instances/{name}#x-amz-account-id", "GetMultiRegionAccessPoint"],
+  ["GET", "/v20180820/mrap/instances/{name}/policy#x-amz-account-id", "GetMultiRegionAccessPointPolicy"],
+  ["GET", "/v20180820/mrap/instances/{name}/policystatus#x-amz-account-id", "GetMultiRegionAccessPointPolicyStatus"],
+  ["GET", "/v20180820/mrap/instances/{mrap}/routes#x-amz-account-id", "GetMultiRegionAccessPointRoutes"],
+  ["PATCH", "/v20180820/mrap/instances/{mrap}/routes#x-amz-account-id", "SubmitMultiRegionAccessPointRoutes"],
+  ["GET", "/v20180820/accesspoint#x-amz-account-id", "ListAccessPoints"],
+  ["GET", "/v20180820/accesspointforobjectlambda#x-amz-account-id", "ListAccessPointsForObjectLambda"],
+  ["GET", "/v20180820/mrap/instances#x-amz-account-id", "ListMultiRegionAccessPoints"],
+  ["GET", "/v20180820/bucket#x-amz-account-id", "ListRegionalBuckets"],
+  ["GET", "/v20180820/storagelens#x-amz-account-id", "ListStorageLensConfigurations"],
+  ["POST", "/v20180820/async-requests/mrap/put-policy#x-amz-account-id", "PutMultiRegionAccessPointPolicy"],
+  ["POST", "/v20180820/jobs/{id}/priority#x-amz-account-id&priority", "UpdateJobPriority"],
+  ["POST", "/v20180820/jobs/{id}/status#x-amz-account-id&requestedJobStatus", "UpdateJobStatus"],
+] as const;
