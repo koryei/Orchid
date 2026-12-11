@@ -1,10 +1,11 @@
 /**
  * Compact operation table for the Azure Compute Management API.
  *
- * Every row is `operationId|METHOD|path|flags` where `flags` is a
- * comma separated list of optional query parameters plus `b` (required
- * body) and `o` (optional body). The full metadata is rebuilt from these
- * rows so the SDK and the MCP server share one source of truth.
+ * Each row is `operationId|METHOD|<prefixIndex><pathSuffix>|<flags>`.
+ * The long shared route prefixes live once in {@link PREFIXES}; an
+ * `operationId` starting with `.` reuses the group prefix of the previous row;
+ * and `flags` is a comma separated list of optional query parameters plus `b`
+ * (required body) and `o` (optional body).
  */
 
 /** One decoded OpenAPI operation. */
@@ -16,80 +17,104 @@ export interface OperationMeta {
   readonly body?: "required" | "optional";
 }
 
-const ROWS: readonly string[] = [
-  "AvailabilitySets_ListBySubscription|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/availabilitySets|",
-  "Images_List|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/images|",
-  "VirtualMachineImages_ListPublishers|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers|",
-  "VirtualMachineExtensionImages_ListTypes|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmextension/types|",
-  "VirtualMachineExtensionImages_ListVersions|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmextension/types/{type}/versions|$filter,$top,$orderby",
-  "VirtualMachineExtensionImages_Get|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmextension/types/{type}/versions/{version}|",
-  "VirtualMachineImages_ListOffers|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmimage/offers|",
-  "VirtualMachineImages_ListSkus|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmimage/offers/{offer}/skus|",
-  "VirtualMachineImages_List|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmimage/offers/{offer}/skus/{skus}/versions|$filter,$top,$orderby",
-  "VirtualMachineImages_Get|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/publishers/{publisherName}/artifacttypes/vmimage/offers/{offer}/skus/{skus}/versions/{version}|",
-  "Usage_List|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/usages|",
-  "VirtualMachineSizes_List|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/locations/{location}/vmSizes|",
-  "VirtualMachineScaleSets_ListAll|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/virtualMachineScaleSets|",
-  "VirtualMachines_ListAll|GET|/subscriptions/{subscriptionId}/providers/Microsoft.Compute/virtualMachines|",
-  "AvailabilitySets_List|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/availabilitySets|",
-  "AvailabilitySets_CreateOrUpdate|PUT|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/availabilitySets/{availabilitySetName}|b",
-  "AvailabilitySets_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/availabilitySets/{availabilitySetName}|",
-  "AvailabilitySets_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/availabilitySets/{availabilitySetName}|",
-  "AvailabilitySets_ListAvailableSizes|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/availabilitySets/{availabilitySetName}/vmSizes|",
-  "Images_ListByResourceGroup|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/images|",
-  "Images_CreateOrUpdate|PUT|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/images/{imageName}|b",
-  "Images_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/images/{imageName}|",
-  "Images_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/images/{imageName}|$expand",
-  "VirtualMachineScaleSets_List|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets|",
-  "VirtualMachineScaleSetVMs_List|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{virtualMachineScaleSetName}/virtualMachines|$filter,$select,$expand",
-  "VirtualMachineScaleSets_CreateOrUpdate|PUT|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}|b",
-  "VirtualMachineScaleSets_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}|",
-  "VirtualMachineScaleSets_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}|",
-  "VirtualMachineScaleSets_Deallocate|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/deallocate|o",
-  "VirtualMachineScaleSets_DeleteInstances|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/delete|b",
-  "VirtualMachineScaleSets_GetInstanceView|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/instanceView|",
-  "VirtualMachineScaleSets_UpdateInstances|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/manualupgrade|b",
-  "VirtualMachineScaleSets_PowerOff|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/poweroff|o",
-  "VirtualMachineScaleSets_Reimage|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/reimage|",
-  "VirtualMachineScaleSets_ReimageAll|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/reimageall|",
-  "VirtualMachineScaleSets_Restart|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/restart|o",
-  "VirtualMachineScaleSets_ListSkus|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/skus|",
-  "VirtualMachineScaleSets_Start|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/start|o",
-  "VirtualMachineScaleSetVMs_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}|",
-  "VirtualMachineScaleSetVMs_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}|",
-  "VirtualMachineScaleSetVMs_Deallocate|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/deallocate|",
-  "VirtualMachineScaleSetVMs_GetInstanceView|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/instanceView|",
-  "VirtualMachineScaleSetVMs_PowerOff|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/poweroff|",
-  "VirtualMachineScaleSetVMs_Reimage|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/reimage|",
-  "VirtualMachineScaleSetVMs_ReimageAll|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/reimageall|",
-  "VirtualMachineScaleSetVMs_Restart|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/restart|",
-  "VirtualMachineScaleSetVMs_Start|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachineScaleSets/{vmScaleSetName}/virtualmachines/{instanceId}/start|",
-  "VirtualMachines_List|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines|",
-  "VirtualMachines_CreateOrUpdate|PUT|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}|b",
-  "VirtualMachines_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}|",
-  "VirtualMachines_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}|$expand",
-  "VirtualMachines_Capture|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/capture|b",
-  "VirtualMachines_ConvertToManagedDisks|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/convertToManagedDisks|",
-  "VirtualMachines_Deallocate|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/deallocate|",
-  "VirtualMachines_GetExtensions|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/extensions|$expand",
-  "VirtualMachineExtensions_Delete|DELETE|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/extensions/{vmExtensionName}|",
-  "VirtualMachineExtensions_Get|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/extensions/{vmExtensionName}|$expand",
-  "VirtualMachineExtensions_Update|PATCH|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/extensions/{vmExtensionName}|b",
-  "VirtualMachineExtensions_CreateOrUpdate|PUT|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/extensions/{vmExtensionName}|b",
-  "VirtualMachines_Generalize|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/generalize|",
-  "VirtualMachines_PowerOff|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/powerOff|",
-  "VirtualMachines_Redeploy|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/redeploy|",
-  "VirtualMachines_Restart|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/restart|",
-  "VirtualMachines_Start|POST|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/start|",
-  "VirtualMachines_ListAvailableSizes|GET|/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/virtualMachines/{vmName}/vmSizes|",
+const SUB = "/subscriptions/{subscriptionId}/providers/Microsoft.Compute/";
+const RG = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Compute/";
+const SET = `${RG}virtualMachineScaleSets/{vmScaleSetName}`;
+const VM = `${RG}virtualMachines/{vmName}`;
+
+/** Path prefixes shared by the operations of the document. */
+const PREFIXES: readonly string[] = [
+  SUB,
+  RG,
+  `${SUB}locations/{location}/publishers/{publisherName}/artifacttypes/`,
+  SET,
+  VM,
+  `${SET}/virtualmachines/{instanceId}`,
+  `${VM}/extensions/{vmExtensionName}`,
+  `${RG}availabilitySets/{availabilitySetName}`,
+  `${RG}images/{imageName}`,
 ];
 
+const ROWS: readonly string[] = [
+  "AvailabilitySets_ListBySubscription|GET|0availabilitySets",
+  "Images_List|GET|0images",
+  "VirtualMachineImages_ListPublishers|GET|0locations/{location}/publishers",
+  "VirtualMachineExtensionImages_ListTypes|GET|2vmextension/types",
+  ".ListVersions|GET|2vmextension/types/{type}/versions|$filter,$top,$orderby",
+  ".Get|GET|2vmextension/types/{type}/versions/{version}",
+  "VirtualMachineImages_ListOffers|GET|2vmimage/offers",
+  ".ListSkus|GET|2vmimage/offers/{offer}/skus",
+  ".List|GET|2vmimage/offers/{offer}/skus/{skus}/versions|$filter,$top,$orderby",
+  ".Get|GET|2vmimage/offers/{offer}/skus/{skus}/versions/{version}",
+  "Usage_List|GET|0locations/{location}/usages",
+  "VirtualMachineSizes_List|GET|0locations/{location}/vmSizes",
+  "VirtualMachineScaleSets_ListAll|GET|0virtualMachineScaleSets",
+  "VirtualMachines_ListAll|GET|0virtualMachines",
+  "AvailabilitySets_List|GET|1availabilitySets",
+  ".CreateOrUpdate|PUT|7|b",
+  ".Delete|DELETE|7",
+  ".Get|GET|7",
+  ".ListAvailableSizes|GET|7/vmSizes",
+  "Images_ListByResourceGroup|GET|1images",
+  ".CreateOrUpdate|PUT|8|b",
+  ".Delete|DELETE|8",
+  ".Get|GET|8|$expand",
+  "VirtualMachineScaleSets_List|GET|1virtualMachineScaleSets",
+  "VirtualMachineScaleSetVMs_List|GET|1virtualMachineScaleSets/{virtualMachineScaleSetName}/virtualMachines|$filter,$select,$expand",
+  "VirtualMachineScaleSets_CreateOrUpdate|PUT|3|b",
+  ".Delete|DELETE|3",
+  ".Get|GET|3",
+  ".Deallocate|POST|3/deallocate|o",
+  ".DeleteInstances|POST|3/delete|b",
+  ".GetInstanceView|GET|3/instanceView",
+  ".UpdateInstances|POST|3/manualupgrade|b",
+  ".PowerOff|POST|3/poweroff|o",
+  ".Reimage|POST|3/reimage",
+  ".ReimageAll|POST|3/reimageall",
+  ".Restart|POST|3/restart|o",
+  ".ListSkus|GET|3/skus",
+  ".Start|POST|3/start|o",
+  "VirtualMachineScaleSetVMs_Delete|DELETE|5",
+  ".Get|GET|5",
+  ".Deallocate|POST|5/deallocate",
+  ".GetInstanceView|GET|5/instanceView",
+  ".PowerOff|POST|5/poweroff",
+  ".Reimage|POST|5/reimage",
+  ".ReimageAll|POST|5/reimageall",
+  ".Restart|POST|5/restart",
+  ".Start|POST|5/start",
+  "VirtualMachines_List|GET|1virtualMachines",
+  ".CreateOrUpdate|PUT|4|b",
+  ".Delete|DELETE|4",
+  ".Get|GET|4|$expand",
+  ".Capture|POST|4/capture|b",
+  ".ConvertToManagedDisks|POST|4/convertToManagedDisks",
+  ".Deallocate|POST|4/deallocate",
+  ".GetExtensions|GET|4/extensions|$expand",
+  "VirtualMachineExtensions_Delete|DELETE|6",
+  ".Get|GET|6|$expand",
+  ".Update|PATCH|6|b",
+  ".CreateOrUpdate|PUT|6|b",
+  "VirtualMachines_Generalize|POST|4/generalize",
+  ".PowerOff|POST|4/powerOff",
+  ".Redeploy|POST|4/redeploy",
+  ".Restart|POST|4/restart",
+  ".Start|POST|4/start",
+  ".ListAvailableSizes|GET|4/vmSizes",
+];
+
+let previousId = "";
+
 function decode(row: string): OperationMeta {
-  const [operationId = "", method = "GET", path = "/", flags = ""] = row.split("|");
+  const [id = "", method = "GET", tail = "0", flags = ""] = row.split("|");
+  const operationId = id.startsWith(".")
+    ? `${previousId.slice(0, previousId.lastIndexOf("_") + 1)}${id.slice(1)}`
+    : id;
+  previousId = operationId;
   const meta: { operationId: string; method: string; path: string; query?: string[]; body?: "required" | "optional" } = {
     operationId,
     method,
-    path,
+    path: `${PREFIXES[Number(tail[0])] ?? ""}${tail.slice(1)}`,
   };
   const query: string[] = [];
   for (const flag of flags.split(",")) {
@@ -115,20 +140,13 @@ export const OPERATION_INDEX: ReadonlyMap<string, OperationMeta> = new Map(
 
 /** Names of the `{placeholders}` contained in a path template. */
 export function pathParamNames(template: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
-    const name = match[1];
-    if (name !== undefined) {
-      names.push(name);
-    }
-  }
-  return names;
+  return template
+    .split("{")
+    .slice(1)
+    .map((part) => part.slice(0, part.indexOf("}")));
 }
 
 /** Semantic MCP tool name derived from an OpenAPI `operationId`. */
 export function toolName(operationId: string): string {
-  return operationId
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[^A-Za-z0-9]+/g, "_")
-    .toLowerCase();
+  return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 }

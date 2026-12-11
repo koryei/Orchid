@@ -1,6 +1,5 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Compute Management API
- * (`apisguru-apis-azure.com-compute-2016-04-30-preview-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Compute Management API.
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
@@ -22,11 +21,7 @@ export interface EndpointSpec {
 }
 
 /** 100% of the operations defined in the Compute OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map((op) => ({
-  method: op.method,
-  path: op.path,
-  operationId: op.operationId,
-}));
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS;
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -84,71 +79,61 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
-const BASE_URL = "https://management.azure.com";
-const API_VERSION = "2016-04-30-preview";
-const RETRYABLE = new Set([429, 502, 503, 504]);
-const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
+const BASE = "https://management.azure.com";
+const VER = "2016-04-30-preview";
+const RETRY = [429, 502, 503, 504];
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 /** Error raised when the per-attempt or caller deadline elapses. */
 export class TimeoutError extends Error {
-  readonly timeoutMs: number;
-
-  constructor(timeoutMs: number) {
-    super(`Request timed out after ${timeoutMs}ms`);
-    this.name = "TimeoutError";
-    this.timeoutMs = timeoutMs;
+  constructor(readonly timeoutMs: number) {
+    super(`Timeout after ${timeoutMs}ms`);
   }
 }
 
 /** Error raised when the caller aborted the request. */
 export class AbortError extends Error {
   constructor() {
-    super("Request aborted by caller");
-    this.name = "AbortError";
+    super("Aborted");
   }
 }
 
 /** Resolve after `ms`, rejecting as soon as `signal` aborts. */
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) {
-    return Promise.reject(new AbortError());
-  }
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      reject(new AbortError());
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
+  return new Promise((done, fail) => {
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        fail(new AbortError());
+      },
+      { once: true }
+    );
   });
 }
 
-function safeHeader(value: string): string {
+/** Reject CRLF sequences so header values cannot be injected. */
+function hdr(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function fillPath(template: string, params: Readonly<Record<string, string>>): string {
-  return template.replace(/\{([^}]+)\}/g, (_match: string, rawKey: string) => {
-    const key = rawKey.trim();
+/** Substitute `{placeholders}` with encoded path values. */
+function fill(template: string, params: Readonly<Record<string, string>>): string {
+  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
     const value = params[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -159,20 +144,6 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
     }
     return encoded;
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
 }
 
 /**
@@ -187,32 +158,32 @@ function parseBody(text: string, ok: boolean): unknown {
 export class ComputeClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
-  private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxRetryAfterMs: number;
-  private readonly fetchFn: FetchLike;
+  private readonly tok: string | undefined;
+  private readonly tp: TokenProvider | undefined;
+  private readonly hs: Readonly<Record<string, string>>;
+  private readonly tm: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly mra: number;
+  private readonly fx: FetchLike;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? BASE_URL;
-    this.apiVersion = options.apiVersion ?? API_VERSION;
-    this.token = options.token;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxRetryAfterMs = options.maxRetryAfterMs ?? 2_000;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? BASE;
+    this.apiVersion = o.apiVersion ?? VER;
+    this.tok = o.token;
+    this.tp = o.tokenProvider;
+    this.hs = o.headers ?? {};
+    this.tm = o.timeoutMs ?? 1.5e4;
+    this.mr = o.maxRetries ?? 2;
+    this.bd = o.baseDelayMs ?? 50;
+    this.mra = o.maxRetryAfterMs ?? 2e3;
+    this.fx = o.fetch ?? globalThis.fetch;
   }
 
   /** Build a URL for a known endpoint path, rejecting foreign origins. */
   buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.replace(/\/$/, "");
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -220,7 +191,7 @@ export class ComputeClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (FORBIDDEN.has(key)) {
+      if (key in Object.prototype || key === "prototype") {
         throw new Error(`Forbidden query parameter: ${key}`);
       }
       if (value !== undefined && value !== null && value !== "") {
@@ -232,13 +203,13 @@ export class ComputeClient {
 
   /** Execute one operation by its OpenAPI `operationId`. */
   async request(operationId: OperationId, params: CallParams): Promise<ApiResponse> {
-    const operation = OPERATION_INDEX.get(operationId);
-    if (!operation) {
+    const op = OPERATION_INDEX.get(operationId);
+    if (!op) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    const path = fillPath(operation.path, params.path);
+    const path = fill(op.path, params.path);
     const url = this.buildUrl(path, { ...params.query, "api-version": this.apiVersion });
-    return this.send(operation.method, path, url, params.body, params.signal);
+    return this.send(op.method, path, url, params.body, params.signal);
   }
 
   /** Execute one operation and return only its decoded payload. */
@@ -254,55 +225,54 @@ export class ComputeClient {
     body: unknown,
     signal: AbortSignal | undefined
   ): Promise<ApiResponse> {
-    const bodyText = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = new Error(`Request failed: ${method} ${path}`);
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    let last: unknown = new Error(`Request failed: ${method} ${path}`);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let i = 0; i <= this.mr; i += 1) {
       if (signal?.aborted) {
         throw new AbortError();
       }
-      const controller = new AbortController();
-      let timedOut = false;
+      const ctl = new AbortController();
+      let late = false;
       const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+        late = true;
+        ctl.abort();
+      }, this.tm);
+      const forward = (): void => ctl.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, safeHeader(value));
+        for (const [key, value] of Object.entries(this.hs)) {
+          headers.set(key, hdr(value));
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (text !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const bearer = this.tokenProvider !== undefined ? await this.tokenProvider() : this.token;
+        const bearer = this.tp !== undefined ? await this.tp() : this.tok;
         if (bearer !== undefined) {
-          headers.set("Authorization", `Bearer ${safeHeader(bearer)}`);
+          headers.set("Authorization", `Bearer ${hdr(bearer)}`);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body: bodyText,
-          signal: controller.signal,
-        });
-        const parsed = parseBody(await response.text(), response.ok);
-        if (response.ok) {
-          return {
-            status: response.status,
-            headers: response.headers,
-            data: parsed,
-            requestUrl: url.toString(),
-          };
+        const res = await this.fx(url, { method, headers, body: text, signal: ctl.signal });
+        const raw = await res.text();
+        let data: unknown;
+        try {
+          data = raw.length === 0 ? undefined : JSON.parse(raw);
+        } catch {
+          if (res.ok) {
+            throw new ApiError("Malformed JSON response", 200, raw);
+          }
+          data = raw;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt), signal);
+        if (res.ok) {
+          return { status: res.status, headers: res.headers, data, requestUrl: url.toString() };
+        }
+        if (RETRY.includes(res.status) && i < this.mr) {
+          await sleep(this.delay(res, i), signal);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${res.status} for ${method} ${path}`, res.status, data);
       } catch (error) {
         if (error instanceof ApiError || error instanceof AbortError) {
           throw error;
@@ -310,32 +280,32 @@ export class ComputeClient {
         if (signal?.aborted) {
           throw new AbortError();
         }
-        lastError = timedOut ? new TimeoutError(this.timeoutMs) : error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1), signal);
+        last = late ? new TimeoutError(this.tm) : error;
+        if (i < this.mr) {
+          await sleep(this.bd * (i + 1), signal);
           continue;
         }
-        throw lastError;
+        throw last;
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
 
-    throw lastError;
+    throw last;
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After");
+  private delay(res: Response, attempt: number): number {
+    const header = res.headers.get("Retry-After");
     const seconds = Number(header ?? "0");
     if (header !== null && Number.isFinite(seconds) && seconds > 0) {
-      return Math.min(seconds * 1000, this.maxRetryAfterMs);
+      return Math.min(seconds * 1000, this.mra);
     }
     const dateMs = header === null ? Number.NaN : Date.parse(header);
     if (Number.isFinite(dateMs)) {
-      return Math.max(0, Math.min(dateMs - Date.now(), this.maxRetryAfterMs));
+      return Math.max(0, Math.min(dateMs - Date.now(), this.mra));
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.bd * (attempt + 1);
   }
 }
 
