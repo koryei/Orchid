@@ -312,6 +312,202 @@ const ROUTES: readonly (readonly [string, string])[] = [
 /** Shape of an installed route method. */
 type RouteMethod = (params?: object, options?: RequestOptions) => Promise<AtomDocument>;
 
+export class OrchidClient {
+  readonly baseUrl: string;
+  private apiKey: string | undefined;
+  private readonly apiKeyProvider: ApiKeyProvider | undefined;
+  private pendingKey: Promise<string | undefined> | null = null;
+  private readonly headers: Readonly<Record<string, string>>;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly baseDelayMs: number;
+  private readonly fetchFn: FetchLike;
+
+  constructor(options: ClientOptions = {}) {
+    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.apiKey = options.apiKey;
+    this.apiKeyProvider = options.apiKeyProvider;
+    this.headers = options.headers ?? {};
+    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /**
+   * Resolve the API key exactly once per refresh wave.
+   *
+   * Concurrent callers await the same in-flight promise, so a rotating
+   * credential source is never invoked in parallel (no refresh race, no
+   * half-applied token). A rejected refresh clears the in-flight slot so the
+   * next caller can retry instead of inheriting a poisoned promise.
+   */
+  private resolveApiKey(): Promise<string | undefined> {
+    const provider = this.apiKeyProvider;
+    if (!provider) {
+      return Promise.resolve(this.apiKey);
+    }
+    const inFlight = this.pendingKey;
+    if (inFlight !== null) {
+      return inFlight;
+    }
+    const pending = provider()
+      .then((key) => {
+        this.apiKey = key;
+        return key;
+      })
+      .finally(() => {
+        this.pendingKey = null;
+      });
+    this.pendingKey = pending;
+    return pending;
+  }
+
+  /**
+   * Build the absolute URL for a templated OpenAPI path.
+   *
+   * `{name}` placeholders are filled from `params` (validated then percent
+   * encoded); every remaining entry becomes a query parameter. The configured
+   * API key is appended as `apikey` when it is not already present. The result
+   * is pinned to the configured origin so no parameter can redirect it.
+   */
+  buildUrl(path: string, params: object = {}, apiKey: string | undefined = this.apiKey): URL {
+    const entries = toParamEntries(params);
+    const values = new Map<string, string | number>(entries);
+    const used = new Set<string>();
+    const resolved = path.replace(TEMPLATE, (_match: string, name: string): string => {
+      used.add(name);
+      const value = values.get(name);
+      if (value === undefined) {
+        throw new Error(`Missing path parameter: ${name}`);
+      }
+      return encodeURIComponent(assertSafeSegment(name, String(value)));
+    });
+    const baseUrl = new URL(this.baseUrl.replace(/\/+$/, ""));
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials are not allowed in baseUrl");
+    }
+    const basePath = baseUrl.pathname.replace(/\/+$/, "");
+    const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
+    const url = new URL(`${baseUrl.origin}${basePath}${suffix}`);
+    if (url.origin !== baseUrl.origin) {
+      throw new Error(`Origin override rejected: ${url.origin}`);
+    }
+    if (!url.pathname.startsWith(basePath)) {
+      throw new Error(`Path escape rejected: ${url.pathname}`);
+    }
+    for (const [key, value] of entries) {
+      if (!used.has(key)) {
+        url.searchParams.set(key, String(value));
+      }
+    }
+    if (apiKey !== undefined && !url.searchParams.has("apikey")) {
+      url.searchParams.set("apikey", assertSafeQueryValue("apikey", apiKey));
+    }
+    return url;
+  }
+
+  /**
+   * Perform a `GET` against a templated OpenAPI path and return the Atom document.
+   *
+   * A caller supplied `AbortSignal` is honoured before the first attempt and
+   * during every attempt; caller cancellation is terminal and never retried,
+   * while per-attempt timeouts are retryable like a network failure.
+   */
+  async request(path: string, params: object = {}, options: RequestOptions = {}): Promise<AtomDocument> {
+    const apiKey = await this.resolveApiKey();
+    const url = this.buildUrl(path, params, apiKey);
+    const secrets: readonly string[] = apiKey === undefined ? [] : [apiKey];
+    const callerSignal = options.signal;
+    callerSignal?.throwIfAborted();
+
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      assertHeader(key, value);
+      headers.set(key, value);
+    }
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/atom+xml, application/xml;q=0.9, */*;q=0.8");
+    }
+
+    for (let attempt = 0; ; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forwardAbort = (): void => controller.abort();
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+      const cancelled = (): boolean => callerSignal?.aborted === true;
+      try {
+        const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
+        const body = await response.text();
+        if (response.ok) {
+          return {
+            status: response.status,
+            contentType: response.headers.get("Content-Type") ?? "application/atom+xml",
+            body,
+          };
+        }
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response, attempt));
+          continue;
+        }
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for GET ${path}`, secrets),
+          response.status,
+          redactSecrets(body, secrets)
+        );
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw error;
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        const wrapped = new Error(redactSecrets(message, secrets), { cause: error });
+        if (cancelled() || attempt >= this.maxRetries) {
+          throw wrapped;
+        }
+        await sleep(this.baseDelayMs * (attempt + 1));
+      } finally {
+        clearTimeout(timer);
+        callerSignal?.removeEventListener("abort", forwardAbort);
+      }
+    }
+  }
+
+  private retryDelay(response: Response, attempt: number): number {
+    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(retryAfter * 1000, 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
+  }
+}
+
+/** Install one table-driven typed method per OpenAPI operation on the prototype. */
+const routeMethods = OrchidClient.prototype as unknown as Record<string, RouteMethod>;
+for (const [routePath, methodName] of ROUTES) {
+  routeMethods[methodName] = function routeMethod(
+    this: OrchidClient,
+    params?: object,
+    options?: RequestOptions
+  ): Promise<AtomDocument> {
+    return this.request(routePath, params ?? {}, options);
+  };
+}
+
+/** Convenience factory mirroring `new OrchidClient(options)`. */
+export function createClient(options: ClientOptions = {}): OrchidClient {
+  return new OrchidClient(options);
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
+  method: "GET",
+  path,
+  operationId,
+}));
+
 /**
  * Typed client for the Channel 4 Programmes API.
  *
@@ -525,189 +721,3 @@ export interface OrchidClient {
     options?: RequestOptions
   ): Promise<AtomDocument>;
 }
-
-export class OrchidClient {
-  readonly baseUrl: string;
-  private apiKey: string | undefined;
-  private readonly apiKeyProvider: ApiKeyProvider | undefined;
-  private pendingKey: Promise<string | undefined> | null = null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiKey = options.apiKey;
-    this.apiKeyProvider = options.apiKeyProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-  }
-
-  /**
-   * Resolve the API key exactly once per refresh wave.
-   *
-   * Concurrent callers await the same in-flight promise, so a rotating
-   * credential source is never invoked in parallel (no refresh race, no
-   * half-applied token).
-   */
-  private resolveApiKey(): Promise<string | undefined> {
-    const provider = this.apiKeyProvider;
-    if (!provider) {
-      return Promise.resolve(this.apiKey);
-    }
-    const inFlight = this.pendingKey;
-    if (inFlight !== null) {
-      return inFlight;
-    }
-    const pending = provider()
-      .then((key) => {
-        this.apiKey = key;
-        return key;
-      })
-      .finally(() => {
-        this.pendingKey = null;
-      });
-    this.pendingKey = pending;
-    return pending;
-  }
-
-  /**
-   * Build the absolute URL for a templated OpenAPI path.
-   *
-   * `{name}` placeholders are filled from `params` (validated then percent
-   * encoded); every remaining entry becomes a query parameter. The configured
-   * API key is appended as `apikey` when it is not already present. The result
-   * is pinned to the configured origin so no parameter can redirect it.
-   */
-  buildUrl(path: string, params: object = {}, apiKey: string | undefined = this.apiKey): URL {
-    const entries = toParamEntries(params);
-    const values = new Map<string, string | number>(entries);
-    const used = new Set<string>();
-    const resolved = path.replace(TEMPLATE, (_match: string, name: string): string => {
-      used.add(name);
-      const value = values.get(name);
-      if (value === undefined) {
-        throw new Error(`Missing path parameter: ${name}`);
-      }
-      return encodeURIComponent(assertSafeSegment(name, String(value)));
-    });
-    const baseUrl = new URL(this.baseUrl.replace(/\/+$/, ""));
-    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
-    }
-    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
-      throw new Error("Credentials are not allowed in baseUrl");
-    }
-    const basePath = baseUrl.pathname.replace(/\/+$/, "");
-    const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${baseUrl.origin}${basePath}${suffix}`);
-    if (url.origin !== baseUrl.origin) {
-      throw new Error(`Origin override rejected: ${url.origin}`);
-    }
-    if (!url.pathname.startsWith(basePath)) {
-      throw new Error(`Path escape rejected: ${url.pathname}`);
-    }
-    for (const [key, value] of entries) {
-      if (!used.has(key)) {
-        url.searchParams.set(key, String(value));
-      }
-    }
-    if (apiKey !== undefined && !url.searchParams.has("apikey")) {
-      url.searchParams.set("apikey", assertSafeQueryValue("apikey", apiKey));
-    }
-    return url;
-  }
-
-  /** Perform a `GET` against a templated OpenAPI path and return the Atom document. */
-  async request(path: string, params: object = {}, options: RequestOptions = {}): Promise<AtomDocument> {
-    const apiKey = await this.resolveApiKey();
-    const url = this.buildUrl(path, params, apiKey);
-    const secrets: readonly string[] = apiKey === undefined ? [] : [apiKey];
-
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      assertHeader(key, value);
-      headers.set(key, value);
-    }
-    if (!headers.has("Accept")) {
-      headers.set("Accept", "application/atom+xml, application/xml;q=0.9, */*;q=0.8");
-    }
-
-    for (let attempt = 0; ; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const response = await this.fetchFn(url, { method: "GET", headers, signal: controller.signal });
-        const body = await response.text();
-        if (response.ok) {
-          return {
-            status: response.status,
-            contentType: response.headers.get("Content-Type") ?? "application/atom+xml",
-            body,
-          };
-        }
-        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
-          continue;
-        }
-        throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for GET ${path}`, secrets),
-          response.status,
-          redactSecrets(body, secrets)
-        );
-      } catch (error) {
-        if (error instanceof ApiError) {
-          throw error;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        const wrapped = new Error(redactSecrets(message, secrets), { cause: error });
-        if (attempt >= this.maxRetries) {
-          throw wrapped;
-        }
-        await sleep(this.baseDelayMs * (attempt + 1));
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-}
-
-/** Install one table-driven typed method per OpenAPI operation on the prototype. */
-const routeMethods = OrchidClient.prototype as unknown as Record<string, RouteMethod>;
-for (const [routePath, methodName] of ROUTES) {
-  routeMethods[methodName] = function routeMethod(
-    this: OrchidClient,
-    params?: object,
-    options?: RequestOptions
-  ): Promise<AtomDocument> {
-    return this.request(routePath, params ?? {}, options);
-  };
-}
-
-/** Convenience factory mirroring `new OrchidClient(options)`. */
-export function createClient(options: ClientOptions = {}): OrchidClient {
-  return new OrchidClient(options);
-}
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([path, operationId]) => ({
-  method: "GET",
-  path,
-  operationId,
-}));
