@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-eventgrid-eventgrid-2017-09-15-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every caller-supplied value passes through the hostile-input guards of
+ * `./security` before it reaches a URL, a header or a request body.
  */
+import {
+  assertSafeBaseUrl,
+  assertSafePathSegment,
+  assertSafeStructure,
+  redactSecrets,
+  sanitizeAccessToken,
+  sanitizeApiVersion,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -345,7 +357,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -356,37 +368,6 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2017-09-15-preview";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const RAW_PATH_PARAMS = new Set<string>(["scope"]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/**
- * Substitute `{name}` placeholders with URI-encoded parameter values.
- * Only values referenced by the template are used, so parameter bags may
- * carry extra fields such as `apiVersion` or a request `body`.
- */
-function fillPath(template: string, params: object): string {
-  const values = new Map<string, unknown>(Object.entries(params));
-  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
-    const raw = values.get(key);
-    if (raw === undefined || raw === null || raw === "") {
-      throw new Error(`Missing required path parameter: ${key}`);
-    }
-    const text = String(raw);
-    if (RAW_PATH_PARAMS.has(key)) {
-      return text
-        .split("/")
-        .filter((segment) => segment.length > 0)
-        .map((segment) => encodeURIComponent(segment))
-        .join("/");
-    }
-    return encodeURIComponent(text);
-  });
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -406,6 +387,27 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
+}
+
+/** Fill `{name}` placeholders, rejecting traversal and oversize values. */
+function fillPath(template: string, params: object): string {
+  const values = new Map<string, unknown>(Object.entries(params));
+  return template.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
+    const raw = values.get(key);
+    if (raw === undefined || raw === null || raw === "") {
+      throw new Error(`Missing required path parameter: ${key}`);
+    }
+    const text = String(raw);
+    assertSafePathSegment(text, `path parameter "${key}"`);
+    if (RAW_PATH_PARAMS.has(key)) {
+      return text
+        .split("/")
+        .filter((segment) => segment.length > 0)
+        .map((segment) => encodeURIComponent(segment))
+        .join("/");
+    }
+    return encodeURIComponent(text);
+  });
 }
 
 /**
@@ -436,21 +438,36 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   * Rejects private/loopback hosts, protocol downgrades, embedded credentials
+   * and any request that would escape the configured origin.
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const origin = assertSafeBaseUrl(base);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    if (relative.includes("\\") || relative.includes("\u0000")) {
+      throw new Error("Path contains forbidden characters");
+    }
+    const url = new URL(`${origin.origin}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      if (key === "api-version") {
+        sanitizeApiVersion(text);
+      } else if (/[\r\n]/.test(text)) {
+        throw new Error("Invalid CRLF sequence in query parameter");
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -829,7 +846,9 @@ export class OrchidClient {
   }
 
   private versionQuery(params: ApiVersionParams): Record<string, QueryValue> {
-    return { "api-version": params.apiVersion ?? this.apiVersion };
+    const version = params.apiVersion ?? this.apiVersion;
+    sanitizeApiVersion(version);
+    return { "api-version": version };
   }
 
   private async request<T>(
@@ -840,6 +859,11 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeStructure(body);
+      payload = JSON.stringify(body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -850,16 +874,16 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value, `header "${key}"`));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitizeAccessToken(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);

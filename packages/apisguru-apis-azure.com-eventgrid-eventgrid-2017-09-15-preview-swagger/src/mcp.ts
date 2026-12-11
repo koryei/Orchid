@@ -14,6 +14,7 @@ import {
   type TopicTypesListResult,
   type TopicsListResult,
 } from "./client";
+import { MAX_DEPTH, MAX_NODES, MAX_PARAM_LENGTH, assertSafeStructure, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -50,6 +51,61 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2017-09-15-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/**
+ * Bounded, injection-resistant string schema.
+ * Rejects control characters (CRLF / NUL), path traversal markers, oversize
+ * values and absolute URLs before the value can reach a URL or a header.
+ */
+const SAFE_TEXT = /^(?!.*(?:\.\.|%2e|%2f|%5c|[\u0000-\u001f\u007f]))[^\\]*$/i;
+const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:/i;
+
+function safeText(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PARAM_LENGTH)
+    .regex(SAFE_TEXT, `${label} contains forbidden characters`)
+    .refine((value) => !SCHEME_PREFIX.test(value) && !value.startsWith("//"), {
+      message: `${label} must not be an absolute URL`,
+    });
+}
+
+/**
+ * Bounded JSON schema for opaque request-body properties: depth and node
+ * limits stop deep-nesting denial of service, and the key guard stops
+ * prototype pollution through `__proto__` / `constructor` / `prototype`.
+ */
+function boundedJson(label: string): z.ZodType<Record<string, unknown> | undefined> {
+  const guardedValue = z.unknown().superRefine((value, ctx) => {
+    try {
+      assertSafeStructure(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label}: ${error instanceof Error ? error.message : "invalid structure"}`,
+      });
+    }
+  });
+  return guardedValue.optional() as unknown as z.ZodType<Record<string, unknown> | undefined>;
+}
+
+/**
+ * Attach the structural guard (prototype pollution, cycles, depth, size) to an
+ * object schema while keeping the schema type so callers can keep composing.
+ */
+function guarded<T extends z.ZodTypeAny>(schema: T): T {
+  return schema.superRefine((value, ctx) => {
+    try {
+      assertSafeStructure(value);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error instanceof Error ? error.message : "invalid structure",
+      });
+    }
+  }) as unknown as T;
+}
+
 const OPERATIONS_PATH = "/providers/Microsoft.EventGrid/operations";
 const TOPIC_TYPES_PATH = "/providers/Microsoft.EventGrid/topicTypes";
 const TOPIC_TYPE_PATH = `${TOPIC_TYPES_PATH}/{topicTypeName}`;
@@ -65,68 +121,73 @@ const SCOPE_SUBSCRIPTION_PATH = "/{scope}/providers/Microsoft.EventGrid/eventSub
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9A-Za-z][0-9A-Za-z.-]*$/, "Invalid api-version value")
   .optional()
   .describe("Version of the API to be used with the client request, e.g. 2017-09-15-preview");
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials that uniquely identify a Microsoft Azure subscription");
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group within the user's subscription");
-const topicNameSchema = z.string().min(1).describe("Name of the Event Grid topic");
-const topicTypeNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the topic type, e.g. Microsoft.Storage.StorageAccounts");
-const locationSchema = z.string().min(1).describe("Name of the Azure location, e.g. westus2");
-const providerNamespaceSchema = z
-  .string()
-  .min(1)
-  .describe("Namespace of the provider of the topic, e.g. Microsoft.EventGrid");
-const resourceTypeNameSchema = z.string().min(1).describe("Name of the resource type, e.g. topics");
-const resourceNameSchema = z.string().min(1).describe("Name of the resource, e.g. exampletopic2");
-const scopeValueSchema = z
-  .string()
-  .min(1)
-  .describe(
-    "The scope of the event subscription: a subscription, resource group, resource, or Event Grid topic " +
-      "path such as subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}"
-  );
-const eventSubscriptionNameSchema = z.string().min(1).describe("Name of the event subscription");
+const subscriptionIdSchema = safeText("subscriptionId").describe(
+  "Subscription credentials that uniquely identify a Microsoft Azure subscription"
+);
+const resourceGroupNameSchema = safeText("resourceGroupName").describe(
+  "The name of the resource group within the user's subscription"
+);
+const topicNameSchema = safeText("topicName").describe("Name of the Event Grid topic");
+const topicTypeNameSchema = safeText("topicTypeName").describe(
+  "Name of the topic type, e.g. Microsoft.Storage.StorageAccounts"
+);
+const locationSchema = safeText("location").describe("Name of the Azure location, e.g. westus2");
+const providerNamespaceSchema = safeText("providerNamespace").describe(
+  "Namespace of the provider of the topic, e.g. Microsoft.EventGrid"
+);
+const resourceTypeNameSchema = safeText("resourceTypeName").describe("Name of the resource type, e.g. topics");
+const resourceNameSchema = safeText("resourceName").describe("Name of the resource, e.g. exampletopic2");
+const scopeValueSchema = safeText("scope").describe(
+  "The scope of the event subscription: a subscription, resource group, resource, or Event Grid topic " +
+    "path such as subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}"
+);
+const eventSubscriptionNameSchema = safeText("eventSubscriptionName").describe("Name of the event subscription");
 
-const tagsSchema = z.record(z.string()).describe("Tags of the resource");
+const tagsSchema = z
+  .record(
+    z
+      .string()
+      .min(1)
+      .max(256)
+      .regex(/^[^\u0000-\u001f\u007f]*$/, "tag value contains control characters")
+  )
+  .refine((tags) => Object.keys(tags).length <= 64, { message: "Too many tags" })
+  .describe("Tags of the resource");
 
 const destinationSchema = z
   .object({
     endpointType: z.enum(["WebHook", "EventHub"]).describe("Type of the endpoint for the destination"),
-    properties: z.record(z.unknown()).optional().describe("Endpoint specific destination properties"),
+    properties: boundedJson("destination").describe("Endpoint specific destination properties"),
   })
   .strict();
 
 const filterSchema = z
   .object({
     includedEventTypes: z
-      .array(z.string())
+      .array(z.string().max(256))
+      .max(64)
       .optional()
       .describe('Applicable event types; use ["all"] to subscribe to every event type'),
     isSubjectCaseSensitive: z
       .boolean()
       .optional()
       .describe("Compare subjectBeginsWith/subjectEndsWith in a case sensitive manner"),
-    subjectBeginsWith: z.string().optional().describe("Filter events by a subject path prefix"),
-    subjectEndsWith: z.string().optional().describe("Filter events by a subject path suffix"),
+    subjectBeginsWith: z.string().max(256).optional().describe("Filter events by a subject path prefix"),
+    subjectEndsWith: z.string().max(256).optional().describe("Filter events by a subject path suffix"),
   })
   .strict();
 
 const topicBodySchema = z
   .object({
-    location: z.string().min(1).describe("Location of the resource"),
+    location: safeText("location").describe("Location of the resource"),
     tags: tagsSchema.optional(),
     properties: z
       .object({
-        endpoint: z.string().optional().describe("Endpoint for the topic"),
+        endpoint: z.string().max(2048).optional().describe("Endpoint for the topic"),
         provisioningState: z
           .enum(["Creating", "Updating", "Deleting", "Succeeded", "Canceled", "Failed"])
           .optional()
@@ -145,7 +206,10 @@ const topicUpdateBodySchema = z
 
 const regenerateKeyBodySchema = z
   .object({
-    keyName: z.string().min(1).describe("Key name to regenerate, key1 or key2"),
+    keyName: z
+      .string()
+      .regex(/^key[12]$/, "keyName must be key1 or key2")
+      .describe("Key name to regenerate, key1 or key2"),
   })
   .strict();
 
@@ -155,8 +219,8 @@ const eventSubscriptionBodySchema = z
       .object({
         destination: destinationSchema.optional(),
         filter: filterSchema.optional(),
-        labels: z.array(z.string()).optional().describe("List of user defined labels"),
-        topic: z.string().optional().describe("Name of the topic of the event subscription"),
+        labels: z.array(z.string().max(256)).max(64).optional().describe("List of user defined labels"),
+        topic: z.string().max(2048).optional().describe("Name of the topic of the event subscription"),
       })
       .strict()
       .optional(),
@@ -167,82 +231,96 @@ const eventSubscriptionUpdateBodySchema = z
   .object({
     destination: destinationSchema.optional(),
     filter: filterSchema.optional(),
-    labels: z.array(z.string()).optional().describe("List of user defined labels"),
+    labels: z.array(z.string().max(256)).max(64).optional().describe("List of user defined labels"),
   })
   .strict();
 
-const versionOnlySchema = z.object({ apiVersion: apiVersionSchema }).strict();
+const versionOnlySchema = guarded(z.object({ apiVersion: apiVersionSchema }).strict());
 
-const topicTypeSchema = z
-  .object({ topicTypeName: topicTypeNameSchema, apiVersion: apiVersionSchema })
-  .strict();
+const topicTypeSchema = guarded(
+  z.object({ topicTypeName: topicTypeNameSchema, apiVersion: apiVersionSchema }).strict()
+);
 
-const subscriptionSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
+const subscriptionSchema = guarded(
+  z.object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema }).strict()
+);
 
-const subscriptionLocationSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    location: locationSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const subscriptionLocationSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      location: locationSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const subscriptionLocationTopicTypeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    location: locationSchema,
-    topicTypeName: topicTypeNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const subscriptionLocationTopicTypeSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      location: locationSchema,
+      topicTypeName: topicTypeNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const subscriptionTopicTypeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    topicTypeName: topicTypeNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const subscriptionTopicTypeSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      topicTypeName: topicTypeNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const resourceGroupSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const resourceGroupSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const resourceGroupLocationSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    location: locationSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const resourceGroupLocationSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      location: locationSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const resourceGroupLocationTopicTypeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    location: locationSchema,
-    topicTypeName: topicTypeNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const resourceGroupLocationTopicTypeSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      location: locationSchema,
+      topicTypeName: topicTypeNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const resourceGroupTopicTypeSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    topicTypeName: topicTypeNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const resourceGroupTopicTypeSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      topicTypeName: topicTypeNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const topicSchema = z
+const topicBaseSchema = z
   .object({
     subscriptionId: subscriptionIdSchema,
     resourceGroupName: resourceGroupNameSchema,
@@ -251,24 +329,28 @@ const topicSchema = z
   })
   .strict();
 
-const topicUpdateSchema = topicSchema.extend({ body: topicUpdateBodySchema });
+const topicSchema = guarded(topicBaseSchema);
 
-const topicCreateSchema = topicSchema.extend({ body: topicBodySchema });
+const topicUpdateSchema = guarded(topicBaseSchema.extend({ body: topicUpdateBodySchema }));
 
-const topicRegenerateKeySchema = topicSchema.extend({ body: regenerateKeyBodySchema });
+const topicCreateSchema = guarded(topicBaseSchema.extend({ body: topicBodySchema }));
 
-const resourceSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    providerNamespace: providerNamespaceSchema,
-    resourceTypeName: resourceTypeNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const topicRegenerateKeySchema = guarded(topicBaseSchema.extend({ body: regenerateKeyBodySchema }));
 
-const scopeSchema = z
+const resourceSchema = guarded(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      providerNamespace: providerNamespaceSchema,
+      resourceTypeName: resourceTypeNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
+
+const scopeBaseSchema = z
   .object({
     scope: scopeValueSchema,
     eventSubscriptionName: eventSubscriptionNameSchema,
@@ -276,9 +358,14 @@ const scopeSchema = z
   })
   .strict();
 
-const scopeUpdateSchema = scopeSchema.extend({ body: eventSubscriptionUpdateBodySchema });
+const scopeSchema = guarded(scopeBaseSchema);
 
-const scopeCreateSchema = scopeSchema.extend({ body: eventSubscriptionBodySchema });
+const scopeUpdateSchema = guarded(scopeBaseSchema.extend({ body: eventSubscriptionUpdateBodySchema }));
+
+const scopeCreateSchema = guarded(scopeBaseSchema.extend({ body: eventSubscriptionBodySchema }));
+
+/** Guard limits re-exported so callers can document them. */
+export const MCP_INPUT_LIMITS = { MAX_DEPTH, MAX_NODES, MAX_PARAM_LENGTH } as const;
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -297,7 +384,7 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
