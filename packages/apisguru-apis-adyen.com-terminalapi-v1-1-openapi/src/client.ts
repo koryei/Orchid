@@ -59,7 +59,11 @@ export { SecurityError };
 
 export const DEFAULT_BASE_URL = "https://terminal-api-test.adyen.com/sync";
 
+/** Statuses worth retrying: rate limiting and transient upstream failures. */
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+
+/** Base retry delay in milliseconds, scaled linearly by the attempt number. */
+const RETRY_BASE_MS = 50;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -72,12 +76,12 @@ function parseBody(text: string): unknown {
   }
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? 0 : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+/** Honours `Retry-After` when present and sane, else backs off linearly. */
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  const seconds = Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : RETRY_BASE_MS * (attempt + 1);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -1121,27 +1125,38 @@ export interface TransactionStatusResponse extends JsonObject {
   RepeatedMessageResponse?: RepeatedMessageResponse;
 }
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/admin", operationId: "post-admin" },
-  { method: "POST", path: "/balanceinquiry", operationId: "post-balanceinquiry" },
-  { method: "POST", path: "/cardacquisition", operationId: "post-cardacquisition" },
-  { method: "POST", path: "/cardreaderapdu", operationId: "post-cardreaderapdu" },
-  { method: "POST", path: "/diagnosis", operationId: "post-diagnosis" },
-  { method: "POST", path: "/display", operationId: "post-display" },
-  { method: "POST", path: "/enableservice", operationId: "post-enableservice" },
-  { method: "POST", path: "/gettotals", operationId: "post-gettotals" },
-  { method: "POST", path: "/input", operationId: "post-input" },
-  { method: "POST", path: "/login", operationId: "post-login" },
-  { method: "POST", path: "/logout", operationId: "post-logout" },
-  { method: "POST", path: "/loyalty", operationId: "post-loyalty" },
-  { method: "POST", path: "/payment", operationId: "post-payment" },
-  { method: "POST", path: "/print", operationId: "post-print" },
-  { method: "POST", path: "/reconciliation", operationId: "post-reconciliation" },
-  { method: "POST", path: "/reversal", operationId: "post-reversal" },
-  { method: "POST", path: "/storedvalue", operationId: "post-storedvalue" },
-  { method: "POST", path: "/transactionstatus", operationId: "post-transactionstatus" },
+// ---------------------------------------------------------------------------
+// Endpoints
+// ---------------------------------------------------------------------------
+
+/** Every operation of the Terminal API, as a compact path table. */
+const ROUTES = [
+  "admin",
+  "balanceinquiry",
+  "cardacquisition",
+  "cardreaderapdu",
+  "diagnosis",
+  "display",
+  "enableservice",
+  "gettotals",
+  "input",
+  "login",
+  "logout",
+  "loyalty",
+  "payment",
+  "print",
+  "reconciliation",
+  "reversal",
+  "storedvalue",
+  "transactionstatus",
 ] as const;
+
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = ROUTES.map((route) => ({
+  method: "POST",
+  path: `/${route}`,
+  operationId: `post-${route}`,
+}));
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
@@ -1162,8 +1177,9 @@ export class TerminalApiClient {
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: TerminalApiClientConfig = {}) {
-    const rawBase = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.baseUrl = assertSafeBaseUrl(rawBase).toString().replace(/\/+$/, "");
+    this.baseUrl = assertSafeBaseUrl((config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ""))
+      .toString()
+      .replace(/\/+$/, "");
     this.defaultHeaders = {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -1180,16 +1196,10 @@ export class TerminalApiClient {
     return resolveUrl(this.baseUrl, path);
   }
 
-  private async request<T>(
-    method: string,
-    path: string,
-    body: JsonObject,
-    options?: RequestOptions
-  ): Promise<T> {
-    const safePath = resolveUrl(this.baseUrl, path).slice(this.baseUrl.length) || "/";
+  private async request<T>(path: string, body: JsonObject, options?: RequestOptions): Promise<T> {
     const url = this.buildUrl(path);
     const payload = JSON.stringify(sanitizeJson(body));
-    const extraHeaders = sanitizeHeaders(options?.headers ?? {});
+    const extra = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -1200,27 +1210,26 @@ export class TerminalApiClient {
       external?.addEventListener("abort", onAbort);
       try {
         const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(extraHeaders)) {
+        for (const [key, value] of Object.entries(extra)) {
           headers.set(key, value);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: "POST",
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         const detail = summarizeBody(parsed);
         throw new TerminalApiError(
-          `HTTP ${response.status} for ${method} ${safePath}${detail ? `: ${detail}` : ""}`,
+          `HTTP ${response.status} for POST ${path}${detail ? `: ${detail}` : ""}`,
           response.status,
           parsed
         );
@@ -1230,7 +1239,7 @@ export class TerminalApiClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         throw error;
@@ -1243,93 +1252,78 @@ export class TerminalApiClient {
   }
 
   admin(body: AdminRequest, options?: RequestOptions): Promise<AdminResponse> {
-    return this.request<AdminResponse>("POST", "/admin", body, options);
+    return this.request<AdminResponse>("/admin", body, options);
   }
 
-  balanceInquiry(
-    body: BalanceInquiryRequest,
-    options?: RequestOptions
-  ): Promise<BalanceInquiryResponse> {
-    return this.request<BalanceInquiryResponse>("POST", "/balanceinquiry", body, options);
+  balanceInquiry(body: BalanceInquiryRequest, options?: RequestOptions): Promise<BalanceInquiryResponse> {
+    return this.request<BalanceInquiryResponse>("/balanceinquiry", body, options);
   }
 
-  cardAcquisition(
-    body: CardAcquisitionRequest,
-    options?: RequestOptions
-  ): Promise<CardAcquisitionResponse> {
-    return this.request<CardAcquisitionResponse>("POST", "/cardacquisition", body, options);
+  cardAcquisition(body: CardAcquisitionRequest, options?: RequestOptions): Promise<CardAcquisitionResponse> {
+    return this.request<CardAcquisitionResponse>("/cardacquisition", body, options);
   }
 
-  cardReaderAPDU(
-    body: CardReaderAPDURequest,
-    options?: RequestOptions
-  ): Promise<CardReaderAPDUResponse> {
-    return this.request<CardReaderAPDUResponse>("POST", "/cardreaderapdu", body, options);
+  cardReaderAPDU(body: CardReaderAPDURequest, options?: RequestOptions): Promise<CardReaderAPDUResponse> {
+    return this.request<CardReaderAPDUResponse>("/cardreaderapdu", body, options);
   }
 
   diagnosis(body: DiagnosisRequest, options?: RequestOptions): Promise<DiagnosisResponse> {
-    return this.request<DiagnosisResponse>("POST", "/diagnosis", body, options);
+    return this.request<DiagnosisResponse>("/diagnosis", body, options);
   }
 
   display(body: DisplayRequest, options?: RequestOptions): Promise<DisplayResponse> {
-    return this.request<DisplayResponse>("POST", "/display", body, options);
+    return this.request<DisplayResponse>("/display", body, options);
   }
 
-  enableService(
-    body: EnableServiceRequest,
-    options?: RequestOptions
-  ): Promise<EnableServiceResponse> {
-    return this.request<EnableServiceResponse>("POST", "/enableservice", body, options);
+  enableService(body: EnableServiceRequest, options?: RequestOptions): Promise<EnableServiceResponse> {
+    return this.request<EnableServiceResponse>("/enableservice", body, options);
   }
 
   getTotals(body: GetTotalsRequest, options?: RequestOptions): Promise<GetTotalsResponse> {
-    return this.request<GetTotalsResponse>("POST", "/gettotals", body, options);
+    return this.request<GetTotalsResponse>("/gettotals", body, options);
   }
 
   input(body: InputRequest, options?: RequestOptions): Promise<InputResponse> {
-    return this.request<InputResponse>("POST", "/input", body, options);
+    return this.request<InputResponse>("/input", body, options);
   }
 
   login(body: LoginRequest, options?: RequestOptions): Promise<LoginResponse> {
-    return this.request<LoginResponse>("POST", "/login", body, options);
+    return this.request<LoginResponse>("/login", body, options);
   }
 
   logout(body: LogoutRequest, options?: RequestOptions): Promise<LogoutResponse> {
-    return this.request<LogoutResponse>("POST", "/logout", body, options);
+    return this.request<LogoutResponse>("/logout", body, options);
   }
 
   loyalty(body: LoyaltyRequest, options?: RequestOptions): Promise<LoyaltyResponse> {
-    return this.request<LoyaltyResponse>("POST", "/loyalty", body, options);
+    return this.request<LoyaltyResponse>("/loyalty", body, options);
   }
 
   payment(body: PaymentRequest, options?: RequestOptions): Promise<PaymentResponse> {
-    return this.request<PaymentResponse>("POST", "/payment", body, options);
+    return this.request<PaymentResponse>("/payment", body, options);
   }
 
   print(body: PrintRequest, options?: RequestOptions): Promise<PrintResponse> {
-    return this.request<PrintResponse>("POST", "/print", body, options);
+    return this.request<PrintResponse>("/print", body, options);
   }
 
-  reconciliation(
-    body: ReconciliationRequest,
-    options?: RequestOptions
-  ): Promise<ReconciliationResponse> {
-    return this.request<ReconciliationResponse>("POST", "/reconciliation", body, options);
+  reconciliation(body: ReconciliationRequest, options?: RequestOptions): Promise<ReconciliationResponse> {
+    return this.request<ReconciliationResponse>("/reconciliation", body, options);
   }
 
   reversal(body: ReversalRequest, options?: RequestOptions): Promise<ReversalResponse> {
-    return this.request<ReversalResponse>("POST", "/reversal", body, options);
+    return this.request<ReversalResponse>("/reversal", body, options);
   }
 
   storedValue(body: StoredValueRequest, options?: RequestOptions): Promise<StoredValueResponse> {
-    return this.request<StoredValueResponse>("POST", "/storedvalue", body, options);
+    return this.request<StoredValueResponse>("/storedvalue", body, options);
   }
 
   transactionStatus(
     body: TransactionStatusRequest,
     options?: RequestOptions
   ): Promise<TransactionStatusResponse> {
-    return this.request<TransactionStatusResponse>("POST", "/transactionstatus", body, options);
+    return this.request<TransactionStatusResponse>("/transactionstatus", body, options);
   }
 }
 
