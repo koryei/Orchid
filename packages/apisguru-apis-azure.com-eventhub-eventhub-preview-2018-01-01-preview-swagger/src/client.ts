@@ -773,3 +773,23 @@ for (const [template, code, id] of ROUTES) {
     return code === 3 ? pending.then(() => undefined) : pending;
   };
 }
+
+/**
+ * `camel` only lowercases the first word of a segment, so the acronym segment
+ * `IPFilterRule` keeps its capitals at runtime while the typed `Routes`
+ * interface declares the idiomatic `IpFilterRule` spelling. Re-key the
+ * prototype with that spelling so both call styles resolve to one method.
+ */
+function declaredCamel(id: string): string {
+  return camel(id).replace(/IPFilter/g, "IpFilter");
+}
+
+for (const [, , id] of ROUTES) {
+  const proto = EventHubClient.prototype as unknown as Record<string, unknown>;
+  const runtimeName = camel(id);
+  const declaredName = declaredCamel(id);
+  const method = proto[runtimeName];
+  if (declaredName !== runtimeName && typeof method === "function") {
+    proto[declaredName] = method;
+  }
+}
