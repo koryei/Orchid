@@ -31,18 +31,35 @@ export interface CostExplorerClientConfig {
   signal?: AbortSignal;
 }
 
-/** Error thrown for every non-2xx response. */
+/** Error thrown for every non-2xx response and every failed transport attempt. */
 export class CostExplorerApiError extends Error {
   readonly status: number;
   readonly body: unknown;
   readonly code: string | undefined;
+  readonly retryable: boolean;
+  readonly retryAfterMs: number | undefined;
+  readonly timedOut: boolean;
 
-  constructor(message: string, status: number, body: unknown, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    body: unknown,
+    code?: string,
+    details: { retryable?: boolean; retryAfterMs?: number; timedOut?: boolean } = {}
+  ) {
     super(redactSecrets(message));
     this.name = "CostExplorerApiError";
     this.status = status;
     this.body = body;
     this.code = code;
+    this.retryable = details.retryable ?? RETRYABLE_STATUS.has(status);
+    this.retryAfterMs = details.retryAfterMs;
+    this.timedOut = details.timedOut ?? false;
+  }
+
+  /** True when the request never reached the service (network error or timeout). */
+  get transportFailure(): boolean {
+    return this.status === 0;
   }
 }
 
@@ -954,12 +971,33 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/** Upper bound on any single backoff so a hostile Retry-After cannot stall a run. */
+const MAX_BACKOFF_MS = 2000;
+
+function retryAfterMs(header: string | null): number | undefined {
+  if (header === null) {
+    return undefined;
   }
-  return baseDelayMs * (attempt + 1);
+  const trimmed = header.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, MAX_BACKOFF_MS);
+  }
+  const at = Date.parse(trimmed);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  return Math.min(Math.max(at - Date.now(), 0), MAX_BACKOFF_MS);
+}
+
+function backoffMs(attempt: number, baseDelayMs: number, hinted: number | undefined): number {
+  if (hinted !== undefined) {
+    return hinted;
+  }
+  return Math.min(baseDelayMs * (attempt + 1), MAX_BACKOFF_MS);
 }
 
 /**
@@ -975,6 +1013,7 @@ export class CostExplorerClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
   private readonly signal: AbortSignal | undefined;
 
   constructor(config: CostExplorerClientConfig = {}) {
@@ -991,6 +1030,7 @@ export class CostExplorerClient {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.retryBaseDelayMs = 50;
     this.signal = config.signal;
   }
 
@@ -1016,11 +1056,14 @@ export class CostExplorerClient {
       body === undefined ? undefined : JSON.stringify(stripUnsafeKeys(body) as JsonObject);
     const extraHeaders = sanitizeHeaders(options?.headers ?? {});
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const onAbort = (): void => controller.abort();
       if (external !== undefined) {
         if (external.aborted) {
@@ -1044,36 +1087,48 @@ export class CostExplorerClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (external?.aborted !== true && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new CostExplorerApiError(
+        const hinted = retryAfterMs(response.headers.get("Retry-After"));
+        const retryable = RETRYABLE_STATUS.has(response.status);
+        const error = new CostExplorerApiError(
           `HTTP ${response.status} for ${operationId}`,
           response.status,
           parsed,
-          errorCode(parsed)
+          errorCode(parsed),
+          { retryable, retryAfterMs: hinted }
         );
-      } catch (error) {
-        lastError = error;
-        if (
-          error instanceof CostExplorerApiError ||
-          error instanceof UnsafeInputError ||
-          external?.aborted === true
-        ) {
-          throw error;
-        }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+        if (retryable && attempt < this.maxRetries && external?.aborted !== true) {
+          await sleep(backoffMs(attempt, this.retryBaseDelayMs, hinted));
           continue;
         }
         throw error;
+      } catch (error) {
+        if (error instanceof CostExplorerApiError) {
+          throw error;
+        }
+        if (error instanceof UnsafeInputError || external?.aborted === true) {
+          throw error;
+        }
+        const transportError = new CostExplorerApiError(
+          timedOut
+            ? `Request for ${operationId} timed out after ${this.timeoutMs}ms`
+            : `Transport failure for ${operationId}: ${error instanceof Error ? error.message : String(error)}`,
+          0,
+          undefined,
+          undefined,
+          { retryable: true, timedOut }
+        );
+        if (attempt < this.maxRetries) {
+          const hinted = timedOut ? undefined : retryAfterMs(null);
+          await sleep(backoffMs(attempt, this.retryBaseDelayMs, hinted));
+          continue;
+        }
+        throw transportError;
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    throw new CostExplorerApiError(`Request for ${operationId} exhausted its retries`, 0, undefined);
   }
 
   /** Creates a cost anomaly monitor. */
