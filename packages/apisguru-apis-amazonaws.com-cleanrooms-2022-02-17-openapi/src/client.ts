@@ -1,15 +1,10 @@
 /**
  * Zero-dependency TypeScript SDK for the AWS Clean Rooms Service API
- * (`cleanrooms`, version 2022-02-17).
+ * (`cleanrooms`, version 2022-02-17), built only on Web Standards.
  *
- * Built only on Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`
- * and `AbortController`. Every `(method, path)` pair declared by
- * `specs/valid/apisguru-apis-amazonaws.com-cleanrooms-2022-02-17-openapi.json`
- * is present in {@link SDK_ENDPOINTS} and backed by a typed method.
- *
- * Transport concerns (origin locking, query encoding, timeouts, abort
- * signals and retry with backoff) live in one place so each endpoint method
- * stays a thin wrapper around {@link CleanRoomsClient.invoke}.
+ * The whole surface is table-driven: every operation is one row of
+ * {@link OPERATIONS} and every client method is generated from that row, which
+ * keeps the minified bundle small while preserving 100% endpoint parity.
  */
 
 /** Loose JSON object shape used for request and response payloads. */
@@ -78,114 +73,10 @@ export const DEFAULT_BASE_URL = `https://cleanrooms.${DEFAULT_REGION}.amazonaws.
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
-/** Analysis rule discriminator shared by several resources. */
-export type AnalysisRuleType = "AGGREGATION" | "LIST" | "CUSTOM";
-/** Query logging toggle. */
-export type QueryLogStatus = "ENABLED" | "DISABLED";
-/** Abilities granted to a collaboration member. */
-export type MemberAbility = "CAN_QUERY" | "CAN_RECEIVE_RESULTS";
-/** Status of a protected query. */
-export type ProtectedQueryStatus =
-  | "SUBMITTED"
-  | "STARTED"
-  | "CANCELLED"
-  | "CANCELLING"
-  | "FAILED"
-  | "SUCCESS"
-  | "TIMED_OUT";
-
-/** Body of `BatchGetCollaborationAnalysisTemplate`. */
-export interface BatchGetCollaborationAnalysisTemplateInput extends JsonObject {
-  analysisTemplateArns: string[];
-}
-
-/** Body of `BatchGetSchema`. */
-export interface BatchGetSchemaInput extends JsonObject {
-  names: string[];
-}
-
-/** Body of `CreateAnalysisTemplate`. */
-export interface CreateAnalysisTemplateInput extends JsonObject {
-  name: string;
-  format: "SQL";
-  source: { text?: string };
-  description?: string;
-  tags?: Record<string, string>;
-  analysisParameters?: Array<{ name: string; type: string; defaultValue?: string }>;
-}
-
-/** Body of `CreateCollaboration`. */
-export interface CreateCollaborationInput extends JsonObject {
-  members: Array<{ accountId: string; memberAbilities: MemberAbility[]; displayName: string }>;
-  name: string;
-  description: string;
-  creatorMemberAbilities: MemberAbility[];
-  creatorDisplayName: string;
-  queryLogStatus: QueryLogStatus;
-  dataEncryptionMetadata?: {
-    allowCleartext: boolean;
-    allowDuplicates: boolean;
-    allowJoinsOnColumnsWithDifferentNames: boolean;
-    preserveNulls: boolean;
-  };
-  tags?: Record<string, string>;
-}
-
-/** Body of `CreateConfiguredTable`. */
-export interface CreateConfiguredTableInput extends JsonObject {
-  name: string;
-  tableReference: { glue?: { tableName: string; databaseName: string } };
-  allowedColumns: string[];
-  analysisMethod: "DIRECT_QUERY";
-  description?: string;
-  tags?: Record<string, string>;
-}
-
-/** Body of `CreateConfiguredTableAnalysisRule`. */
-export interface CreateConfiguredTableAnalysisRuleInput extends JsonObject {
-  analysisRuleType: AnalysisRuleType;
-  analysisRulePolicy: JsonObject;
-}
-
-/** Body of `CreateConfiguredTableAssociation`. */
-export interface CreateConfiguredTableAssociationInput extends JsonObject {
-  name: string;
-  configuredTableIdentifier: string;
-  roleArn: string;
-  description?: string;
-  tags?: Record<string, string>;
-}
-
-/** Body of `CreateMembership`. */
-export interface CreateMembershipInput extends JsonObject {
-  collaborationIdentifier: string;
-  queryLogStatus: QueryLogStatus;
-  tags?: Record<string, string>;
-}
-
-/** Body of `StartProtectedQuery`. */
-export interface StartProtectedQueryInput extends JsonObject {
-  type: "SQL";
-  sqlParameters: {
-    queryString?: string;
-    analysisTemplateArn?: string;
-    parameters?: Record<string, string>;
-  };
-  resultConfiguration: {
-    outputConfiguration: {
-      s3?: { resultFormat: "CSV" | "PARQUET"; bucket: string; keyPrefix?: string };
-    };
-  };
-}
-
-/** Body of `TagResource`. */
-export interface TagResourceInput extends JsonObject {
-  tags: Record<string, string>;
-}
-
 /**
- * Every operation of the Clean Rooms API keyed by its `operationId`, with the
- * HTTP method and the path template from the OpenAPI document.
+ * Every operation of the Clean Rooms API as `[method, pathTemplate]`, keyed by
+ * its `operationId`. A `#name` suffix marks the query parameter that receives
+ * the extra positional argument of a method (see {@link createMethod}).
  */
 const OPERATIONS = {
   BatchGetCollaborationAnalysisTemplate: ["POST", "/collaborations/{collaborationIdentifier}/batch-analysistemplates"],
@@ -313,15 +204,16 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return url.toString();
 }
 
-/**
- * Client for the AWS Clean Rooms Service API.
- *
- * ```ts
- * const client = new CleanRoomsClient({ region: "eu-west-1" });
- * const page = await client.listMemberships({ maxResults: 10 });
- * ```
- */
-export class CleanRoomsClient {
+/** Method name of an operation on the client: the id with a lowercase head. */
+export type MethodName = Uncapitalize<OperationId>;
+
+/** Positional signature shared by every generated operation method. */
+export type OperationMethod = (...args: unknown[]) => Promise<JsonObject>;
+
+/** The generated methods of {@link CleanRoomsClient}, one per operation. */
+export type CleanRoomsOperations = { [K in MethodName]: OperationMethod };
+
+class Transport {
   private readonly baseUrl: string;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
@@ -428,520 +320,63 @@ export class CleanRoomsClient {
     }
     return this.retryBaseDelayMs * (attempt + 1);
   }
+}
 
-  /** Retrieves multiple analysis templates within a collaboration by ARN. */
-  batchGetCollaborationAnalysisTemplate(
-    collaborationIdentifier: string,
-    body: BatchGetCollaborationAnalysisTemplateInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("BatchGetCollaborationAnalysisTemplate", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      body,
-    });
-  }
+/** A fully generated client: transport plus one method per operation. */
+export type CleanRoomsClient = Transport & CleanRoomsOperations;
 
-  /** Retrieves multiple schemas by their identifiers. */
-  batchGetSchema(
-    collaborationIdentifier: string,
-    body: BatchGetSchemaInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("BatchGetSchema", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      body,
-    });
-  }
+/** Runtime constructor of {@link CleanRoomsClient}. */
+export const CleanRoomsClient = Transport as unknown as {
+  new (config?: CleanRoomsClientConfig): CleanRoomsClient;
+  readonly prototype: CleanRoomsClient;
+};
 
-  /** Creates a new analysis template. */
-  createAnalysisTemplate(
-    membershipIdentifier: string,
-    body: CreateAnalysisTemplateInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("CreateAnalysisTemplate", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      body,
-    });
+function pathParamNames(template: string): string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
+    const name = match[1];
+    if (name !== undefined) {
+      names.push(name);
+    }
   }
+  return names;
+}
 
-  /** Lists analysis templates that the caller owns. */
-  listAnalysisTemplates(
-    membershipIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListAnalysisTemplates", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      query,
-    });
-  }
+/**
+ * Builds one method from a table row. Positional arguments are the path
+ * parameters in template order, then the body (POST/PATCH) or the query map
+ * (GET/DELETE), then per-call options. A `#name` suffix in the template marks a
+ * query parameter that receives its own positional argument.
+ */
+function createMethod(operationId: OperationId): OperationMethod {
+  const [method, template] = OPERATIONS[operationId];
+  const hashAt = template.indexOf("#");
+  const path = hashAt < 0 ? template : template.slice(0, hashAt);
+  const extra = hashAt < 0 ? "" : template.slice(hashAt + 1);
+  const names = pathParamNames(path);
+  const isBody = method === "POST" || method === "PATCH";
+  return function (this: Transport, ...args: unknown[]): Promise<JsonObject> {
+    const pathParams: PathParams = {};
+    for (let index = 0; index < names.length; index += 1) {
+      pathParams[names[index] as string] = String(args[index]);
+    }
+    const payload = args[names.length];
+    const options = (args[names.length + 1] ?? {}) as CallOptions;
+    const query: QueryParams = { ...options.query };
+    if (extra !== "") {
+      query[extra] = payload as QueryValue;
+    } else if (!isBody && payload !== undefined) {
+      Object.assign(query, payload);
+    }
+    const body = isBody ? ((payload as JsonObject | undefined) ?? options.body ?? {}) : options.body;
+    return this.invoke(operationId, { ...options, pathParams, query, body });
+  };
+}
 
-  /** Creates a new collaboration. */
-  createCollaboration(
-    body: CreateCollaborationInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("CreateCollaboration", { ...options, body });
-  }
-
-  /** Lists collaborations the caller owns, is active in, or was invited to. */
-  listCollaborations(query: QueryParams = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("ListCollaborations", { ...options, query });
-  }
-
-  /** Creates a new configured table resource. */
-  createConfiguredTable(
-    body: CreateConfiguredTableInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("CreateConfiguredTable", { ...options, body });
-  }
-
-  /** Lists configured tables. */
-  listConfiguredTables(query: QueryParams = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("ListConfiguredTables", { ...options, query });
-  }
-
-  /** Creates a new analysis rule for a configured table. */
-  createConfiguredTableAnalysisRule(
-    configuredTableIdentifier: string,
-    body: CreateConfiguredTableAnalysisRuleInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("CreateConfiguredTableAnalysisRule", {
-      ...options,
-      pathParams: { configuredTableIdentifier },
-      body,
-    });
-  }
-
-  /** Links a configured table to a collaboration through a membership. */
-  createConfiguredTableAssociation(
-    membershipIdentifier: string,
-    body: CreateConfiguredTableAssociationInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("CreateConfiguredTableAssociation", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      body,
-    });
-  }
-
-  /** Lists configured table associations for a membership. */
-  listConfiguredTableAssociations(
-    membershipIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListConfiguredTableAssociations", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      query,
-    });
-  }
-
-  /** Creates a membership for a collaboration and joins it. */
-  createMembership(body: CreateMembershipInput, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("CreateMembership", { ...options, body });
-  }
-
-  /** Lists all membership resources within the caller's account. */
-  listMemberships(query: QueryParams = {}, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("ListMemberships", { ...options, query });
-  }
-
-  /** Deletes an analysis template. */
-  deleteAnalysisTemplate(
-    membershipIdentifier: string,
-    analysisTemplateIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteAnalysisTemplate", {
-      ...options,
-      pathParams: { membershipIdentifier, analysisTemplateIdentifier },
-    });
-  }
-
-  /** Retrieves an analysis template. */
-  getAnalysisTemplate(
-    membershipIdentifier: string,
-    analysisTemplateIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetAnalysisTemplate", {
-      ...options,
-      pathParams: { membershipIdentifier, analysisTemplateIdentifier },
-    });
-  }
-
-  /** Updates the analysis template metadata. */
-  updateAnalysisTemplate(
-    membershipIdentifier: string,
-    analysisTemplateIdentifier: string,
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateAnalysisTemplate", {
-      ...options,
-      pathParams: { membershipIdentifier, analysisTemplateIdentifier },
-      body,
-    });
-  }
-
-  /** Deletes a collaboration. Only the collaboration owner may call this. */
-  deleteCollaboration(
-    collaborationIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteCollaboration", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-    });
-  }
-
-  /** Returns metadata about a collaboration. */
-  getCollaboration(
-    collaborationIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetCollaboration", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-    });
-  }
-
-  /** Updates collaboration metadata. Only the collaboration owner may call this. */
-  updateCollaboration(
-    collaborationIdentifier: string,
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateCollaboration", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      body,
-    });
-  }
-
-  /** Deletes a configured table. */
-  deleteConfiguredTable(
-    configuredTableIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteConfiguredTable", {
-      ...options,
-      pathParams: { configuredTableIdentifier },
-    });
-  }
-
-  /** Retrieves a configured table. */
-  getConfiguredTable(
-    configuredTableIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetConfiguredTable", {
-      ...options,
-      pathParams: { configuredTableIdentifier },
-    });
-  }
-
-  /** Updates a configured table. */
-  updateConfiguredTable(
-    configuredTableIdentifier: string,
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateConfiguredTable", {
-      ...options,
-      pathParams: { configuredTableIdentifier },
-      body,
-    });
-  }
-
-  /** Deletes a configured table analysis rule. */
-  deleteConfiguredTableAnalysisRule(
-    configuredTableIdentifier: string,
-    analysisRuleType: AnalysisRuleType,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteConfiguredTableAnalysisRule", {
-      ...options,
-      pathParams: { configuredTableIdentifier, analysisRuleType },
-    });
-  }
-
-  /** Retrieves a configured table analysis rule. */
-  getConfiguredTableAnalysisRule(
-    configuredTableIdentifier: string,
-    analysisRuleType: AnalysisRuleType,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetConfiguredTableAnalysisRule", {
-      ...options,
-      pathParams: { configuredTableIdentifier, analysisRuleType },
-    });
-  }
-
-  /** Updates a configured table analysis rule. */
-  updateConfiguredTableAnalysisRule(
-    configuredTableIdentifier: string,
-    analysisRuleType: AnalysisRuleType,
-    body: JsonObject,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateConfiguredTableAnalysisRule", {
-      ...options,
-      pathParams: { configuredTableIdentifier, analysisRuleType },
-      body,
-    });
-  }
-
-  /** Deletes a configured table association. */
-  deleteConfiguredTableAssociation(
-    membershipIdentifier: string,
-    configuredTableAssociationIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteConfiguredTableAssociation", {
-      ...options,
-      pathParams: { membershipIdentifier, configuredTableAssociationIdentifier },
-    });
-  }
-
-  /** Retrieves a configured table association. */
-  getConfiguredTableAssociation(
-    membershipIdentifier: string,
-    configuredTableAssociationIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetConfiguredTableAssociation", {
-      ...options,
-      pathParams: { membershipIdentifier, configuredTableAssociationIdentifier },
-    });
-  }
-
-  /** Updates a configured table association. */
-  updateConfiguredTableAssociation(
-    membershipIdentifier: string,
-    configuredTableAssociationIdentifier: string,
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateConfiguredTableAssociation", {
-      ...options,
-      pathParams: { membershipIdentifier, configuredTableAssociationIdentifier },
-      body,
-    });
-  }
-
-  /** Removes a member from a collaboration. */
-  deleteMember(
-    collaborationIdentifier: string,
-    accountId: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("DeleteMember", {
-      ...options,
-      pathParams: { collaborationIdentifier, accountId },
-    });
-  }
-
-  /** Deletes a membership. All resources under it must be deleted first. */
-  deleteMembership(membershipIdentifier: string, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("DeleteMembership", {
-      ...options,
-      pathParams: { membershipIdentifier },
-    });
-  }
-
-  /** Retrieves a membership for an identifier. */
-  getMembership(membershipIdentifier: string, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("GetMembership", {
-      ...options,
-      pathParams: { membershipIdentifier },
-    });
-  }
-
-  /** Updates a membership. */
-  updateMembership(
-    membershipIdentifier: string,
-    body: JsonObject = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateMembership", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      body,
-    });
-  }
-
-  /** Retrieves an analysis template within a collaboration. */
-  getCollaborationAnalysisTemplate(
-    collaborationIdentifier: string,
-    analysisTemplateArn: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetCollaborationAnalysisTemplate", {
-      ...options,
-      pathParams: { collaborationIdentifier, analysisTemplateArn },
-    });
-  }
-
-  /** Returns query processing metadata. */
-  getProtectedQuery(
-    membershipIdentifier: string,
-    protectedQueryIdentifier: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetProtectedQuery", {
-      ...options,
-      pathParams: { membershipIdentifier, protectedQueryIdentifier },
-    });
-  }
-
-  /** Updates the processing of a currently running query. */
-  updateProtectedQuery(
-    membershipIdentifier: string,
-    protectedQueryIdentifier: string,
-    body: JsonObject,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UpdateProtectedQuery", {
-      ...options,
-      pathParams: { membershipIdentifier, protectedQueryIdentifier },
-      body,
-    });
-  }
-
-  /** Retrieves the schema for a relation within a collaboration. */
-  getSchema(
-    collaborationIdentifier: string,
-    name: string,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetSchema", {
-      ...options,
-      pathParams: { collaborationIdentifier, name },
-    });
-  }
-
-  /** Retrieves a schema analysis rule. */
-  getSchemaAnalysisRule(
-    collaborationIdentifier: string,
-    name: string,
-    type: AnalysisRuleType,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("GetSchemaAnalysisRule", {
-      ...options,
-      pathParams: { collaborationIdentifier, name, type },
-    });
-  }
-
-  /** Lists analysis templates within a collaboration. */
-  listCollaborationAnalysisTemplates(
-    collaborationIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListCollaborationAnalysisTemplates", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      query,
-    });
-  }
-
-  /** Lists all members within a collaboration. */
-  listMembers(
-    collaborationIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListMembers", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      query,
-    });
-  }
-
-  /** Lists protected queries, most recent first. */
-  listProtectedQueries(
-    membershipIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListProtectedQueries", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      query,
-    });
-  }
-
-  /** Creates and starts a protected query. */
-  startProtectedQuery(
-    membershipIdentifier: string,
-    body: StartProtectedQueryInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("StartProtectedQuery", {
-      ...options,
-      pathParams: { membershipIdentifier },
-      body,
-    });
-  }
-
-  /** Lists the schemas for relations within a collaboration. */
-  listSchemas(
-    collaborationIdentifier: string,
-    query: QueryParams = {},
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("ListSchemas", {
-      ...options,
-      pathParams: { collaborationIdentifier },
-      query,
-    });
-  }
-
-  /** Lists all tags added to a resource. */
-  listTagsForResource(resourceArn: string, options: CallOptions = {}): Promise<JsonObject> {
-    return this.invoke("ListTagsForResource", {
-      ...options,
-      pathParams: { resourceArn },
-    });
-  }
-
-  /** Tags a resource. */
-  tagResource(
-    resourceArn: string,
-    body: TagResourceInput,
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("TagResource", {
-      ...options,
-      pathParams: { resourceArn },
-      body,
-    });
-  }
-
-  /** Removes a tag or list of tags from a resource. */
-  untagResource(
-    resourceArn: string,
-    tagKeys: readonly string[],
-    options: CallOptions = {}
-  ): Promise<JsonObject> {
-    return this.invoke("UntagResource", {
-      ...options,
-      pathParams: { resourceArn },
-      query: { tagKeys, ...options.query },
-    });
-  }
+for (const operationId of Object.keys(OPERATIONS) as OperationId[]) {
+  const name = (operationId.charAt(0).toLowerCase() + operationId.slice(1)) as MethodName;
+  (Transport.prototype as unknown as Record<string, OperationMethod>)[name] =
+    createMethod(operationId);
 }
 
 /** Creates a client with the given configuration. */
