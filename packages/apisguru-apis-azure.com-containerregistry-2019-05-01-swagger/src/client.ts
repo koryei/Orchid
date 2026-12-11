@@ -12,47 +12,55 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const REGISTRIES = "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.ContainerRegistry/registries";
+const OPS = "/providers/Microsoft.ContainerRegistry/operations";
+const SUB = "/subscriptions/{subscriptionId}";
+const PROVIDER = "/providers/Microsoft.ContainerRegistry";
+const REGISTRIES = `${SUB}/resourceGroups/{resourceGroupName}${PROVIDER}/registries`;
 const REGISTRY = `${REGISTRIES}/{registryName}`;
 const REPLICATION = `${REGISTRY}/replications/{replicationName}`;
 const WEBHOOK = `${REGISTRY}/webhooks/{webhookName}`;
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.ContainerRegistry/operations", operationId: "Operations_List" },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/checkNameAvailability",
-    operationId: "Registries_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.ContainerRegistry/registries",
-    operationId: "Registries_List",
-  },
-  { method: "GET", path: REGISTRIES, operationId: "Registries_ListByResourceGroup" },
-  { method: "DELETE", path: REGISTRY, operationId: "Registries_Delete" },
-  { method: "GET", path: REGISTRY, operationId: "Registries_Get" },
-  { method: "PATCH", path: REGISTRY, operationId: "Registries_Update" },
-  { method: "PUT", path: REGISTRY, operationId: "Registries_Create" },
-  { method: "POST", path: `${REGISTRY}/importImage`, operationId: "Registries_ImportImage" },
-  { method: "POST", path: `${REGISTRY}/listCredentials`, operationId: "Registries_ListCredentials" },
-  { method: "GET", path: `${REGISTRY}/listUsages`, operationId: "Registries_ListUsages" },
-  { method: "POST", path: `${REGISTRY}/regenerateCredential`, operationId: "Registries_RegenerateCredential" },
-  { method: "GET", path: `${REGISTRY}/replications`, operationId: "Replications_List" },
-  { method: "DELETE", path: REPLICATION, operationId: "Replications_Delete" },
-  { method: "GET", path: REPLICATION, operationId: "Replications_Get" },
-  { method: "PATCH", path: REPLICATION, operationId: "Replications_Update" },
-  { method: "PUT", path: REPLICATION, operationId: "Replications_Create" },
-  { method: "GET", path: `${REGISTRY}/webhooks`, operationId: "Webhooks_List" },
-  { method: "DELETE", path: WEBHOOK, operationId: "Webhooks_Delete" },
-  { method: "GET", path: WEBHOOK, operationId: "Webhooks_Get" },
-  { method: "PATCH", path: WEBHOOK, operationId: "Webhooks_Update" },
-  { method: "PUT", path: WEBHOOK, operationId: "Webhooks_Create" },
-  { method: "POST", path: `${WEBHOOK}/getCallbackConfig`, operationId: "Webhooks_GetCallbackConfig" },
-  { method: "POST", path: `${WEBHOOK}/listEvents`, operationId: "Webhooks_ListEvents" },
-  { method: "POST", path: `${WEBHOOK}/ping`, operationId: "Webhooks_Ping" },
+/** `[method, path template, client method]` for every operation of the OpenAPI document. */
+type Route = readonly [method: string, template: string, name: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", OPS, "operationsList"],
+  ["POST", `${SUB}${PROVIDER}/checkNameAvailability`, "registriesCheckNameAvailability"],
+  ["GET", `${SUB}${PROVIDER}/registries`, "registriesList"],
+  ["GET", REGISTRIES, "registriesListByResourceGroup"],
+  ["DELETE", REGISTRY, "registriesDelete"],
+  ["GET", REGISTRY, "registriesGet"],
+  ["PATCH", REGISTRY, "registriesUpdate"],
+  ["PUT", REGISTRY, "registriesCreate"],
+  ["POST", `${REGISTRY}/importImage`, "registriesImportImage"],
+  ["POST", `${REGISTRY}/listCredentials`, "registriesListCredentials"],
+  ["GET", `${REGISTRY}/listUsages`, "registriesListUsages"],
+  ["POST", `${REGISTRY}/regenerateCredential`, "registriesRegenerateCredential"],
+  ["GET", `${REGISTRY}/replications`, "replicationsList"],
+  ["DELETE", REPLICATION, "replicationsDelete"],
+  ["GET", REPLICATION, "replicationsGet"],
+  ["PATCH", REPLICATION, "replicationsUpdate"],
+  ["PUT", REPLICATION, "replicationsCreate"],
+  ["GET", `${REGISTRY}/webhooks`, "webhooksList"],
+  ["DELETE", WEBHOOK, "webhooksDelete"],
+  ["GET", WEBHOOK, "webhooksGet"],
+  ["PATCH", WEBHOOK, "webhooksUpdate"],
+  ["PUT", WEBHOOK, "webhooksCreate"],
+  ["POST", `${WEBHOOK}/getCallbackConfig`, "webhooksGetCallbackConfig"],
+  ["POST", `${WEBHOOK}/listEvents`, "webhooksListEvents"],
+  ["POST", `${WEBHOOK}/ping`, "webhooksPing"],
 ];
+
+/** `registriesGet` -> `Registries_Get`, the OpenAPI operationId convention. */
+const toOperationId = (name: string): string =>
+  name.replace(/^[a-z]+/, (word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}_`);
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, name]) => ({
+  method,
+  path,
+  operationId: toOperationId(name),
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -478,43 +486,26 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-05-01";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+const sanitize = (value: string): string => {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
-}
+};
 
-function encodeSegment(value: string, label: string): string {
+const segment = (value: string, label: string): string => {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
   return encodeURIComponent(value);
-}
+};
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
-    }
-    return text;
-  }
-}
 
 /**
  * Typed client for the Azure Container Registry Management API.
@@ -534,8 +525,8 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = options.apiVersion ?? "2019-05-01";
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -546,9 +537,8 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -563,15 +553,22 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /providers/Microsoft.ContainerRegistry/operations` — list available operations. */
-  async operationsList(params: ApiVersionParams = {}, options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>(
-      "GET",
-      "/providers/Microsoft.ContainerRegistry/operations",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
+  /** Dispatch route `index` of the table, expanding `{param}` placeholders. */
+  private call<T>(index: number, params: object, options: RequestOptions, body?: unknown): Promise<T> {
+    const [method, template] = ROUTES[index] as Route;
+    const values = params as ApiVersionParams & Record<string, string | undefined>;
+    return this.request<T>(
+      method,
+      template.replace(/\{(\w+)\}/g, (_match, key: string) => segment(values[key] ?? "", key)),
+      { "api-version": values.apiVersion ?? this.apiVersion },
+      body,
       options
     );
+  }
+
+  /** `GET /providers/Microsoft.ContainerRegistry/operations` — list available operations. */
+  async operationsList(params: ApiVersionParams = {}, options: RequestOptions = {}): Promise<OperationListResult> {
+    return this.call<OperationListResult>(0, params, options);
   }
 
   /** `POST .../checkNameAvailability` — check whether a registry name is available. */
@@ -579,25 +576,12 @@ export class OrchidClient {
     params: SubscriptionParams & { body: RegistryNameCheckRequest },
     options: RequestOptions = {}
   ): Promise<RegistryNameStatus> {
-    return this.request<RegistryNameStatus>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-        "/providers/Microsoft.ContainerRegistry/checkNameAvailability",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<RegistryNameStatus>(1, params, options, params.body);
   }
 
   /** `GET /subscriptions/{subscriptionId}/.../registries` — list registries in a subscription. */
   async registriesList(params: SubscriptionParams, options: RequestOptions = {}): Promise<RegistryListResult> {
-    return this.request<RegistryListResult>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.ContainerRegistry/registries`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<RegistryListResult>(2, params, options);
   }
 
   /** `GET .../resourceGroups/{resourceGroupName}/.../registries` — list registries in a group. */
@@ -605,35 +589,17 @@ export class OrchidClient {
     params: ResourceGroupParams,
     options: RequestOptions = {}
   ): Promise<RegistryListResult> {
-    return this.request<RegistryListResult>(
-      "GET",
-      this.groupPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<RegistryListResult>(3, params, options);
   }
 
   /** `DELETE .../registries/{registryName}` — delete a container registry. */
   async registriesDelete(params: RegistryParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.registryPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<void>(4, params, options);
   }
 
   /** `GET .../registries/{registryName}` — get a container registry. */
   async registriesGet(params: RegistryParams, options: RequestOptions = {}): Promise<Registry> {
-    return this.request<Registry>(
-      "GET",
-      this.registryPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<Registry>(5, params, options);
   }
 
   /** `PATCH .../registries/{registryName}` — update a container registry. */
@@ -641,24 +607,12 @@ export class OrchidClient {
     params: RegistryParams & { body: RegistryUpdateParameters },
     options: RequestOptions = {}
   ): Promise<Registry> {
-    return this.request<Registry>(
-      "PATCH",
-      this.registryPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Registry>(6, params, options, params.body);
   }
 
   /** `PUT .../registries/{registryName}` — create a container registry. */
   async registriesCreate(params: RegistryParams & { body: Registry }, options: RequestOptions = {}): Promise<Registry> {
-    return this.request<Registry>(
-      "PUT",
-      this.registryPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Registry>(7, params, options, params.body);
   }
 
   /** `POST .../registries/{registryName}/importImage` — copy an image between registries. */
@@ -666,13 +620,7 @@ export class OrchidClient {
     params: RegistryParams & { body: ImportImageParameters },
     options: RequestOptions = {}
   ): Promise<void> {
-    return this.request<void>(
-      "POST",
-      `${this.registryPath(params)}/importImage`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<void>(8, params, options, params.body);
   }
 
   /** `POST .../registries/{registryName}/listCredentials` — list registry login credentials. */
@@ -680,24 +628,12 @@ export class OrchidClient {
     params: RegistryParams,
     options: RequestOptions = {}
   ): Promise<RegistryListCredentialsResult> {
-    return this.request<RegistryListCredentialsResult>(
-      "POST",
-      `${this.registryPath(params)}/listCredentials`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<RegistryListCredentialsResult>(9, params, options);
   }
 
   /** `GET .../registries/{registryName}/listUsages` — get registry quota usages. */
   async registriesListUsages(params: RegistryParams, options: RequestOptions = {}): Promise<RegistryUsageListResult> {
-    return this.request<RegistryUsageListResult>(
-      "GET",
-      `${this.registryPath(params)}/listUsages`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<RegistryUsageListResult>(10, params, options);
   }
 
   /** `POST .../registries/{registryName}/regenerateCredential` — regenerate one credential. */
@@ -705,46 +641,22 @@ export class OrchidClient {
     params: RegistryParams & { body: RegenerateCredentialParameters },
     options: RequestOptions = {}
   ): Promise<RegistryListCredentialsResult> {
-    return this.request<RegistryListCredentialsResult>(
-      "POST",
-      `${this.registryPath(params)}/regenerateCredential`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<RegistryListCredentialsResult>(11, params, options, params.body);
   }
 
   /** `GET .../registries/{registryName}/replications` — list replications. */
   async replicationsList(params: RegistryParams, options: RequestOptions = {}): Promise<ReplicationListResult> {
-    return this.request<ReplicationListResult>(
-      "GET",
-      `${this.registryPath(params)}/replications`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<ReplicationListResult>(12, params, options);
   }
 
   /** `DELETE .../replications/{replicationName}` — delete a replication. */
   async replicationsDelete(params: ReplicationParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.replicationPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<void>(13, params, options);
   }
 
   /** `GET .../replications/{replicationName}` — get a replication. */
   async replicationsGet(params: ReplicationParams, options: RequestOptions = {}): Promise<Replication> {
-    return this.request<Replication>(
-      "GET",
-      this.replicationPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<Replication>(14, params, options);
   }
 
   /** `PATCH .../replications/{replicationName}` — update a replication. */
@@ -752,13 +664,7 @@ export class OrchidClient {
     params: ReplicationParams & { body: ReplicationUpdateParameters },
     options: RequestOptions = {}
   ): Promise<Replication> {
-    return this.request<Replication>(
-      "PATCH",
-      this.replicationPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Replication>(15, params, options, params.body);
   }
 
   /** `PUT .../replications/{replicationName}` — create a replication. */
@@ -766,46 +672,22 @@ export class OrchidClient {
     params: ReplicationParams & { body: Replication },
     options: RequestOptions = {}
   ): Promise<Replication> {
-    return this.request<Replication>(
-      "PUT",
-      this.replicationPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Replication>(16, params, options, params.body);
   }
 
   /** `GET .../registries/{registryName}/webhooks` — list webhooks. */
   async webhooksList(params: RegistryParams, options: RequestOptions = {}): Promise<WebhookListResult> {
-    return this.request<WebhookListResult>(
-      "GET",
-      `${this.registryPath(params)}/webhooks`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<WebhookListResult>(17, params, options);
   }
 
   /** `DELETE .../webhooks/{webhookName}` — delete a webhook. */
   async webhooksDelete(params: WebhookParams, options: RequestOptions = {}): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      this.webhookPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<void>(18, params, options);
   }
 
   /** `GET .../webhooks/{webhookName}` — get a webhook. */
   async webhooksGet(params: WebhookParams, options: RequestOptions = {}): Promise<Webhook> {
-    return this.request<Webhook>(
-      "GET",
-      this.webhookPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<Webhook>(19, params, options);
   }
 
   /** `PATCH .../webhooks/{webhookName}` — update a webhook. */
@@ -813,13 +695,7 @@ export class OrchidClient {
     params: WebhookParams & { body: WebhookUpdateParameters },
     options: RequestOptions = {}
   ): Promise<Webhook> {
-    return this.request<Webhook>(
-      "PATCH",
-      this.webhookPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Webhook>(20, params, options, params.body);
   }
 
   /** `PUT .../webhooks/{webhookName}` — create a webhook. */
@@ -827,66 +703,22 @@ export class OrchidClient {
     params: WebhookParams & { body: WebhookCreateParameters },
     options: RequestOptions = {}
   ): Promise<Webhook> {
-    return this.request<Webhook>(
-      "PUT",
-      this.webhookPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
+    return this.call<Webhook>(21, params, options, params.body);
   }
 
   /** `POST .../webhooks/{webhookName}/getCallbackConfig` — get the webhook callback config. */
   async webhooksGetCallbackConfig(params: WebhookParams, options: RequestOptions = {}): Promise<CallbackConfig> {
-    return this.request<CallbackConfig>(
-      "POST",
-      `${this.webhookPath(params)}/getCallbackConfig`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<CallbackConfig>(22, params, options);
   }
 
   /** `POST .../webhooks/{webhookName}/listEvents` — list recent webhook events. */
   async webhooksListEvents(params: WebhookParams, options: RequestOptions = {}): Promise<EventListResult> {
-    return this.request<EventListResult>(
-      "POST",
-      `${this.webhookPath(params)}/listEvents`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
+    return this.call<EventListResult>(23, params, options);
   }
 
   /** `POST .../webhooks/{webhookName}/ping` — trigger a ping event for a webhook. */
   async webhooksPing(params: WebhookParams, options: RequestOptions = {}): Promise<EventInfo> {
-    return this.request<EventInfo>(
-      "POST",
-      `${this.webhookPath(params)}/ping`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  private groupPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.ContainerRegistry/registries"
-    );
-  }
-
-  private registryPath(params: RegistryParams): string {
-    return `${this.groupPath(params)}/${encodeSegment(params.registryName, "registryName")}`;
-  }
-
-  private replicationPath(params: ReplicationParams): string {
-    return `${this.registryPath(params)}/replications/${encodeSegment(params.replicationName, "replicationName")}`;
-  }
-
-  private webhookPath(params: WebhookParams): string {
-    return `${this.registryPath(params)}/webhooks/${encodeSegment(params.webhookName, "webhookName")}`;
+    return this.call<EventInfo>(24, params, options);
   }
 
   private async request<T>(
@@ -907,11 +739,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, sanitize(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+          headers.set("Authorization", `Bearer ${sanitize(this.accessToken)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
@@ -921,12 +753,23 @@ export class OrchidClient {
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        let parsed: unknown = text;
+        if (text.length === 0) {
+          parsed = undefined;
+        } else {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            if (response.ok) {
+              throw new ApiError("Malformed JSON response", 200, text);
+            }
+          }
+        }
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
