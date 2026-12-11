@@ -16,6 +16,7 @@ import {
   type ManagedClusterUpgradeProfile,
   type OperationListResult,
 } from "./client";
+import { MAX_JSON_DEPTH, jsonDepth, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -69,36 +70,85 @@ const RESET_AAD_PROFILE_PATH = `${CLUSTER_PATH}/resetAADProfile`;
 const RESET_SERVICE_PRINCIPAL_PATH = `${CLUSTER_PATH}/resetServicePrincipalProfile`;
 const CLUSTER_UPGRADE_PROFILE_PATH = `${CLUSTER_PATH}/upgradeProfiles/default`;
 
+const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const MAX_STRING = 512;
+const MAX_TAG_ENTRIES = 64;
+const MAX_ARRAY_ENTRIES = 256;
+
+function findPollutionKey(value: unknown, depth: number): string | null {
+  if (depth > MAX_JSON_DEPTH) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const found = findPollutionKey(entry, depth + 1);
+      if (found !== null) {
+        return found;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        return key;
+      }
+      const found = findPollutionKey(entry, depth + 1);
+      if (found !== null) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
+/** Reject prototype-pollution keys and over-deep payloads on every tool input. */
+function harden<Schema extends z.ZodTypeAny>(schema: Schema): Schema {
+  return schema.superRefine((value: unknown, ctx) => {
+    if (findPollutionKey(value, 0) !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Prototype pollution key rejected" });
+    }
+    if (jsonDepth(value) > MAX_JSON_DEPTH) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Input nesting too deep" });
+    }
+  }) as unknown as Schema;
+}
+
+/** Bounded, control-character-free string schema (ReDoS / injection guard). */
+function boundedString(max: number, description: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+    .describe(description) as unknown as z.ZodString;
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/, "api-version must look like 2019-06-01")
   .optional()
   .describe("Client API version query parameter, e.g. 2019-06-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials which uniquely identify Microsoft Azure subscription");
+const subscriptionIdSchema = boundedString(
+  64,
+  "Subscription credentials which uniquely identify Microsoft Azure subscription"
+);
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the resource group");
+const resourceGroupNameSchema = boundedString(90, "The name of the resource group");
 
-const resourceNameSchema = z
-  .string()
-  .min(1)
-  .max(63)
-  .describe("The name of the managed cluster resource");
+const resourceNameSchema = boundedString(63, "The name of the managed cluster resource");
 
-const agentPoolNameSchema = z.string().min(1).describe("The name of the agent pool");
+const agentPoolNameSchema = boundedString(63, "The name of the agent pool");
 
-const roleNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the role for managed cluster accessProfile resource");
+const roleNameSchema = boundedString(64, "The name of the role for managed cluster accessProfile resource");
 
-const tagsSchema = z.record(z.string()).describe("Resource tags");
+const tagsSchema = z
+  .record(z.string().max(MAX_STRING))
+  .refine((value) => Object.keys(value).length <= MAX_TAG_ENTRIES, "Too many tags")
+  .describe("Resource tags");
 
 const osTypeSchema = z.enum(["Linux", "Windows"]).describe("OsType to be used to specify os type");
 
@@ -115,14 +165,14 @@ const scaleSetEvictionPolicySchema = z
   .describe("Eviction policy for low priority virtual machine scale set");
 
 const sshPublicKeySchema = z
-  .object({ keyData: z.string().optional().describe("Certificate public key data") })
+  .object({ keyData: z.string().max(MAX_STRING).optional().describe("Certificate public key data") })
   .passthrough();
 
 const linuxProfileSchema = z
   .object({
-    adminUsername: z.string().min(1).describe("The administrator username to use for Linux VMs"),
+    adminUsername: boundedString(64, "The administrator username to use for Linux VMs"),
     ssh: z
-      .object({ publicKeys: z.array(sshPublicKeySchema).min(1) })
+      .object({ publicKeys: z.array(sshPublicKeySchema).min(1).max(MAX_ARRAY_ENTRIES) })
       .passthrough()
       .describe("SSH configuration for Linux-based VMs"),
   })
@@ -130,59 +180,59 @@ const linuxProfileSchema = z
 
 const windowsProfileSchema = z
   .object({
-    adminUsername: z.string().min(1).describe("The administrator username to use for Windows VMs"),
-    adminPassword: z.string().optional().describe("The administrator password to use for Windows VMs"),
+    adminUsername: boundedString(64, "The administrator username to use for Windows VMs"),
+    adminPassword: z.string().max(MAX_STRING).optional().describe("The administrator password to use for Windows VMs"),
   })
   .passthrough();
 
 const networkProfileSchema = z
   .object({
-    dnsServiceIP: z.string().optional(),
-    dockerBridgeCidr: z.string().optional(),
+    dnsServiceIP: z.string().max(MAX_STRING).optional(),
+    dockerBridgeCidr: z.string().max(MAX_STRING).optional(),
     loadBalancerSku: z.enum(["standard", "basic"]).optional(),
     networkPlugin: z.enum(["azure", "kubenet"]).optional(),
     networkPolicy: z.enum(["calico", "azure"]).optional(),
-    podCidr: z.string().optional(),
-    serviceCidr: z.string().optional(),
+    podCidr: z.string().max(MAX_STRING).optional(),
+    serviceCidr: z.string().max(MAX_STRING).optional(),
   })
   .passthrough();
 
 const aadProfileSchema = z
   .object({
-    clientAppID: z.string().min(1).describe("The client AAD application ID"),
-    serverAppID: z.string().min(1).describe("The server AAD application ID"),
-    serverAppSecret: z.string().optional().describe("The server AAD application secret"),
-    tenantID: z.string().optional().describe("The AAD tenant ID to use for authentication"),
+    clientAppID: boundedString(MAX_STRING, "The client AAD application ID"),
+    serverAppID: boundedString(MAX_STRING, "The server AAD application ID"),
+    serverAppSecret: z.string().max(MAX_STRING).optional().describe("The server AAD application secret"),
+    tenantID: z.string().max(MAX_STRING).optional().describe("The AAD tenant ID to use for authentication"),
   })
   .strict()
   .describe("AADProfile specifies attributes for Azure Active Directory integration");
 
 const servicePrincipalProfileSchema = z
   .object({
-    clientId: z.string().min(1).describe("The ID for the service principal"),
-    secret: z.string().optional().describe("The secret password associated with the service principal"),
+    clientId: boundedString(MAX_STRING, "The ID for the service principal"),
+    secret: z.string().max(MAX_STRING).optional().describe("The secret password associated with the service principal"),
   })
   .strict()
   .describe("Information about a service principal identity for the cluster");
 
 const agentPoolProfilePropertiesSchema = z
   .object({
-    availabilityZones: z.array(z.string()).optional(),
-    count: z.number().int().optional(),
+    availabilityZones: z.array(z.string().max(MAX_STRING)).max(MAX_ARRAY_ENTRIES).optional(),
+    count: z.number().int().min(0).max(1000).optional(),
     enableAutoScaling: z.boolean().optional(),
     enableNodePublicIP: z.boolean().optional(),
-    maxCount: z.number().int().optional(),
-    maxPods: z.number().int().optional(),
-    minCount: z.number().int().optional(),
-    nodeTaints: z.array(z.string()).optional(),
-    orchestratorVersion: z.string().optional(),
+    maxCount: z.number().int().min(0).max(1000).optional(),
+    maxPods: z.number().int().min(0).max(250).optional(),
+    minCount: z.number().int().min(0).max(1000).optional(),
+    nodeTaints: z.array(z.string().max(MAX_STRING)).max(MAX_ARRAY_ENTRIES).optional(),
+    orchestratorVersion: z.string().max(64).optional(),
     osDiskSizeGB: z.number().int().min(0).max(1023).optional(),
     osType: osTypeSchema.optional(),
     scaleSetEvictionPolicy: scaleSetEvictionPolicySchema.optional(),
     scaleSetPriority: scaleSetPrioritySchema.optional(),
     type: agentPoolTypeSchema.optional(),
-    vmSize: z.string().optional(),
-    vnetSubnetID: z.string().optional(),
+    vmSize: z.string().max(MAX_STRING).optional(),
+    vnetSubnetID: z.string().max(MAX_STRING).optional(),
   })
   .passthrough();
 
@@ -190,23 +240,31 @@ const clusterPropertiesSchema = z
   .object({
     aadProfile: aadProfileSchema.optional(),
     addonProfiles: z
-      .record(z.object({ enabled: z.boolean(), config: z.record(z.string()).optional() }).passthrough())
+      .record(
+        z
+          .object({
+            enabled: z.boolean(),
+            config: z.record(z.string().max(MAX_STRING)).optional(),
+          })
+          .passthrough()
+      )
       .optional(),
     agentPoolProfiles: z
       .array(
         agentPoolProfilePropertiesSchema
-          .extend({ name: z.string().min(1).describe("Unique name of the agent pool profile") })
+          .extend({ name: boundedString(12, "Unique name of the agent pool profile") })
           .passthrough()
       )
+      .max(MAX_ARRAY_ENTRIES)
       .optional(),
-    apiServerAuthorizedIPRanges: z.array(z.string()).optional(),
-    dnsPrefix: z.string().optional(),
+    apiServerAuthorizedIPRanges: z.array(z.string().max(MAX_STRING)).max(MAX_ARRAY_ENTRIES).optional(),
+    dnsPrefix: z.string().max(MAX_STRING).optional(),
     enablePodSecurityPolicy: z.boolean().optional(),
     enableRBAC: z.boolean().optional(),
-    kubernetesVersion: z.string().optional(),
+    kubernetesVersion: z.string().max(64).optional(),
     linuxProfile: linuxProfileSchema.optional(),
     networkProfile: networkProfileSchema.optional(),
-    nodeResourceGroup: z.string().optional(),
+    nodeResourceGroup: z.string().max(MAX_STRING).optional(),
     servicePrincipalProfile: servicePrincipalProfileSchema.optional(),
     windowsProfile: windowsProfileSchema.optional(),
   })
@@ -214,7 +272,7 @@ const clusterPropertiesSchema = z
 
 const clusterSchema = z
   .object({
-    location: z.string().min(1).describe("Resource location"),
+    location: boundedString(MAX_STRING, "Resource location"),
     tags: tagsSchema.optional(),
     identity: z
       .object({ type: z.enum(["SystemAssigned", "None"]).optional() })
@@ -237,99 +295,117 @@ const tagsObjectSchema = z
   .strict()
   .describe("Tags object for patch operations");
 
-const operationsListSchema = z.object({ apiVersion: apiVersionSchema }).strict();
+const operationsListSchema = harden(z.object({ apiVersion: apiVersionSchema }).strict());
 
-const subscriptionSchema = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
+const subscriptionSchema = harden(
+  z.object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema }).strict()
+);
 
-const resourceGroupSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const resourceGroupSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const clusterParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const clusterParamsSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const clusterBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-    body: clusterSchema,
-  })
-  .strict();
+const clusterBodySchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+      body: clusterSchema,
+    })
+    .strict()
+);
 
-const clusterTagsBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-    body: tagsObjectSchema,
-  })
-  .strict();
+const clusterTagsBodySchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+      body: tagsObjectSchema,
+    })
+    .strict()
+);
 
-const accessProfileSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    roleName: roleNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const accessProfileSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      roleName: roleNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const resetAadProfileSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-    body: aadProfileSchema,
-  })
-  .strict();
+const resetAadProfileSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+      body: aadProfileSchema,
+    })
+    .strict()
+);
 
-const resetServicePrincipalSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    apiVersion: apiVersionSchema,
-    body: servicePrincipalProfileSchema,
-  })
-  .strict();
+const resetServicePrincipalSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      apiVersion: apiVersionSchema,
+      body: servicePrincipalProfileSchema,
+    })
+    .strict()
+);
 
-const agentPoolParamsSchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    agentPoolName: agentPoolNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
+const agentPoolParamsSchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      agentPoolName: agentPoolNameSchema,
+      apiVersion: apiVersionSchema,
+    })
+    .strict()
+);
 
-const agentPoolBodySchema = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    resourceName: resourceNameSchema,
-    agentPoolName: agentPoolNameSchema,
-    apiVersion: apiVersionSchema,
-    body: agentPoolSchema,
-  })
-  .strict();
+const agentPoolBodySchema = harden(
+  z
+    .object({
+      subscriptionId: subscriptionIdSchema,
+      resourceGroupName: resourceGroupNameSchema,
+      resourceName: resourceNameSchema,
+      agentPoolName: agentPoolNameSchema,
+      apiVersion: apiVersionSchema,
+      body: agentPoolSchema,
+    })
+    .strict()
+);
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -346,9 +422,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -735,7 +814,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },
