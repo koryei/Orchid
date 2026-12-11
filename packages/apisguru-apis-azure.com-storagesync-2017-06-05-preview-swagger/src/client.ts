@@ -3,8 +3,6 @@
  * (`apisguru-apis-azure.com-storagesync-2017-06-05-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- * Every untrusted value (path segment, query value, header, JSON body) passes
- * through an explicit validation gate before it reaches the transport.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -14,64 +12,64 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** A compact `[method, path, operationId]` operation row. */
-type OperationRow = readonly [method: string, path: string, operationId: string];
+type Row = readonly [method: string, path: string, operationId: string];
 
-const OPERATIONS = "/providers/Microsoft.StorageSync/operations";
-const SUBSCRIPTION_SERVICES =
-  "/subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices";
-const SERVICES =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices";
-const SERVICE = `${SERVICES}/{storageSyncServiceName}`;
-const REGISTERED_SERVERS = `${SERVICE}/registeredServers`;
-const REGISTERED_SERVER = `${REGISTERED_SERVERS}/{serverId}`;
-const SYNC_GROUPS = `${SERVICE}/syncGroups`;
-const SYNC_GROUP = `${SYNC_GROUPS}/{syncGroupName}`;
-const CLOUD_ENDPOINTS = `${SYNC_GROUP}/cloudEndpoints`;
-const CLOUD_ENDPOINT = `${CLOUD_ENDPOINTS}/{cloudEndpointName}`;
-const SERVER_ENDPOINTS = `${SYNC_GROUP}/serverEndpoints`;
-const SERVER_ENDPOINT = `${SERVER_ENDPOINTS}/{serverEndpointName}`;
-const WORKFLOW = `${SERVICE}/workflows/{workflowId}`;
+const P = "/subscriptions/{subscriptionId}";
+const OPS = "/providers/Microsoft.StorageSync/operations";
+const SUBSVC = `${P}/providers/Microsoft.StorageSync/storageSyncServices`;
+const SVCS = `${P}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices`;
+const SVC = `${SVCS}/{storageSyncServiceName}`;
+const RS = `${SVC}/registeredServers`;
+const R = `${RS}/{serverId}`;
+const SG = `${SVC}/syncGroups`;
+const G = `${SG}/{syncGroupName}`;
+const CE = `${G}/cloudEndpoints`;
+const C = `${CE}/{cloudEndpointName}`;
+const SE = `${G}/serverEndpoints`;
+const E = `${SE}/{serverEndpointName}`;
+const W = `${SVC}/workflows/{workflowId}`;
 
-const OPERATION_ROWS: readonly OperationRow[] = [
-  ["GET", OPERATIONS, "Operations_List"],
-  ["GET", SUBSCRIPTION_SERVICES, "StorageSyncServices_ListBySubscription"],
-  ["GET", SERVICES, "StorageSyncServices_ListByResourceGroup"],
-  ["DELETE", SERVICE, "StorageSyncServices_Delete"],
-  ["GET", SERVICE, "StorageSyncServices_Get"],
-  ["PATCH", SERVICE, "StorageSyncServices_Update"],
-  ["PUT", SERVICE, "StorageSyncServices_Create"],
-  ["GET", REGISTERED_SERVERS, "RegisteredServers_ListByStorageSyncService"],
-  ["DELETE", REGISTERED_SERVER, "RegisteredServers_Delete"],
-  ["GET", REGISTERED_SERVER, "RegisteredServers_Get"],
-  ["PUT", REGISTERED_SERVER, "RegisteredServers_Create"],
-  ["GET", SYNC_GROUPS, "SyncGroups_ListByStorageSyncService"],
-  ["DELETE", SYNC_GROUP, "SyncGroups_Delete"],
-  ["GET", SYNC_GROUP, "SyncGroups_Get"],
-  ["PUT", SYNC_GROUP, "SyncGroups_Create"],
-  ["GET", CLOUD_ENDPOINTS, "CloudEndpoints_ListBySyncGroup"],
-  ["DELETE", CLOUD_ENDPOINT, "CloudEndpoints_Delete"],
-  ["GET", CLOUD_ENDPOINT, "CloudEndpoints_Get"],
-  ["PUT", CLOUD_ENDPOINT, "CloudEndpoints_Create"],
-  ["POST", `${CLOUD_ENDPOINT}/postbackup`, "CloudEndpoints_PostBackup"],
-  ["POST", `${CLOUD_ENDPOINT}/postrestore`, "CloudEndpoints_PostRestore"],
-  ["POST", `${CLOUD_ENDPOINT}/prebackup`, "CloudEndpoints_PreBackup"],
-  ["POST", `${CLOUD_ENDPOINT}/prerestore`, "CloudEndpoints_PreRestore"],
-  ["POST", `${CLOUD_ENDPOINT}/restoreheartbeat`, "CloudEndpoints_RestoreHeatbeat"],
-  ["GET", SERVER_ENDPOINTS, "ServerEndpoints_ListBySyncGroup"],
-  ["DELETE", SERVER_ENDPOINT, "ServerEndpoints_Delete"],
-  ["GET", SERVER_ENDPOINT, "ServerEndpoints_Get"],
-  ["PATCH", SERVER_ENDPOINT, "ServerEndpoints_Update"],
-  ["PUT", SERVER_ENDPOINT, "ServerEndpoints_Create"],
-  ["POST", `${SERVER_ENDPOINT}/recallAction`, "ServerEndpoints_Recall"],
-  ["GET", WORKFLOW, "Workflows_Get"],
-  ["POST", `${WORKFLOW}/abort`, "Workflows_Abort"],
+const ROWS: readonly Row[] = [
+  ["GET", OPS, "listOps"],
+  ["GET", SUBSVC, "listSub"],
+  ["GET", SVCS, "listRg"],
+  ["DELETE", SVC, "delSvc"],
+  ["GET", SVC, "getSvc"],
+  ["PATCH", SVC, "updSvc"],
+  ["PUT", SVC, "putSvc"],
+  ["GET", RS, "listRs"],
+  ["DELETE", R, "delRs"],
+  ["GET", R, "getRs"],
+  ["PUT", R, "putRs"],
+  ["GET", SG, "listSg"],
+  ["DELETE", G, "delSg"],
+  ["GET", G, "getSg"],
+  ["PUT", G, "putSg"],
+  ["GET", CE, "listCe"],
+  ["DELETE", C, "delCe"],
+  ["GET", C, "getCe"],
+  ["PUT", C, "putCe"],
+  ["POST", `${C}/postbackup`, "postBk"],
+  ["POST", `${C}/postrestore`, "postRs"],
+  ["POST", `${C}/prebackup`, "preBk"],
+  ["POST", `${C}/prerestore`, "preRs"],
+  ["POST", `${C}/restoreheartbeat`, "hb"],
+  ["GET", SE, "listSe"],
+  ["DELETE", E, "delSe"],
+  ["GET", E, "getSe"],
+  ["PATCH", E, "updSe"],
+  ["PUT", E, "putSe"],
+  ["POST", `${E}/recallAction`, "recall"],
+  ["GET", W, "getWf"],
+  ["POST", `${W}/abort`, "abort"],
 ];
 
 /** 100% of the operations defined in the Storage Sync OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATION_ROWS.map(
-  ([method, path, operationId]) => ({ method, path, operationId })
-);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -341,27 +339,16 @@ export interface RequestOptions {
 
 /** Constructor options for {@link StorageSyncClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   readonly baseUrl?: string;
-  /** `api-version` query value, defaults to `2017-06-05-preview`. */
   readonly apiVersion?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   readonly token?: string;
-  /** Async bearer-token source; concurrent requests share a single in-flight refresh. */
   readonly tokenProvider?: () => Promise<string>;
-  /** Extra headers merged into every request. */
   readonly headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   readonly timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   readonly maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
-  /** Maximum characters accepted from a response body (default 8000000). */
   readonly maxResponseChars?: number;
-  /** Maximum characters accepted in a request body (default 2000000). */
   readonly maxRequestChars?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
 
@@ -372,77 +359,66 @@ export class ApiError extends Error {
 
   constructor(message: string, status: number, body: unknown) {
     super(message);
-    this.name = "ApiError";
     this.status = status;
     this.body = body;
   }
 }
 
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const DEFAULT_MAX_RESPONSE_CHARS = 8_000_000;
-const DEFAULT_MAX_REQUEST_CHARS = 2_000_000;
-const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
-const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const DEFAULT_API_VERSION = /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/;
-const BEARER_PREFIX_RE = /^Bearer\s+/i;
+const RETRY: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const BAD: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const HNAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const AVERSION = /^[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-preview)?$/;
+const BEARER = /^Bearer\s+/i;
+const CTRL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+const DEPTH = "JSON nesting depth exceeded";
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
+interface Raw {
   readonly status: number;
   readonly headers: Headers;
   readonly data: unknown;
 }
 
-/** Decoded JSON without any attacker-controlled prototype keys. */
-function stripUnsafeKeys(value: unknown, depth = 0): unknown {
+function clean(value: unknown, depth = 0): unknown {
   if (depth > 64) {
-    throw new Error("JSON nesting depth exceeded");
+    throw new Error(DEPTH);
   }
   if (Array.isArray(value)) {
-    return value.map((entry) => stripUnsafeKeys(entry, depth + 1));
+    return value.map((entry) => clean(entry, depth + 1));
   }
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (FORBIDDEN_KEYS.has(key)) continue;
-      out[key] = stripUnsafeKeys(entry, depth + 1);
+      if (BAD.has(key)) continue;
+      out[key] = clean(entry, depth + 1);
     }
     return out;
   }
   return value;
 }
 
-/** Reject CRLF and every other control character in a header value. */
-function sanitizeHeaderValue(value: string): string {
-  if (/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value)) {
+function hval(value: string): string {
+  if (CTRL.test(value)) {
     throw new Error("Invalid control character in header value");
   }
   return value;
 }
 
-/** Validate a header name so `Headers.set` can never split or inject. */
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_RE.test(name)) {
+function hname(name: string): string {
+  if (!HNAME.test(name)) {
     throw new Error("Invalid header name");
   }
   return name;
 }
 
-/** Reject traversal-shaped path segments before they are encoded. */
-function assertPathSegment(key: string, value: string): void {
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return value;
-    }
-  })();
-  const probes = [value, decoded];
-  for (const probe of probes) {
-    if (probe === "." || probe === "..") {
-      throw new Error(`Path traversal segment rejected: ${key}`);
-    }
-    if (/[/\\\u0000-\u001f\u007f]/.test(probe)) {
+function segment(key: string, value: string): void {
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    decoded = value;
+  }
+  for (const probe of [value, decoded]) {
+    if (probe === "." || probe === ".." || /[/\\\u0000-\u001f\u007f]/.test(probe)) {
       throw new Error(`Path traversal segment rejected: ${key}`);
     }
     if (probe.split(/[%]+/i).some((part) => part === "2e" || part === "2E")) {
@@ -451,23 +427,13 @@ function assertPathSegment(key: string, value: string): void {
   }
 }
 
-/** Reject prototype-pollution keys in a query map. */
-function assertSafeQueryEntries(query: Record<string, QueryValue>): void {
-  for (const key of Object.keys(query)) {
-    if (FORBIDDEN_KEYS.has(key)) {
-      throw new Error(`Unsafe query parameter rejected: ${key}`);
-    }
-  }
-}
-
-function sleep(ms: number): Promise<void> {
+function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-/** Fill an OpenAPI path template from positional values in template order. */
-function fillPath(template: string, values: readonly string[]): string {
+function fill(template: string, values: readonly string[]): string {
   let index = 0;
   return template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
     const key = rawKey.trim();
@@ -475,19 +441,19 @@ function fillPath(template: string, values: readonly string[]): string {
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    assertPathSegment(key, value);
+    segment(key, value);
     return encodeURIComponent(value);
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function decode(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return stripUnsafeKeys(JSON.parse(text));
+    return clean(JSON.parse(text));
   } catch (error) {
-    if (error instanceof Error && error.message === "JSON nesting depth exceeded") {
+    if (error instanceof Error && error.message === DEPTH) {
       throw error;
     }
     if (ok) {
@@ -497,7 +463,7 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function serializeBody(body: unknown, maxChars: number): string | undefined {
+function encode(body: unknown, maxChars: number): string | undefined {
   if (body === undefined) {
     return undefined;
   }
@@ -511,7 +477,7 @@ function serializeBody(body: unknown, maxChars: number): string | undefined {
   return text;
 }
 
-function toOperation<T>(raw: RawResult): OperationResult<T> {
+function outcome<T>(raw: Raw): OperationResult<T> {
   if (raw.status === 202) {
     return {
       kind: "accepted",
@@ -524,48 +490,42 @@ function toOperation<T>(raw: RawResult): OperationResult<T> {
   return { kind: "completed", status: raw.status, value: raw.data as T | undefined };
 }
 
-/**
- * Typed client for the Microsoft Storage Sync management API.
- *
- * @example
- * const client = new StorageSyncClient({ token: azureAccessToken });
- * const services = await client.listStorageSyncServicesBySubscription(subscriptionId);
- */
+/** Typed client for the Microsoft Storage Sync management API. */
 export class StorageSyncClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxResponseChars: number;
-  private readonly maxRequestChars: number;
-  private readonly fetchFn: FetchLike;
-  private cachedToken: string | undefined;
-  private inflightRefresh: Promise<string> | undefined;
+  private readonly t: string | undefined;
+  private readonly tp: (() => Promise<string>) | undefined;
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly tm: number;
+  private readonly rt: number;
+  private readonly bd: number;
+  private readonly mc: number;
+  private readonly xc: number;
+  private readonly f: FetchLike;
+  private ct: string | undefined;
+  private ip: Promise<string> | undefined;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? "https://management.azure.com";
-    this.apiVersion = options.apiVersion ?? "2017-06-05-preview";
-    if (!DEFAULT_API_VERSION.test(this.apiVersion)) {
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = o.baseUrl ?? "https://management.azure.com";
+    this.apiVersion = o.apiVersion ?? "2017-06-05-preview";
+    if (!AVERSION.test(this.apiVersion)) {
       throw new Error("Invalid api-version value");
     }
-    this.token = options.token === undefined ? undefined : sanitizeHeaderValue(options.token.replace(BEARER_PREFIX_RE, ""));
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxResponseChars = options.maxResponseChars ?? DEFAULT_MAX_RESPONSE_CHARS;
-    this.maxRequestChars = options.maxRequestChars ?? DEFAULT_MAX_REQUEST_CHARS;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.t = o.token === undefined ? undefined : hval(o.token.replace(BEARER, ""));
+    this.tp = o.tokenProvider;
+    this.h = o.headers ?? {};
+    this.tm = o.timeoutMs ?? 15_000;
+    this.rt = o.maxRetries ?? 2;
+    this.bd = o.baseDelayMs ?? 50;
+    this.mc = o.maxResponseChars ?? 8_000_000;
+    this.xc = o.maxRequestChars ?? 2_000_000;
+    this.f = o.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl.replace(/\/$/, "");
     const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -576,8 +536,10 @@ export class StorageSyncClient {
     if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    assertSafeQueryEntries(query ?? {});
     for (const [key, value] of Object.entries(query ?? {})) {
+      if (BAD.has(key)) {
+        throw new Error(`Unsafe query parameter rejected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -585,638 +547,439 @@ export class StorageSyncClient {
     return url;
   }
 
-  /** Resolve the bearer token, de-duplicating concurrent refreshes. */
-  private async resolveToken(): Promise<string | undefined> {
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
+  private async tk(): Promise<string | undefined> {
+    if (this.ct !== undefined) {
+      return this.ct;
     }
-    if (this.tokenProvider === undefined) {
-      return this.token;
+    if (this.tp === undefined) {
+      return this.t;
     }
-    if (this.inflightRefresh === undefined) {
-      this.inflightRefresh = this.tokenProvider()
+    if (this.ip === undefined) {
+      this.ip = this.tp()
         .then((token) => {
-          const cleaned = sanitizeHeaderValue(token.replace(BEARER_PREFIX_RE, ""));
-          this.cachedToken = cleaned;
+          const cleaned = hval(token.replace(BEARER, ""));
+          this.ct = cleaned;
           return cleaned;
         })
         .finally(() => {
-          this.inflightRefresh = undefined;
+          this.ip = undefined;
         });
     }
-    return this.inflightRefresh;
+    return this.ip;
   }
 
-  /** `GET /providers/Microsoft.StorageSync/operations` - list every Storage Sync REST operation. */
-  async listOperations(options: RequestOptions = {}): Promise<OperationEntityListResult> {
-    return this.get<OperationEntityListResult>(OPERATIONS, [], options);
+  /** `GET /providers/Microsoft.StorageSync/operations`. */
+  async listOperations(o?: RequestOptions): Promise<OperationEntityListResult> {
+    return this.g(OPS, [], o);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.StorageSync/storageSyncServices`. */
   async listStorageSyncServicesBySubscription(
-    subscriptionId: string,
-    options: RequestOptions = {}
+    sub: string,
+    o?: RequestOptions
   ): Promise<StorageSyncServiceArray> {
-    return this.get<StorageSyncServiceArray>(SUBSCRIPTION_SERVICES, [subscriptionId], options);
+    return this.g(SUBSVC, [sub], o);
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices`. */
+  /** `GET .../resourceGroups/{resourceGroupName}/providers/Microsoft.StorageSync/storageSyncServices`. */
   async listStorageSyncServicesByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    o?: RequestOptions
   ): Promise<StorageSyncServiceArray> {
-    return this.get<StorageSyncServiceArray>(SERVICES, [subscriptionId, resourceGroupName], options);
+    return this.g(SVCS, [sub, rg], o);
   }
 
   /** `DELETE .../storageSyncServices/{storageSyncServiceName}`. */
-  async deleteStorageSyncService(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<void>("DELETE", SERVICE, [subscriptionId, resourceGroupName, storageSyncServiceName], options);
+  async deleteStorageSyncService(sub: string, rg: string, svc: string, o?: RequestOptions): Promise<void> {
+    await this.s("DELETE", SVC, [sub, rg, svc], o);
   }
 
   /** `GET .../storageSyncServices/{storageSyncServiceName}`. */
   async getStorageSyncService(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    o?: RequestOptions
   ): Promise<StorageSyncService> {
-    return this.get<StorageSyncService>(
-      SERVICE,
-      [subscriptionId, resourceGroupName, storageSyncServiceName],
-      options
-    );
+    return this.g(SVC, [sub, rg, svc], o);
   }
 
   /** `PATCH .../storageSyncServices/{storageSyncServiceName}`. */
   async updateStorageSyncService(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
+    sub: string,
+    rg: string,
+    svc: string,
     body: StorageSyncService,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<StorageSyncService> {
-    return this.send<StorageSyncService>(
-      "PATCH",
-      SERVICE,
-      [subscriptionId, resourceGroupName, storageSyncServiceName],
-      options,
-      body
-    );
+    return this.s("PATCH", SVC, [sub, rg, svc], o, body);
   }
 
   /** `PUT .../storageSyncServices/{storageSyncServiceName}`. */
   async createStorageSyncService(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
+    sub: string,
+    rg: string,
+    svc: string,
     body: StorageSyncService,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<StorageSyncService> {
-    return this.send<StorageSyncService>(
-      "PUT",
-      SERVICE,
-      [subscriptionId, resourceGroupName, storageSyncServiceName],
-      options,
-      body
-    );
+    return this.s("PUT", SVC, [sub, rg, svc], o, body);
   }
 
   /** `GET .../storageSyncServices/{name}/registeredServers`. */
   async listRegisteredServers(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    o?: RequestOptions
   ): Promise<RegisteredServerArray> {
-    return this.get<RegisteredServerArray>(
-      REGISTERED_SERVERS,
-      [subscriptionId, resourceGroupName, storageSyncServiceName],
-      options
-    );
+    return this.g(RS, [sub, rg, svc], o);
   }
 
   /** `DELETE .../registeredServers/{serverId}`. */
   async deleteRegisteredServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
+    sub: string,
+    rg: string,
+    svc: string,
     serverId: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "DELETE",
-      REGISTERED_SERVER,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, serverId],
-      options
-    );
+    return this.l("DELETE", R, [sub, rg, svc, serverId], o);
   }
 
   /** `GET .../registeredServers/{serverId}`. */
   async getRegisteredServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
+    sub: string,
+    rg: string,
+    svc: string,
     serverId: string,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<RegisteredServer> {
-    return this.get<RegisteredServer>(
-      REGISTERED_SERVER,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, serverId],
-      options
-    );
+    return this.g(R, [sub, rg, svc, serverId], o);
   }
 
   /** `PUT .../registeredServers/{serverId}`. */
   async createRegisteredServer(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
+    sub: string,
+    rg: string,
+    svc: string,
     serverId: string,
     body: RegisteredServer,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<RegisteredServer>> {
-    return this.lro<RegisteredServer>(
-      "PUT",
-      REGISTERED_SERVER,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, serverId],
-      options,
-      body
-    );
+    return this.l("PUT", R, [sub, rg, svc, serverId], o, body);
   }
 
   /** `GET .../storageSyncServices/{name}/syncGroups`. */
-  async listSyncGroups(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    options: RequestOptions = {}
-  ): Promise<SyncGroupArray> {
-    return this.get<SyncGroupArray>(
-      SYNC_GROUPS,
-      [subscriptionId, resourceGroupName, storageSyncServiceName],
-      options
-    );
+  async listSyncGroups(sub: string, rg: string, svc: string, o?: RequestOptions): Promise<SyncGroupArray> {
+    return this.g(SG, [sub, rg, svc], o);
   }
 
   /** `DELETE .../syncGroups/{syncGroupName}`. */
-  async deleteSyncGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<void>(
-      "DELETE",
-      SYNC_GROUP,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName],
-      options
-    );
+  async deleteSyncGroup(sub: string, rg: string, svc: string, sg: string, o?: RequestOptions): Promise<void> {
+    await this.s("DELETE", G, [sub, rg, svc, sg], o);
   }
 
   /** `GET .../syncGroups/{syncGroupName}`. */
-  async getSyncGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<SyncGroup> {
-    return this.get<SyncGroup>(
-      SYNC_GROUP,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName],
-      options
-    );
+  async getSyncGroup(sub: string, rg: string, svc: string, sg: string, o?: RequestOptions): Promise<SyncGroup> {
+    return this.g(G, [sub, rg, svc, sg], o);
   }
 
   /** `PUT .../syncGroups/{syncGroupName}`. */
   async createSyncGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
     body: SyncGroup,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<SyncGroup> {
-    return this.send<SyncGroup>(
-      "PUT",
-      SYNC_GROUP,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName],
-      options,
-      body
-    );
+    return this.s("PUT", G, [sub, rg, svc, sg], o, body);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/cloudEndpoints`. */
   async listCloudEndpoints(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    o?: RequestOptions
   ): Promise<CloudEndpointArray> {
-    return this.get<CloudEndpointArray>(
-      CLOUD_ENDPOINTS,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName],
-      options
-    );
+    return this.g(CE, [sub, rg, svc, sg], o);
   }
 
   /** `DELETE .../cloudEndpoints/{cloudEndpointName}`. */
   async deleteCloudEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "DELETE",
-      CLOUD_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options
-    );
+    return this.l("DELETE", C, [sub, rg, svc, sg, ce], o);
   }
 
   /** `GET .../cloudEndpoints/{cloudEndpointName}`. */
   async getCloudEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
+    o?: RequestOptions
   ): Promise<CloudEndpoint> {
-    return this.get<CloudEndpoint>(
-      CLOUD_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options
-    );
+    return this.g(C, [sub, rg, svc, sg, ce], o);
   }
 
   /** `PUT .../cloudEndpoints/{cloudEndpointName}`. */
   async createCloudEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
     body: CloudEndpoint,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<CloudEndpoint>> {
-    return this.lro<CloudEndpoint>(
-      "PUT",
-      CLOUD_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options,
-      body
-    );
+    return this.l("PUT", C, [sub, rg, svc, sg, ce], o, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postbackup`. */
   async postBackup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
     body: BackupRequest,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<PostBackupResponse>> {
-    return this.lro<PostBackupResponse>(
-      "POST",
-      `${CLOUD_ENDPOINT}/postbackup`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options,
-      body
-    );
+    return this.l("POST", `${C}/postbackup`, [sub, rg, svc, sg, ce], o, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/postrestore`. */
   async postRestore(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
     body: PostRestoreRequest,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "POST",
-      `${CLOUD_ENDPOINT}/postrestore`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options,
-      body
-    );
+    return this.l("POST", `${C}/postrestore`, [sub, rg, svc, sg, ce], o, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prebackup`. */
   async preBackup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
     body: BackupRequest,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "POST",
-      `${CLOUD_ENDPOINT}/prebackup`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options,
-      body
-    );
+    return this.l("POST", `${C}/prebackup`, [sub, rg, svc, sg, ce], o, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/prerestore`. */
   async preRestore(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
     body: PreRestoreRequest,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "POST",
-      `${CLOUD_ENDPOINT}/prerestore`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options,
-      body
-    );
+    return this.l("POST", `${C}/prerestore`, [sub, rg, svc, sg, ce], o, body);
   }
 
   /** `POST .../cloudEndpoints/{cloudEndpointName}/restoreheartbeat`. */
   async restoreHeartbeat(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    cloudEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    ce: string,
+    o?: RequestOptions
   ): Promise<void> {
-    await this.send<void>(
-      "POST",
-      `${CLOUD_ENDPOINT}/restoreheartbeat`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, cloudEndpointName],
-      options
-    );
+    await this.s("POST", `${C}/restoreheartbeat`, [sub, rg, svc, sg, ce], o);
   }
 
   /** `GET .../syncGroups/{syncGroupName}/serverEndpoints`. */
   async listServerEndpoints(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    o?: RequestOptions
   ): Promise<ServerEndpointArray> {
-    return this.get<ServerEndpointArray>(
-      SERVER_ENDPOINTS,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName],
-      options
-    );
+    return this.g(SE, [sub, rg, svc, sg], o);
   }
 
   /** `DELETE .../serverEndpoints/{serverEndpointName}`. */
   async deleteServerEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    serverEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    se: string,
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "DELETE",
-      SERVER_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, serverEndpointName],
-      options
-    );
+    return this.l("DELETE", E, [sub, rg, svc, sg, se], o);
   }
 
   /** `GET .../serverEndpoints/{serverEndpointName}`. */
   async getServerEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    serverEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    se: string,
+    o?: RequestOptions
   ): Promise<ServerEndpoint> {
-    return this.get<ServerEndpoint>(
-      SERVER_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, serverEndpointName],
-      options
-    );
+    return this.g(E, [sub, rg, svc, sg, se], o);
   }
 
   /** `PATCH .../serverEndpoints/{serverEndpointName}`. */
   async updateServerEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    serverEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    se: string,
     body: ServerEndpoint,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<ServerEndpoint>> {
-    return this.lro<ServerEndpoint>(
-      "PATCH",
-      SERVER_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, serverEndpointName],
-      options,
-      body
-    );
+    return this.l("PATCH", E, [sub, rg, svc, sg, se], o, body);
   }
 
   /** `PUT .../serverEndpoints/{serverEndpointName}`. */
   async createServerEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    serverEndpointName: string,
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    se: string,
     body: ServerEndpoint,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<OperationResult<ServerEndpoint>> {
-    return this.lro<ServerEndpoint>(
-      "PUT",
-      SERVER_ENDPOINT,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, serverEndpointName],
-      options,
-      body
-    );
+    return this.l("PUT", E, [sub, rg, svc, sg, se], o, body);
   }
 
   /** `POST .../serverEndpoints/{serverEndpointName}/recallAction`. */
   async recallServerEndpoint(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    syncGroupName: string,
-    serverEndpointName: string,
-    options: RequestOptions = {}
+    sub: string,
+    rg: string,
+    svc: string,
+    sg: string,
+    se: string,
+    o?: RequestOptions
   ): Promise<OperationResult<null>> {
-    return this.lro<null>(
-      "POST",
-      `${SERVER_ENDPOINT}/recallAction`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, syncGroupName, serverEndpointName],
-      options
-    );
+    return this.l("POST", `${E}/recallAction`, [sub, rg, svc, sg, se], o);
   }
 
   /** `GET .../workflows/{workflowId}`. */
-  async getWorkflow(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    workflowId: string,
-    options: RequestOptions = {}
-  ): Promise<Workflow> {
-    return this.get<Workflow>(
-      WORKFLOW,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, workflowId],
-      options
-    );
+  async getWorkflow(sub: string, rg: string, svc: string, wf: string, o?: RequestOptions): Promise<Workflow> {
+    return this.g(W, [sub, rg, svc, wf], o);
   }
 
   /** `POST .../workflows/{workflowId}/abort`. */
-  async abortWorkflow(
-    subscriptionId: string,
-    resourceGroupName: string,
-    storageSyncServiceName: string,
-    workflowId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.send<void>(
-      "POST",
-      `${WORKFLOW}/abort`,
-      [subscriptionId, resourceGroupName, storageSyncServiceName, workflowId],
-      options
-    );
+  async abortWorkflow(sub: string, rg: string, svc: string, wf: string, o?: RequestOptions): Promise<void> {
+    await this.s("POST", `${W}/abort`, [sub, rg, svc, wf], o);
   }
 
-  private async get<T>(template: string, values: readonly string[], options: RequestOptions): Promise<T> {
-    return this.send<T>("GET", template, values, options);
+  private async g<T>(template: string, values: readonly string[], o?: RequestOptions): Promise<T> {
+    return this.s<T>("GET", template, values, o);
   }
 
-  private async send<T>(
+  private async s<T>(
     method: string,
     template: string,
     values: readonly string[],
-    options: RequestOptions,
+    o?: RequestOptions,
     body?: unknown
   ): Promise<T> {
-    const result = await this.raw(method, template, values, options, body);
+    const result = await this.q(method, fill(template, values), body, o?.signal);
     return result.data as T;
   }
 
-  private async lro<T>(
+  private async l<T>(
     method: string,
     template: string,
     values: readonly string[],
-    options: RequestOptions,
+    o?: RequestOptions,
     body?: unknown
   ): Promise<OperationResult<T>> {
-    return toOperation<T>(await this.raw(method, template, values, options, body));
+    return outcome<T>(await this.q(method, fill(template, values), body, o?.signal));
   }
 
-  private async raw(
-    method: string,
-    template: string,
-    values: readonly string[],
-    options: RequestOptions,
-    body?: unknown
-  ): Promise<RawResult> {
-    return this.transport(method, fillPath(template, values), body, options.signal);
-  }
-
-  private async transport(
+  private async q(
     method: string,
     path: string,
     body: unknown,
     signal: AbortSignal | undefined
-  ): Promise<RawResult> {
+  ): Promise<Raw> {
     const url = this.buildUrl(path, { "api-version": this.apiVersion });
-    const bodyText = serializeBody(body, this.maxRequestChars);
-    let lastError: unknown = null;
+    const bodyText = encode(body, this.xc);
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.tm);
+      const forward = (): void => controller.abort();
+      signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        for (const [key, value] of Object.entries(this.h)) {
+          headers.set(hname(key), hval(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        const token = await this.resolveToken();
+        const token = await this.tk();
         if (token !== undefined && token.length > 0) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+          headers.set("Authorization", `Bearer ${hval(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
+        const response = await this.f(url, {
           method,
           headers,
           body: bodyText,
           signal: controller.signal,
         });
         const text = await response.text();
-        if (text.length > this.maxResponseChars) {
+        if (text.length > this.mc) {
           throw new ApiError("Response body exceeds maximum allowed size", response.status, undefined);
         }
-        const parsed = parseBody(text, response.ok);
+        const parsed = decode(text, response.ok);
 
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
-        const retryable = RETRYABLE_STATUS.has(response.status);
-        if (retryable && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
-          continue;
+        if (!RETRY.has(response.status) || attempt >= this.rt) {
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+        await wait(
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(retryAfter * 1000, 2_000)
+            : this.bd * (attempt + 1)
+        );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || attempt >= this.rt) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error;
+        await wait(this.bd * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 }
 
