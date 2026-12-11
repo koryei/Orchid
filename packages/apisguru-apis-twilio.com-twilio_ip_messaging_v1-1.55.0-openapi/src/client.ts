@@ -369,108 +369,58 @@ export interface UpdateUserParams {
   roleSid?: string;
 }
 
-export const SDK_ENDPOINTS: readonly SDKEndpoint[] = [
-  { method: "GET", path: "/v1/Credentials", operationId: "ListCredential" },
-  { method: "POST", path: "/v1/Credentials", operationId: "CreateCredential" },
-  { method: "DELETE", path: "/v1/Credentials/{Sid}", operationId: "DeleteCredential" },
-  { method: "GET", path: "/v1/Credentials/{Sid}", operationId: "FetchCredential" },
-  { method: "POST", path: "/v1/Credentials/{Sid}", operationId: "UpdateCredential" },
-  { method: "GET", path: "/v1/Services", operationId: "ListService" },
-  { method: "POST", path: "/v1/Services", operationId: "CreateService" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Channels", operationId: "ListChannel" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Channels", operationId: "CreateChannel" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites",
-    operationId: "ListInvite",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites",
-    operationId: "CreateInvite",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}",
-    operationId: "DeleteInvite",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}",
-    operationId: "FetchInvite",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members",
-    operationId: "ListMember",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members",
-    operationId: "CreateMember",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}",
-    operationId: "DeleteMember",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}",
-    operationId: "FetchMember",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}",
-    operationId: "UpdateMember",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages",
-    operationId: "ListMessage",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages",
-    operationId: "CreateMessage",
-  },
-  {
-    method: "DELETE",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}",
-    operationId: "DeleteMessage",
-  },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}",
-    operationId: "FetchMessage",
-  },
-  {
-    method: "POST",
-    path: "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}",
-    operationId: "UpdateMessage",
-  },
-  { method: "DELETE", path: "/v1/Services/{ServiceSid}/Channels/{Sid}", operationId: "DeleteChannel" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Channels/{Sid}", operationId: "FetchChannel" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Channels/{Sid}", operationId: "UpdateChannel" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Roles", operationId: "ListRole" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Roles", operationId: "CreateRole" },
-  { method: "DELETE", path: "/v1/Services/{ServiceSid}/Roles/{Sid}", operationId: "DeleteRole" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Roles/{Sid}", operationId: "FetchRole" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Roles/{Sid}", operationId: "UpdateRole" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Users", operationId: "ListUser" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Users", operationId: "CreateUser" },
-  { method: "DELETE", path: "/v1/Services/{ServiceSid}/Users/{Sid}", operationId: "DeleteUser" },
-  { method: "GET", path: "/v1/Services/{ServiceSid}/Users/{Sid}", operationId: "FetchUser" },
-  { method: "POST", path: "/v1/Services/{ServiceSid}/Users/{Sid}", operationId: "UpdateUser" },
-  {
-    method: "GET",
-    path: "/v1/Services/{ServiceSid}/Users/{UserSid}/Channels",
-    operationId: "ListUserChannel",
-  },
-  { method: "DELETE", path: "/v1/Services/{Sid}", operationId: "DeleteService" },
-  { method: "GET", path: "/v1/Services/{Sid}", operationId: "FetchService" },
-  { method: "POST", path: "/v1/Services/{Sid}", operationId: "UpdateService" },
-] as const;
+/**
+ * Compact route table: one `"METHOD /path OperationId"` line per OpenAPI
+ * operation. `SDK_ENDPOINTS` is derived from it so the manifest can never
+ * drift from the request table.
+ */
+const ROUTES = [
+  "GET /v1/Credentials ListCredential",
+  "POST /v1/Credentials CreateCredential",
+  "DELETE /v1/Credentials/{Sid} DeleteCredential",
+  "GET /v1/Credentials/{Sid} FetchCredential",
+  "POST /v1/Credentials/{Sid} UpdateCredential",
+  "GET /v1/Services ListService",
+  "POST /v1/Services CreateService",
+  "GET /v1/Services/{ServiceSid}/Channels ListChannel",
+  "POST /v1/Services/{ServiceSid}/Channels CreateChannel",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites ListInvite",
+  "POST /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites CreateInvite",
+  "DELETE /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} DeleteInvite",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid} FetchInvite",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members ListMember",
+  "POST /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members CreateMember",
+  "DELETE /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} DeleteMember",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} FetchMember",
+  "POST /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid} UpdateMember",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages ListMessage",
+  "POST /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages CreateMessage",
+  "DELETE /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} DeleteMessage",
+  "GET /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} FetchMessage",
+  "POST /v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid} UpdateMessage",
+  "DELETE /v1/Services/{ServiceSid}/Channels/{Sid} DeleteChannel",
+  "GET /v1/Services/{ServiceSid}/Channels/{Sid} FetchChannel",
+  "POST /v1/Services/{ServiceSid}/Channels/{Sid} UpdateChannel",
+  "GET /v1/Services/{ServiceSid}/Roles ListRole",
+  "POST /v1/Services/{ServiceSid}/Roles CreateRole",
+  "DELETE /v1/Services/{ServiceSid}/Roles/{Sid} DeleteRole",
+  "GET /v1/Services/{ServiceSid}/Roles/{Sid} FetchRole",
+  "POST /v1/Services/{ServiceSid}/Roles/{Sid} UpdateRole",
+  "GET /v1/Services/{ServiceSid}/Users ListUser",
+  "POST /v1/Services/{ServiceSid}/Users CreateUser",
+  "DELETE /v1/Services/{ServiceSid}/Users/{Sid} DeleteUser",
+  "GET /v1/Services/{ServiceSid}/Users/{Sid} FetchUser",
+  "POST /v1/Services/{ServiceSid}/Users/{Sid} UpdateUser",
+  "GET /v1/Services/{ServiceSid}/Users/{UserSid}/Channels ListUserChannel",
+  "DELETE /v1/Services/{Sid} DeleteService",
+  "GET /v1/Services/{Sid} FetchService",
+  "POST /v1/Services/{Sid} UpdateService",
+];
+
+export const SDK_ENDPOINTS: readonly SDKEndpoint[] = ROUTES.map((route) => {
+  const [method = "", path = "", operationId = ""] = route.split(" ");
+  return { method, path, operationId };
+});
 
 export interface SDKConfig {
   /** Base URL of the service, defaults to https://ip-messaging.twilio.com. */
@@ -506,64 +456,67 @@ export class IpMessagingError extends Error {
 
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
+function fail(message: string, status = 0): IpMessagingError {
+  return new IpMessagingError(message, status, undefined);
+}
+
 function headerValue(value: string, name: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new IpMessagingError(`Invalid CRLF sequence in header ${name}`, 0, undefined);
-  }
+  if (/[\r\n]/.test(value)) throw fail(`Invalid CRLF sequence in header ${name}`);
   return value;
 }
 
 function joinUrl(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    throw new IpMessagingError(`Unsupported protocol: ${base.protocol}`, 0, undefined);
-  }
+  if (base.protocol !== "https:" && base.protocol !== "http:") throw fail(`Unsupported protocol: ${base.protocol}`);
   const prefix = base.pathname.replace(/\/+$/, "");
-  const suffix = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) {
-    throw new IpMessagingError("URL origin mismatch", 0, undefined);
-  }
+  const url = new URL(`${base.origin}${prefix}${path.startsWith("/") ? path : `/${path}`}`);
+  if (url.origin !== base.origin) throw fail("URL origin mismatch");
   return url.toString();
 }
 
-function fillPath(template: string, params: Record<string, string | undefined>): string {
-  return template.replace(/\{([^{}]+)\}/g, (_match: string, name: string): string => {
-    const value = params[name];
-    if (value === undefined || value === "") {
-      throw new IpMessagingError(`Missing required path parameter: ${name}`, 0, undefined);
-    }
+function fillPath(template: string, ids: Record<string, string | undefined>): string {
+  return template.replace(/\{([^{}]+)\}/g, (_m: string, name: string): string => {
+    const value = ids[name];
+    if (value === undefined || value === "") throw fail(`Missing required path parameter: ${name}`);
     return encodeURIComponent(value);
   });
 }
 
-function toQueryString(query: QueryRecord | undefined): string {
-  if (!query) return "";
+/** Serialises query/form records: repeats arrays, drops undefined and null. */
+function encode(record: Record<string, unknown>): string {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
+  for (const [key, value] of Object.entries(record)) {
     if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) search.append(key, String(item));
-    } else {
-      search.append(key, String(value));
-    }
+    if (Array.isArray(value)) for (const item of value) search.append(key, String(item));
+    else search.append(key, String(value));
   }
-  const rendered = search.toString();
+  return search.toString();
+}
+
+function queryString(query: QueryRecord | undefined): string {
+  const rendered = encode(query ?? {});
   return rendered.length > 0 ? `?${rendered}` : "";
 }
 
-function toFormBody(form: FormRecord | undefined): string | undefined {
-  if (!form) return undefined;
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(form)) {
-    if (value === undefined || value === null) continue;
-    if (Array.isArray(value)) {
-      for (const item of value) search.append(key, item);
-    } else {
-      search.append(key, String(value));
-    }
+function formBody(record: FormRecord | undefined): string | undefined {
+  return record ? encode(record) : undefined;
+}
+
+/** Maps camelCase Twilio parameters to the PascalCase form fields the API expects. */
+function form(params: object | undefined): FormRecord {
+  const out: Record<string, FormValue> = {};
+  for (const [key, value] of Object.entries(params ?? {})) {
+    out[key.charAt(0).toUpperCase() + key.slice(1)] = value as FormValue;
   }
-  return search.toString();
+  return out;
+}
+
+function pageQuery(query: PageQuery): QueryRecord {
+  return { PageSize: query.pageSize, Page: query.page, PageToken: query.pageToken };
+}
+
+function paging(query: PageQuery, extra: QueryRecord = {}): QueryRecord {
+  return { ...extra, ...pageQuery(query) };
 }
 
 function delay(ms: number): Promise<void> {
@@ -572,8 +525,8 @@ function delay(ms: number): Promise<void> {
 
 interface RequestOptions {
   readonly pathParams?: Record<string, string | undefined>;
-  readonly query?: QueryRecord;
-  readonly form?: FormRecord;
+  readonly query?: QueryRecord | undefined;
+  readonly form?: FormRecord | undefined;
 }
 
 export class IpMessagingClient {
@@ -588,53 +541,37 @@ export class IpMessagingClient {
     const maxRetries = this.cfg.maxRetries ?? 2;
     const baseDelayMs = this.cfg.baseDelayMs ?? 50;
     const timeoutMs = this.cfg.timeoutMs ?? 15_000;
-    const path = fillPath(template, options.pathParams ?? {});
-    const url = joinUrl(this.cfg.baseUrl ?? DEFAULT_BASE_URL, `${path}${toQueryString(options.query)}`);
-    const payload = toFormBody(options.form);
+    const url = joinUrl(this.cfg.baseUrl ?? DEFAULT_BASE_URL, `${fillPath(template, options.pathParams ?? {})}${queryString(options.query)}`);
+    const payload = formBody(options.form);
+    const credentials =
+      this.cfg.basicAuth ??
+      (this.cfg.accountSid !== undefined && this.cfg.authToken !== undefined
+        ? `${this.cfg.accountSid}:${this.cfg.authToken}`
+        : undefined);
 
     let lastError: unknown;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       const headers = new Headers();
-      for (const [key, value] of Object.entries(this.cfg.headers ?? {})) {
-        headers.set(key, headerValue(value, key));
-      }
-      const credentials = this.cfg.basicAuth ?? (
-        this.cfg.accountSid !== undefined && this.cfg.authToken !== undefined
-          ? `${this.cfg.accountSid}:${this.cfg.authToken}`
-          : undefined
-      );
-      if (credentials !== undefined) {
-        headers.set("Authorization", headerValue(`Basic ${btoa(credentials)}`, "Authorization"));
-      }
+      for (const [key, value] of Object.entries(this.cfg.headers ?? {})) headers.set(key, headerValue(value, key));
+      if (credentials !== undefined) headers.set("Authorization", headerValue(`Basic ${btoa(credentials)}`, "Authorization"));
       headers.set("Accept", "application/json");
-      if (payload !== undefined) {
-        headers.set("Content-Type", "application/x-www-form-urlencoded");
-      }
+      if (payload !== undefined) headers.set("Content-Type", "application/x-www-form-urlencoded");
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const response = await fetchFn(url, {
-          method,
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
+        const response = await fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const text = await response.text();
         let parsed: unknown;
         if (text.length > 0) {
           try {
             parsed = JSON.parse(text);
           } catch {
-            if (response.ok) {
-              throw new IpMessagingError(`Malformed JSON response (${response.status})`, response.status, text);
-            }
+            if (response.ok) throw new IpMessagingError(`Malformed JSON response (${response.status})`, response.status, text);
             parsed = text;
           }
         }
-        if (response.ok) {
-          return parsed as T;
-        }
+        if (response.ok) return parsed as T;
         if (RETRYABLE.has(response.status) && attempt < maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
           await delay(retryAfter > 0 ? Math.min(retryAfter * 1000, 2000) : baseDelayMs * (attempt + 1));
@@ -644,10 +581,7 @@ export class IpMessagingClient {
       } catch (error) {
         lastError = error;
         const status = error instanceof IpMessagingError ? error.status : 0;
-        const nonRetryable = error instanceof IpMessagingError && status !== 0 && status < 500 && status !== 429;
-        if (nonRetryable) {
-          throw error;
-        }
+        if (status !== 0 && status < 500 && status !== 429) throw error;
         if (attempt < maxRetries) {
           await delay(baseDelayMs * (attempt + 1));
           continue;
@@ -660,378 +594,322 @@ export class IpMessagingClient {
     throw lastError;
   }
 
+  private call<T>(
+    method: string,
+    template: string,
+    ids?: Record<string, string | undefined>,
+    query?: QueryRecord,
+    formRecord?: FormRecord
+  ): Promise<T> {
+    return this.request<T>(method, template, { pathParams: ids, query, form: formRecord });
+  }
+
   // ---------------------------------------------------------------- Credentials
 
   listCredentials(query: PageQuery = {}): Promise<CredentialList> {
-    return this.request<CredentialList>("GET", "/v1/Credentials", { query: pageQuery(query) });
+    return this.call("GET", "/v1/Credentials", undefined, pageQuery(query));
   }
 
   createCredential(params: CreateCredentialParams): Promise<Credential> {
-    return this.request<Credential>("POST", "/v1/Credentials", {
-      form: {
-        Type: params.type,
-        ApiKey: params.apiKey,
-        Certificate: params.certificate,
-        FriendlyName: params.friendlyName,
-        PrivateKey: params.privateKey,
-        Sandbox: params.sandbox,
-        Secret: params.secret,
-      },
-    });
+    return this.call("POST", "/v1/Credentials", undefined, undefined, form(params));
   }
 
   fetchCredential(sid: string): Promise<Credential> {
-    return this.request<Credential>("GET", "/v1/Credentials/{Sid}", { pathParams: { Sid: sid } });
+    return this.call("GET", "/v1/Credentials/{Sid}", { Sid: sid });
   }
 
   updateCredential(sid: string, params: UpdateCredentialParams = {}): Promise<Credential> {
-    return this.request<Credential>("POST", "/v1/Credentials/{Sid}", {
-      pathParams: { Sid: sid },
-      form: {
-        ApiKey: params.apiKey,
-        Certificate: params.certificate,
-        FriendlyName: params.friendlyName,
-        PrivateKey: params.privateKey,
-        Sandbox: params.sandbox,
-        Secret: params.secret,
-      },
-    });
+    return this.call("POST", "/v1/Credentials/{Sid}", { Sid: sid }, undefined, form(params));
   }
 
   deleteCredential(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Credentials/{Sid}", { pathParams: { Sid: sid } });
+    return this.call("DELETE", "/v1/Credentials/{Sid}", { Sid: sid });
   }
 
   // ------------------------------------------------------------------ Services
 
   listServices(query: PageQuery = {}): Promise<ServiceList> {
-    return this.request<ServiceList>("GET", "/v1/Services", { query: pageQuery(query) });
+    return this.call("GET", "/v1/Services", undefined, pageQuery(query));
   }
 
   createService(params: CreateServiceParams): Promise<Service> {
-    return this.request<Service>("POST", "/v1/Services", { form: { FriendlyName: params.friendlyName } });
+    return this.call("POST", "/v1/Services", undefined, undefined, form(params));
   }
 
   fetchService(sid: string): Promise<Service> {
-    return this.request<Service>("GET", "/v1/Services/{Sid}", { pathParams: { Sid: sid } });
+    return this.call("GET", "/v1/Services/{Sid}", { Sid: sid });
   }
 
   updateService(sid: string, params: UpdateServiceParams = {}): Promise<Service> {
-    return this.request<Service>("POST", "/v1/Services/{Sid}", {
-      pathParams: { Sid: sid },
-      form: {
-        ConsumptionReportInterval: params.consumptionReportInterval,
-        DefaultChannelCreatorRoleSid: params.defaultChannelCreatorRoleSid,
-        DefaultChannelRoleSid: params.defaultChannelRoleSid,
-        DefaultServiceRoleSid: params.defaultServiceRoleSid,
-        FriendlyName: params.friendlyName,
-        "Limits.ChannelMembers": params.limitsChannelMembers,
-        "Limits.UserChannels": params.limitsUserChannels,
-        "Notifications.AddedToChannel.Enabled": params.notificationsAddedToChannelEnabled,
-        "Notifications.AddedToChannel.Template": params.notificationsAddedToChannelTemplate,
-        "Notifications.InvitedToChannel.Enabled": params.notificationsInvitedToChannelEnabled,
-        "Notifications.InvitedToChannel.Template": params.notificationsInvitedToChannelTemplate,
-        "Notifications.NewMessage.Enabled": params.notificationsNewMessageEnabled,
-        "Notifications.NewMessage.Template": params.notificationsNewMessageTemplate,
-        "Notifications.RemovedFromChannel.Enabled": params.notificationsRemovedFromChannelEnabled,
-        "Notifications.RemovedFromChannel.Template": params.notificationsRemovedFromChannelTemplate,
-        PostWebhookUrl: params.postWebhookUrl,
-        PreWebhookUrl: params.preWebhookUrl,
-        ReachabilityEnabled: params.reachabilityEnabled,
-        ReadStatusEnabled: params.readStatusEnabled,
-        TypingIndicatorTimeout: params.typingIndicatorTimeout,
-        WebhookFilters: params.webhookFilters,
-        WebhookMethod: params.webhookMethod,
-        "Webhooks.OnChannelAdd.Method": params.webhooksOnChannelAddMethod,
-        "Webhooks.OnChannelAdd.Url": params.webhooksOnChannelAddUrl,
-        "Webhooks.OnChannelAdded.Method": params.webhooksOnChannelAddedMethod,
-        "Webhooks.OnChannelAdded.Url": params.webhooksOnChannelAddedUrl,
-        "Webhooks.OnChannelDestroy.Method": params.webhooksOnChannelDestroyMethod,
-        "Webhooks.OnChannelDestroy.Url": params.webhooksOnChannelDestroyUrl,
-        "Webhooks.OnChannelDestroyed.Method": params.webhooksOnChannelDestroyedMethod,
-        "Webhooks.OnChannelDestroyed.Url": params.webhooksOnChannelDestroyedUrl,
-        "Webhooks.OnChannelUpdate.Method": params.webhooksOnChannelUpdateMethod,
-        "Webhooks.OnChannelUpdate.Url": params.webhooksOnChannelUpdateUrl,
-        "Webhooks.OnChannelUpdated.Method": params.webhooksOnChannelUpdatedMethod,
-        "Webhooks.OnChannelUpdated.Url": params.webhooksOnChannelUpdatedUrl,
-        "Webhooks.OnMemberAdd.Method": params.webhooksOnMemberAddMethod,
-        "Webhooks.OnMemberAdd.Url": params.webhooksOnMemberAddUrl,
-        "Webhooks.OnMemberAdded.Method": params.webhooksOnMemberAddedMethod,
-        "Webhooks.OnMemberAdded.Url": params.webhooksOnMemberAddedUrl,
-        "Webhooks.OnMemberRemove.Method": params.webhooksOnMemberRemoveMethod,
-        "Webhooks.OnMemberRemove.Url": params.webhooksOnMemberRemoveUrl,
-        "Webhooks.OnMemberRemoved.Method": params.webhooksOnMemberRemovedMethod,
-        "Webhooks.OnMemberRemoved.Url": params.webhooksOnMemberRemovedUrl,
-        "Webhooks.OnMessageRemove.Method": params.webhooksOnMessageRemoveMethod,
-        "Webhooks.OnMessageRemove.Url": params.webhooksOnMessageRemoveUrl,
-        "Webhooks.OnMessageRemoved.Method": params.webhooksOnMessageRemovedMethod,
-        "Webhooks.OnMessageRemoved.Url": params.webhooksOnMessageRemovedUrl,
-        "Webhooks.OnMessageSend.Method": params.webhooksOnMessageSendMethod,
-        "Webhooks.OnMessageSend.Url": params.webhooksOnMessageSendUrl,
-        "Webhooks.OnMessageSent.Method": params.webhooksOnMessageSentMethod,
-        "Webhooks.OnMessageSent.Url": params.webhooksOnMessageSentUrl,
-        "Webhooks.OnMessageUpdate.Method": params.webhooksOnMessageUpdateMethod,
-        "Webhooks.OnMessageUpdate.Url": params.webhooksOnMessageUpdateUrl,
-        "Webhooks.OnMessageUpdated.Method": params.webhooksOnMessageUpdatedMethod,
-        "Webhooks.OnMessageUpdated.Url": params.webhooksOnMessageUpdatedUrl,
-      },
-    });
+    return this.call("POST", "/v1/Services/{Sid}", { Sid: sid }, undefined, serviceForm(params));
   }
 
   deleteService(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{Sid}", { pathParams: { Sid: sid } });
+    return this.call("DELETE", "/v1/Services/{Sid}", { Sid: sid });
   }
 
   // ------------------------------------------------------------------- Channels
 
   listChannels(serviceSid: string, query: ListChannelsQuery = {}): Promise<ChannelList> {
-    return this.request<ChannelList>("GET", "/v1/Services/{ServiceSid}/Channels", {
-      pathParams: { ServiceSid: serviceSid },
-      query: { Type: query.type, ...pageQuery(query) },
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Channels", { ServiceSid: serviceSid }, paging(query, { Type: query.type }));
   }
 
   createChannel(serviceSid: string, params: CreateChannelParams = {}): Promise<Channel> {
-    return this.request<Channel>("POST", "/v1/Services/{ServiceSid}/Channels", {
-      pathParams: { ServiceSid: serviceSid },
-      form: {
-        Attributes: params.attributes,
-        FriendlyName: params.friendlyName,
-        Type: params.type,
-        UniqueName: params.uniqueName,
-      },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Channels", { ServiceSid: serviceSid }, undefined, form(params));
   }
 
   fetchChannel(serviceSid: string, sid: string): Promise<Channel> {
-    return this.request<Channel>("GET", "/v1/Services/{ServiceSid}/Channels/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Channels/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   updateChannel(serviceSid: string, sid: string, params: UpdateChannelParams = {}): Promise<Channel> {
-    return this.request<Channel>("POST", "/v1/Services/{ServiceSid}/Channels/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form: {
-        Attributes: params.attributes,
-        FriendlyName: params.friendlyName,
-        UniqueName: params.uniqueName,
-      },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Channels/{Sid}", { ServiceSid: serviceSid, Sid: sid }, undefined, form(params));
   }
 
   deleteChannel(serviceSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Channels/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Channels/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   // --------------------------------------------------------------------- Invites
 
   listInvites(serviceSid: string, channelSid: string, query: ListInvitesQuery = {}): Promise<InviteList> {
-    return this.request<InviteList>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query: { Identity: query.identity, ...pageQuery(query) },
-    });
+    return this.call(
+      "GET",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      paging(query, { Identity: query.identity })
+    );
   }
 
   createInvite(serviceSid: string, channelSid: string, params: CreateInviteParams): Promise<Invite> {
-    return this.request<Invite>("POST", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form: { Identity: params.identity, RoleSid: params.roleSid },
-    });
+    return this.call(
+      "POST",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      undefined,
+      form(params)
+    );
   }
 
   fetchInvite(serviceSid: string, channelSid: string, sid: string): Promise<Invite> {
-    return this.request<Invite>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
   deleteInvite(serviceSid: string, channelSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Invites/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
   // --------------------------------------------------------------------- Members
 
   listMembers(serviceSid: string, channelSid: string, query: ListMembersQuery = {}): Promise<MemberList> {
-    return this.request<MemberList>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query: { Identity: query.identity, ...pageQuery(query) },
-    });
+    return this.call(
+      "GET",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      paging(query, { Identity: query.identity })
+    );
   }
 
   createMember(serviceSid: string, channelSid: string, params: CreateMemberParams): Promise<Member> {
-    return this.request<Member>("POST", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form: { Identity: params.identity, RoleSid: params.roleSid },
-    });
+    return this.call(
+      "POST",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      undefined,
+      form(params)
+    );
   }
 
   fetchMember(serviceSid: string, channelSid: string, sid: string): Promise<Member> {
-    return this.request<Member>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
-  updateMember(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    params: UpdateMemberParams = {}
-  ): Promise<Member> {
-    return this.request<Member>("POST", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-      form: {
-        LastConsumedMessageIndex: params.lastConsumedMessageIndex,
-        RoleSid: params.roleSid,
-      },
-    });
+  updateMember(serviceSid: string, channelSid: string, sid: string, params: UpdateMemberParams = {}): Promise<Member> {
+    return this.call(
+      "POST",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}",
+      { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+      undefined,
+      form(params)
+    );
   }
 
   deleteMember(serviceSid: string, channelSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Members/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
   // -------------------------------------------------------------------- Messages
 
   listMessages(serviceSid: string, channelSid: string, query: ListMessagesQuery = {}): Promise<MessageList> {
-    return this.request<MessageList>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      query: { Order: query.order, ...pageQuery(query) },
-    });
+    return this.call(
+      "GET",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      paging(query, { Order: query.order })
+    );
   }
 
   createMessage(serviceSid: string, channelSid: string, params: CreateMessageParams): Promise<Message> {
-    return this.request<Message>("POST", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid },
-      form: { Attributes: params.attributes, Body: params.body, From: params.from },
-    });
+    return this.call(
+      "POST",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages",
+      { ServiceSid: serviceSid, ChannelSid: channelSid },
+      undefined,
+      form(params)
+    );
   }
 
   fetchMessage(serviceSid: string, channelSid: string, sid: string): Promise<Message> {
-    return this.request<Message>("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("GET", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
-  updateMessage(
-    serviceSid: string,
-    channelSid: string,
-    sid: string,
-    params: UpdateMessageParams = {}
-  ): Promise<Message> {
-    return this.request<Message>("POST", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
-      form: { Attributes: params.attributes, Body: params.body },
-    });
+  updateMessage(serviceSid: string, channelSid: string, sid: string, params: UpdateMessageParams = {}): Promise<Message> {
+    return this.call(
+      "POST",
+      "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}",
+      { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+      undefined,
+      form(params)
+    );
   }
 
   deleteMessage(serviceSid: string, channelSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, ChannelSid: channelSid, Sid: sid },
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Channels/{ChannelSid}/Messages/{Sid}", {
+      ServiceSid: serviceSid,
+      ChannelSid: channelSid,
+      Sid: sid,
     });
   }
 
   // ----------------------------------------------------------------------- Roles
 
   listRoles(serviceSid: string, query: PageQuery = {}): Promise<RoleList> {
-    return this.request<RoleList>("GET", "/v1/Services/{ServiceSid}/Roles", {
-      pathParams: { ServiceSid: serviceSid },
-      query: pageQuery(query),
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Roles", { ServiceSid: serviceSid }, pageQuery(query));
   }
 
   createRole(serviceSid: string, params: CreateRoleParams): Promise<Role> {
-    return this.request<Role>("POST", "/v1/Services/{ServiceSid}/Roles", {
-      pathParams: { ServiceSid: serviceSid },
-      form: {
-        FriendlyName: params.friendlyName,
-        Type: params.type,
-        Permission: params.permission,
-      },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Roles", { ServiceSid: serviceSid }, undefined, form(params));
   }
 
   fetchRole(serviceSid: string, sid: string): Promise<Role> {
-    return this.request<Role>("GET", "/v1/Services/{ServiceSid}/Roles/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Roles/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   updateRole(serviceSid: string, sid: string, params: UpdateRoleParams): Promise<Role> {
-    return this.request<Role>("POST", "/v1/Services/{ServiceSid}/Roles/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form: { Permission: params.permission },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Roles/{Sid}", { ServiceSid: serviceSid, Sid: sid }, undefined, form(params));
   }
 
   deleteRole(serviceSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Roles/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Roles/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   // ----------------------------------------------------------------------- Users
 
   listUsers(serviceSid: string, query: PageQuery = {}): Promise<UserList> {
-    return this.request<UserList>("GET", "/v1/Services/{ServiceSid}/Users", {
-      pathParams: { ServiceSid: serviceSid },
-      query: pageQuery(query),
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Users", { ServiceSid: serviceSid }, pageQuery(query));
   }
 
   createUser(serviceSid: string, params: CreateUserParams): Promise<User> {
-    return this.request<User>("POST", "/v1/Services/{ServiceSid}/Users", {
-      pathParams: { ServiceSid: serviceSid },
-      form: {
-        Attributes: params.attributes,
-        FriendlyName: params.friendlyName,
-        Identity: params.identity,
-        RoleSid: params.roleSid,
-      },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Users", { ServiceSid: serviceSid }, undefined, form(params));
   }
 
   fetchUser(serviceSid: string, sid: string): Promise<User> {
-    return this.request<User>("GET", "/v1/Services/{ServiceSid}/Users/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Users/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   updateUser(serviceSid: string, sid: string, params: UpdateUserParams = {}): Promise<User> {
-    return this.request<User>("POST", "/v1/Services/{ServiceSid}/Users/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-      form: {
-        Attributes: params.attributes,
-        FriendlyName: params.friendlyName,
-        RoleSid: params.roleSid,
-      },
-    });
+    return this.call("POST", "/v1/Services/{ServiceSid}/Users/{Sid}", { ServiceSid: serviceSid, Sid: sid }, undefined, form(params));
   }
 
   deleteUser(serviceSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/Services/{ServiceSid}/Users/{Sid}", {
-      pathParams: { ServiceSid: serviceSid, Sid: sid },
-    });
+    return this.call("DELETE", "/v1/Services/{ServiceSid}/Users/{Sid}", { ServiceSid: serviceSid, Sid: sid });
   }
 
   // --------------------------------------------------------------- User channels
 
   listUserChannels(serviceSid: string, userSid: string, query: PageQuery = {}): Promise<UserChannelList> {
-    return this.request<UserChannelList>("GET", "/v1/Services/{ServiceSid}/Users/{UserSid}/Channels", {
-      pathParams: { ServiceSid: serviceSid, UserSid: userSid },
-      query: pageQuery(query),
-    });
+    return this.call("GET", "/v1/Services/{ServiceSid}/Users/{UserSid}/Channels", { ServiceSid: serviceSid, UserSid: userSid }, pageQuery(query));
   }
 }
 
-function pageQuery(query: PageQuery): QueryRecord {
-  return { PageSize: query.pageSize, Page: query.page, PageToken: query.pageToken };
+/** Twilio's service update form uses dotted field names, so it is mapped explicitly. */
+function serviceForm(params: UpdateServiceParams): FormRecord {
+  return {
+    ConsumptionReportInterval: params.consumptionReportInterval,
+    DefaultChannelCreatorRoleSid: params.defaultChannelCreatorRoleSid,
+    DefaultChannelRoleSid: params.defaultChannelRoleSid,
+    DefaultServiceRoleSid: params.defaultServiceRoleSid,
+    FriendlyName: params.friendlyName,
+    "Limits.ChannelMembers": params.limitsChannelMembers,
+    "Limits.UserChannels": params.limitsUserChannels,
+    "Notifications.AddedToChannel.Enabled": params.notificationsAddedToChannelEnabled,
+    "Notifications.AddedToChannel.Template": params.notificationsAddedToChannelTemplate,
+    "Notifications.InvitedToChannel.Enabled": params.notificationsInvitedToChannelEnabled,
+    "Notifications.InvitedToChannel.Template": params.notificationsInvitedToChannelTemplate,
+    "Notifications.NewMessage.Enabled": params.notificationsNewMessageEnabled,
+    "Notifications.NewMessage.Template": params.notificationsNewMessageTemplate,
+    "Notifications.RemovedFromChannel.Enabled": params.notificationsRemovedFromChannelEnabled,
+    "Notifications.RemovedFromChannel.Template": params.notificationsRemovedFromChannelTemplate,
+    PostWebhookUrl: params.postWebhookUrl,
+    PreWebhookUrl: params.preWebhookUrl,
+    ReachabilityEnabled: params.reachabilityEnabled,
+    ReadStatusEnabled: params.readStatusEnabled,
+    TypingIndicatorTimeout: params.typingIndicatorTimeout,
+    WebhookFilters: params.webhookFilters,
+    WebhookMethod: params.webhookMethod,
+    "Webhooks.OnChannelAdd.Method": params.webhooksOnChannelAddMethod,
+    "Webhooks.OnChannelAdd.Url": params.webhooksOnChannelAddUrl,
+    "Webhooks.OnChannelAdded.Method": params.webhooksOnChannelAddedMethod,
+    "Webhooks.OnChannelAdded.Url": params.webhooksOnChannelAddedUrl,
+    "Webhooks.OnChannelDestroy.Method": params.webhooksOnChannelDestroyMethod,
+    "Webhooks.OnChannelDestroy.Url": params.webhooksOnChannelDestroyUrl,
+    "Webhooks.OnChannelDestroyed.Method": params.webhooksOnChannelDestroyedMethod,
+    "Webhooks.OnChannelDestroyed.Url": params.webhooksOnChannelDestroyedUrl,
+    "Webhooks.OnChannelUpdate.Method": params.webhooksOnChannelUpdateMethod,
+    "Webhooks.OnChannelUpdate.Url": params.webhooksOnChannelUpdateUrl,
+    "Webhooks.OnChannelUpdated.Method": params.webhooksOnChannelUpdatedMethod,
+    "Webhooks.OnChannelUpdated.Url": params.webhooksOnChannelUpdatedUrl,
+    "Webhooks.OnMemberAdd.Method": params.webhooksOnMemberAddMethod,
+    "Webhooks.OnMemberAdd.Url": params.webhooksOnMemberAddUrl,
+    "Webhooks.OnMemberAdded.Method": params.webhooksOnMemberAddedMethod,
+    "Webhooks.OnMemberAdded.Url": params.webhooksOnMemberAddedUrl,
+    "Webhooks.OnMemberRemove.Method": params.webhooksOnMemberRemoveMethod,
+    "Webhooks.OnMemberRemove.Url": params.webhooksOnMemberRemoveUrl,
+    "Webhooks.OnMemberRemoved.Method": params.webhooksOnMemberRemovedMethod,
+    "Webhooks.OnMemberRemoved.Url": params.webhooksOnMemberRemovedUrl,
+    "Webhooks.OnMessageRemove.Method": params.webhooksOnMessageRemoveMethod,
+    "Webhooks.OnMessageRemove.Url": params.webhooksOnMessageRemoveUrl,
+    "Webhooks.OnMessageRemoved.Method": params.webhooksOnMessageRemovedMethod,
+    "Webhooks.OnMessageRemoved.Url": params.webhooksOnMessageRemovedUrl,
+    "Webhooks.OnMessageSend.Method": params.webhooksOnMessageSendMethod,
+    "Webhooks.OnMessageSend.Url": params.webhooksOnMessageSendUrl,
+    "Webhooks.OnMessageSent.Method": params.webhooksOnMessageSentMethod,
+    "Webhooks.OnMessageSent.Url": params.webhooksOnMessageSentUrl,
+    "Webhooks.OnMessageUpdate.Method": params.webhooksOnMessageUpdateMethod,
+    "Webhooks.OnMessageUpdate.Url": params.webhooksOnMessageUpdateUrl,
+    "Webhooks.OnMessageUpdated.Method": params.webhooksOnMessageUpdatedMethod,
+    "Webhooks.OnMessageUpdated.Url": params.webhooksOnMessageUpdatedUrl,
+  };
 }
 
 export function createClient(config: SDKConfig = {}): IpMessagingClient {
