@@ -12,92 +12,69 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** One endpoint descriptor paired with its metadata. */
+export interface ApiOperation extends EndpointSpec {
+  readonly summary: string;
+  readonly pathParams: readonly string[];
+  readonly queryParams: readonly string[];
+}
+
+/**
+ * Compact route table: `suffix:operationId` pairs, each suffix appended to
+ * `/{format}/`. Every operation of the OpenAPI document is listed exactly once.
+ */
+const ROUTES =
+  "ActiveMemberships:MembershipsActive Areas:AreasCountries BoxScore/{gameid}:BoxScore " +
+  "BoxScores/{date}:BoxScoresByDate BoxScoresByCompetition/{competition}/{date}:BoxScoresByDateByCompetition " +
+  "BoxScoresDelta/{date}/{minutes}:BoxScoresByDateDelta " +
+  "BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}:BoxScoresDeltaByDateByCompetition " +
+  "CompetitionDetails/{competition}:CompetitionFixturesLeagueDetails CompetitionHierarchy:CompetitionHierarchyLeagueHierarchy " +
+  "Competitions:CompetitionsLeagues DfsSlatesByDate/{date}:DfsSlatesByDate GamesByDate/{date}:GamesByDate " +
+  "HistoricalMemberships:MembershipsHistorical HistoricalMembershipsByCompetition/{competition}:MembershipsByCompetitionHistorical " +
+  "HistoricalMembershipsByTeam/{teamid}:MembershipsByTeamHistorical MembershipsByCompetition/{competition}:MembershipsByCompetitionActive " +
+  "MembershipsByTeam/{teamid}:MembershipsByTeamActive Player/{playerid}:Player " +
+  "PlayerGameStatsByDate/{date}:PlayerGameStatsByDate PlayerGameStatsByPlayer/{date}/{playerid}:PlayerGameStatsByPlayer " +
+  "PlayerSeasonStats/{roundid}:PlayerSeasonStats PlayerSeasonStatsByPlayer/{roundid}/{playerid}:PlayerSeasonStatsByPlayer " +
+  "PlayerSeasonStatsByTeam/{roundid}/{team}:PlayerSeasonStatsByTeam Players:Players PlayersByTeam/{teamid}:PlayersByTeam " +
+  "RecentlyChangedMemberships/{days}:MembershipsRecentlyChanged Schedule/{roundid}:Schedule SeasonTeams/{seasonid}:SeasonTeams " +
+  "Standings/{roundid}:Standings TeamGameStatsByDate/{date}:TeamGameStatsByDate TeamSeasonStats/{roundid}:TeamSeasonStats " +
+  "Teams:Teams UpcomingDfsSlatesByCompetition/{competitionId}:UpcomingDfsSlatesByCompetition " +
+  "UpcomingScheduleByPlayer/{playerid}:UpcomingScheduleByPlayer Venues:Venues";
+
+const PREFIX = "/{format}/";
+
+function splitRoutes(): EndpointSpec[] {
+  return ROUTES.split(" ").map((entry) => {
+    const at = entry.indexOf(":");
+    return {
+      method: "GET",
+      path: `${PREFIX}${entry.slice(0, at)}`,
+      operationId: entry.slice(at + 1),
+    };
+  });
+}
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/{format}/ActiveMemberships", operationId: "MembershipsActive" },
-  { method: "GET", path: "/{format}/Areas", operationId: "AreasCountries" },
-  { method: "GET", path: "/{format}/BoxScore/{gameid}", operationId: "BoxScore" },
-  { method: "GET", path: "/{format}/BoxScores/{date}", operationId: "BoxScoresByDate" },
-  {
-    method: "GET",
-    path: "/{format}/BoxScoresByCompetition/{competition}/{date}",
-    operationId: "BoxScoresByDateByCompetition",
-  },
-  { method: "GET", path: "/{format}/BoxScoresDelta/{date}/{minutes}", operationId: "BoxScoresByDateDelta" },
-  {
-    method: "GET",
-    path: "/{format}/BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}",
-    operationId: "BoxScoresDeltaByDateByCompetition",
-  },
-  {
-    method: "GET",
-    path: "/{format}/CompetitionDetails/{competition}",
-    operationId: "CompetitionFixturesLeagueDetails",
-  },
-  { method: "GET", path: "/{format}/CompetitionHierarchy", operationId: "CompetitionHierarchyLeagueHierarchy" },
-  { method: "GET", path: "/{format}/Competitions", operationId: "CompetitionsLeagues" },
-  { method: "GET", path: "/{format}/DfsSlatesByDate/{date}", operationId: "DfsSlatesByDate" },
-  { method: "GET", path: "/{format}/GamesByDate/{date}", operationId: "GamesByDate" },
-  { method: "GET", path: "/{format}/HistoricalMemberships", operationId: "MembershipsHistorical" },
-  {
-    method: "GET",
-    path: "/{format}/HistoricalMembershipsByCompetition/{competition}",
-    operationId: "MembershipsByCompetitionHistorical",
-  },
-  {
-    method: "GET",
-    path: "/{format}/HistoricalMembershipsByTeam/{teamid}",
-    operationId: "MembershipsByTeamHistorical",
-  },
-  {
-    method: "GET",
-    path: "/{format}/MembershipsByCompetition/{competition}",
-    operationId: "MembershipsByCompetitionActive",
-  },
-  { method: "GET", path: "/{format}/MembershipsByTeam/{teamid}", operationId: "MembershipsByTeamActive" },
-  { method: "GET", path: "/{format}/Player/{playerid}", operationId: "Player" },
-  { method: "GET", path: "/{format}/PlayerGameStatsByDate/{date}", operationId: "PlayerGameStatsByDate" },
-  {
-    method: "GET",
-    path: "/{format}/PlayerGameStatsByPlayer/{date}/{playerid}",
-    operationId: "PlayerGameStatsByPlayer",
-  },
-  { method: "GET", path: "/{format}/PlayerSeasonStats/{roundid}", operationId: "PlayerSeasonStats" },
-  {
-    method: "GET",
-    path: "/{format}/PlayerSeasonStatsByPlayer/{roundid}/{playerid}",
-    operationId: "PlayerSeasonStatsByPlayer",
-  },
-  {
-    method: "GET",
-    path: "/{format}/PlayerSeasonStatsByTeam/{roundid}/{team}",
-    operationId: "PlayerSeasonStatsByTeam",
-  },
-  { method: "GET", path: "/{format}/Players", operationId: "Players" },
-  { method: "GET", path: "/{format}/PlayersByTeam/{teamid}", operationId: "PlayersByTeam" },
-  {
-    method: "GET",
-    path: "/{format}/RecentlyChangedMemberships/{days}",
-    operationId: "MembershipsRecentlyChanged",
-  },
-  { method: "GET", path: "/{format}/Schedule/{roundid}", operationId: "Schedule" },
-  { method: "GET", path: "/{format}/SeasonTeams/{seasonid}", operationId: "SeasonTeams" },
-  { method: "GET", path: "/{format}/Standings/{roundid}", operationId: "Standings" },
-  { method: "GET", path: "/{format}/TeamGameStatsByDate/{date}", operationId: "TeamGameStatsByDate" },
-  { method: "GET", path: "/{format}/TeamSeasonStats/{roundid}", operationId: "TeamSeasonStats" },
-  { method: "GET", path: "/{format}/Teams", operationId: "Teams" },
-  {
-    method: "GET",
-    path: "/{format}/UpcomingDfsSlatesByCompetition/{competitionId}",
-    operationId: "UpcomingDfsSlatesByCompetition",
-  },
-  {
-    method: "GET",
-    path: "/{format}/UpcomingScheduleByPlayer/{playerid}",
-    operationId: "UpcomingScheduleByPlayer",
-  },
-  { method: "GET", path: "/{format}/Venues", operationId: "Venues" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = splitRoutes();
+
+function title(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/([A-Za-z])(\d)/g, "$1 $2");
+}
+
+/** Semantic catalogue of every operation: summary, parameters and metadata. */
+export const OPERATIONS: readonly ApiOperation[] = SDK_ENDPOINTS.map((endpoint) => {
+  const suffix = endpoint.path.slice(PREFIX.length);
+  const placeholders = suffix.match(/\{[A-Za-z0-9_]+\}/g) ?? [];
+  return {
+    ...endpoint,
+    summary: title(suffix.split("/")[0] ?? ""),
+    pathParams: ["format", ...placeholders.map((p) => p.slice(1, -1))],
+    queryParams: [],
+  };
+});
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -105,31 +82,10 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
 
-/** Path template placeholders for one operation. */
+/** Path template placeholders for one operation (`format` defaults to `json`). */
 export interface PathParams {
-  /** `format` segment: `json` or `xml`. */
   format?: string;
-  gameid?: string;
-  date?: string;
-  competition?: string;
-  minutes?: string;
-  teamid?: string;
-  playerid?: string;
-  roundid?: string;
-  team?: string;
-  seasonid?: string;
-  days?: string;
-  competitionId?: string;
-}
-
-/** One endpoint descriptor paired with its metadata. */
-export interface ApiOperation {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly summary: string;
-  readonly pathParams: readonly string[];
-  readonly queryParams: readonly string[];
+  [name: string]: string | undefined;
 }
 
 /** Generic JSON payload: an object, an array, a primitive or `null`. */
@@ -210,47 +166,9 @@ export class ApiError extends Error {
   }
 }
 
-/** Semantic catalogue of every operation: summary, parameters and metadata. */
-export const OPERATIONS: readonly ApiOperation[] = [
-  { method: "GET", path: "/{format}/ActiveMemberships", operationId: "MembershipsActive", summary: "Memberships (Active)", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/Areas", operationId: "AreasCountries", summary: "Areas (Countries)", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/BoxScore/{gameid}", operationId: "BoxScore", summary: "Box Score", pathParams: ["format", "gameid"], queryParams: [] },
-  { method: "GET", path: "/{format}/BoxScores/{date}", operationId: "BoxScoresByDate", summary: "Box Scores by Date", pathParams: ["format", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/BoxScoresByCompetition/{competition}/{date}", operationId: "BoxScoresByDateByCompetition", summary: "Box Scores by Date by Competition", pathParams: ["format", "competition", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/BoxScoresDelta/{date}/{minutes}", operationId: "BoxScoresByDateDelta", summary: "Box Scores by Date Delta", pathParams: ["format", "date", "minutes"], queryParams: [] },
-  { method: "GET", path: "/{format}/BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}", operationId: "BoxScoresDeltaByDateByCompetition", summary: "Box Scores Delta by Date by Competition", pathParams: ["format", "competition", "date", "minutes"], queryParams: [] },
-  { method: "GET", path: "/{format}/CompetitionDetails/{competition}", operationId: "CompetitionFixturesLeagueDetails", summary: "Competition Fixtures (League Details)", pathParams: ["format", "competition"], queryParams: [] },
-  { method: "GET", path: "/{format}/CompetitionHierarchy", operationId: "CompetitionHierarchyLeagueHierarchy", summary: "Competition Hierarchy (League Hierarchy)", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/Competitions", operationId: "CompetitionsLeagues", summary: "Competitions (Leagues)", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/DfsSlatesByDate/{date}", operationId: "DfsSlatesByDate", summary: "Dfs Slates By Date", pathParams: ["format", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/GamesByDate/{date}", operationId: "GamesByDate", summary: "Games by Date", pathParams: ["format", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/HistoricalMemberships", operationId: "MembershipsHistorical", summary: "Memberships (Historical)", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/HistoricalMembershipsByCompetition/{competition}", operationId: "MembershipsByCompetitionHistorical", summary: "Memberships by Competition (Historical)", pathParams: ["format", "competition"], queryParams: [] },
-  { method: "GET", path: "/{format}/HistoricalMembershipsByTeam/{teamid}", operationId: "MembershipsByTeamHistorical", summary: "Memberships by Team (Historical)", pathParams: ["format", "teamid"], queryParams: [] },
-  { method: "GET", path: "/{format}/MembershipsByCompetition/{competition}", operationId: "MembershipsByCompetitionActive", summary: "Memberships by Competition (Active)", pathParams: ["format", "competition"], queryParams: [] },
-  { method: "GET", path: "/{format}/MembershipsByTeam/{teamid}", operationId: "MembershipsByTeamActive", summary: "Memberships by Team (Active)", pathParams: ["format", "teamid"], queryParams: [] },
-  { method: "GET", path: "/{format}/Player/{playerid}", operationId: "Player", summary: "Player", pathParams: ["format", "playerid"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayerGameStatsByDate/{date}", operationId: "PlayerGameStatsByDate", summary: "Player Game Stats by Date", pathParams: ["format", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayerGameStatsByPlayer/{date}/{playerid}", operationId: "PlayerGameStatsByPlayer", summary: "Player Game Stats by Player", pathParams: ["format", "date", "playerid"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayerSeasonStats/{roundid}", operationId: "PlayerSeasonStats", summary: "Player Season Stats", pathParams: ["format", "roundid"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayerSeasonStatsByPlayer/{roundid}/{playerid}", operationId: "PlayerSeasonStatsByPlayer", summary: "Player Season Stats by Player", pathParams: ["format", "roundid", "playerid"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayerSeasonStatsByTeam/{roundid}/{team}", operationId: "PlayerSeasonStatsByTeam", summary: "Player Season Stats by Team", pathParams: ["format", "roundid", "team"], queryParams: [] },
-  { method: "GET", path: "/{format}/Players", operationId: "Players", summary: "Players", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/PlayersByTeam/{teamid}", operationId: "PlayersByTeam", summary: "Players by Team", pathParams: ["format", "teamid"], queryParams: [] },
-  { method: "GET", path: "/{format}/RecentlyChangedMemberships/{days}", operationId: "MembershipsRecentlyChanged", summary: "Memberships (Recently Changed)", pathParams: ["format", "days"], queryParams: [] },
-  { method: "GET", path: "/{format}/Schedule/{roundid}", operationId: "Schedule", summary: "Schedule", pathParams: ["format", "roundid"], queryParams: [] },
-  { method: "GET", path: "/{format}/SeasonTeams/{seasonid}", operationId: "SeasonTeams", summary: "Season Teams", pathParams: ["format", "seasonid"], queryParams: [] },
-  { method: "GET", path: "/{format}/Standings/{roundid}", operationId: "Standings", summary: "Standings", pathParams: ["format", "roundid"], queryParams: [] },
-  { method: "GET", path: "/{format}/TeamGameStatsByDate/{date}", operationId: "TeamGameStatsByDate", summary: "Team Game Stats by Date", pathParams: ["format", "date"], queryParams: [] },
-  { method: "GET", path: "/{format}/TeamSeasonStats/{roundid}", operationId: "TeamSeasonStats", summary: "Team Season Stats", pathParams: ["format", "roundid"], queryParams: [] },
-  { method: "GET", path: "/{format}/Teams", operationId: "Teams", summary: "Teams", pathParams: ["format"], queryParams: [] },
-  { method: "GET", path: "/{format}/UpcomingDfsSlatesByCompetition/{competitionId}", operationId: "UpcomingDfsSlatesByCompetition", summary: "Upcoming Dfs Slates By Competition", pathParams: ["format", "competitionId"], queryParams: [] },
-  { method: "GET", path: "/{format}/UpcomingScheduleByPlayer/{playerid}", operationId: "UpcomingScheduleByPlayer", summary: "Upcoming Schedule By Player", pathParams: ["format", "playerid"], queryParams: [] },
-  { method: "GET", path: "/{format}/Venues", operationId: "Venues", summary: "Venues", pathParams: ["format"], queryParams: [] },
-];
-
 const DEFAULT_BASE_URL = "https://azure-api.sportsdata.io/v3/soccer/stats";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE = [429, 502, 503, 504];
+const FORMAT_ONLY: { format?: string } = {};
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -318,18 +236,15 @@ export class OrchidClient {
 
   /** Build a same-origin URL for an endpoint path template. */
   buildUrl(template: string, pathParams: PathParams = {}, query: Record<string, QueryValue> = {}): URL {
-    const resolved = template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) => {
-      const raw = (pathParams as Record<string, string | undefined>)[name];
-      return encodeSegment(name, raw === undefined ? "" : raw);
-    });
+    const resolved = template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, name: string) =>
+      encodeSegment(name, pathParams[name] ?? "")
+    );
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
@@ -341,7 +256,7 @@ export class OrchidClient {
   }
 
   /** Execute one operation by `operationId` and decode its JSON payload. */
-  async call<T>(
+  call<T>(
     operationId: string,
     pathParams: PathParams = {},
     query: Record<string, QueryValue> = {},
@@ -349,13 +264,13 @@ export class OrchidClient {
   ): Promise<T> {
     const operation = OPERATIONS.find((entry) => entry.operationId === operationId);
     if (!operation) {
-      throw new Error(`Unknown operation: ${operationId}`);
+      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
     }
     return this.request<T>(operation.method, operation.path, pathParams, query, options);
   }
 
   /** Execute the operation registered for an exact path template. */
-  async callPath<T>(
+  callPath<T>(
     template: string,
     pathParams: PathParams = {},
     query: Record<string, QueryValue> = {},
@@ -363,304 +278,216 @@ export class OrchidClient {
   ): Promise<T> {
     const operation = OPERATIONS.find((entry) => entry.path === template);
     if (!operation) {
-      throw new Error(`Unknown path: ${template}`);
+      return Promise.reject(new Error(`Unknown path: ${template}`));
     }
     return this.request<T>(operation.method, operation.path, pathParams, query, options);
   }
 
+  private get<T>(suffix: string, params: PathParams = {}, options: RequestOptions = {}): Promise<T> {
+    return this.request<T>("GET", `${PREFIX}${suffix}`, params, {}, options);
+  }
+
+  private id<T>(suffix: string, name: string, params: IdParams, options: RequestOptions): Promise<T> {
+    return this.get<T>(suffix, { format: params.format, [name]: params.id }, options);
+  }
+
+  private pair<T>(
+    suffix: string,
+    first: string,
+    second: string,
+    params: PairParams,
+    options: RequestOptions
+  ): Promise<T> {
+    return this.get<T>(suffix, { format: params.format, [first]: params.first, [second]: params.second }, options);
+  }
+
   /** `GET /{format}/ActiveMemberships` - Memberships (Active). */
-  activeMemberships(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/ActiveMemberships", params, {}, options);
+  activeMemberships(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("ActiveMemberships", params, options);
   }
 
   /** `GET /{format}/Areas` - Areas (Countries). */
-  areas(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Areas", params, {}, options);
+  areas(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("Areas", params, options);
   }
 
   /** `GET /{format}/BoxScore/{gameid}` - Box Score. */
   boxScore(params: IdParams, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", "/{format}/BoxScore/{gameid}", { format: params.format, gameid: params.id }, {}, options);
+    return this.id<Resource>("BoxScore/{gameid}", "gameid", params, options);
   }
 
   /** `GET /{format}/BoxScores/{date}` - Box Scores by Date. */
   boxScoresByDate(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/BoxScores/{date}", { format: params.format, date: params.id }, {}, options);
+    return this.id<Resource[]>("BoxScores/{date}", "date", params, options);
   }
 
   /** `GET /{format}/BoxScoresByCompetition/{competition}/{date}` - Box Scores by Date by Competition. */
   boxScoresByDateByCompetition(params: PairParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/BoxScoresByCompetition/{competition}/{date}",
-      { format: params.format, competition: params.first, date: params.second },
-      {},
+    return this.pair<Resource[]>(
+      "BoxScoresByCompetition/{competition}/{date}",
+      "competition",
+      "date",
+      params,
       options
     );
   }
 
   /** `GET /{format}/BoxScoresDelta/{date}/{minutes}` - Box Scores by Date Delta. */
   boxScoresDelta(params: DeltaParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/BoxScoresDelta/{date}/{minutes}",
+    return this.get<Resource[]>(
+      "BoxScoresDelta/{date}/{minutes}",
       { format: params.format, date: params.date, minutes: params.minutes },
-      {},
       options
     );
   }
 
   /** `GET /{format}/BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}` - Box Scores Delta by Date by Competition. */
   boxScoresDeltaByCompetition(params: CompetitionDeltaParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}",
+    return this.get<Resource[]>(
+      "BoxScoresDeltaByCompetition/{competition}/{date}/{minutes}",
       { format: params.format, competition: params.competition, date: params.date, minutes: params.minutes },
-      {},
       options
     );
   }
 
   /** `GET /{format}/CompetitionDetails/{competition}` - Competition Fixtures (League Details). */
   competitionDetails(params: IdParams, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>(
-      "GET",
-      "/{format}/CompetitionDetails/{competition}",
-      { format: params.format, competition: params.id },
-      {},
-      options
-    );
+    return this.id<Resource>("CompetitionDetails/{competition}", "competition", params, options);
   }
 
   /** `GET /{format}/CompetitionHierarchy` - Competition Hierarchy (League Hierarchy). */
-  competitionHierarchy(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/CompetitionHierarchy", params, {}, options);
+  competitionHierarchy(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("CompetitionHierarchy", params, options);
   }
 
   /** `GET /{format}/Competitions` - Competitions (Leagues). */
-  competitions(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Competitions", params, {}, options);
+  competitions(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("Competitions", params, options);
   }
 
   /** `GET /{format}/DfsSlatesByDate/{date}` - Dfs Slates By Date. */
   dfsSlatesByDate(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/DfsSlatesByDate/{date}", { format: params.format, date: params.id }, {}, options);
+    return this.id<Resource[]>("DfsSlatesByDate/{date}", "date", params, options);
   }
 
   /** `GET /{format}/GamesByDate/{date}` - Games by Date. */
   gamesByDate(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/GamesByDate/{date}", { format: params.format, date: params.id }, {}, options);
+    return this.id<Resource[]>("GamesByDate/{date}", "date", params, options);
   }
 
   /** `GET /{format}/HistoricalMemberships` - Memberships (Historical). */
-  historicalMemberships(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/HistoricalMemberships", params, {}, options);
+  historicalMemberships(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("HistoricalMemberships", params, options);
   }
 
   /** `GET /{format}/HistoricalMembershipsByCompetition/{competition}` - Memberships by Competition (Historical). */
   historicalMembershipsByCompetition(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/HistoricalMembershipsByCompetition/{competition}",
-      { format: params.format, competition: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("HistoricalMembershipsByCompetition/{competition}", "competition", params, options);
   }
 
   /** `GET /{format}/HistoricalMembershipsByTeam/{teamid}` - Memberships by Team (Historical). */
   historicalMembershipsByTeam(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/HistoricalMembershipsByTeam/{teamid}",
-      { format: params.format, teamid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("HistoricalMembershipsByTeam/{teamid}", "teamid", params, options);
   }
 
   /** `GET /{format}/MembershipsByCompetition/{competition}` - Memberships by Competition (Active). */
   membershipsByCompetition(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/MembershipsByCompetition/{competition}",
-      { format: params.format, competition: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("MembershipsByCompetition/{competition}", "competition", params, options);
   }
 
   /** `GET /{format}/MembershipsByTeam/{teamid}` - Memberships by Team (Active). */
   membershipsByTeam(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/MembershipsByTeam/{teamid}",
-      { format: params.format, teamid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("MembershipsByTeam/{teamid}", "teamid", params, options);
   }
 
   /** `GET /{format}/Player/{playerid}` - Player. */
   player(params: IdParams, options: RequestOptions = {}): Promise<Resource> {
-    return this.request<Resource>("GET", "/{format}/Player/{playerid}", { format: params.format, playerid: params.id }, {}, options);
+    return this.id<Resource>("Player/{playerid}", "playerid", params, options);
   }
 
   /** `GET /{format}/PlayerGameStatsByDate/{date}` - Player Game Stats by Date. */
   playerGameStatsByDate(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayerGameStatsByDate/{date}",
-      { format: params.format, date: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("PlayerGameStatsByDate/{date}", "date", params, options);
   }
 
   /** `GET /{format}/PlayerGameStatsByPlayer/{date}/{playerid}` - Player Game Stats by Player. */
   playerGameStatsByPlayer(params: PairParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayerGameStatsByPlayer/{date}/{playerid}",
-      { format: params.format, date: params.first, playerid: params.second },
-      {},
-      options
-    );
+    return this.pair<Resource[]>("PlayerGameStatsByPlayer/{date}/{playerid}", "date", "playerid", params, options);
   }
 
   /** `GET /{format}/PlayerSeasonStats/{roundid}` - Player Season Stats. */
   playerSeasonStats(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayerSeasonStats/{roundid}",
-      { format: params.format, roundid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("PlayerSeasonStats/{roundid}", "roundid", params, options);
   }
 
   /** `GET /{format}/PlayerSeasonStatsByPlayer/{roundid}/{playerid}` - Player Season Stats by Player. */
   playerSeasonStatsByPlayer(params: PairParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayerSeasonStatsByPlayer/{roundid}/{playerid}",
-      { format: params.format, roundid: params.first, playerid: params.second },
-      {},
-      options
-    );
+    return this.pair<Resource[]>("PlayerSeasonStatsByPlayer/{roundid}/{playerid}", "roundid", "playerid", params, options);
   }
 
   /** `GET /{format}/PlayerSeasonStatsByTeam/{roundid}/{team}` - Player Season Stats by Team. */
   playerSeasonStatsByTeam(params: PairParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayerSeasonStatsByTeam/{roundid}/{team}",
-      { format: params.format, roundid: params.first, team: params.second },
-      {},
-      options
-    );
+    return this.pair<Resource[]>("PlayerSeasonStatsByTeam/{roundid}/{team}", "roundid", "team", params, options);
   }
 
   /** `GET /{format}/Players` - Players. */
-  players(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Players", params, {}, options);
+  players(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("Players", params, options);
   }
 
   /** `GET /{format}/PlayersByTeam/{teamid}` - Players by Team. */
   playersByTeam(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/PlayersByTeam/{teamid}",
-      { format: params.format, teamid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("PlayersByTeam/{teamid}", "teamid", params, options);
   }
 
   /** `GET /{format}/RecentlyChangedMemberships/{days}` - Memberships (Recently Changed). */
   recentlyChangedMemberships(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/RecentlyChangedMemberships/{days}",
-      { format: params.format, days: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("RecentlyChangedMemberships/{days}", "days", params, options);
   }
 
   /** `GET /{format}/Schedule/{roundid}` - Schedule. */
   schedule(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Schedule/{roundid}", { format: params.format, roundid: params.id }, {}, options);
+    return this.id<Resource[]>("Schedule/{roundid}", "roundid", params, options);
   }
 
   /** `GET /{format}/SeasonTeams/{seasonid}` - Season Teams. */
   seasonTeams(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/SeasonTeams/{seasonid}",
-      { format: params.format, seasonid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("SeasonTeams/{seasonid}", "seasonid", params, options);
   }
 
   /** `GET /{format}/Standings/{roundid}` - Standings. */
   standings(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Standings/{roundid}", { format: params.format, roundid: params.id }, {}, options);
+    return this.id<Resource[]>("Standings/{roundid}", "roundid", params, options);
   }
 
   /** `GET /{format}/TeamGameStatsByDate/{date}` - Team Game Stats by Date. */
   teamGameStatsByDate(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/TeamGameStatsByDate/{date}",
-      { format: params.format, date: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("TeamGameStatsByDate/{date}", "date", params, options);
   }
 
   /** `GET /{format}/TeamSeasonStats/{roundid}` - Team Season Stats. */
   teamSeasonStats(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/TeamSeasonStats/{roundid}",
-      { format: params.format, roundid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("TeamSeasonStats/{roundid}", "roundid", params, options);
   }
 
   /** `GET /{format}/Teams` - Teams. */
-  teams(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Teams", params, {}, options);
+  teams(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("Teams", params, options);
   }
 
   /** `GET /{format}/UpcomingDfsSlatesByCompetition/{competitionId}` - Upcoming Dfs Slates By Competition. */
   upcomingDfsSlatesByCompetition(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/UpcomingDfsSlatesByCompetition/{competitionId}",
-      { format: params.format, competitionId: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("UpcomingDfsSlatesByCompetition/{competitionId}", "competitionId", params, options);
   }
 
   /** `GET /{format}/UpcomingScheduleByPlayer/{playerid}` - Upcoming Schedule By Player. */
   upcomingScheduleByPlayer(params: IdParams, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>(
-      "GET",
-      "/{format}/UpcomingScheduleByPlayer/{playerid}",
-      { format: params.format, playerid: params.id },
-      {},
-      options
-    );
+    return this.id<Resource[]>("UpcomingScheduleByPlayer/{playerid}", "playerid", params, options);
   }
 
   /** `GET /{format}/Venues` - Venues. */
-  venues(params: { format?: string } = {}, options: RequestOptions = {}): Promise<Resource[]> {
-    return this.request<Resource[]>("GET", "/{format}/Venues", params, {}, options);
+  venues(params: { format?: string } = FORMAT_ONLY, options: RequestOptions = {}): Promise<Resource[]> {
+    return this.get<Resource[]>("Venues", params, options);
   }
 
   private async request<T>(
@@ -673,7 +500,7 @@ export class OrchidClient {
     const resolved: PathParams = { format: "json" };
     for (const [key, value] of Object.entries(pathParams)) {
       if (value !== undefined) {
-        (resolved as Record<string, string>)[key] = value;
+        resolved[key] = value;
       }
     }
     const url = this.buildUrl(path, resolved, query);
@@ -695,13 +522,12 @@ export class OrchidClient {
         headers.set("Accept", "application/json");
 
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
