@@ -275,6 +275,7 @@ const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_PATH_SEGMENT = 512;
 const MAX_PAYLOAD_DEPTH = 32;
+const MAX_RETRY_AFTER_MS = 2_000;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const CREDENTIAL_PARAM = /([?&](?:key|secret)=)[^&\s"']+/gi;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -394,6 +395,11 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** True when the caller's signal has already fired. Not narrowed by the compiler. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
 }
 
 /**
@@ -538,13 +544,17 @@ export class SemantriaClient {
   ): Promise<T> {
     const url = this.buildUrl(template, pathParams, query);
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
+    const signal = options.signal;
+    if (isAborted(signal)) {
+      throw this.sanitizeError(new Error("aborted by caller"), method, template);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -573,6 +583,9 @@ export class SemantriaClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (isAborted(signal)) {
+          throw this.sanitizeError(error, method, template);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
           await this.backoff.wait(this.baseDelayMs * (attempt + 1));
@@ -581,7 +594,7 @@ export class SemantriaClient {
         throw this.sanitizeError(error, method, template);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
@@ -597,9 +610,10 @@ export class SemantriaClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = response.headers.get("Retry-After");
+    const seconds = Number(header ?? "0");
+    if (header !== null && Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
