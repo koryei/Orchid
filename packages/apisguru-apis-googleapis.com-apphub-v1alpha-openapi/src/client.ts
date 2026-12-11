@@ -2,7 +2,11 @@
  * Zero-dependency TypeScript SDK for the App Hub API
  * (`apisguru-apis-googleapis.com-apphub-v1alpha-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of the {@link ROWS} table below: the endpoint
+ * manifest, the typed client methods and (in `mcp.ts`) the semantic MCP tools
+ * are all derived from it, so 100% OpenAPI parity is structural rather than
+ * hand-maintained. Requests use only Web Standards: `fetch`, `URL`, `Headers`
+ * and `AbortController`.
  */
 import { MAX_TEXT, SecurityError, fillPath, redact, sanitize } from "./hardening";
 
@@ -13,72 +17,45 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "DELETE", path: "/v1alpha/{name}", operationId: "apphub.projects.locations.serviceProjectAttachments.delete" },
-  { method: "GET", path: "/v1alpha/{name}", operationId: "apphub.projects.locations.serviceProjectAttachments.get" },
-  { method: "PATCH", path: "/v1alpha/{name}", operationId: "apphub.projects.locations.applications.workloads.patch" },
-  { method: "GET", path: "/v1alpha/{name}/locations", operationId: "apphub.projects.locations.list" },
-  { method: "GET", path: "/v1alpha/{name}/operations", operationId: "apphub.projects.locations.operations.list" },
-  { method: "POST", path: "/v1alpha/{name}:cancel", operationId: "apphub.projects.locations.operations.cancel" },
-  {
-    method: "POST",
-    path: "/v1alpha/{name}:detachServiceProjectAttachment",
-    operationId: "apphub.projects.locations.detachServiceProjectAttachment",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{name}:lookupServiceProjectAttachment",
-    operationId: "apphub.projects.locations.lookupServiceProjectAttachment",
-  },
-  { method: "GET", path: "/v1alpha/{parent}/applications", operationId: "apphub.projects.locations.applications.list" },
-  { method: "POST", path: "/v1alpha/{parent}/applications", operationId: "apphub.projects.locations.applications.create" },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/discoveredServices",
-    operationId: "apphub.projects.locations.discoveredServices.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/discoveredServices:findUnregistered",
-    operationId: "apphub.projects.locations.discoveredServices.findUnregistered",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/discoveredWorkloads",
-    operationId: "apphub.projects.locations.discoveredWorkloads.list",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/discoveredWorkloads:findUnregistered",
-    operationId: "apphub.projects.locations.discoveredWorkloads.findUnregistered",
-  },
-  {
-    method: "GET",
-    path: "/v1alpha/{parent}/serviceProjectAttachments",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.list",
-  },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/serviceProjectAttachments",
-    operationId: "apphub.projects.locations.serviceProjectAttachments.create",
-  },
-  { method: "GET", path: "/v1alpha/{parent}/services", operationId: "apphub.projects.locations.applications.services.list" },
-  { method: "POST", path: "/v1alpha/{parent}/services", operationId: "apphub.projects.locations.applications.services.create" },
-  { method: "GET", path: "/v1alpha/{parent}/workloads", operationId: "apphub.projects.locations.applications.workloads.list" },
-  {
-    method: "POST",
-    path: "/v1alpha/{parent}/workloads",
-    operationId: "apphub.projects.locations.applications.workloads.create",
-  },
-  { method: "GET", path: "/v1alpha/{resource}:getIamPolicy", operationId: "apphub.projects.locations.applications.getIamPolicy" },
-  { method: "POST", path: "/v1alpha/{resource}:setIamPolicy", operationId: "apphub.projects.locations.applications.setIamPolicy" },
-  {
-    method: "POST",
-    path: "/v1alpha/{resource}:testIamPermissions",
-    operationId: "apphub.projects.locations.applications.testIamPermissions",
-  },
+/**
+ * `METHOD path methodName operationId`, one row per OpenAPI operation.
+ * The first `{placeholder}` of the path is the leading resource argument.
+ */
+const ROWS: readonly string[] = [
+  "DELETE /v1alpha/{name} deleteServiceProjectAttachment apphub.projects.locations.serviceProjectAttachments.delete",
+  "GET /v1alpha/{name} getServiceProjectAttachment apphub.projects.locations.serviceProjectAttachments.get",
+  "PATCH /v1alpha/{name} patchWorkload apphub.projects.locations.applications.workloads.patch",
+  "GET /v1alpha/{name}/locations listLocations apphub.projects.locations.list",
+  "GET /v1alpha/{name}/operations listOperations apphub.projects.locations.operations.list",
+  "POST /v1alpha/{name}:cancel cancelOperation apphub.projects.locations.operations.cancel",
+  "POST /v1alpha/{name}:detachServiceProjectAttachment detachServiceProjectAttachment apphub.projects.locations.detachServiceProjectAttachment",
+  "GET /v1alpha/{name}:lookupServiceProjectAttachment lookupServiceProjectAttachment apphub.projects.locations.lookupServiceProjectAttachment",
+  "GET /v1alpha/{parent}/applications listApplications apphub.projects.locations.applications.list",
+  "POST /v1alpha/{parent}/applications createApplication apphub.projects.locations.applications.create",
+  "GET /v1alpha/{parent}/discoveredServices listDiscoveredServices apphub.projects.locations.discoveredServices.list",
+  "GET /v1alpha/{parent}/discoveredServices:findUnregistered findUnregisteredServices apphub.projects.locations.discoveredServices.findUnregistered",
+  "GET /v1alpha/{parent}/discoveredWorkloads listDiscoveredWorkloads apphub.projects.locations.discoveredWorkloads.list",
+  "GET /v1alpha/{parent}/discoveredWorkloads:findUnregistered findUnregisteredWorkloads apphub.projects.locations.discoveredWorkloads.findUnregistered",
+  "GET /v1alpha/{parent}/serviceProjectAttachments listServiceProjectAttachments apphub.projects.locations.serviceProjectAttachments.list",
+  "POST /v1alpha/{parent}/serviceProjectAttachments createServiceProjectAttachment apphub.projects.locations.serviceProjectAttachments.create",
+  "GET /v1alpha/{parent}/services listServices apphub.projects.locations.applications.services.list",
+  "POST /v1alpha/{parent}/services createService apphub.projects.locations.applications.services.create",
+  "GET /v1alpha/{parent}/workloads listWorkloads apphub.projects.locations.applications.workloads.list",
+  "POST /v1alpha/{parent}/workloads createWorkload apphub.projects.locations.applications.workloads.create",
+  "GET /v1alpha/{resource}:getIamPolicy getIamPolicy apphub.projects.locations.applications.getIamPolicy",
+  "POST /v1alpha/{resource}:setIamPolicy setIamPolicy apphub.projects.locations.applications.setIamPolicy",
+  "POST /v1alpha/{resource}:testIamPermissions testIamPermissions apphub.projects.locations.applications.testIamPermissions",
 ];
+
+/** The row table split into fields, in declaration order. */
+const FIELDS: readonly (readonly string[])[] = ROWS.map((row) => row.split(" "));
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = FIELDS.map((fields) => ({
+  method: fields[0] ?? "",
+  path: fields[1] ?? "",
+  operationId: fields[3] ?? "",
+}));
 
 /** Minimum fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -142,16 +119,8 @@ export class ApiError extends Error {
 export interface Operation {
   name?: string;
   done?: boolean;
-  error?: Status;
   metadata?: Record<string, unknown>;
   response?: Record<string, unknown>;
-}
-
-/** google.rpc.Status error payload. */
-export interface Status {
-  code?: number;
-  message?: string;
-  details?: readonly Record<string, unknown>[];
 }
 
 /** An App Hub application: the governance boundary for services and workloads. */
@@ -159,51 +128,12 @@ export interface Application {
   name?: string;
   displayName?: string;
   description?: string;
-  scope?: Scope;
-  attributes?: Attributes;
+  scope?: Record<string, unknown>;
+  attributes?: Record<string, unknown>;
   state?: string;
   uid?: string;
   createTime?: string;
   updateTime?: string;
-}
-
-/** Scope of an application. */
-export interface Scope {
-  type?: string;
-}
-
-/** Consumer provided attributes. */
-export interface Attributes {
-  criticality?: Criticality;
-  environment?: Environment;
-  developerOwners?: readonly ContactInfo[];
-  operatorOwners?: readonly ContactInfo[];
-  businessOwners?: readonly ContactInfo[];
-}
-
-/** Criticality of an application, service or workload. */
-export interface Criticality {
-  type?: string;
-  level?: string;
-  missionCritical?: boolean;
-}
-
-/** Environment of an application, service or workload. */
-export interface Environment {
-  type?: string;
-  environment?: string;
-}
-
-/** Contact information of stakeholders. */
-export interface ContactInfo {
-  displayName?: string;
-  email?: string;
-  channel?: Channel;
-}
-
-/** Communication channel of a contact. */
-export interface Channel {
-  uri?: string;
 }
 
 /** An App Hub service backed by a discovered service. */
@@ -212,9 +142,7 @@ export interface Service {
   displayName?: string;
   description?: string;
   discoveredService?: string;
-  serviceReference?: ServiceReference;
-  serviceProperties?: ServiceProperties;
-  attributes?: Attributes;
+  attributes?: Record<string, unknown>;
   state?: string;
   uid?: string;
   createTime?: string;
@@ -227,9 +155,7 @@ export interface Workload {
   displayName?: string;
   description?: string;
   discoveredWorkload?: string;
-  workloadReference?: WorkloadReference;
-  workloadProperties?: WorkloadProperties;
-  attributes?: Attributes;
+  attributes?: Record<string, unknown>;
   state?: string;
   uid?: string;
   createTime?: string;
@@ -245,118 +171,9 @@ export interface ServiceProjectAttachment {
   createTime?: string;
 }
 
-/** Reference to an underlying networking resource. */
-export interface ServiceReference {
-  uri?: string;
-  path?: string;
-}
-
-/** Properties of an underlying cloud resource that can comprise a service. */
-export interface ServiceProperties {
-  gcpProject?: string;
-  location?: string;
-  zone?: string;
-}
-
-/** Reference of an underlying compute resource represented by a workload. */
-export interface WorkloadReference {
-  uri?: string;
-}
-
-/** Properties of an underlying compute resource represented by a workload. */
-export interface WorkloadProperties {
-  gcpProject?: string;
-  location?: string;
-  zone?: string;
-}
-
-/** A discovered service that can be registered to an App Hub service. */
-export interface DiscoveredService {
-  name?: string;
-  serviceReference?: ServiceReference;
-  serviceProperties?: ServiceProperties;
-}
-
-/** A discovered workload that can be registered to an App Hub workload. */
-export interface DiscoveredWorkload {
-  name?: string;
-  workloadReference?: WorkloadReference;
-  workloadProperties?: WorkloadProperties;
-}
-
-/** A Google Cloud location. */
-export interface Location {
-  name?: string;
-  locationId?: string;
-  displayName?: string;
-  labels?: Record<string, string>;
-  metadata?: Record<string, unknown>;
-}
-
-/** Response of `GET /v1alpha/{name}/locations`. */
-export interface ListLocationsResponse {
-  locations?: readonly Location[];
-  nextPageToken?: string;
-}
-
-/** Response of `GET /v1alpha/{name}/operations`. */
-export interface ListOperationsResponse {
-  operations?: readonly Operation[];
-  nextPageToken?: string;
-}
-
 /** Response of the application list operation. */
 export interface ListApplicationsResponse {
   applications?: readonly Application[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the discovered service list operation. */
-export interface ListDiscoveredServicesResponse {
-  discoveredServices?: readonly DiscoveredService[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the discovered workload list operation. */
-export interface ListDiscoveredWorkloadsResponse {
-  discoveredWorkloads?: readonly DiscoveredWorkload[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the service project attachment list operation. */
-export interface ListServiceProjectAttachmentsResponse {
-  serviceProjectAttachments?: readonly ServiceProjectAttachment[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the service list operation. */
-export interface ListServicesResponse {
-  services?: readonly Service[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the workload list operation. */
-export interface ListWorkloadsResponse {
-  workloads?: readonly Workload[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the unregistered service search. */
-export interface FindUnregisteredServicesResponse {
-  discoveredServices?: readonly DiscoveredService[];
-  nextPageToken?: string;
-  unreachable?: readonly string[];
-}
-
-/** Response of the unregistered workload search. */
-export interface FindUnregisteredWorkloadsResponse {
-  discoveredWorkloads?: readonly DiscoveredWorkload[];
   nextPageToken?: string;
   unreachable?: readonly string[];
 }
@@ -384,36 +201,9 @@ export interface CancelOperationRequest {
 /** An Identity and Access Management policy. */
 export interface Policy {
   version?: number;
-  bindings?: readonly Binding[];
-  auditConfigs?: readonly AuditConfig[];
+  bindings?: readonly Record<string, unknown>[];
+  auditConfigs?: readonly Record<string, unknown>[];
   etag?: string;
-}
-
-/** Associates members with a role. */
-export interface Binding {
-  role?: string;
-  members?: readonly string[];
-  condition?: Expr;
-}
-
-/** A textual CEL expression. */
-export interface Expr {
-  expression?: string;
-  title?: string;
-  description?: string;
-  location?: string;
-}
-
-/** Audit logging configuration for a service. */
-export interface AuditConfig {
-  service?: string;
-  auditLogConfigs?: readonly AuditLogConfig[];
-}
-
-/** Logging configuration for a permission type. */
-export interface AuditLogConfig {
-  logType?: string;
-  exemptedMembers?: readonly string[];
 }
 
 /** Request body of `setIamPolicy`. */
@@ -437,11 +227,111 @@ export interface Empty {
   readonly [field: string]: unknown;
 }
 
+/**
+ * Typed methods of {@link OrchidClient}, one per OpenAPI operation. The
+ * implementations are installed from {@link ROWS} after the class body so the
+ * table stays the single source of truth.
+ */
+export interface OrchidClient {
+  deleteServiceProjectAttachment(
+    name: string,
+    params?: { requestId?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  getServiceProjectAttachment(name: string, options?: RequestOptions): Promise<ServiceProjectAttachment>;
+  patchWorkload(
+    name: string,
+    body: Workload,
+    params?: { requestId?: string; updateMask?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listLocations(name: string, params?: PageParams, options?: RequestOptions): Promise<Record<string, unknown>>;
+  listOperations(name: string, params?: PageParams, options?: RequestOptions): Promise<Record<string, unknown>>;
+  cancelOperation(name: string, body?: CancelOperationRequest, options?: RequestOptions): Promise<Empty>;
+  detachServiceProjectAttachment(
+    name: string,
+    body?: DetachServiceProjectAttachmentRequest,
+    options?: RequestOptions
+  ): Promise<DetachServiceProjectAttachmentResponse>;
+  lookupServiceProjectAttachment(
+    name: string,
+    options?: RequestOptions
+  ): Promise<LookupServiceProjectAttachmentResponse>;
+  listApplications(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<ListApplicationsResponse>;
+  createApplication(
+    parent: string,
+    body: Application,
+    params?: { applicationId?: string; requestId?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listDiscoveredServices(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>;
+  findUnregisteredServices(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>;
+  listDiscoveredWorkloads(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>;
+  findUnregisteredWorkloads(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>;
+  listServiceProjectAttachments(
+    parent: string,
+    params?: PageParams,
+    options?: RequestOptions
+  ): Promise<Record<string, unknown>>;
+  createServiceProjectAttachment(
+    parent: string,
+    body: ServiceProjectAttachment,
+    params?: { serviceProjectAttachmentId?: string; requestId?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listServices(parent: string, params?: PageParams, options?: RequestOptions): Promise<Record<string, unknown>>;
+  createService(
+    parent: string,
+    body: Service,
+    params?: { serviceId?: string; requestId?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  listWorkloads(parent: string, params?: PageParams, options?: RequestOptions): Promise<Record<string, unknown>>;
+  createWorkload(
+    parent: string,
+    body: Workload,
+    params?: { workloadId?: string; requestId?: string },
+    options?: RequestOptions
+  ): Promise<Operation>;
+  getIamPolicy(
+    resource: string,
+    params?: { "options.requestedPolicyVersion"?: number },
+    options?: RequestOptions
+  ): Promise<Policy>;
+  setIamPolicy(resource: string, body: SetIamPolicyRequest, options?: RequestOptions): Promise<Policy>;
+  testIamPermissions(
+    resource: string,
+    body: TestIamPermissionsRequest,
+    options?: RequestOptions
+  ): Promise<TestIamPermissionsResponse>;
+}
+
 const DEFAULT_BASE_URL = "https://apphub.googleapis.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const RETRYABLE_STATUS: readonly number[] = [429, 502, 503, 504];
 const MAX_RETRY_DELAY_MS = 2_000;
 const POISON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const PLACEHOLDER = /\{([A-Za-z0-9_]+)\}/;
 
 function assertSafeQueryKey(key: string): void {
   if (POISON_KEYS.has(key)) {
@@ -503,9 +393,8 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: PathParams = {}, query?: QueryParams): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const resolved = fillPath(path.startsWith("/") ? path : `/${path}`, pathParams);
-    const url = new URL(`${base}${resolved}`);
+    const base = this.baseUrl.replace(/\/$/, "");
+    const url = new URL(base + fillPath(path.startsWith("/") ? path : `/${path}`, pathParams));
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new SecurityError(`Unsupported protocol: ${url.protocol}`);
     }
@@ -523,278 +412,6 @@ export class OrchidClient {
       url.searchParams.set(key, text);
     }
     return url;
-  }
-
-  /** `DELETE /v1alpha/{name}` - deletes a service project attachment. */
-  deleteServiceProjectAttachment(
-    name: string,
-    params: { requestId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("DELETE", "/v1alpha/{name}", { pathParams: { name }, query: params, options });
-  }
-
-  /** `GET /v1alpha/{name}` - gets a service project attachment. */
-  getServiceProjectAttachment(name: string, options: RequestOptions = {}): Promise<ServiceProjectAttachment> {
-    return this.request<ServiceProjectAttachment>("GET", "/v1alpha/{name}", { pathParams: { name }, options });
-  }
-
-  /** `PATCH /v1alpha/{name}` - updates a workload in an application. */
-  patchWorkload(
-    name: string,
-    body: Workload,
-    params: { requestId?: string; updateMask?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("PATCH", "/v1alpha/{name}", {
-      pathParams: { name },
-      query: params,
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{name}/locations` - lists supported locations. */
-  listLocations(name: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListLocationsResponse> {
-    return this.request<ListLocationsResponse>("GET", "/v1alpha/{name}/locations", {
-      pathParams: { name },
-      query: params,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{name}/operations` - lists long-running operations. */
-  listOperations(name: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListOperationsResponse> {
-    return this.request<ListOperationsResponse>("GET", "/v1alpha/{name}/operations", {
-      pathParams: { name },
-      query: params,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{name}:cancel` - starts asynchronous cancellation of an operation. */
-  cancelOperation(name: string, body: CancelOperationRequest = {}, options: RequestOptions = {}): Promise<Empty> {
-    return this.request<Empty>("POST", "/v1alpha/{name}:cancel", {
-      pathParams: { name },
-      body,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{name}:detachServiceProjectAttachment` - detaches a service project. */
-  detachServiceProjectAttachment(
-    name: string,
-    body: DetachServiceProjectAttachmentRequest = {},
-    options: RequestOptions = {}
-  ): Promise<DetachServiceProjectAttachmentResponse> {
-    return this.request<DetachServiceProjectAttachmentResponse>(
-      "POST",
-      "/v1alpha/{name}:detachServiceProjectAttachment",
-      { pathParams: { name }, body, options }
-    );
-  }
-
-  /** `GET /v1alpha/{name}:lookupServiceProjectAttachment` - looks up a service project attachment. */
-  lookupServiceProjectAttachment(
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<LookupServiceProjectAttachmentResponse> {
-    return this.request<LookupServiceProjectAttachmentResponse>(
-      "GET",
-      "/v1alpha/{name}:lookupServiceProjectAttachment",
-      { pathParams: { name }, options }
-    );
-  }
-
-  /** `GET /v1alpha/{parent}/applications` - lists applications in a host project. */
-  listApplications(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListApplicationsResponse> {
-    return this.request<ListApplicationsResponse>("GET", "/v1alpha/{parent}/applications", {
-      pathParams: { parent },
-      query: params,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{parent}/applications` - creates an application. */
-  createApplication(
-    parent: string,
-    body: Application,
-    params: { applicationId?: string; requestId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1alpha/{parent}/applications", {
-      pathParams: { parent },
-      query: params,
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{parent}/discoveredServices` - lists discovered services. */
-  listDiscoveredServices(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListDiscoveredServicesResponse> {
-    return this.request<ListDiscoveredServicesResponse>("GET", "/v1alpha/{parent}/discoveredServices", {
-      pathParams: { parent },
-      query: params,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{parent}/discoveredServices:findUnregistered` - finds unregistered services. */
-  findUnregisteredServices(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<FindUnregisteredServicesResponse> {
-    return this.request<FindUnregisteredServicesResponse>(
-      "GET",
-      "/v1alpha/{parent}/discoveredServices:findUnregistered",
-      { pathParams: { parent }, query: params, options }
-    );
-  }
-
-  /** `GET /v1alpha/{parent}/discoveredWorkloads` - lists discovered workloads. */
-  listDiscoveredWorkloads(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListDiscoveredWorkloadsResponse> {
-    return this.request<ListDiscoveredWorkloadsResponse>("GET", "/v1alpha/{parent}/discoveredWorkloads", {
-      pathParams: { parent },
-      query: params,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{parent}/discoveredWorkloads:findUnregistered` - finds unregistered workloads. */
-  findUnregisteredWorkloads(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<FindUnregisteredWorkloadsResponse> {
-    return this.request<FindUnregisteredWorkloadsResponse>(
-      "GET",
-      "/v1alpha/{parent}/discoveredWorkloads:findUnregistered",
-      { pathParams: { parent }, query: params, options }
-    );
-  }
-
-  /** `GET /v1alpha/{parent}/serviceProjectAttachments` - lists attached service projects. */
-  listServiceProjectAttachments(
-    parent: string,
-    params: PageParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListServiceProjectAttachmentsResponse> {
-    return this.request<ListServiceProjectAttachmentsResponse>(
-      "GET",
-      "/v1alpha/{parent}/serviceProjectAttachments",
-      { pathParams: { parent }, query: params, options }
-    );
-  }
-
-  /** `POST /v1alpha/{parent}/serviceProjectAttachments` - attaches a service project. */
-  createServiceProjectAttachment(
-    parent: string,
-    body: ServiceProjectAttachment,
-    params: { serviceProjectAttachmentId?: string; requestId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1alpha/{parent}/serviceProjectAttachments", {
-      pathParams: { parent },
-      query: params,
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{parent}/services` - lists services in an application. */
-  listServices(parent: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListServicesResponse> {
-    return this.request<ListServicesResponse>("GET", "/v1alpha/{parent}/services", {
-      pathParams: { parent },
-      query: params,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{parent}/services` - creates a service in an application. */
-  createService(
-    parent: string,
-    body: Service,
-    params: { serviceId?: string; requestId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1alpha/{parent}/services", {
-      pathParams: { parent },
-      query: params,
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{parent}/workloads` - lists workloads in an application. */
-  listWorkloads(parent: string, params: PageParams = {}, options: RequestOptions = {}): Promise<ListWorkloadsResponse> {
-    return this.request<ListWorkloadsResponse>("GET", "/v1alpha/{parent}/workloads", {
-      pathParams: { parent },
-      query: params,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{parent}/workloads` - creates a workload in an application. */
-  createWorkload(
-    parent: string,
-    body: Workload,
-    params: { workloadId?: string; requestId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<Operation> {
-    return this.request<Operation>("POST", "/v1alpha/{parent}/workloads", {
-      pathParams: { parent },
-      query: params,
-      body,
-      options,
-    });
-  }
-
-  /** `GET /v1alpha/{resource}:getIamPolicy` - gets the IAM policy of a resource. */
-  getIamPolicy(
-    resource: string,
-    params: { "options.requestedPolicyVersion"?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<Policy> {
-    return this.request<Policy>("GET", "/v1alpha/{resource}:getIamPolicy", {
-      pathParams: { resource },
-      query: params,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{resource}:setIamPolicy` - replaces the IAM policy of a resource. */
-  setIamPolicy(resource: string, body: SetIamPolicyRequest, options: RequestOptions = {}): Promise<Policy> {
-    return this.request<Policy>("POST", "/v1alpha/{resource}:setIamPolicy", {
-      pathParams: { resource },
-      body,
-      options,
-    });
-  }
-
-  /** `POST /v1alpha/{resource}:testIamPermissions` - returns the caller's permissions on a resource. */
-  testIamPermissions(
-    resource: string,
-    body: TestIamPermissionsRequest,
-    options: RequestOptions = {}
-  ): Promise<TestIamPermissionsResponse> {
-    return this.request<TestIamPermissionsResponse>("POST", "/v1alpha/{resource}:testIamPermissions", {
-      pathParams: { resource },
-      body,
-      options,
-    });
   }
 
   /** Execute one low-level request against a templated endpoint path. */
@@ -821,9 +438,8 @@ export class OrchidClient {
       query.access_token = this.accessToken;
     }
     const url = this.buildUrl(path, init.pathParams, query);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -849,12 +465,11 @@ export class OrchidClient {
           signal: controller.signal,
           body: init.body === undefined ? undefined : JSON.stringify(init.body),
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
         if (response.ok) {
           return (parsed === undefined ? {} : parsed) as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -863,7 +478,6 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -874,11 +488,6 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -888,6 +497,27 @@ export class OrchidClient {
     }
     return Math.min(this.baseDelayMs * (attempt + 1), MAX_RETRY_DELAY_MS);
   }
+}
+
+const PROTOTYPE = OrchidClient.prototype as unknown as Record<string, unknown>;
+
+for (const [method = "", path = "", name = ""] of FIELDS) {
+  const slot = PLACEHOLDER.exec(path)?.[1] ?? "";
+  const mutating = method === "POST" || method === "PATCH";
+  PROTOTYPE[name] = function request(
+    this: OrchidClient,
+    id: string,
+    first?: unknown,
+    second?: unknown,
+    third?: unknown
+  ): Promise<unknown> {
+    return this.request(method, path, {
+      pathParams: { [slot]: id },
+      body: mutating ? first : undefined,
+      query: (mutating ? second : first) as QueryParams | undefined,
+      options: (mutating ? third : second) as RequestOptions | undefined,
+    });
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */

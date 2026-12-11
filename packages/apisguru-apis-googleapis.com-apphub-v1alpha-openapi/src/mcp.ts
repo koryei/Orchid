@@ -1,14 +1,11 @@
+/**
+ * Semantic MCP server for the App Hub API. One tool per OpenAPI operation, all
+ * derived from `SDK_ENDPOINTS`: each tool gets a strict Zod input schema built
+ * from the operation's path parameters, query parameters and request body, and
+ * a handler that executes the matching SDK request.
+ */
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type Application,
-  type ClientOptions,
-  type PageParams,
-  type Service,
-  type ServiceProjectAttachment,
-  type Workload,
-} from "./client";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, type QueryParams, type QueryValue } from "./client";
 import { checkBounds } from "./hardening";
 import { findPoisonKey } from "./safety";
 
@@ -57,216 +54,245 @@ export const MAX_RESOURCE_NAME = 1_024;
 export const MAX_QUERY_TEXT = 4_096;
 /** Maximum number of entries in a list parameter. */
 export const MAX_LIST_ITEMS = 256;
+/** Maximum length of an error message echoed back through an MCP result. */
+const MAX_ERROR_TEXT = 512;
 
 const zResourceName = z.string().min(1).max(MAX_RESOURCE_NAME);
+const zQueryText = z.string().max(MAX_QUERY_TEXT);
+
+/** Refuse strings longer than the query-text budget anywhere inside a value. */
+function assertTextBounds(value: unknown, maxText: number): void {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node === "string") {
+      if (node.length > maxText) {
+        throw new Error(`Text exceeds ${maxText} characters`);
+      }
+    } else if (node !== null && typeof node === "object") {
+      const record = node as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        stack.push(key, record[key]);
+      }
+    }
+  }
+}
 
 /**
- * Free-form JSON object with bounded size, bounded depth and a refusal of
- * prototype-polluting keys. The checks run on the RAW value before Zod turns it
- * into a record, because rebuilding a record would silently drop `__proto__`.
+ * Free-form JSON object with bounded size, bounded depth, bounded strings and a
+ * refusal of prototype-polluting keys. The checks run on the RAW value before
+ * Zod turns it into a record, because rebuilding a record would silently drop
+ * `__proto__`.
  */
-const zJson = z
-  .unknown()
-  .superRefine((value, ctx) => {
-    if (value === undefined) {
-      return;
-    }
-    if (value === null || typeof value !== "object" || Array.isArray(value)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expected a JSON object" });
-      return;
-    }
-    if (findPoisonKey(value) !== null) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Prototype-polluting key rejected" });
-      return;
-    }
-    try {
-      checkBounds(value, MAX_SCHEMA_DEPTH, MAX_SCHEMA_NODES);
-    } catch (error) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: error instanceof Error ? error.message : "Payload out of bounds",
-      });
-    }
-  })
-  .transform((value) => value as Record<string, unknown>);
+function jsonSchema(required: boolean): z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> {
+  return z
+    .unknown()
+    .superRefine((value, ctx) => {
+      if (value === undefined) {
+        if (required) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Required JSON object" });
+        }
+        return;
+      }
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Expected a JSON object" });
+        return;
+      }
+      if (findPoisonKey(value) !== null) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Prototype-polluting key rejected" });
+        return;
+      }
+      try {
+        checkBounds(value, MAX_SCHEMA_DEPTH, MAX_SCHEMA_NODES);
+        assertTextBounds(value, MAX_QUERY_TEXT);
+      } catch (error) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: error instanceof Error ? error.message : "Payload out of bounds",
+        });
+      }
+    })
+    .transform((value) => value as Record<string, unknown>);
+}
 
-const zPage = {
-  filter: z.string().max(MAX_QUERY_TEXT).optional().describe("Filter expression (AIP-160)"),
-  orderBy: z.string().max(MAX_QUERY_TEXT).optional().describe("Hint for how to order the results"),
-  pageSize: z.number().int().nonnegative().max(1_000).optional().describe("Maximum number of results to return"),
-  pageToken: z.string().max(MAX_QUERY_TEXT).optional().describe("Token identifying the page of results to return"),
-};
-
-const zNameOnly = z
-  .object({
-    name: zResourceName.describe("Resource name, e.g. projects/p/locations/global/serviceProjectAttachments/s"),
-  })
-  .strict();
-
-const zParentOnly = z
-  .object({
-    parent: zResourceName.describe("Parent resource, e.g. projects/p/locations/us-east1"),
-  })
-  .strict();
-
-const zListByName = z.object({ name: zResourceName.describe("Resource that owns the collection"), ...zPage }).strict();
-const zListByParent = z.object({ parent: zResourceName.describe("Parent resource"), ...zPage }).strict();
-
-const zDelete = z
-  .object({
-    name: zResourceName.describe("Resource name of the service project attachment to delete"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional().describe("Idempotency token (UUID) for the request"),
-  })
-  .strict();
-
-const zAttributes = zJson.optional().describe("Consumer provided attributes");
-
-const zWorkload = z
-  .object({
-    name: z.string().max(MAX_RESOURCE_NAME).optional(),
-    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
-    description: z.string().max(MAX_QUERY_TEXT).optional(),
-    discoveredWorkload: z.string().max(MAX_RESOURCE_NAME).optional(),
-    attributes: zAttributes,
-    state: z.string().max(64).optional(),
-    uid: z.string().max(128).optional(),
-    createTime: z.string().max(64).optional(),
-    updateTime: z.string().max(64).optional(),
-    workloadReference: zJson.optional(),
-    workloadProperties: zJson.optional(),
-  })
-  .strict();
-
-const zApplication = z
-  .object({
-    name: z.string().max(MAX_RESOURCE_NAME).optional(),
-    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
-    description: z.string().max(MAX_QUERY_TEXT).optional(),
-    scope: zJson.optional(),
-    attributes: zAttributes,
-    state: z.string().max(64).optional(),
-    uid: z.string().max(128).optional(),
-    createTime: z.string().max(64).optional(),
-    updateTime: z.string().max(64).optional(),
-  })
-  .strict();
-
-const zService = z
-  .object({
-    name: z.string().max(MAX_RESOURCE_NAME).optional(),
-    displayName: z.string().max(MAX_QUERY_TEXT).optional(),
-    description: z.string().max(MAX_QUERY_TEXT).optional(),
-    discoveredService: z.string().max(MAX_RESOURCE_NAME).optional(),
-    serviceReference: zJson.optional(),
-    serviceProperties: zJson.optional(),
-    attributes: zAttributes,
-    state: z.string().max(64).optional(),
-    uid: z.string().max(128).optional(),
-    createTime: z.string().max(64).optional(),
-    updateTime: z.string().max(64).optional(),
-  })
-  .strict();
-
-const zServiceProjectAttachment = z
-  .object({
-    name: z.string().max(MAX_RESOURCE_NAME).optional(),
-    serviceProject: z.string().max(MAX_RESOURCE_NAME).optional(),
-    state: z.string().max(64).optional(),
-    uid: z.string().max(128).optional(),
-    createTime: z.string().max(64).optional(),
-  })
-  .strict();
+const zJson = jsonSchema(false);
+const zBody = jsonSchema(true);
 
 const zPolicy = z
   .object({
     version: z.number().int().min(0).max(1_000).optional(),
     bindings: z.array(zJson).max(MAX_LIST_ITEMS).optional(),
     auditConfigs: z.array(zJson).max(MAX_LIST_ITEMS).optional(),
-    etag: z.string().max(MAX_QUERY_TEXT).optional(),
+    etag: zQueryText.optional(),
   })
   .strict();
 
-const zPatchWorkload = z
-  .object({
-    name: zResourceName.describe("Resource name of the workload"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional().describe("Idempotency token (UUID) for the request"),
-    updateMask: z.string().max(MAX_QUERY_TEXT).optional().describe("Comma separated field mask of the fields to overwrite"),
-    workload: zWorkload.describe("Workload resource to apply"),
-  })
-  .strict();
+const PAGE_FIELDS: Readonly<Record<string, z.ZodTypeAny>> = {
+  filter: zQueryText.optional().describe("Filter expression (AIP-160)"),
+  orderBy: zQueryText.optional().describe("Hint for how to order the results"),
+  pageSize: z.number().int().nonnegative().max(1_000).optional().describe("Maximum number of results to return"),
+  pageToken: zQueryText.optional().describe("Token identifying the page of results to return"),
+};
 
-const zCancelOperation = z
-  .object({
-    name: zResourceName.describe("Resource name of the operation to cancel"),
-  })
-  .strict();
+const PLACEHOLDER = /\{([A-Za-z0-9_.]+)\}/g;
+const MUTATING = new Set(["POST", "PATCH"]);
+const CRUD_VERBS = new Set(["list", "get", "create", "delete", "patch", "update"]);
 
-const zDetach = z
-  .object({
-    name: zResourceName.describe("Host or service project resource name"),
-  })
-  .strict();
+/** Names of the `{placeholder}` slots of a path template. */
+function pathParamNames(template: string): string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(PLACEHOLDER)) {
+    const name = match[1];
+    if (name !== undefined && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
 
-const zCreateApplication = z
-  .object({
-    parent: zResourceName,
-    applicationId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required application identifier"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
-    application: zApplication,
-  })
-  .strict();
+function snake(text: string): string {
+  return text
+    .replace(/([A-Z])/g, "_$1")
+    .toLowerCase()
+    .replace(/^_/, "");
+}
 
-const zCreateServiceProjectAttachment = z
-  .object({
-    parent: zResourceName,
-    serviceProjectAttachmentId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required attachment identifier"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
-    serviceProjectAttachment: zServiceProjectAttachment,
-  })
-  .strict();
+function camel(text: string): string {
+  return text.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
+}
 
-const zCreateService = z
-  .object({
-    parent: zResourceName,
-    serviceId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required service identifier"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
-    service: zService,
-  })
-  .strict();
+function singular(text: string): string {
+  return text.replace(/s$/, "");
+}
 
-const zCreateWorkload = z
-  .object({
-    parent: zResourceName,
-    workloadId: z.string().max(MAX_RESOURCE_NAME).optional().describe("Required workload identifier"),
-    requestId: z.string().max(MAX_QUERY_TEXT).optional(),
-    workload: zWorkload,
-  })
-  .strict();
+/** Stable tool name: the verb plus its resource, e.g. `list_locations`. */
+function toolName(operationId: string): string {
+  const parts = operationId.split(".");
+  const verb = parts.pop() ?? operationId;
+  const resource = parts.pop() ?? "";
+  if (!CRUD_VERBS.has(verb)) {
+    return snake(verb);
+  }
+  return `${snake(verb)}_${snake(verb === "list" ? resource : singular(resource))}`;
+}
 
-const zGetIamPolicy = z
-  .object({
-    resource: zResourceName,
-    requestedPolicyVersion: z.number().int().min(0).max(64).optional().describe("Maximum policy version used to format the policy"),
-  })
-  .strict();
+/** Name of the request-body field, or `null` when the operation has no body. */
+function bodyFieldName(method: string, path: string, operationId: string): string | null {
+  if (method === "PATCH") {
+    const parts = operationId.split(".");
+    return camel(singular(parts[parts.length - 2] ?? "resource"));
+  }
+  if (method === "POST" && !path.includes(":")) {
+    return camel(singular(path.split("/").pop() ?? "resource"));
+  }
+  return null;
+}
 
-const zSetIamPolicy = z
-  .object({
-    resource: zResourceName,
-    policy: zPolicy,
-    updateMask: z.string().max(MAX_QUERY_TEXT).optional(),
-  })
-  .strict();
+interface QueryField {
+  readonly key: string;
+  readonly param: string;
+  readonly schema: z.ZodTypeAny;
+}
 
-const zTestIamPermissions = z
-  .object({
-    resource: zResourceName,
-    permissions: z.array(z.string().min(1).max(256)).min(1).max(MAX_LIST_ITEMS).describe("Permissions to check for the resource"),
-  })
-  .strict();
+/** Query parameters of an operation, keyed by their tool input name. */
+function queryFields(method: string, path: string): QueryField[] {
+  const fields: QueryField[] = [];
+  if (method === "GET") {
+    if (path.endsWith(":getIamPolicy")) {
+      fields.push({
+        key: "requestedPolicyVersion",
+        param: "options.requestedPolicyVersion",
+        schema: z.number().int().min(0).max(64).optional().describe("Maximum policy version used to format the policy"),
+      });
+    } else if (path.split("/").length > 3) {
+      for (const key of Object.keys(PAGE_FIELDS)) {
+        fields.push({ key, param: key, schema: PAGE_FIELDS[key] ?? z.unknown() });
+      }
+    }
+  }
+  if (method === "DELETE" || MUTATING.has(method)) {
+    fields.push({
+      key: "requestId",
+      param: "requestId",
+      schema: zQueryText.optional().describe("Idempotency token (UUID) for the request"),
+    });
+  }
+  if (method === "PATCH") {
+    fields.push({
+      key: "updateMask",
+      param: "updateMask",
+      schema: zQueryText.optional().describe("Comma separated field mask of the fields to overwrite"),
+    });
+  }
+  return fields;
+}
 
-/** Maximum length of an error message echoed back through an MCP result. */
-const MAX_ERROR_TEXT = 512;
+/** Extra body fields of the custom-verb operations. */
+function verbFields(path: string): Record<string, z.ZodTypeAny> {
+  if (path.endsWith(":setIamPolicy")) {
+    return { policy: zPolicy.describe("Policy to apply"), updateMask: zQueryText.optional() };
+  }
+  if (path.endsWith(":testIamPermissions")) {
+    return {
+      permissions: z
+        .array(z.string().min(1).max(256))
+        .min(1)
+        .max(MAX_LIST_ITEMS)
+        .describe("Permissions to check for the resource"),
+    };
+  }
+  return {};
+}
+
+interface ToolShape {
+  readonly name: string;
+  readonly description: string;
+  readonly method: string;
+  readonly path: string;
+  readonly operationId: string;
+  readonly inputSchema: z.ZodType<Record<string, unknown>>;
+  readonly bodyField: string | null;
+  readonly queryFields: readonly QueryField[];
+  readonly bodyKeys: readonly string[];
+}
+
+/** Build the strict Zod input schema and handler metadata of one operation. */
+function toolShape(endpoint: (typeof SDK_ENDPOINTS)[number]): ToolShape {
+  const { method, path, operationId } = endpoint;
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const name of pathParamNames(path)) {
+    shape[name] = zResourceName.describe(`Resource name of the {${name}} path parameter`);
+  }
+  const bodyField = bodyFieldName(method, path, operationId);
+  if (bodyField !== null) {
+    shape[bodyField] = zBody.describe("Request body of the operation");
+  }
+  const extra = verbFields(path);
+  for (const key of Object.keys(extra)) {
+    shape[key] = extra[key] ?? z.unknown();
+  }
+  const fields = queryFields(method, path);
+  if (method === "POST" && bodyField !== null && !path.includes(":")) {
+    const idKey = `${bodyField}Id`;
+    const idSchema = zResourceName.optional().describe(`Required identifier of the created ${bodyField}`);
+    shape[idKey] = idSchema;
+    fields.push({ key: idKey, param: idKey, schema: idSchema });
+  }
+  for (const field of fields) {
+    shape[field.key] = field.schema;
+  }
+  return {
+    name: toolName(operationId),
+    description: `App Hub ${operationId} (${method} ${path}).`,
+    method,
+    path,
+    operationId,
+    inputSchema: z.object(shape).strict(),
+    bodyField,
+    queryFields: fields,
+    bodyKeys: Object.keys(extra),
+  };
+}
 
 const SECRET_PATTERNS: readonly RegExp[] = [
   /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
@@ -319,263 +345,56 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   }
 }
 
-function pageQuery(parsed: z.infer<typeof zListByParent> | z.infer<typeof zListByName>): PageParams {
-  return {
-    filter: parsed.filter,
-    orderBy: parsed.orderBy,
-    pageSize: parsed.pageSize,
-    pageToken: parsed.pageToken,
-  };
+/** Assemble the request body of an operation from its parsed tool input. */
+function bodyOf(parsed: Record<string, unknown>, shape: ToolShape): unknown {
+  if (shape.bodyField !== null) {
+    return parsed[shape.bodyField];
+  }
+  if (shape.bodyKeys.length === 0) {
+    return undefined;
+  }
+  const body: Record<string, unknown> = {};
+  for (const key of shape.bodyKeys) {
+    if (parsed[key] !== undefined) {
+      body[key] = parsed[key];
+    }
+  }
+  return Object.keys(body).length > 0 ? body : undefined;
 }
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  return [
-    {
-      name: "delete_service_project_attachment",
-      description: "Deletes a service project attached to the host project (DELETE /v1alpha/{name}).",
-      method: "DELETE",
-      path: "/v1alpha/{name}",
-      operationId: "apphub.projects.locations.serviceProjectAttachments.delete",
-      inputSchema: zDelete,
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const shape = toolShape(endpoint);
+    const schema = shape.inputSchema;
+    return {
+      name: shape.name,
+      description: shape.description,
+      method: shape.method,
+      path: shape.path,
+      operationId: shape.operationId,
+      inputSchema: schema,
       handler: (input) =>
-        run(zDelete, input, async (p) => client.deleteServiceProjectAttachment(p.name, { requestId: p.requestId })),
-    },
-    {
-      name: "get_service_project_attachment",
-      description: "Gets a service project attached to the host project (GET /v1alpha/{name}).",
-      method: "GET",
-      path: "/v1alpha/{name}",
-      operationId: "apphub.projects.locations.serviceProjectAttachments.get",
-      inputSchema: zNameOnly,
-      handler: (input) => run(zNameOnly, input, async (p) => client.getServiceProjectAttachment(p.name)),
-    },
-    {
-      name: "patch_workload",
-      description: "Updates a Workload in an Application (PATCH /v1alpha/{name}).",
-      method: "PATCH",
-      path: "/v1alpha/{name}",
-      operationId: "apphub.projects.locations.applications.workloads.patch",
-      inputSchema: zPatchWorkload,
-      handler: (input) =>
-        run(zPatchWorkload, input, async (p) =>
-          client.patchWorkload(p.name, p.workload as Workload, { requestId: p.requestId, updateMask: p.updateMask })
-        ),
-    },
-    {
-      name: "list_locations",
-      description: "Lists information about the supported locations for this service (GET /v1alpha/{name}/locations).",
-      method: "GET",
-      path: "/v1alpha/{name}/locations",
-      operationId: "apphub.projects.locations.list",
-      inputSchema: zListByName,
-      handler: (input) => run(zListByName, input, async (p) => client.listLocations(p.name, pageQuery(p))),
-    },
-    {
-      name: "list_operations",
-      description: "Lists operations that match the specified filter (GET /v1alpha/{name}/operations).",
-      method: "GET",
-      path: "/v1alpha/{name}/operations",
-      operationId: "apphub.projects.locations.operations.list",
-      inputSchema: zListByName,
-      handler: (input) => run(zListByName, input, async (p) => client.listOperations(p.name, pageQuery(p))),
-    },
-    {
-      name: "cancel_operation",
-      description: "Starts asynchronous cancellation on a long-running operation (POST /v1alpha/{name}:cancel).",
-      method: "POST",
-      path: "/v1alpha/{name}:cancel",
-      operationId: "apphub.projects.locations.operations.cancel",
-      inputSchema: zCancelOperation,
-      handler: (input) => run(zCancelOperation, input, async (p) => client.cancelOperation(p.name, {})),
-    },
-    {
-      name: "detach_service_project_attachment",
-      description: "Detaches a service project from a host project (POST /v1alpha/{name}:detachServiceProjectAttachment).",
-      method: "POST",
-      path: "/v1alpha/{name}:detachServiceProjectAttachment",
-      operationId: "apphub.projects.locations.detachServiceProjectAttachment",
-      inputSchema: zDetach,
-      handler: (input) => run(zDetach, input, async (p) => client.detachServiceProjectAttachment(p.name, {})),
-    },
-    {
-      name: "lookup_service_project_attachment",
-      description: "Looks up a service project attachment (GET /v1alpha/{name}:lookupServiceProjectAttachment).",
-      method: "GET",
-      path: "/v1alpha/{name}:lookupServiceProjectAttachment",
-      operationId: "apphub.projects.locations.lookupServiceProjectAttachment",
-      inputSchema: zNameOnly,
-      handler: (input) => run(zNameOnly, input, async (p) => client.lookupServiceProjectAttachment(p.name)),
-    },
-    {
-      name: "list_applications",
-      description: "Lists Applications in a host project and location (GET /v1alpha/{parent}/applications).",
-      method: "GET",
-      path: "/v1alpha/{parent}/applications",
-      operationId: "apphub.projects.locations.applications.list",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.listApplications(p.parent, pageQuery(p))),
-    },
-    {
-      name: "create_application",
-      description: "Creates an Application in a host project and location (POST /v1alpha/{parent}/applications).",
-      method: "POST",
-      path: "/v1alpha/{parent}/applications",
-      operationId: "apphub.projects.locations.applications.create",
-      inputSchema: zCreateApplication,
-      handler: (input) =>
-        run(zCreateApplication, input, async (p) =>
-          client.createApplication(
-            p.parent,
-            p.application as Application,
-            { applicationId: p.applicationId, requestId: p.requestId }
-          )
-        ),
-    },
-    {
-      name: "list_discovered_services",
-      description: "Lists discovered services in a host project and location (GET /v1alpha/{parent}/discoveredServices).",
-      method: "GET",
-      path: "/v1alpha/{parent}/discoveredServices",
-      operationId: "apphub.projects.locations.discoveredServices.list",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.listDiscoveredServices(p.parent, pageQuery(p))),
-    },
-    {
-      name: "find_unregistered_services",
-      description: "Finds unregistered services in a host project and location (GET /v1alpha/{parent}/discoveredServices:findUnregistered).",
-      method: "GET",
-      path: "/v1alpha/{parent}/discoveredServices:findUnregistered",
-      operationId: "apphub.projects.locations.discoveredServices.findUnregistered",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.findUnregisteredServices(p.parent, pageQuery(p))),
-    },
-    {
-      name: "list_discovered_workloads",
-      description: "Lists discovered workloads in a host project and location (GET /v1alpha/{parent}/discoveredWorkloads).",
-      method: "GET",
-      path: "/v1alpha/{parent}/discoveredWorkloads",
-      operationId: "apphub.projects.locations.discoveredWorkloads.list",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.listDiscoveredWorkloads(p.parent, pageQuery(p))),
-    },
-    {
-      name: "find_unregistered_workloads",
-      description: "Finds unregistered workloads in a host project and location (GET /v1alpha/{parent}/discoveredWorkloads:findUnregistered).",
-      method: "GET",
-      path: "/v1alpha/{parent}/discoveredWorkloads:findUnregistered",
-      operationId: "apphub.projects.locations.discoveredWorkloads.findUnregistered",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.findUnregisteredWorkloads(p.parent, pageQuery(p))),
-    },
-    {
-      name: "list_service_project_attachments",
-      description: "Lists service projects attached to the host project (GET /v1alpha/{parent}/serviceProjectAttachments).",
-      method: "GET",
-      path: "/v1alpha/{parent}/serviceProjectAttachments",
-      operationId: "apphub.projects.locations.serviceProjectAttachments.list",
-      inputSchema: zListByParent,
-      handler: (input) =>
-        run(zListByParent, input, async (p) => client.listServiceProjectAttachments(p.parent, pageQuery(p))),
-    },
-    {
-      name: "create_service_project_attachment",
-      description: "Attaches a service project to the host project (POST /v1alpha/{parent}/serviceProjectAttachments).",
-      method: "POST",
-      path: "/v1alpha/{parent}/serviceProjectAttachments",
-      operationId: "apphub.projects.locations.serviceProjectAttachments.create",
-      inputSchema: zCreateServiceProjectAttachment,
-      handler: (input) =>
-        run(zCreateServiceProjectAttachment, input, async (p) =>
-          client.createServiceProjectAttachment(
-            p.parent,
-            p.serviceProjectAttachment as ServiceProjectAttachment,
-            { serviceProjectAttachmentId: p.serviceProjectAttachmentId, requestId: p.requestId }
-          )
-        ),
-    },
-    {
-      name: "list_services",
-      description: "Lists Services in an Application (GET /v1alpha/{parent}/services).",
-      method: "GET",
-      path: "/v1alpha/{parent}/services",
-      operationId: "apphub.projects.locations.applications.services.list",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.listServices(p.parent, pageQuery(p))),
-    },
-    {
-      name: "create_service",
-      description: "Creates a Service in an Application (POST /v1alpha/{parent}/services).",
-      method: "POST",
-      path: "/v1alpha/{parent}/services",
-      operationId: "apphub.projects.locations.applications.services.create",
-      inputSchema: zCreateService,
-      handler: (input) =>
-        run(zCreateService, input, async (p) =>
-          client.createService(p.parent, p.service as Service, { serviceId: p.serviceId, requestId: p.requestId })
-        ),
-    },
-    {
-      name: "list_workloads",
-      description: "Lists Workloads in an Application (GET /v1alpha/{parent}/workloads).",
-      method: "GET",
-      path: "/v1alpha/{parent}/workloads",
-      operationId: "apphub.projects.locations.applications.workloads.list",
-      inputSchema: zListByParent,
-      handler: (input) => run(zListByParent, input, async (p) => client.listWorkloads(p.parent, pageQuery(p))),
-    },
-    {
-      name: "create_workload",
-      description: "Creates a Workload in an Application (POST /v1alpha/{parent}/workloads).",
-      method: "POST",
-      path: "/v1alpha/{parent}/workloads",
-      operationId: "apphub.projects.locations.applications.workloads.create",
-      inputSchema: zCreateWorkload,
-      handler: (input) =>
-        run(zCreateWorkload, input, async (p) =>
-          client.createWorkload(p.parent, p.workload as Workload, {
-            workloadId: p.workloadId,
-            requestId: p.requestId,
-          })
-        ),
-    },
-    {
-      name: "get_iam_policy",
-      description: "Gets the access control policy for a resource (GET /v1alpha/{resource}:getIamPolicy).",
-      method: "GET",
-      path: "/v1alpha/{resource}:getIamPolicy",
-      operationId: "apphub.projects.locations.applications.getIamPolicy",
-      inputSchema: zGetIamPolicy,
-      handler: (input) =>
-        run(zGetIamPolicy, input, async (p) =>
-          client.getIamPolicy(p.resource, { "options.requestedPolicyVersion": p.requestedPolicyVersion })
-        ),
-    },
-    {
-      name: "set_iam_policy",
-      description: "Sets the access control policy on a resource (POST /v1alpha/{resource}:setIamPolicy).",
-      method: "POST",
-      path: "/v1alpha/{resource}:setIamPolicy",
-      operationId: "apphub.projects.locations.applications.setIamPolicy",
-      inputSchema: zSetIamPolicy,
-      handler: (input) =>
-        run(zSetIamPolicy, input, async (p) =>
-          client.setIamPolicy(p.resource, { policy: p.policy, updateMask: p.updateMask })
-        ),
-    },
-    {
-      name: "test_iam_permissions",
-      description: "Returns permissions that a caller has on a resource (POST /v1alpha/{resource}:testIamPermissions).",
-      method: "POST",
-      path: "/v1alpha/{resource}:testIamPermissions",
-      operationId: "apphub.projects.locations.applications.testIamPermissions",
-      inputSchema: zTestIamPermissions,
-      handler: (input) =>
-        run(zTestIamPermissions, input, async (p) =>
-          client.testIamPermissions(p.resource, { permissions: p.permissions })
-        ),
-    },
-  ];
+        run(schema, input, async (parsed) => {
+          const pathParams: Record<string, string> = {};
+          for (const name of pathParamNames(shape.path)) {
+            pathParams[name] = String(parsed[name]);
+          }
+          const query: QueryParams = {};
+          for (const field of shape.queryFields) {
+            const value = parsed[field.key];
+            if (value !== undefined && value !== null) {
+              query[field.param] = value as QueryValue;
+            }
+          }
+          return client.request(shape.method, shape.path, {
+            pathParams,
+            query,
+            body: bodyOf(parsed, shape),
+          });
+        }),
+    };
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -602,5 +421,3 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
-
-export type { ClientOptions };
