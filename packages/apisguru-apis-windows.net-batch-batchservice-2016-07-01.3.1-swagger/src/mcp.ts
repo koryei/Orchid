@@ -7,6 +7,7 @@ import {
   type EndpointSpec,
   type QueryValue,
 } from "./client";
+import { SecurityError, assertSafeKey, ownField, redactSecret, safeHeaderValue, safePathParam } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -45,6 +46,18 @@ const SERVER_VERSION = "0.0.1";
 
 const PATH_PARAM = /\{([^{}]+)\}/g;
 
+/** Maximum accepted length for an OData or free-text query value. */
+const MAX_QUERY_LENGTH = 2048;
+
+/** Maximum accepted depth of a raw tool input object. */
+const MAX_INPUT_DEPTH = 8;
+
+/** Control characters, including CR and LF, that enable header injection. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Property names that must never reach an object merge. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 /** Schema key to wire query parameter name. */
 const QUERY_KEYS: Readonly<Record<string, string>> = {
   timeout: "timeout",
@@ -73,6 +86,84 @@ interface ToolMeta {
   readonly queryFields: readonly string[];
   readonly headerFields: readonly string[];
   readonly hasBody: boolean;
+}
+
+/** Reject hostile property names, cycles and absurd nesting in raw tool input. */
+function assertSafeInput(input: unknown): void {
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  const seen = new Set<object>();
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > MAX_INPUT_DEPTH) {
+      throw new SecurityError(`Tool input nesting exceeds ${MAX_INPUT_DEPTH} levels`);
+    }
+    if (typeof value !== "object" || value === null) {
+      return;
+    }
+    if (seen.has(value)) {
+      throw new SecurityError("Tool input contains a cycle");
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, depth + 1);
+    } else {
+      const record = value as Record<string, unknown>;
+      for (const key of Object.keys(record)) {
+        assertSafeKey(key);
+        walk(record[key], depth + 1);
+      }
+    }
+    seen.delete(value);
+  };
+  walk(input, 1);
+}
+
+/** Check a free-text query value for header injection and length abuse. */
+function safeQueryValue(text: string): string {
+  if (text.length > MAX_QUERY_LENGTH) {
+    throw new SecurityError("Query value too long");
+  }
+  if (CONTROL_CHARS.test(text)) {
+    throw new SecurityError("Control character in query value");
+  }
+  return text;
+}
+
+/** Own-property read that never falls through to a polluted prototype. */
+function field(source: unknown, key: string): unknown {
+  if (FORBIDDEN_KEYS.has(key)) {
+    return undefined;
+  }
+  return ownField(source, key);
+}
+
+/** Convert a validated tool input member to a query value. */
+function toQueryValue(value: unknown): QueryValue {
+  if (typeof value === "string") {
+    return safeQueryValue(value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return value;
+  }
+  return undefined;
+}
+
+/** Result envelope for a refused or failed call, with any credential stripped. */
+function errorResult(error: unknown, secret?: string): McpToolResult {
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecret(raw, secret);
+  const status = error instanceof ApiError ? error.status : 0;
+  const code = error instanceof ApiError && error.code ? `${redactSecret(error.code, secret)} ` : "";
+  return {
+    content: [{ type: "text", text: status > 0 ? `${status}: ${code}${message}` : message }],
+    isError: true,
+  };
+}
+
+function textResult(data: unknown): McpToolResult {
+  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
+  return { content: [{ type: "text", text }] };
 }
 
 function pathParamsOf(path: string): string[] {
@@ -141,6 +232,13 @@ function buildSchema(meta: ToolMeta): z.ZodTypeAny {
     shape[name] = z
       .string()
       .min(1)
+      .max(1024)
+      .refine((value) => !/[\u0000-\u001f\u007f\\]/.test(value), "Control character or backslash in path parameter")
+      .refine((value) => !/%2e|%2f|%5c|%00/i.test(value), "Encoded traversal sequence in path parameter")
+      .refine(
+        (value) => value.split("/").every((segment) => segment !== "." && segment !== ".."),
+        "Path traversal in path parameter"
+      )
       .describe(`Path parameter \`${name}\` substituted into ${meta.endpoint.path}.`);
   }
   for (const key of meta.queryFields) {
@@ -150,14 +248,16 @@ function buildSchema(meta: ToolMeta): z.ZodTypeAny {
         .number()
         .int()
         .positive()
+        .max(86_400)
         .optional()
         .describe(`Server-side processing budget in seconds (query \`${wire}\`).`);
-    } else if (key === "filter") {
-      shape[key] = z.string().optional().describe(`OData \`${wire}\` clause.`);
-    } else if (key === "select") {
-      shape[key] = z.string().optional().describe(`OData \`${wire}\` projection clause.`);
-    } else if (key === "expand") {
-      shape[key] = z.string().optional().describe(`OData \`${wire}\` expansion clause.`);
+    } else if (key === "filter" || key === "select" || key === "expand") {
+      shape[key] = z
+        .string()
+        .max(2048)
+        .refine((value) => !CONTROL_CHARS.test(value), "Control character in query value")
+        .optional()
+        .describe(`OData \`${wire}\` clause.`);
     } else if (key === "maxResults") {
       shape[key] = z
         .number()
@@ -175,9 +275,19 @@ function buildSchema(meta: ToolMeta): z.ZodTypeAny {
     if (key === "returnClientRequestId") {
       shape[key] = z.boolean().optional().describe(`Echo \`${wire}\` in the response.`);
     } else if (key === "ifModifiedSince" || key === "ifUnmodifiedSince" || key === "ocpDate") {
-      shape[key] = z.string().optional().describe(`RFC 1123 date-time for \`${wire}\`.`);
+      shape[key] = z
+        .string()
+        .max(1024)
+        .refine((value) => !CONTROL_CHARS.test(value), "Control character in header value")
+        .optional()
+        .describe(`RFC 1123 date-time for \`${wire}\`.`);
     } else {
-      shape[key] = z.string().optional().describe(`Request header \`${wire}\`.`);
+      shape[key] = z
+        .string()
+        .max(4096)
+        .refine((value) => !CONTROL_CHARS.test(value), "Control character in header value")
+        .optional()
+        .describe(`Request header \`${wire}\`.`);
     }
   }
   if (meta.hasBody) {
@@ -194,39 +304,9 @@ function toolName(operationId: string): string {
 }
 
 function describeTool(meta: ToolMeta): string {
-  const params =
-    meta.pathParams.length > 0 ? ` Path parameters: ${meta.pathParams.join(", ")}.` : "";
+  const params = meta.pathParams.length > 0 ? ` Path parameters: ${meta.pathParams.join(", ")}.` : "";
   const body = meta.hasBody ? " Accepts an optional JSON request body." : "";
   return `Azure Batch ${meta.endpoint.operationId} (${meta.endpoint.method} ${meta.endpoint.path}).${params}${body}`;
-}
-
-function field(source: unknown, key: string): unknown {
-  if (source !== null && typeof source === "object" && key in source) {
-    return (source as Record<string, unknown>)[key];
-  }
-  return undefined;
-}
-
-function toQueryValue(value: unknown): QueryValue {
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
-  return undefined;
-}
-
-function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
-}
-
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  const code = error instanceof ApiError && error.code ? `${error.code} ` : "";
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${code}${message}` : message }],
-    isError: true,
-  };
 }
 
 function buildTool(client: BatchClient, meta: ToolMeta): McpTool {
@@ -239,6 +319,11 @@ function buildTool(client: BatchClient, meta: ToolMeta): McpTool {
     operationId: meta.endpoint.operationId,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      try {
+        assertSafeInput(input);
+      } catch (error) {
+        return errorResult(error);
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -247,7 +332,7 @@ function buildTool(client: BatchClient, meta: ToolMeta): McpTool {
       const pathParams: Record<string, string> = {};
       for (const name of meta.pathParams) {
         const value = field(data, name);
-        if (value !== undefined) pathParams[name] = String(value);
+        if (value !== undefined) pathParams[name] = safePathParam(name, String(value));
       }
       const query: Record<string, QueryValue> = {};
       for (const key of meta.queryFields) {
@@ -257,7 +342,7 @@ function buildTool(client: BatchClient, meta: ToolMeta): McpTool {
       const headers: Record<string, string | undefined> = {};
       for (const key of meta.headerFields) {
         const value = field(data, key);
-        if (value !== undefined) headers[HEADER_KEYS[key] ?? key] = String(value);
+        if (value !== undefined) headers[HEADER_KEYS[key] ?? key] = safeHeaderValue(String(value));
       }
       const body = field(data, "body");
       try {

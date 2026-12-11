@@ -20,6 +20,18 @@ export {
 } from "./client";
 
 export {
+  SecurityError,
+  TokenVault,
+  assertSafeBody,
+  assertSafeKey,
+  ownField,
+  parseBaseUrl,
+  redactSecret,
+  safeHeaderValue,
+  safePathParam,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

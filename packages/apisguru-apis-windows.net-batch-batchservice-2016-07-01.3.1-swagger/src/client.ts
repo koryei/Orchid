@@ -8,7 +8,20 @@
  * operation id: the exported {@link SDK_ENDPOINTS} manifest and every typed
  * client method are installed from it, so the minified gzipped bundle stays
  * far below the 5 KB budget while covering 100% of the OpenAPI operations.
+ *
+ * Every caller supplied value passes through the guards in `./security`
+ * before it can reach a URL, a header or a JSON payload.
  */
+import {
+  TokenVault,
+  assertSafeBody,
+  assertSafeKey,
+  ownField,
+  parseBaseUrl,
+  redactSecret,
+  safeHeaderValue,
+  safePathParam,
+} from "./security";
 
 /** HTTP methods used by the Azure Batch REST API. */
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
@@ -247,13 +260,6 @@ function queryOf(o: MethodOptions): QueryMap {
   };
 }
 
-function headerValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -262,11 +268,8 @@ function sleep(ms: number): Promise<void> {
 
 /** Read a string member of an error payload, if present. */
 function member(body: unknown, key: string): string | undefined {
-  if (body !== null && typeof body === "object" && key in body) {
-    const value = (body as Record<string, unknown>)[key];
-    if (typeof value === "string") return value;
-  }
-  return undefined;
+  const value = ownField(body, key);
+  return typeof value === "string" ? value : undefined;
 }
 
 /** `Pool_List` -> `poolList`, `File_GetFromTask` -> `fileGetFromTask`. */
@@ -444,7 +447,7 @@ export interface BatchClient extends BatchApi {}
 export class BatchClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly token: TokenVault;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeout: number;
   private readonly retries: number;
@@ -452,10 +455,16 @@ export class BatchClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    this.baseUrl = base.origin + base.pathname.replace(/\/+$/, "");
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.accessToken;
-    this.headers = options.headers ?? {};
+    this.token = new TokenVault(options.accessToken);
+    const extra: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      assertSafeKey(key);
+      extra[key] = safeHeaderValue(value);
+    }
+    this.headers = extra;
     this.timeout = options.timeoutMs ?? 30_000;
     this.retries = options.maxRetries ?? 2;
     this.delay = options.baseDelayMs ?? 50;
@@ -496,32 +505,43 @@ export class BatchClient {
     return SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * Path parameters are traversal-checked and encoded, query names and values
+   * are refused when they could pollute a prototype or inject a header, and
+   * the result is re-checked against the configured origin so an injected
+   * absolute URL can never redirect the request (SSRF).
+   */
   buildUrl(
     path: string,
     pathParams?: Readonly<Record<string, string | number>>,
     query?: Readonly<QueryMap>
   ): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const resolved = path.replace(PATH_PARAM, (_match: string, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(String(value));
+      return safePathParam(key, value);
     });
-    const url = new URL(`${base}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
+    const base = parseBaseUrl(this.baseUrl);
+    const url = new URL(`${base.origin}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, safeHeaderValue(String(value)));
       }
+    }
+    if (url.origin !== base.origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
     }
     return url;
   }
@@ -536,9 +556,33 @@ export class BatchClient {
   }
 
   private async send(endpoint: EndpointSpec, params: RequestParams): Promise<JsonValue | undefined> {
+    assertSafeBody(params.body);
     const url = this.buildUrl(endpoint.path, params.pathParams, params.query);
     const hasBody = params.body !== undefined;
     const method = endpoint.method;
+    const secret = this.token.get();
+
+    const buildHeaders = (): Headers => {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(this.headers)) {
+        headers.set(key, safeHeaderValue(value));
+      }
+      const bearer = this.token.get();
+      if (bearer !== undefined) {
+        headers.set("Authorization", safeHeaderValue(`Bearer ${bearer}`));
+      }
+      for (const [key, value] of Object.entries(params.headers ?? {})) {
+        assertSafeKey(key);
+        if (value !== undefined) {
+          headers.set(key, safeHeaderValue(value));
+        }
+      }
+      headers.set("Accept", "application/json");
+      if (hasBody) {
+        headers.set("Content-Type", "application/json; odata=minimalmetadata");
+      }
+      return headers;
+    };
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -546,22 +590,7 @@ export class BatchClient {
       const forwardAbort = (): void => controller.abort();
       params.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, headerValue(value));
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", headerValue(`Bearer ${this.token}`));
-        }
-        for (const [key, value] of Object.entries(params.headers ?? {})) {
-          if (value !== undefined) {
-            headers.set(key, headerValue(value));
-          }
-        }
-        headers.set("Accept", "application/json");
-        if (hasBody) {
-          headers.set("Content-Type", "application/json; odata=minimalmetadata");
-        }
+        const headers = buildHeaders();
 
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (hasBody) {
@@ -595,17 +624,20 @@ export class BatchClient {
           continue;
         }
         const detail = member(parsed, "message");
-        throw new ApiError(
+        const code = member(parsed, "code");
+        const message = redactSecret(
           detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`,
-          response.status,
-          parsed,
-          member(parsed, "code")
+          secret
         );
+        throw new ApiError(message, response.status, parsed, code === undefined ? undefined : redactSecret(code, secret));
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         if (attempt >= this.retries) {
+          if (error instanceof Error && secret !== undefined && error.message.includes(secret)) {
+            throw new Error(redactSecret(error.message, secret));
+          }
           throw error;
         }
         await sleep(this.delay * (attempt + 1));
