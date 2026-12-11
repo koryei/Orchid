@@ -1,0 +1,11 @@
+Path parsing
+============
+
+An OpenAPI path may carry a `#marker` suffix, for example:
+
+  /tags/{resourceArn}#tagKeys
+
+The part before `#` is the request target; `{name}` placeholders inside it are
+expanded into the path. The marker after `#` (and any parameter it names)
+travels in the query string instead, which is why `buildUrl` splits the
+template on `#` before expanding placeholders.

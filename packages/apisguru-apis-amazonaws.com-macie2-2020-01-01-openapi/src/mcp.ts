@@ -4,9 +4,12 @@ import {
   MacieClient,
   OPERATION_IDS,
   SDK_ENDPOINTS,
+  type Json,
   type OperationId,
+  type Query,
   type QueryValue,
 } from "./client";
+import { ENDPOINTS, paramNames } from "./endpoints";
 import {
   containsUnsafeKey,
   isSafeJsonValue,
@@ -57,14 +60,6 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-amazonaws.com-macie2-2020-01-01-openapi";
 const SERVER_VERSION = "2020-01-01";
 
-/** Shape metadata of one operation: parameters, body and summary. */
-interface OperationMeta {
-  readonly summary: string;
-  readonly query?: readonly string[];
-  readonly requiredQuery?: readonly string[];
-  readonly body?: boolean;
-}
-
 const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   id: "The unique identifier for the Amazon Macie resource that the request applies to.",
   jobId: "The unique identifier for the classification job.",
@@ -80,197 +75,55 @@ const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   name: "The name of the classification scope.",
 };
 
-const OPERATIONS: Readonly<Record<OperationId, OperationMeta>> = {
-  AcceptInvitation: { summary: "Accept a Macie membership invitation.", body: true },
-  BatchGetCustomDataIdentifiers: { summary: "Retrieve one or more custom data identifiers.", body: true },
-  CreateAllowList: { summary: "Create an allow list with its criteria and settings.", body: true },
-  ListAllowLists: { summary: "List the allow lists for an account.", query: ["maxResults", "nextToken"] },
-  CreateClassificationJob: { summary: "Create a classification job.", body: true },
-  CreateCustomDataIdentifier: { summary: "Create a custom data identifier.", body: true },
-  CreateFindingsFilter: { summary: "Create a findings filter.", body: true },
-  ListFindingsFilters: {
-    summary: "List the findings filters for an account.",
-    query: ["maxResults", "nextToken"],
-  },
-  CreateInvitations: { summary: "Send Macie membership invitations to accounts.", body: true },
-  ListInvitations: { summary: "List received membership invitations.", query: ["maxResults", "nextToken"] },
-  CreateMember: { summary: "Associate an account with the administrator account.", body: true },
-  ListMembers: {
-    summary: "List accounts associated with the administrator account.",
-    query: ["maxResults", "nextToken", "onlyAssociated"],
-  },
-  CreateSampleFindings: { summary: "Create sample findings.", body: true },
-  DeclineInvitations: { summary: "Decline membership invitations.", body: true },
-  DeleteAllowList: { summary: "Delete an allow list.", query: ["ignoreJobChecks"] },
-  GetAllowList: { summary: "Retrieve the settings and status of an allow list." },
-  UpdateAllowList: { summary: "Update the settings of an allow list.", body: true },
-  DeleteCustomDataIdentifier: { summary: "Soft delete a custom data identifier." },
-  GetCustomDataIdentifier: { summary: "Retrieve a custom data identifier." },
-  DeleteFindingsFilter: { summary: "Delete a findings filter." },
-  GetFindingsFilter: { summary: "Retrieve a findings filter." },
-  UpdateFindingsFilter: { summary: "Update a findings filter.", body: true },
-  DeleteInvitations: { summary: "Delete membership invitations.", body: true },
-  DeleteMember: { summary: "Delete an administrator/member association." },
-  GetMember: { summary: "Retrieve an associated account." },
-  DescribeBuckets: {
-    summary: "Query statistics about monitored S3 buckets.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  DescribeClassificationJob: { summary: "Retrieve the status and settings of a classification job." },
-  UpdateClassificationJob: { summary: "Change the status of a classification job.", body: true },
-  DescribeOrganizationConfiguration: { summary: "Retrieve the organization configuration." },
-  UpdateOrganizationConfiguration: { summary: "Update the organization configuration.", body: true },
-  DisableMacie: { summary: "Disable Macie and delete its settings and resources." },
-  EnableMacie: { summary: "Enable Macie and apply configuration settings.", body: true },
-  GetMacieSession: { summary: "Retrieve the status and configuration of the Macie account." },
-  UpdateMacieSession: { summary: "Suspend, re-enable or reconfigure Macie.", body: true },
-  DisableOrganizationAdminAccount: {
-    summary: "Disable a delegated administrator account.",
-    query: ["adminAccountId"],
-    requiredQuery: ["adminAccountId"],
-  },
-  DisassociateFromAdministratorAccount: { summary: "Disassociate from the administrator account." },
-  DisassociateFromMasterAccount: { summary: "Disassociate from the master account (deprecated)." },
-  DisassociateMember: { summary: "Disassociate a member account from the administrator." },
-  EnableOrganizationAdminAccount: { summary: "Designate a delegated administrator account.", body: true },
-  ListOrganizationAdminAccounts: {
-    summary: "List delegated administrator accounts.",
-    query: ["maxResults", "nextToken"],
-  },
-  GetAdministratorAccount: { summary: "Retrieve information about the administrator account." },
-  GetAutomatedDiscoveryConfiguration: {
-    summary: "Retrieve the automated sensitive data discovery configuration.",
-  },
-  UpdateAutomatedDiscoveryConfiguration: {
-    summary: "Enable or disable automated sensitive data discovery.",
-    body: true,
-  },
-  GetBucketStatistics: { summary: "Query aggregated statistics about S3 buckets.", body: true },
-  GetClassificationExportConfiguration: {
-    summary: "Retrieve the classification export configuration.",
-  },
-  PutClassificationExportConfiguration: {
-    summary: "Create or update the classification export configuration.",
-    body: true,
-  },
-  GetClassificationScope: { summary: "Retrieve the classification scope." },
-  UpdateClassificationScope: { summary: "Update the classification scope.", body: true },
-  GetFindingStatistics: { summary: "Query aggregated statistics about findings.", body: true },
-  GetFindings: { summary: "Retrieve the details of one or more findings.", body: true },
-  GetFindingsPublicationConfiguration: {
-    summary: "Retrieve the findings publication configuration.",
-  },
-  PutFindingsPublicationConfiguration: {
-    summary: "Update the findings publication configuration.",
-    body: true,
-  },
-  GetInvitationsCount: { summary: "Count received membership invitations." },
-  GetMasterAccount: { summary: "Retrieve information about the master account (deprecated)." },
-  GetResourceProfile: {
-    summary: "Retrieve discovery statistics for an S3 bucket.",
-    query: ["resourceArn"],
-    requiredQuery: ["resourceArn"],
-  },
-  UpdateResourceProfile: {
-    summary: "Update the sensitivity score of an S3 bucket.",
-    query: ["resourceArn"],
-    requiredQuery: ["resourceArn"],
-    body: true,
-  },
-  GetRevealConfiguration: { summary: "Retrieve the sensitive data reveal configuration." },
-  UpdateRevealConfiguration: { summary: "Update the sensitive data reveal configuration.", body: true },
-  GetSensitiveDataOccurrences: { summary: "Retrieve occurrences of sensitive data for a finding." },
-  GetSensitiveDataOccurrencesAvailability: {
-    summary: "Check whether sensitive data can be retrieved for a finding.",
-  },
-  GetSensitivityInspectionTemplate: { summary: "Retrieve the sensitivity inspection template." },
-  UpdateSensitivityInspectionTemplate: {
-    summary: "Update the sensitivity inspection template.",
-    body: true,
-  },
-  GetUsageStatistics: {
-    summary: "Query quotas and usage data for accounts.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  GetUsageTotals: { summary: "Query aggregated usage data.", query: ["timeRange"] },
-  ListClassificationJobs: {
-    summary: "List classification jobs.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  ListClassificationScopes: { summary: "List classification scopes.", query: ["name", "nextToken"] },
-  ListCustomDataIdentifiers: {
-    summary: "List custom data identifiers.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  ListFindings: {
-    summary: "List findings matching criteria.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  ListManagedDataIdentifiers: {
-    summary: "List the managed data identifiers Macie provides.",
-    query: ["nextToken"],
-    body: true,
-  },
-  ListResourceProfileArtifacts: {
-    summary: "List objects selected for automated discovery.",
-    query: ["nextToken", "resourceArn"],
-    requiredQuery: ["resourceArn"],
-  },
-  ListResourceProfileDetections: {
-    summary: "List sensitive data types found in a bucket.",
-    query: ["maxResults", "nextToken", "resourceArn"],
-    requiredQuery: ["resourceArn"],
-  },
-  UpdateResourceProfileDetections: {
-    summary: "Update the sensitivity scoring settings of a bucket.",
-    query: ["resourceArn"],
-    requiredQuery: ["resourceArn"],
-    body: true,
-  },
-  ListSensitivityInspectionTemplates: {
-    summary: "List sensitivity inspection templates.",
-    query: ["maxResults", "nextToken"],
-  },
-  ListTagsForResource: { summary: "List the tags of a resource." },
-  TagResource: { summary: "Add or update tags on a resource.", body: true },
-  SearchResources: {
-    summary: "Query information about monitored Amazon Web Services resources.",
-    query: ["maxResults", "nextToken"],
-    body: true,
-  },
-  TestCustomDataIdentifier: { summary: "Test a custom data identifier.", body: true },
-  UntagResource: {
-    summary: "Remove tags from a resource.",
-    query: ["tagKeys"],
-    requiredQuery: ["tagKeys"],
-  },
-  UpdateMemberSession: { summary: "Suspend or re-enable Macie for a member account.", body: true },
+/** Query parameters that the API marks as required. */
+const REQUIRED_QUERY: Readonly<Record<string, readonly string[]>> = {
+  DisableOrganizationAdminAccount: ["adminAccountId"],
+  GetResourceProfile: ["resourceArn"],
+  UpdateResourceProfile: ["resourceArn"],
+  ListResourceProfileArtifacts: ["resourceArn"],
+  ListResourceProfileDetections: ["resourceArn"],
+  UpdateResourceProfileDetections: ["resourceArn"],
+  UntagResource: ["tagKeys"],
 };
+
+/** Query parameters accepted by operations that declare a query string. */
+const QUERY_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  ListAllowLists: ["maxResults", "nextToken"],
+  ListFindingsFilters: ["maxResults", "nextToken"],
+  ListInvitations: ["maxResults", "nextToken"],
+  ListMembers: ["maxResults", "nextToken", "onlyAssociated"],
+  DeleteAllowList: ["ignoreJobChecks"],
+  DescribeBuckets: ["maxResults", "nextToken"],
+  DisableOrganizationAdminAccount: ["adminAccountId"],
+  ListOrganizationAdminAccounts: ["maxResults", "nextToken"],
+  GetResourceProfile: ["resourceArn"],
+  UpdateResourceProfile: ["resourceArn"],
+  GetUsageStatistics: ["maxResults", "nextToken"],
+  GetUsageTotals: ["timeRange"],
+  ListClassificationJobs: ["maxResults", "nextToken"],
+  ListClassificationScopes: ["name", "nextToken"],
+  ListCustomDataIdentifiers: ["maxResults", "nextToken"],
+  ListFindings: ["maxResults", "nextToken"],
+  ListManagedDataIdentifiers: ["nextToken"],
+  ListResourceProfileArtifacts: ["nextToken", "resourceArn"],
+  ListResourceProfileDetections: ["maxResults", "nextToken", "resourceArn"],
+  UpdateResourceProfileDetections: ["resourceArn"],
+  ListSensitivityInspectionTemplates: ["maxResults", "nextToken"],
+  SearchResources: ["maxResults", "nextToken"],
+  UntagResource: ["tagKeys"],
+};
+
+/** Human readable summary of one operation, derived from its identifier. */
+function summarise(operationId: string): string {
+  const words = operationId
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .toLowerCase();
+  return `Macie 2 operation: ${words}.`;
+}
 
 function toToolName(operationId: string): string {
   return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
-}
-
-/** Path placeholders of an endpoint template, in declaration order. */
-function pathParamNames(pathTemplate: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of pathTemplate.split("#")[0]?.matchAll(/\{([^}]+)\}/g) ?? []) {
-    const name = match[1];
-    if (name && !names.includes(name)) {
-      names.push(name);
-    }
-  }
-  for (const fragment of pathTemplate.split("#").slice(1)) {
-    if (fragment && !names.includes(fragment)) {
-      names.push(fragment);
-    }
-  }
-  return names;
 }
 
 /**
@@ -310,9 +163,14 @@ const safeBody = z.unknown().refine(isSafeJsonValue, {
   message: "Unsafe JSON body (too large, too deep, or prototype-polluting keys)",
 });
 
-function buildSchema(pathTemplate: string, meta: OperationMeta): z.ZodTypeAny {
+function buildSchema(
+  pathTemplate: string,
+  operationId: string,
+  body: boolean,
+  query: boolean
+): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
-  for (const name of pathParamNames(pathTemplate)) {
+  for (const name of paramNames(pathTemplate)) {
     shape[name] = z
       .string()
       .min(1)
@@ -320,11 +178,13 @@ function buildSchema(pathTemplate: string, meta: OperationMeta): z.ZodTypeAny {
       .refine(isSafeParam, { message: "Unsafe path parameter" })
       .describe(PARAM_DESCRIPTIONS[name] ?? `The ${name} path parameter.`);
   }
-  const requiredQuery = new Set(meta.requiredQuery ?? []);
-  for (const name of meta.query ?? []) {
-    shape[name] = paramSchema(name, requiredQuery.has(name));
+  const requiredQuery = new Set(REQUIRED_QUERY[operationId] ?? []);
+  if (query) {
+    for (const name of QUERY_PARAMS[operationId] ?? []) {
+      shape[name] = paramSchema(name, requiredQuery.has(name));
+    }
   }
-  if (meta.body) {
+  if (body) {
     shape.body = safeBody.describe(
       "JSON request body accepted by the operation, as documented by the OpenAPI schema."
     );
@@ -357,14 +217,6 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
-function findEndpoint(operationId: OperationId): { method: string; path: string } {
-  const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
-  if (!endpoint) {
-    throw new Error(`Unknown operation: ${operationId}`);
-  }
-  return { method: endpoint.method, path: endpoint.path };
-}
-
 /**
  * Build the semantic MCP tool catalogue bound to a specific SDK client.
  *
@@ -374,17 +226,16 @@ function findEndpoint(operationId: OperationId): { method: string; path: string 
  * payloads before dispatching to the SDK client.
  */
 export function createMcpTools(client: MacieClient): readonly McpTool[] {
-  return OPERATION_IDS.map((operationId) => {
-    const endpoint = findEndpoint(operationId);
-    const meta = OPERATIONS[operationId];
-    const schema = buildSchema(endpoint.path, meta);
-    const pathNames = pathParamNames(endpoint.path);
-    const queryNames = meta.query ?? [];
+  return ENDPOINTS.map((endpoint) => {
+    const { operationId, method, path, body, query: takesQuery } = endpoint;
+    const schema = buildSchema(path, operationId, body, takesQuery);
+    const pathNames = paramNames(path);
+    const queryNames = takesQuery ? (QUERY_PARAMS[operationId] ?? []) : [];
     return {
       name: toToolName(operationId),
-      description: `${meta.summary} (${endpoint.method} ${endpoint.path})`,
-      method: endpoint.method,
-      path: endpoint.path,
+      description: `${summarise(operationId)} (${method} ${path})`,
+      method,
+      path,
       operationId,
       inputSchema: schema,
       handler: async (input: unknown): Promise<McpToolResult> => {
@@ -425,7 +276,7 @@ export function createMcpTools(client: MacieClient): readonly McpTool[] {
           const result = await client.request(operationId, {
             pathParams,
             query,
-            body: meta.body ? data.body : undefined,
+            body: body ? (data.body as Json | undefined) : undefined,
           });
           return textResult(result);
         } catch (error) {
@@ -439,6 +290,7 @@ export function createMcpTools(client: MacieClient): readonly McpTool[] {
 /** Build a semantic MCP server over an SDK client. */
 export function createMcpServer(client: MacieClient): McpServer {
   const tools = createMcpTools(client);
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
   return {
     name: SERVER_NAME,
     version: SERVER_VERSION,
@@ -450,7 +302,7 @@ export function createMcpServer(client: MacieClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (toolName, input) => {
-      const tool = tools.find((entry) => entry.name === toolName);
+      const tool = byName.get(toolName);
       if (!tool) {
         return { content: [{ type: "text", text: `Unknown tool: ${toolName}` }], isError: true };
       }

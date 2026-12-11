@@ -1,0 +1,23 @@
+Argument order of the generated operation methods
+=================================================
+
+Every generated method takes exactly the values its operation declares, in
+this order:
+
+  1. path parameters   (only when the path has {placeholders})
+  2. JSON body         (only when the operation accepts a body)
+  3. query parameters  (only when the operation accepts a query string)
+  4. per-call options  (signal, headers)
+
+Examples:
+
+  client.getMacieSession()                       -> GET  /macie
+  client.getMacieSession({ signal })             -> GET  /macie
+  client.getMember({ id: "m-1" })                -> GET  /members/m-1
+  client.createClassificationJob(body)           -> POST /jobs
+  client.listMembers({ maxResults: 5 })          -> GET  /members
+  client.untagResource({ resourceArn }, { tagKeys: ["a"] })
+                                                -> DELETE /tags/{resourceArn}#tagKeys
+
+src/operations.ts types each method with its exact signature; src/client.ts
+maps the positional arguments at runtime from the flags of the route table.

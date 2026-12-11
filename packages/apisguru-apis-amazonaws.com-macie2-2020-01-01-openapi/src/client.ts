@@ -1,18 +1,5 @@
-/**
- * Zero-dependency TypeScript SDK for the Amazon Macie 2 API
- * (`apisguru-apis-amazonaws.com-macie2-2020-01-01-openapi`).
- *
- * The OpenAPI document describes a JSON REST surface with path templates,
- * query parameters and JSON request bodies; every operation is implemented
- * one-to-one here. Pure Web Standards only: `fetch`, `URL`, `Headers` and
- * `AbortController`.
- *
- * Every outbound value is funnelled through `./security` so hostile input is
- * refused before it reaches the network: origin overrides (SSRF), encoded path
- * traversal, prototype-polluting JSON keys, CRLF header injection, oversized
- * or deeply nested payloads, and credential leakage into error messages.
- */
-
+import { ENDPOINTS, type Endpoint } from "./endpoints";
+import type { OperationMethods } from "./operations";
 import {
   assertSafeBaseUrl,
   encodePathSegment,
@@ -36,148 +23,14 @@ export const API_VERSION = "2020-01-01";
 /** Service name used to derive the default endpoint host. */
 export const SERVICE_NAME = "macie2";
 
-const ENDPOINTS = [
-  { method: "POST", path: "/invitations/accept", operationId: "AcceptInvitation" },
-  { method: "POST", path: "/custom-data-identifiers/get", operationId: "BatchGetCustomDataIdentifiers" },
-  { method: "POST", path: "/allow-lists", operationId: "CreateAllowList" },
-  { method: "GET", path: "/allow-lists", operationId: "ListAllowLists" },
-  { method: "POST", path: "/jobs", operationId: "CreateClassificationJob" },
-  { method: "POST", path: "/custom-data-identifiers", operationId: "CreateCustomDataIdentifier" },
-  { method: "POST", path: "/findingsfilters", operationId: "CreateFindingsFilter" },
-  { method: "GET", path: "/findingsfilters", operationId: "ListFindingsFilters" },
-  { method: "POST", path: "/invitations", operationId: "CreateInvitations" },
-  { method: "GET", path: "/invitations", operationId: "ListInvitations" },
-  { method: "POST", path: "/members", operationId: "CreateMember" },
-  { method: "GET", path: "/members", operationId: "ListMembers" },
-  { method: "POST", path: "/findings/sample", operationId: "CreateSampleFindings" },
-  { method: "POST", path: "/invitations/decline", operationId: "DeclineInvitations" },
-  { method: "DELETE", path: "/allow-lists/{id}", operationId: "DeleteAllowList" },
-  { method: "GET", path: "/allow-lists/{id}", operationId: "GetAllowList" },
-  { method: "PUT", path: "/allow-lists/{id}", operationId: "UpdateAllowList" },
-  { method: "DELETE", path: "/custom-data-identifiers/{id}", operationId: "DeleteCustomDataIdentifier" },
-  { method: "GET", path: "/custom-data-identifiers/{id}", operationId: "GetCustomDataIdentifier" },
-  { method: "DELETE", path: "/findingsfilters/{id}", operationId: "DeleteFindingsFilter" },
-  { method: "GET", path: "/findingsfilters/{id}", operationId: "GetFindingsFilter" },
-  { method: "PATCH", path: "/findingsfilters/{id}", operationId: "UpdateFindingsFilter" },
-  { method: "POST", path: "/invitations/delete", operationId: "DeleteInvitations" },
-  { method: "DELETE", path: "/members/{id}", operationId: "DeleteMember" },
-  { method: "GET", path: "/members/{id}", operationId: "GetMember" },
-  { method: "POST", path: "/datasources/s3", operationId: "DescribeBuckets" },
-  { method: "GET", path: "/jobs/{jobId}", operationId: "DescribeClassificationJob" },
-  { method: "PATCH", path: "/jobs/{jobId}", operationId: "UpdateClassificationJob" },
-  { method: "GET", path: "/admin/configuration", operationId: "DescribeOrganizationConfiguration" },
-  { method: "PATCH", path: "/admin/configuration", operationId: "UpdateOrganizationConfiguration" },
-  { method: "DELETE", path: "/macie", operationId: "DisableMacie" },
-  { method: "POST", path: "/macie", operationId: "EnableMacie" },
-  { method: "GET", path: "/macie", operationId: "GetMacieSession" },
-  { method: "PATCH", path: "/macie", operationId: "UpdateMacieSession" },
-  { method: "DELETE", path: "/admin#adminAccountId", operationId: "DisableOrganizationAdminAccount" },
-  { method: "POST", path: "/administrator/disassociate", operationId: "DisassociateFromAdministratorAccount" },
-  { method: "POST", path: "/master/disassociate", operationId: "DisassociateFromMasterAccount" },
-  { method: "POST", path: "/members/disassociate/{id}", operationId: "DisassociateMember" },
-  { method: "POST", path: "/admin", operationId: "EnableOrganizationAdminAccount" },
-  { method: "GET", path: "/admin", operationId: "ListOrganizationAdminAccounts" },
-  { method: "GET", path: "/administrator", operationId: "GetAdministratorAccount" },
-  {
-    method: "GET",
-    path: "/automated-discovery/configuration",
-    operationId: "GetAutomatedDiscoveryConfiguration",
-  },
-  {
-    method: "PUT",
-    path: "/automated-discovery/configuration",
-    operationId: "UpdateAutomatedDiscoveryConfiguration",
-  },
-  { method: "POST", path: "/datasources/s3/statistics", operationId: "GetBucketStatistics" },
-  {
-    method: "GET",
-    path: "/classification-export-configuration",
-    operationId: "GetClassificationExportConfiguration",
-  },
-  {
-    method: "PUT",
-    path: "/classification-export-configuration",
-    operationId: "PutClassificationExportConfiguration",
-  },
-  { method: "GET", path: "/classification-scopes/{id}", operationId: "GetClassificationScope" },
-  { method: "PATCH", path: "/classification-scopes/{id}", operationId: "UpdateClassificationScope" },
-  { method: "POST", path: "/findings/statistics", operationId: "GetFindingStatistics" },
-  { method: "POST", path: "/findings/describe", operationId: "GetFindings" },
-  {
-    method: "GET",
-    path: "/findings-publication-configuration",
-    operationId: "GetFindingsPublicationConfiguration",
-  },
-  {
-    method: "PUT",
-    path: "/findings-publication-configuration",
-    operationId: "PutFindingsPublicationConfiguration",
-  },
-  { method: "GET", path: "/invitations/count", operationId: "GetInvitationsCount" },
-  { method: "GET", path: "/master", operationId: "GetMasterAccount" },
-  { method: "GET", path: "/resource-profiles#resourceArn", operationId: "GetResourceProfile" },
-  { method: "PATCH", path: "/resource-profiles#resourceArn", operationId: "UpdateResourceProfile" },
-  { method: "GET", path: "/reveal-configuration", operationId: "GetRevealConfiguration" },
-  { method: "PUT", path: "/reveal-configuration", operationId: "UpdateRevealConfiguration" },
-  { method: "GET", path: "/findings/{findingId}/reveal", operationId: "GetSensitiveDataOccurrences" },
-  {
-    method: "GET",
-    path: "/findings/{findingId}/reveal/availability",
-    operationId: "GetSensitiveDataOccurrencesAvailability",
-  },
-  {
-    method: "GET",
-    path: "/templates/sensitivity-inspections/{id}",
-    operationId: "GetSensitivityInspectionTemplate",
-  },
-  {
-    method: "PUT",
-    path: "/templates/sensitivity-inspections/{id}",
-    operationId: "UpdateSensitivityInspectionTemplate",
-  },
-  { method: "POST", path: "/usage/statistics", operationId: "GetUsageStatistics" },
-  { method: "GET", path: "/usage", operationId: "GetUsageTotals" },
-  { method: "POST", path: "/jobs/list", operationId: "ListClassificationJobs" },
-  { method: "GET", path: "/classification-scopes", operationId: "ListClassificationScopes" },
-  { method: "POST", path: "/custom-data-identifiers/list", operationId: "ListCustomDataIdentifiers" },
-  { method: "POST", path: "/findings", operationId: "ListFindings" },
-  { method: "POST", path: "/managed-data-identifiers/list", operationId: "ListManagedDataIdentifiers" },
-  {
-    method: "GET",
-    path: "/resource-profiles/artifacts#resourceArn",
-    operationId: "ListResourceProfileArtifacts",
-  },
-  {
-    method: "GET",
-    path: "/resource-profiles/detections#resourceArn",
-    operationId: "ListResourceProfileDetections",
-  },
-  {
-    method: "PATCH",
-    path: "/resource-profiles/detections#resourceArn",
-    operationId: "UpdateResourceProfileDetections",
-  },
-  {
-    method: "GET",
-    path: "/templates/sensitivity-inspections",
-    operationId: "ListSensitivityInspectionTemplates",
-  },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  { method: "POST", path: "/datasources/search-resources", operationId: "SearchResources" },
-  { method: "POST", path: "/custom-data-identifiers/test", operationId: "TestCustomDataIdentifier" },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-  { method: "PATCH", path: "/macie/members/{id}", operationId: "UpdateMemberSession" },
-] as const satisfies readonly EndpointSpec[];
-
-/** Union of every operation identifier defined by the OpenAPI document. */
-export type OperationId = (typeof ENDPOINTS)[number]["operationId"];
-
 /** 100% of the operations defined in the OpenAPI document, in document order. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS;
 
 /** Every operation identifier of the API. */
-export const OPERATION_IDS: readonly OperationId[] = ENDPOINTS.map((entry) => entry.operationId);
+export const OPERATION_IDS: readonly string[] = ENDPOINTS.map((entry) => entry.operationId);
+
+/** Operation identifier of an OpenAPI operation. */
+export type OperationId = string;
 
 /** Decoded JSON object returned by most operations. */
 export type Json = Record<string, unknown>;
@@ -247,6 +100,15 @@ export class ApiError extends Error {
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 
+/** Positional arguments of a generated operation method. */
+export type OperationArgs = readonly unknown[];
+
+/** Generated method for one operation (see `./operations` for typed signatures). */
+export type OperationMethod = (...args: OperationArgs) => Promise<Json>;
+
+/** Generated operation methods, keyed by camelCase operation name. */
+export type Operations = OperationMethods;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -282,12 +144,27 @@ function buildHeaders(
   return headers;
 }
 
+function findEndpoint(operationId: string): Endpoint {
+  const endpoint = ENDPOINTS.find((entry) => entry.operationId === operationId);
+  if (!endpoint) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
+  return endpoint;
+}
+
+/**
+ * Generated operation methods merged into the {@link MacieClient} instance
+ * type (declaration merging: the interface is erased at runtime).
+ */
+export interface MacieClient extends OperationMethods {}
+
 /**
  * Typed client for the Amazon Macie 2 API.
  *
- * @example
- * const client = new MacieClient({ region: "eu-west-1" });
- * const session = await client.getMacieSession();
+ * Every operation of the OpenAPI document is available as a camelCase method
+ * (`client.getMacieSession()`, `client.getMember({ id })`, ...) and through the
+ * generic {@link MacieClient.request} dispatcher. Methods are built lazily on
+ * first access, so construction stays cheap and the bundle stays small.
  */
 export class MacieClient {
   readonly baseUrl: string;
@@ -307,6 +184,28 @@ export class MacieClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    return new Proxy(this, {
+      get: (target, property, receiver) => {
+        if (typeof property !== "string" || property in target) {
+          return Reflect.get(target, property, receiver) as unknown;
+        }
+        const endpoint = ENDPOINTS.find((entry) => entry.name === property);
+        if (!endpoint) {
+          return undefined;
+        }
+        const method: OperationMethod = (...args) => {
+          let index = 0;
+          const hasPath = /[#{]/.test(endpoint.path.split("#")[0] ?? "");
+          const pathParams = hasPath ? (args[index++] as PathParams | undefined) : undefined;
+          const body = endpoint.body ? (args[index++] as Json | undefined) : undefined;
+          const query = endpoint.query ? (args[index++] as Query | undefined) : undefined;
+          const options = args[index] as RequestOptions | undefined;
+          return target.send(endpoint, pathParams, body, query, options);
+        };
+        Object.defineProperty(target, property, { value: method });
+        return method;
+      },
+    });
   }
 
   /**
@@ -356,14 +255,24 @@ export class MacieClient {
 
   /** Low-level typed dispatch for any operation in {@link SDK_ENDPOINTS}. */
   async request(operationId: OperationId, options: DispatchOptions = {}): Promise<Json> {
-    const endpoint = ENDPOINTS.find((entry) => entry.operationId === operationId);
-    if (!endpoint) {
-      throw new Error(`Unknown operation: ${operationId}`);
-    }
-    const url = this.buildUrl(endpoint.path, options.pathParams, options.query);
-    const payload = options.body === undefined ? undefined : serializeJsonBody(options.body);
-    const extraHeaders = options.headers ?? {};
-    const signal = options.signal;
+    const endpoint = findEndpoint(operationId);
+    const body = options.body === undefined ? undefined : (options.body as Json);
+    return this.send(endpoint, options.pathParams, body, options.query, options);
+  }
+
+  /** Run one operation: build the URL, send it, retry, and parse the reply. */
+  private async send(
+    endpoint: Endpoint,
+    pathParams?: PathParams,
+    body?: Json,
+    query?: Query,
+    options?: RequestOptions
+  ): Promise<Json> {
+    const { operationId, method } = endpoint;
+    const url = this.buildUrl(endpoint.path, pathParams, query);
+    const payload = body === undefined ? undefined : serializeJsonBody(body);
+    const headers = options?.headers ?? {};
+    const signal = options?.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -371,10 +280,9 @@ export class MacieClient {
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = buildHeaders(this.headers, extraHeaders, payload !== undefined);
         const response = await this.fetchFn(url, {
-          method: endpoint.method,
-          headers,
+          method,
+          headers: buildHeaders(this.headers, headers, payload !== undefined),
           body: payload,
           signal: controller.signal,
         });
@@ -392,7 +300,7 @@ export class MacieClient {
           continue;
         }
         throw new ApiError(
-          `HTTP ${response.status} for ${endpoint.method} ${operationId}`,
+          `HTTP ${response.status} for ${method} ${operationId}`,
           response.status,
           parsed
         );
@@ -404,254 +312,13 @@ export class MacieClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        const message = error instanceof Error ? error.message : "Request failed";
-        throw new Error(redactSecrets(message));
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);
       }
     }
     throw new Error(`Request failed: ${operationId}`);
-  }
-
-  // --- Operations (one typed method per OpenAPI operation) -----------------
-
-  acceptInvitation(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("AcceptInvitation", { ...options, body });
-  }
-  batchGetCustomDataIdentifiers(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("BatchGetCustomDataIdentifiers", { ...options, body });
-  }
-  createAllowList(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateAllowList", { ...options, body });
-  }
-  listAllowLists(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListAllowLists", { ...options, query });
-  }
-  createClassificationJob(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateClassificationJob", { ...options, body });
-  }
-  createCustomDataIdentifier(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateCustomDataIdentifier", { ...options, body });
-  }
-  createFindingsFilter(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateFindingsFilter", { ...options, body });
-  }
-  listFindingsFilters(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListFindingsFilters", { ...options, query });
-  }
-  createInvitations(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateInvitations", { ...options, body });
-  }
-  listInvitations(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListInvitations", { ...options, query });
-  }
-  createMember(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateMember", { ...options, body });
-  }
-  listMembers(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListMembers", { ...options, query });
-  }
-  createSampleFindings(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("CreateSampleFindings", { ...options, body });
-  }
-  declineInvitations(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("DeclineInvitations", { ...options, body });
-  }
-  deleteAllowList(pathParams: PathParams, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("DeleteAllowList", { ...options, pathParams, query });
-  }
-  getAllowList(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetAllowList", { ...options, pathParams });
-  }
-  updateAllowList(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateAllowList", { ...options, pathParams, body });
-  }
-  deleteCustomDataIdentifier(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("DeleteCustomDataIdentifier", { ...options, pathParams });
-  }
-  getCustomDataIdentifier(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetCustomDataIdentifier", { ...options, pathParams });
-  }
-  deleteFindingsFilter(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("DeleteFindingsFilter", { ...options, pathParams });
-  }
-  getFindingsFilter(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetFindingsFilter", { ...options, pathParams });
-  }
-  updateFindingsFilter(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateFindingsFilter", { ...options, pathParams, body });
-  }
-  deleteInvitations(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("DeleteInvitations", { ...options, body });
-  }
-  deleteMember(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("DeleteMember", { ...options, pathParams });
-  }
-  getMember(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetMember", { ...options, pathParams });
-  }
-  describeBuckets(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("DescribeBuckets", { ...options, body, query });
-  }
-  describeClassificationJob(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("DescribeClassificationJob", { ...options, pathParams });
-  }
-  updateClassificationJob(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateClassificationJob", { ...options, pathParams, body });
-  }
-  describeOrganizationConfiguration(options?: RequestOptions): Promise<Json> {
-    return this.request("DescribeOrganizationConfiguration", options);
-  }
-  updateOrganizationConfiguration(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateOrganizationConfiguration", { ...options, body });
-  }
-  disableMacie(options?: RequestOptions): Promise<Json> {
-    return this.request("DisableMacie", options);
-  }
-  enableMacie(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("EnableMacie", { ...options, body });
-  }
-  getMacieSession(options?: RequestOptions): Promise<Json> {
-    return this.request("GetMacieSession", options);
-  }
-  updateMacieSession(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateMacieSession", { ...options, body });
-  }
-  disableOrganizationAdminAccount(query: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("DisableOrganizationAdminAccount", { ...options, query });
-  }
-  disassociateFromAdministratorAccount(options?: RequestOptions): Promise<Json> {
-    return this.request("DisassociateFromAdministratorAccount", options);
-  }
-  disassociateFromMasterAccount(options?: RequestOptions): Promise<Json> {
-    return this.request("DisassociateFromMasterAccount", options);
-  }
-  disassociateMember(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("DisassociateMember", { ...options, pathParams });
-  }
-  enableOrganizationAdminAccount(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("EnableOrganizationAdminAccount", { ...options, body });
-  }
-  listOrganizationAdminAccounts(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListOrganizationAdminAccounts", { ...options, query });
-  }
-  getAdministratorAccount(options?: RequestOptions): Promise<Json> {
-    return this.request("GetAdministratorAccount", options);
-  }
-  getAutomatedDiscoveryConfiguration(options?: RequestOptions): Promise<Json> {
-    return this.request("GetAutomatedDiscoveryConfiguration", options);
-  }
-  updateAutomatedDiscoveryConfiguration(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateAutomatedDiscoveryConfiguration", { ...options, body });
-  }
-  getBucketStatistics(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("GetBucketStatistics", { ...options, body });
-  }
-  getClassificationExportConfiguration(options?: RequestOptions): Promise<Json> {
-    return this.request("GetClassificationExportConfiguration", options);
-  }
-  putClassificationExportConfiguration(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("PutClassificationExportConfiguration", { ...options, body });
-  }
-  getClassificationScope(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetClassificationScope", { ...options, pathParams });
-  }
-  updateClassificationScope(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateClassificationScope", { ...options, pathParams, body });
-  }
-  getFindingStatistics(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("GetFindingStatistics", { ...options, body });
-  }
-  getFindings(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("GetFindings", { ...options, body });
-  }
-  getFindingsPublicationConfiguration(options?: RequestOptions): Promise<Json> {
-    return this.request("GetFindingsPublicationConfiguration", options);
-  }
-  putFindingsPublicationConfiguration(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("PutFindingsPublicationConfiguration", { ...options, body });
-  }
-  getInvitationsCount(options?: RequestOptions): Promise<Json> {
-    return this.request("GetInvitationsCount", options);
-  }
-  getMasterAccount(options?: RequestOptions): Promise<Json> {
-    return this.request("GetMasterAccount", options);
-  }
-  getResourceProfile(query: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("GetResourceProfile", { ...options, query });
-  }
-  updateResourceProfile(query: Query, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateResourceProfile", { ...options, query, body });
-  }
-  getRevealConfiguration(options?: RequestOptions): Promise<Json> {
-    return this.request("GetRevealConfiguration", options);
-  }
-  updateRevealConfiguration(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateRevealConfiguration", { ...options, body });
-  }
-  getSensitiveDataOccurrences(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetSensitiveDataOccurrences", { ...options, pathParams });
-  }
-  getSensitiveDataOccurrencesAvailability(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetSensitiveDataOccurrencesAvailability", { ...options, pathParams });
-  }
-  getSensitivityInspectionTemplate(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("GetSensitivityInspectionTemplate", { ...options, pathParams });
-  }
-  updateSensitivityInspectionTemplate(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateSensitivityInspectionTemplate", { ...options, pathParams, body });
-  }
-  getUsageStatistics(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("GetUsageStatistics", { ...options, body, query });
-  }
-  getUsageTotals(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("GetUsageTotals", { ...options, query });
-  }
-  listClassificationJobs(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListClassificationJobs", { ...options, body, query });
-  }
-  listClassificationScopes(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListClassificationScopes", { ...options, query });
-  }
-  listCustomDataIdentifiers(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListCustomDataIdentifiers", { ...options, body, query });
-  }
-  listFindings(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListFindings", { ...options, body, query });
-  }
-  listManagedDataIdentifiers(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListManagedDataIdentifiers", { ...options, body, query });
-  }
-  listResourceProfileArtifacts(query: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListResourceProfileArtifacts", { ...options, query });
-  }
-  listResourceProfileDetections(query: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListResourceProfileDetections", { ...options, query });
-  }
-  updateResourceProfileDetections(query: Query, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateResourceProfileDetections", { ...options, query, body });
-  }
-  listSensitivityInspectionTemplates(query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("ListSensitivityInspectionTemplates", { ...options, query });
-  }
-  listTagsForResource(pathParams: PathParams, options?: RequestOptions): Promise<Json> {
-    return this.request("ListTagsForResource", { ...options, pathParams });
-  }
-  tagResource(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("TagResource", { ...options, pathParams, body });
-  }
-  searchResources(body: Json, query?: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("SearchResources", { ...options, body, query });
-  }
-  testCustomDataIdentifier(body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("TestCustomDataIdentifier", { ...options, body });
-  }
-  untagResource(pathParams: PathParams, query: Query, options?: RequestOptions): Promise<Json> {
-    return this.request("UntagResource", { ...options, pathParams, query });
-  }
-  updateMemberSession(pathParams: PathParams, body: Json, options?: RequestOptions): Promise<Json> {
-    return this.request("UpdateMemberSession", { ...options, pathParams, body });
   }
 }
 
