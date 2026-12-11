@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  methodName,
   type Balance,
   type BalanceProperties,
   type BillingAccountParams,

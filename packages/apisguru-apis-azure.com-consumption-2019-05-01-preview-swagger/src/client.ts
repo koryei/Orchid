@@ -21,71 +21,58 @@ export interface JsonObject {
 }
 
 const CONSUMPTION = "/providers/Microsoft.Consumption";
-const SUBSCRIPTIONS = "/subscriptions/{subscriptionId}";
-const BILLING_ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
-const MANAGEMENT_GROUPS = "/providers/Microsoft.Management/managementGroups/{managementGroupId}";
-const RESERVATION_ORDERS = "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}";
-const RESERVATION_SCOPES = `${RESERVATION_ORDERS}/reservations/{reservationId}`;
+const SUBS = "/subscriptions/{subscriptionId}";
+const ACCOUNTS = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
+const GROUPS = "/providers/Microsoft.Management/managementGroups/{managementGroupId}";
+const ORDERS = "/providers/Microsoft.Capacity/reservationorders/{reservationOrderId}";
+const RESERVATIONS = `${ORDERS}/reservations/{reservationId}`;
 const SCOPE = "/{scope}";
+const PERIODS = "/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}";
 
-const BALANCES_BY_BILLING_PERIOD = `${BILLING_ACCOUNTS}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/balances`;
-const BALANCES = `${BILLING_ACCOUNTS}/providers/Microsoft.Consumption/balances`;
-const RESERVATION_DETAILS = `${RESERVATION_ORDERS}/providers/Microsoft.Consumption/reservationDetails`;
-const RESERVATION_SUMMARIES = `${RESERVATION_ORDERS}/providers/Microsoft.Consumption/reservationSummaries`;
-const RESERVATION_DETAILS_BY_ID = `${RESERVATION_SCOPES}/providers/Microsoft.Consumption/reservationDetails`;
-const RESERVATION_SUMMARIES_BY_ID = `${RESERVATION_SCOPES}/providers/Microsoft.Consumption/reservationSummaries`;
-const OPERATIONS = `${CONSUMPTION}/operations`;
-const AGGREGATED_COST_BY_BILLING_PERIOD = `${MANAGEMENT_GROUPS}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/Microsoft.Consumption/aggregatedcost`;
-const AGGREGATED_COST = `${MANAGEMENT_GROUPS}/providers/Microsoft.Consumption/aggregatedcost`;
-const PRICE_SHEET_BY_BILLING_PERIOD = `${SUBSCRIPTIONS}/providers/Microsoft.Billing/billingPeriods/{billingPeriodName}/providers/Microsoft.Consumption/pricesheets/default`;
-const FORECASTS = `${SUBSCRIPTIONS}/providers/Microsoft.Consumption/forecasts`;
-const PRICE_SHEET = `${SUBSCRIPTIONS}/providers/Microsoft.Consumption/pricesheets/default`;
-const RESERVATION_RECOMMENDATIONS = `${SUBSCRIPTIONS}/providers/Microsoft.Consumption/reservationRecommendations`;
-const BUDGETS = `${SCOPE}/providers/Microsoft.Consumption/budgets`;
-const BUDGET = `${SCOPE}/providers/Microsoft.Consumption/budgets/{budgetName}`;
-const CHARGES = `${SCOPE}/providers/Microsoft.Consumption/charges`;
-const MARKETPLACES = `${SCOPE}/providers/Microsoft.Consumption/marketplaces`;
-const TAGS = `${SCOPE}/providers/Microsoft.Consumption/tags`;
-const USAGE_DETAILS = `${SCOPE}/providers/Microsoft.Consumption/usageDetails`;
-const USAGE_DETAILS_DOWNLOAD = `${SCOPE}/providers/Microsoft.Consumption/usageDetails/download`;
+/** Every OpenAPI operation as a `[method, path template, operationId]` row. */
+const TABLE: readonly (readonly [string, string, string])[] = [
+  ["GET", `${ACCOUNTS}${PERIODS}${CONSUMPTION}/balances`, "Balances_GetForBillingPeriodByBillingAccount"],
+  ["GET", `${ACCOUNTS}${CONSUMPTION}/balances`, "Balances_GetByBillingAccount"],
+  ["GET", `${ORDERS}${CONSUMPTION}/reservationDetails`, "ReservationsDetails_ListByReservationOrder"],
+  ["GET", `${ORDERS}${CONSUMPTION}/reservationSummaries`, "ReservationsSummaries_ListByReservationOrder"],
+  [
+    "GET",
+    `${RESERVATIONS}${CONSUMPTION}/reservationDetails`,
+    "ReservationsDetails_ListByReservationOrderAndReservation",
+  ],
+  [
+    "GET",
+    `${RESERVATIONS}${CONSUMPTION}/reservationSummaries`,
+    "ReservationsSummaries_ListByReservationOrderAndReservation",
+  ],
+  ["GET", `${CONSUMPTION}/operations`, "Operations_List"],
+  [
+    "GET",
+    `${GROUPS}${PERIODS}/Microsoft.Consumption/aggregatedcost`,
+    "AggregatedCost_GetForBillingPeriodByManagementGroup",
+  ],
+  ["GET", `${GROUPS}${CONSUMPTION}/aggregatedcost`, "AggregatedCost_GetByManagementGroup"],
+  ["GET", `${SUBS}${PERIODS}${CONSUMPTION}/pricesheets/default`, "PriceSheet_GetByBillingPeriod"],
+  ["GET", `${SUBS}${CONSUMPTION}/forecasts`, "Forecasts_List"],
+  ["GET", `${SUBS}${CONSUMPTION}/pricesheets/default`, "PriceSheet_Get"],
+  ["GET", `${SUBS}${CONSUMPTION}/reservationRecommendations`, "ReservationRecommendations_List"],
+  ["GET", `${SCOPE}${CONSUMPTION}/budgets`, "Budgets_List"],
+  ["DELETE", `${SCOPE}${CONSUMPTION}/budgets/{budgetName}`, "Budgets_Delete"],
+  ["GET", `${SCOPE}${CONSUMPTION}/budgets/{budgetName}`, "Budgets_Get"],
+  ["PUT", `${SCOPE}${CONSUMPTION}/budgets/{budgetName}`, "Budgets_CreateOrUpdate"],
+  ["GET", `${SCOPE}${CONSUMPTION}/charges`, "Charges_ListByScope"],
+  ["GET", `${SCOPE}${CONSUMPTION}/marketplaces`, "Marketplaces_List"],
+  ["GET", `${SCOPE}${CONSUMPTION}/tags`, "Tags_Get"],
+  ["GET", `${SCOPE}${CONSUMPTION}/usageDetails`, "UsageDetails_List"],
+  ["POST", `${SCOPE}${CONSUMPTION}/usageDetails/download`, "UsageDetails_Download"],
+];
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: BALANCES_BY_BILLING_PERIOD, operationId: "Balances_GetForBillingPeriodByBillingAccount" },
-  { method: "GET", path: BALANCES, operationId: "Balances_GetByBillingAccount" },
-  { method: "GET", path: RESERVATION_DETAILS, operationId: "ReservationsDetails_ListByReservationOrder" },
-  { method: "GET", path: RESERVATION_SUMMARIES, operationId: "ReservationsSummaries_ListByReservationOrder" },
-  {
-    method: "GET",
-    path: RESERVATION_DETAILS_BY_ID,
-    operationId: "ReservationsDetails_ListByReservationOrderAndReservation",
-  },
-  {
-    method: "GET",
-    path: RESERVATION_SUMMARIES_BY_ID,
-    operationId: "ReservationsSummaries_ListByReservationOrderAndReservation",
-  },
-  { method: "GET", path: OPERATIONS, operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: AGGREGATED_COST_BY_BILLING_PERIOD,
-    operationId: "AggregatedCost_GetForBillingPeriodByManagementGroup",
-  },
-  { method: "GET", path: AGGREGATED_COST, operationId: "AggregatedCost_GetByManagementGroup" },
-  { method: "GET", path: PRICE_SHEET_BY_BILLING_PERIOD, operationId: "PriceSheet_GetByBillingPeriod" },
-  { method: "GET", path: FORECASTS, operationId: "Forecasts_List" },
-  { method: "GET", path: PRICE_SHEET, operationId: "PriceSheet_Get" },
-  { method: "GET", path: RESERVATION_RECOMMENDATIONS, operationId: "ReservationRecommendations_List" },
-  { method: "GET", path: BUDGETS, operationId: "Budgets_List" },
-  { method: "DELETE", path: BUDGET, operationId: "Budgets_Delete" },
-  { method: "GET", path: BUDGET, operationId: "Budgets_Get" },
-  { method: "PUT", path: BUDGET, operationId: "Budgets_CreateOrUpdate" },
-  { method: "GET", path: CHARGES, operationId: "Charges_ListByScope" },
-  { method: "GET", path: MARKETPLACES, operationId: "Marketplaces_List" },
-  { method: "GET", path: TAGS, operationId: "Tags_Get" },
-  { method: "GET", path: USAGE_DETAILS, operationId: "UsageDetails_List" },
-  { method: "POST", path: USAGE_DETAILS_DOWNLOAD, operationId: "UsageDetails_Download" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -247,11 +234,7 @@ export interface MarketplacesListResult {
 /** A Consumption REST API operation. */
 export interface Operation {
   readonly name?: string;
-  readonly display?: {
-    readonly operation?: string;
-    readonly provider?: string;
-    readonly resource?: string;
-  };
+  readonly display?: { readonly operation?: string; readonly provider?: string; readonly resource?: string };
 }
 
 /** Result of listing operations. */
@@ -462,10 +445,12 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-05-01-preview";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const RAW_PATH_PARAMS: ReadonlySet<string> = new Set(["scope"]);
+const BASE = "https://management.azure.com";
+const VERSION = "2019-05-01-preview";
+const RETRYABLE = "429,502,503,504";
+const RAW_PARAMS = "scope";
+/** SDK parameter name -> OData query parameter name. */
+const ODATA: Readonly<Record<string, string>> = { filter: "$filter", expand: "$expand", top: "$top", skiptoken: "$skiptoken" };
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -482,7 +467,7 @@ function sanitizePathParam(key: string, value: PathValue): string {
   if (text.includes("..") || /[\r\n\0]/.test(text)) {
     throw new Error(`Unsafe path parameter: ${text}`);
   }
-  if (RAW_PATH_PARAMS.has(key)) {
+  if (key === RAW_PARAMS) {
     const trimmed = text.replace(/^\/+/, "").replace(/\/+$/, "");
     if (!/^[A-Za-z0-9._~/-]+$/.test(trimmed)) {
       throw new Error(`Unsafe path parameter: ${text}`);
@@ -523,6 +508,13 @@ function parseErrorBody(text: string): unknown {
   }
 }
 
+/** `Operations_List` -> `operationsList` (the SDK method name of an operation). */
+export function methodName(operationId: string): string {
+  const [group = "", ...rest] = operationId.split("_");
+  const action = rest.join("");
+  return group.charAt(0).toLowerCase() + group.slice(1) + action.charAt(0).toUpperCase() + action.slice(1);
+}
+
 /**
  * Typed client for the Azure Consumption management API.
  *
@@ -543,9 +535,9 @@ export class OrchidClient {
   private tokenPromise: Promise<string | undefined> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE;
     this.subscriptionId = options.subscriptionId ?? "";
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.apiVersion = options.apiVersion ?? VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -592,291 +584,18 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET .../billingAccounts/{billingAccountId}/.../billingPeriods/{billingPeriodName}/.../balances`. */
-  async balancesGetForBillingPeriodByBillingAccount(
-    params: BillingAccountPeriodParams,
-    options: RequestOptions = {}
-  ): Promise<Balance> {
-    return this.request<Balance>("GET", BALANCES_BY_BILLING_PERIOD, { ...params }, undefined, options);
-  }
-
-  /** `GET .../billingAccounts/{billingAccountId}/providers/Microsoft.Consumption/balances`. */
-  async balancesGetByBillingAccount(params: BillingAccountParams, options: RequestOptions = {}): Promise<Balance> {
-    return this.request<Balance>("GET", BALANCES, { ...params }, undefined, options);
-  }
-
-  /** `GET .../reservationorders/{reservationOrderId}/.../reservationDetails`. */
-  async reservationsDetailsListByReservationOrder(
-    params: ReservationOrderParams & { readonly filter: string },
-    options: RequestOptions = {}
-  ): Promise<ReservationDetailsListResult> {
-    return this.request<ReservationDetailsListResult>(
-      "GET",
-      RESERVATION_DETAILS,
-      { reservationOrderId: params.reservationOrderId },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET .../reservationorders/{reservationOrderId}/.../reservationSummaries`. */
-  async reservationsSummariesListByReservationOrder(
-    params: ReservationOrderParams & { readonly grain: "daily" | "monthly"; readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ReservationSummariesListResult> {
-    return this.request<ReservationSummariesListResult>(
-      "GET",
-      RESERVATION_SUMMARIES,
-      { reservationOrderId: params.reservationOrderId },
-      undefined,
-      options,
-      { grain: params.grain, $filter: params.filter }
-    );
-  }
-
-  /** `GET .../reservationorders/{reservationOrderId}/reservations/{reservationId}/.../reservationDetails`. */
-  async reservationsDetailsListByReservationOrderAndReservation(
-    params: ReservationParams & { readonly filter: string },
-    options: RequestOptions = {}
-  ): Promise<ReservationDetailsListResult> {
-    return this.request<ReservationDetailsListResult>(
-      "GET",
-      RESERVATION_DETAILS_BY_ID,
-      { reservationOrderId: params.reservationOrderId, reservationId: params.reservationId },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET .../reservationorders/{reservationOrderId}/reservations/{reservationId}/.../reservationSummaries`. */
-  async reservationsSummariesListByReservationOrderAndReservation(
-    params: ReservationParams & { readonly grain: "daily" | "monthly"; readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ReservationSummariesListResult> {
-    return this.request<ReservationSummariesListResult>(
-      "GET",
-      RESERVATION_SUMMARIES_BY_ID,
-      { reservationOrderId: params.reservationOrderId, reservationId: params.reservationId },
-      undefined,
-      options,
-      { grain: params.grain, $filter: params.filter }
-    );
-  }
-
-  /** `GET /providers/Microsoft.Consumption/operations` — list provider operations. */
-  async operationsList(options: RequestOptions = {}): Promise<OperationListResult> {
-    return this.request<OperationListResult>("GET", OPERATIONS, {}, undefined, options);
-  }
-
-  /** `GET .../managementGroups/{managementGroupId}/.../billingPeriods/{billingPeriodName}/.../aggregatedcost`. */
-  async aggregatedCostGetForBillingPeriodByManagementGroup(
-    params: ManagementGroupParams & { readonly billingPeriodName: string },
-    options: RequestOptions = {}
-  ): Promise<ManagementGroupAggregatedCostResult> {
-    return this.request<ManagementGroupAggregatedCostResult>(
-      "GET",
-      AGGREGATED_COST_BY_BILLING_PERIOD,
-      { ...params },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../managementGroups/{managementGroupId}/providers/Microsoft.Consumption/aggregatedcost`. */
-  async aggregatedCostGetByManagementGroup(
-    params: ManagementGroupParams & { readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ManagementGroupAggregatedCostResult> {
-    return this.request<ManagementGroupAggregatedCostResult>(
-      "GET",
-      AGGREGATED_COST,
-      { managementGroupId: params.managementGroupId },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/.../billingPeriods/{billingPeriodName}/.../pricesheets/default`. */
-  async priceSheetGetByBillingPeriod(
-    params: SubscriptionParams & { readonly billingPeriodName: string } & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<PriceSheetResult> {
-    return this.request<PriceSheetResult>(
-      "GET",
-      PRICE_SHEET_BY_BILLING_PERIOD,
-      { subscriptionId: params.subscriptionId, billingPeriodName: params.billingPeriodName },
-      undefined,
-      options,
-      { $expand: params.expand, $skiptoken: params.skiptoken, $top: params.top }
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/providers/Microsoft.Consumption/forecasts`. */
-  async forecastsList(
-    params: SubscriptionParams & { readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ForecastsListResult> {
-    return this.request<ForecastsListResult>(
-      "GET",
-      FORECASTS,
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/providers/Microsoft.Consumption/pricesheets/default`. */
-  async priceSheetGet(
-    params: SubscriptionParams & ListQuery,
-    options: RequestOptions = {}
-  ): Promise<PriceSheetResult> {
-    return this.request<PriceSheetResult>(
-      "GET",
-      PRICE_SHEET,
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      options,
-      { $expand: params.expand, $skiptoken: params.skiptoken, $top: params.top }
-    );
-  }
-
-  /** `GET .../subscriptions/{subscriptionId}/providers/Microsoft.Consumption/reservationRecommendations`. */
-  async reservationRecommendationsList(
-    params: SubscriptionParams & { readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ReservationRecommendationsListResult> {
-    return this.request<ReservationRecommendationsListResult>(
-      "GET",
-      RESERVATION_RECOMMENDATIONS,
-      { subscriptionId: params.subscriptionId },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/budgets` — list budgets of a scope. */
-  async budgetsList(params: ScopeParams, options: RequestOptions = {}): Promise<BudgetsListResult> {
-    return this.request<BudgetsListResult>("GET", BUDGETS, { ...params }, undefined, options);
-  }
-
-  /** `DELETE /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
-  async budgetsDelete(params: BudgetParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<unknown>("DELETE", BUDGET, { ...params }, undefined, options);
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
-  async budgetsGet(params: BudgetParams, options: RequestOptions = {}): Promise<Budget> {
-    return this.request<Budget>("GET", BUDGET, { ...params }, undefined, options);
-  }
-
-  /** `PUT /{scope}/providers/Microsoft.Consumption/budgets/{budgetName}`. */
-  async budgetsCreateOrUpdate(params: BudgetParams, body: Budget, options: RequestOptions = {}): Promise<Budget> {
-    return this.request<Budget>("PUT", BUDGET, { ...params }, body, options);
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/charges`. */
-  async chargesListByScope(
-    params: ScopeParams & { readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<ChargeSummary> {
-    return this.request<ChargeSummary>(
-      "GET",
-      CHARGES,
-      { scope: params.scope },
-      undefined,
-      options,
-      { $filter: params.filter }
-    );
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/marketplaces`. */
-  async marketplacesList(params: ScopeParams & ListQuery, options: RequestOptions = {}): Promise<MarketplacesListResult> {
-    return this.request<MarketplacesListResult>(
-      "GET",
-      MARKETPLACES,
-      { scope: params.scope },
-      undefined,
-      options,
-      { $filter: params.filter, $top: params.top, $skiptoken: params.skiptoken }
-    );
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/tags` — available tag keys. */
-  async tagsGet(params: ScopeParams, options: RequestOptions = {}): Promise<TagsResult> {
-    return this.request<TagsResult>("GET", TAGS, { ...params }, undefined, options);
-  }
-
-  /** `GET /{scope}/providers/Microsoft.Consumption/usageDetails`. */
-  async usageDetailsList(
-    params: ScopeParams & ListQuery & { readonly metric?: "actualcost" | "amortizedcost" | "usage" },
-    options: RequestOptions = {}
-  ): Promise<UsageDetailsListResult> {
-    return this.request<UsageDetailsListResult>(
-      "GET",
-      USAGE_DETAILS,
-      { scope: params.scope },
-      undefined,
-      options,
-      {
-        $expand: params.expand,
-        $filter: params.filter,
-        $skiptoken: params.skiptoken,
-        $top: params.top,
-        metric: params.metric,
-      }
-    );
-  }
-
-  /** `POST /{scope}/providers/Microsoft.Consumption/usageDetails/download` (long running). */
-  async usageDetailsDownload(
-    params: ScopeParams & { readonly metric?: "actualcost" | "amortizedcost" | "usage"; readonly filter?: string },
-    options: RequestOptions = {}
-  ): Promise<UsageDetailsDownloadResponse> {
-    return this.request<UsageDetailsDownloadResponse>(
-      "POST",
-      USAGE_DETAILS_DOWNLOAD,
-      { scope: params.scope },
-      undefined,
-      options,
-      { metric: params.metric, $filter: params.filter }
-    );
-  }
-
   /**
-   * Resolve the bearer token, collapsing concurrent refreshes into one
-   * in-flight OAuth refresh (single-flight) so parallel requests never race.
+   * Issue one HTTP request with timeout, single-flight auth, retries and
+   * OData query parameters. Shared by every table-driven operation.
    */
-  private async resolveToken(): Promise<string | undefined> {
-    const source = this.accessToken;
-    if (typeof source !== "function") {
-      return source;
-    }
-    if (this.tokenPromise === null) {
-      const pending = (async () => source())();
-      this.tokenPromise = pending;
-      const clear = (): void => {
-        if (this.tokenPromise === pending) {
-          this.tokenPromise = null;
-        }
-      };
-      void pending.then(clear, clear);
-    }
-    return this.tokenPromise;
-  }
-
-  private async request<T>(
+  async request(
     method: string,
     pathTemplate: string,
     pathParams: Record<string, PathValue>,
     body: unknown,
     options: RequestOptions,
     extraQuery: Record<string, QueryValue> = {}
-  ): Promise<T> {
+  ): Promise<unknown> {
     const url = this.buildUrl(pathTemplate, pathParams, {
       ...extraQuery,
       "api-version": options.apiVersion ?? this.apiVersion,
@@ -911,7 +630,7 @@ export class OrchidClient {
 
         if (response.ok) {
           try {
-            return parseSuccessBody(text, response.status) as T;
+            return parseSuccessBody(text, response.status);
           } catch (parseError) {
             lastError = parseError;
             if (attempt < this.maxRetries) {
@@ -923,7 +642,7 @@ export class OrchidClient {
         }
 
         const parsed = parseErrorBody(text);
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(String(response.status)) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -953,6 +672,25 @@ export class OrchidClient {
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
+  /** Resolve the bearer token, collapsing concurrent refreshes (single-flight). */
+  private async resolveToken(): Promise<string | undefined> {
+    const source = this.accessToken;
+    if (typeof source !== "function") {
+      return source;
+    }
+    if (this.tokenPromise === null) {
+      const pending = (async () => source())();
+      this.tokenPromise = pending;
+      const clear = (): void => {
+        if (this.tokenPromise === pending) {
+          this.tokenPromise = null;
+        }
+      };
+      void pending.then(clear, clear);
+    }
+    return this.tokenPromise;
+  }
+
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
@@ -960,6 +698,96 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+for (const [method, path, operationId] of TABLE) {
+  Object.defineProperty(OrchidClient.prototype, methodName(operationId), {
+    value(this: OrchidClient, params?: unknown, bodyOrOptions?: unknown, maybeOptions?: unknown): Promise<unknown> {
+      const input = (params ?? {}) as Record<string, unknown>;
+      const pathParams: Record<string, PathValue> = {};
+      const query: Record<string, QueryValue> = {};
+      for (const [key, value] of Object.entries(input)) {
+        if (path.includes(`{${key}}`)) {
+          pathParams[key] = value as PathValue;
+        } else if (value !== undefined) {
+          query[ODATA[key] ?? key] = value as QueryValue;
+        }
+      }
+      const write = method === "PUT";
+      return this.request(
+        method,
+        path,
+        pathParams,
+        write ? bodyOrOptions : undefined,
+        ((write ? maybeOptions : bodyOrOptions) ?? {}) as RequestOptions,
+        query
+      );
+    },
+    writable: true,
+    configurable: true,
+  });
+}
+
+/** Typed per-operation methods (erased from the emitted bundle). */
+export interface OrchidClient {
+  balancesGetForBillingPeriodByBillingAccount(
+    params: BillingAccountPeriodParams,
+    options?: RequestOptions
+  ): Promise<Balance>;
+  balancesGetByBillingAccount(params: BillingAccountParams, options?: RequestOptions): Promise<Balance>;
+  reservationsDetailsListByReservationOrder(
+    params: ReservationOrderParams & { readonly filter: string },
+    options?: RequestOptions
+  ): Promise<ReservationDetailsListResult>;
+  reservationsSummariesListByReservationOrder(
+    params: ReservationOrderParams & { readonly grain: "daily" | "monthly"; readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<ReservationSummariesListResult>;
+  reservationsDetailsListByReservationOrderAndReservation(
+    params: ReservationParams & { readonly filter: string },
+    options?: RequestOptions
+  ): Promise<ReservationDetailsListResult>;
+  reservationsSummariesListByReservationOrderAndReservation(
+    params: ReservationParams & { readonly grain: "daily" | "monthly"; readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<ReservationSummariesListResult>;
+  operationsList(options?: RequestOptions): Promise<OperationListResult>;
+  aggregatedCostGetForBillingPeriodByManagementGroup(
+    params: ManagementGroupParams & { readonly billingPeriodName: string },
+    options?: RequestOptions
+  ): Promise<ManagementGroupAggregatedCostResult>;
+  aggregatedCostGetByManagementGroup(
+    params: ManagementGroupParams & { readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<ManagementGroupAggregatedCostResult>;
+  priceSheetGetByBillingPeriod(
+    params: SubscriptionParams & { readonly billingPeriodName: string } & ListQuery,
+    options?: RequestOptions
+  ): Promise<PriceSheetResult>;
+  forecastsList(
+    params: SubscriptionParams & { readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<ForecastsListResult>;
+  priceSheetGet(params: SubscriptionParams & ListQuery, options?: RequestOptions): Promise<PriceSheetResult>;
+  reservationRecommendationsList(
+    params: SubscriptionParams & { readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<ReservationRecommendationsListResult>;
+  budgetsList(params: ScopeParams, options?: RequestOptions): Promise<BudgetsListResult>;
+  budgetsDelete(params: BudgetParams, options?: RequestOptions): Promise<void>;
+  budgetsGet(params: BudgetParams, options?: RequestOptions): Promise<Budget>;
+  budgetsCreateOrUpdate(params: BudgetParams, body: Budget, options?: RequestOptions): Promise<Budget>;
+  chargesListByScope(params: ScopeParams & { readonly filter?: string }, options?: RequestOptions): Promise<ChargeSummary>;
+  marketplacesList(params: ScopeParams & ListQuery, options?: RequestOptions): Promise<MarketplacesListResult>;
+  tagsGet(params: ScopeParams, options?: RequestOptions): Promise<TagsResult>;
+  usageDetailsList(
+    params: ScopeParams & ListQuery & { readonly metric?: "actualcost" | "amortizedcost" | "usage" },
+    options?: RequestOptions
+  ): Promise<UsageDetailsListResult>;
+  usageDetailsDownload(
+    params: ScopeParams & { readonly metric?: "actualcost" | "amortizedcost" | "usage"; readonly filter?: string },
+    options?: RequestOptions
+  ): Promise<UsageDetailsDownloadResponse>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
