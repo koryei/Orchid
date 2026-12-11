@@ -16,7 +16,6 @@ import {
   assertSafePayload,
   assertSafeRegion,
   fillPath,
-  isSecretHeader,
   redactSecrets,
   resolveSameOrigin,
   toQueryParams,
@@ -436,6 +435,15 @@ function mergeHeaders(
   return { ...defaults, ...overrides };
 }
 
+/** True for errors raised because the caller (or the timeout) aborted. */
+function isAbortError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const name = (error as { name?: unknown }).name;
+  return name === "AbortError" || name === "TimeoutError";
+}
+
 /**
  * Client for the Amazon EFS API.
  *
@@ -503,6 +511,9 @@ export class EfsClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      if (external?.aborted === true) {
+        controller.abort();
+      }
       try {
         const requestHeaders = new Headers();
         for (const [key, value] of Object.entries(headers)) {
@@ -533,11 +544,10 @@ export class EfsClient {
         if (error instanceof EfsApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, null));
-          continue;
+        if (isAbortError(error) || external?.aborted === true || attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

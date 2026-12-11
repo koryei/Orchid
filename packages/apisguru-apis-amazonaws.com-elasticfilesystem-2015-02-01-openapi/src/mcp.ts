@@ -7,6 +7,7 @@
  * client.
  */
 import { z } from "zod";
+import { assertSafePayload } from "./http";
 import {
   EfsClient,
   type AccessPointDescription,
@@ -98,6 +99,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: EfsClient): Promise<unknown> => {
+      assertSafePayload(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       return spec.handler(parsed, client ?? getSharedClient());
     },
@@ -508,21 +510,4 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     description: tool.description,
     inputSchema: tool.inputSchema,
   }));
-}
-
-import { assertSafePayload } from "./http";
-
-/**
- * Hostile-input guard applied to every registered tool: the raw input shape
- * (nesting depth, value count, string length and prototype-poisoning keys) is
- * checked before the Zod schema runs, so oversized or deeply nested payloads
- * are refused without exhausting the schema engine.
- */
-for (const tool of MCP_TOOLS) {
-  const mutable = tool as { handler: McpTool["handler"] };
-  const inner = mutable.handler;
-  mutable.handler = (input: unknown, client?: EfsClient): Promise<unknown> => {
-    assertSafePayload(input);
-    return inner(input, client);
-  };
 }

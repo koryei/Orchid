@@ -7,6 +7,9 @@ export {
   createClient,
 } from "./client";
 
+export { maskToken, TokenSource } from "./auth";
+export type { TokenProvider } from "./auth";
+
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./http";
 
 export type { PathParams, QueryParams, QueryValue } from "./http";

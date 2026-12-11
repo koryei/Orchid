@@ -12,6 +12,7 @@ export class TokenSource {
   private readonly provider: TokenProvider | undefined;
   private token: string | null = null;
   private inflight: Promise<string> | null = null;
+  private generation = 0;
 
   constructor(provider?: TokenProvider) {
     this.provider = provider;
@@ -33,6 +34,7 @@ export class TokenSource {
     if (this.inflight !== null) {
       return this.inflight;
     }
+    const generation = this.generation;
     const pending = (async (): Promise<string> => {
       try {
         const provider = this.provider;
@@ -46,10 +48,14 @@ export class TokenSource {
         if (/[\r\n\u0000]/.test(value)) {
           throw new Error("Token provider returned a credential with control characters");
         }
-        this.token = value;
+        if (generation === this.generation) {
+          this.token = value;
+        }
         return value;
       } finally {
-        this.inflight = null;
+        if (generation === this.generation) {
+          this.inflight = null;
+        }
       }
     })();
     this.inflight = pending;
@@ -58,7 +64,9 @@ export class TokenSource {
 
   /** Drops the cached token so the next call refreshes it. */
   invalidate(): void {
+    this.generation += 1;
     this.token = null;
+    this.inflight = null;
   }
 }
 
