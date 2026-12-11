@@ -17,6 +17,7 @@ import {
   type VolumeList,
   type VolumePatch,
 } from "./client";
+import { SecurityError, assertSafePayload, redactSecrets } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -53,29 +54,48 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-netapp-2017-08-15-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionIdSchema = z.string().min(1).describe("The Azure subscription ID.");
-const resourceGroupNameSchema = z.string().min(1).describe("The name of the Azure resource group.");
-const accountNameSchema = z.string().min(1).describe("The name of the NetApp account.");
-const poolNameSchema = z.string().min(1).describe("The name of the capacity pool.");
-const volumeNameSchema = z.string().min(1).describe("The name of the volume.");
-const snapshotNameSchema = z.string().min(1).describe("The name of the snapshot.");
+/** Longest identifier accepted for an Azure resource name. */
+const MAX_NAME_LENGTH = 90;
+/** Longest free-form string accepted inside a tool payload. */
+const MAX_TEXT_LENGTH = 1_024;
+/** Largest array accepted for a repeated nested structure. */
+const MAX_ARRAY_ITEMS = 64;
+
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+function isSafeKeySet(value: Readonly<Record<string, string>>): boolean {
+  return Object.keys(value).every((key) => !UNSAFE_KEYS.has(key));
+}
+
+const nameSchema = (label: string): z.ZodString =>
+  z.string().min(1).max(MAX_NAME_LENGTH).describe(label);
+
+const subscriptionIdSchema = nameSchema("The Azure subscription ID.");
+const resourceGroupNameSchema = nameSchema("The name of the Azure resource group.");
+const accountNameSchema = nameSchema("The name of the NetApp account.");
+const poolNameSchema = nameSchema("The name of the capacity pool.");
+const volumeNameSchema = nameSchema("The name of the volume.");
+const snapshotNameSchema = nameSchema("The name of the snapshot.");
 
 const serviceLevelSchema = z
   .enum(["Standard", "Premium", "Ultra"])
   .describe("The service level of the file system.");
 
-const resourceTagsSchema = z.record(z.string()).describe("Azure resource tags.");
+const resourceTagsSchema = z
+  .record(z.string().max(MAX_TEXT_LENGTH))
+  .refine(isSafeKeySet, "Unsafe tag key rejected")
+  .describe("Azure resource tags.");
 
 const activeDirectorySchema = z
   .object({
-    activeDirectoryId: z.string().optional().describe("Id of the Active Directory."),
-    dNS: z.string().optional().describe("Comma separated list of DNS server IP addresses."),
-    domain: z.string().optional().describe("Name of the Active Directory domain."),
-    organizationalUnit: z.string().optional().describe("The Organizational Unit within the AD."),
-    password: z.string().optional().describe("Plain text password of the AD administrator."),
-    sMBServerName: z.string().optional().describe("NetBIOS name of the SMB server."),
-    status: z.string().optional().describe("Status of the Active Directory."),
-    username: z.string().optional().describe("Username of the AD administrator."),
+    activeDirectoryId: z.string().max(MAX_TEXT_LENGTH).optional().describe("Id of the Active Directory."),
+    dNS: z.string().max(MAX_TEXT_LENGTH).optional().describe("Comma separated list of DNS server IP addresses."),
+    domain: z.string().max(MAX_TEXT_LENGTH).optional().describe("Name of the Active Directory domain."),
+    organizationalUnit: z.string().max(MAX_TEXT_LENGTH).optional().describe("The Organizational Unit within the AD."),
+    password: z.string().max(MAX_TEXT_LENGTH).optional().describe("Plain text password of the AD administrator."),
+    sMBServerName: z.string().max(MAX_TEXT_LENGTH).optional().describe("NetBIOS name of the SMB server."),
+    status: z.string().max(MAX_TEXT_LENGTH).optional().describe("Status of the Active Directory."),
+    username: z.string().max(MAX_TEXT_LENGTH).optional().describe("Username of the AD administrator."),
   })
   .strict();
 
@@ -83,99 +103,101 @@ const accountPropertiesSchema = z
   .object({
     activeDirectories: z
       .array(activeDirectorySchema)
+      .max(MAX_ARRAY_ITEMS)
       .optional()
       .describe("Active Directory configurations."),
-    provisioningState: z.string().optional().describe("Azure lifecycle management state."),
+    provisioningState: z.string().max(MAX_TEXT_LENGTH).optional().describe("Azure lifecycle management state."),
   })
   .strict();
 
 const netAppAccountSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().min(1).max(MAX_NAME_LENGTH).describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: accountPropertiesSchema.describe("NetApp account properties."),
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const netAppAccountPatchSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().optional().describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().max(MAX_NAME_LENGTH).optional().describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: accountPropertiesSchema.optional(),
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const poolPropertiesSchema = z
   .object({
-    poolId: z.string().optional().describe("UUID v4 used to identify the pool."),
-    provisioningState: z.string().optional().describe("Azure lifecycle management state."),
+    poolId: z.string().max(MAX_TEXT_LENGTH).optional().describe("UUID v4 used to identify the pool."),
+    provisioningState: z.string().max(MAX_TEXT_LENGTH).optional().describe("Azure lifecycle management state."),
     serviceLevel: serviceLevelSchema.optional(),
-    size: z.number().int().optional().describe("Provisioned size of the pool in bytes."),
+    size: z.number().int().nonnegative().optional().describe("Provisioned size of the pool in bytes."),
   })
   .strict();
 
 const poolPatchPropertiesSchema = z
   .object({
     serviceLevel: serviceLevelSchema.optional(),
-    size: z.number().int().optional().describe("Provisioned size of the pool in bytes."),
+    size: z.number().int().nonnegative().optional().describe("Provisioned size of the pool in bytes."),
   })
   .strict();
 
 const capacityPoolSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().min(1).max(MAX_NAME_LENGTH).describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: poolPropertiesSchema.describe("Capacity pool properties."),
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const capacityPoolPatchSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().optional().describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().max(MAX_NAME_LENGTH).optional().describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: poolPatchPropertiesSchema.optional(),
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const exportPolicyRuleSchema = z
   .object({
-    allowedClients: z.string().optional().describe("Client ingress specification."),
+    allowedClients: z.string().max(MAX_TEXT_LENGTH).optional().describe("Client ingress specification."),
     cifs: z.boolean().optional().describe("Allows CIFS protocol."),
     nfsv3: z.boolean().optional().describe("Allows NFSv3 protocol."),
     nfsv4: z.boolean().optional().describe("Allows NFSv4 protocol."),
-    ruleIndex: z.number().int().optional().describe("Order index."),
+    ruleIndex: z.number().int().nonnegative().optional().describe("Order index."),
     unixReadOnly: z.boolean().optional().describe("Read only access."),
     unixReadWrite: z.boolean().optional().describe("Read and write access."),
   })
   .strict();
 
 const exportPolicySchema = z
-  .object({ rules: z.array(exportPolicyRuleSchema).optional() })
+  .object({ rules: z.array(exportPolicyRuleSchema).max(MAX_ARRAY_ITEMS).optional() })
   .strict();
 
 const volumePropertiesSchema = z
   .object({
-    creationToken: z.string().min(1).describe("A unique file path for the volume."),
+    creationToken: z.string().min(1).max(MAX_TEXT_LENGTH).describe("A unique file path for the volume."),
     exportPolicy: exportPolicySchema.optional(),
-    fileSystemId: z.string().optional().describe("Unique FileSystem Identifier."),
-    provisioningState: z.string().optional().describe("Azure lifecycle management state."),
+    fileSystemId: z.string().max(MAX_TEXT_LENGTH).optional().describe("Unique FileSystem Identifier."),
+    provisioningState: z.string().max(MAX_TEXT_LENGTH).optional().describe("Azure lifecycle management state."),
     serviceLevel: serviceLevelSchema,
-    subnetId: z.string().optional().describe("The Azure Resource URI for a delegated subnet."),
+    subnetId: z.string().max(MAX_TEXT_LENGTH).optional().describe("The Azure Resource URI for a delegated subnet."),
     usageThreshold: z
       .number()
       .int()
+      .nonnegative()
       .optional()
       .describe("Maximum storage quota allowed for a file system in bytes."),
   })
@@ -188,6 +210,7 @@ const volumePatchPropertiesSchema = z
     usageThreshold: z
       .number()
       .int()
+      .nonnegative()
       .optional()
       .describe("Maximum storage quota allowed for a file system in bytes."),
   })
@@ -195,43 +218,43 @@ const volumePatchPropertiesSchema = z
 
 const volumeSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().min(1).max(MAX_NAME_LENGTH).describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: volumePropertiesSchema,
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const volumePatchSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().optional().describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().max(MAX_NAME_LENGTH).optional().describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: volumePatchPropertiesSchema.optional(),
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
 const snapshotPropertiesSchema = z
   .object({
-    creationDate: z.string().optional().describe("The creation date of the snapshot."),
-    fileSystemId: z.string().min(1).describe("UUID v4 used to identify the FileSystem."),
-    provisioningState: z.string().optional().describe("Azure lifecycle management state."),
-    snapshotId: z.string().optional().describe("UUID v4 used to identify the Snapshot."),
+    creationDate: z.string().max(MAX_TEXT_LENGTH).optional().describe("The creation date of the snapshot."),
+    fileSystemId: z.string().min(1).max(MAX_TEXT_LENGTH).describe("UUID v4 used to identify the FileSystem."),
+    provisioningState: z.string().max(MAX_TEXT_LENGTH).optional().describe("Azure lifecycle management state."),
+    snapshotId: z.string().max(MAX_TEXT_LENGTH).optional().describe("UUID v4 used to identify the Snapshot."),
   })
   .strict();
 
 const snapshotSchema = z
   .object({
-    id: z.string().optional().describe("Resource Id."),
-    location: z.string().min(1).describe("Resource location."),
-    name: z.string().optional().describe("Resource name."),
+    id: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource Id."),
+    location: z.string().min(1).max(MAX_NAME_LENGTH).describe("Resource location."),
+    name: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource name."),
     properties: snapshotPropertiesSchema,
     tags: resourceTagsSchema.optional(),
-    type: z.string().optional().describe("Resource type."),
+    type: z.string().max(MAX_TEXT_LENGTH).optional().describe("Resource type."),
   })
   .strict();
 
@@ -301,7 +324,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -314,6 +337,13 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertSafePayload(input, "tool input");
+  } catch (error) {
+    return errorResult(
+      error instanceof SecurityError ? error : new SecurityError("Unsafe tool input rejected")
+    );
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -492,7 +522,8 @@ export function createMcpTools(client: NetAppClient): readonly McpTool[] {
       path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.NetApp/netAppAccounts/{accountName}/capacityPools/{poolName}/volumes/{volumeName}",
       operationId: "Volumes_Get",
       inputSchema: volumeKeySchema,
-      handler: (input) => run(volumeKeySchema, input, async (parsed): Promise<Volume> => client.getVolume(parsed)),
+      handler: (input) =>
+        run(volumeKeySchema, input, async (parsed): Promise<Volume> => client.getVolume(parsed)),
     },
     {
       name: "volumes_create_or_update",

@@ -3,8 +3,23 @@
  * Provider API (`apisguru-apis-azure.com-netapp-2017-08-15-swagger`).
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers`,
- * `AbortController` and `Response`.
+ * `AbortController` and `Response`. Hostile-input guards live in `./security`
+ * and single-flight bearer rotation in `./oauth` so the transport stays small
+ * and auditable.
  */
+import { TokenSource, type TokenProvider } from "./oauth";
+import {
+  SecurityError,
+  assertHeaderName,
+  assertSafeBaseUrl,
+  assertSafePayload,
+  assertSafeQuery,
+  encodePathSegment,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
+
+export { SecurityError } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -332,6 +347,19 @@ export interface SnapshotsList {
   readonly value?: readonly Snapshot[];
 }
 
+/** Metric specification of an operation. */
+export interface MetricSpecification {
+  readonly aggregationType?: string;
+  readonly category?: string;
+  readonly dimensions?: readonly { readonly displayName?: string; readonly name?: string }[];
+  readonly displayDescription?: string;
+  readonly displayName?: string;
+  readonly fillGapWithZero?: boolean;
+  readonly name?: string;
+  readonly resourceIdDimensionNameOverride?: string;
+  readonly unit?: string;
+}
+
 /** Microsoft.NetApp REST API operation definition. */
 export interface Operation {
   readonly display?: {
@@ -347,19 +375,6 @@ export interface Operation {
       readonly metricSpecifications?: readonly MetricSpecification[];
     };
   };
-}
-
-/** Metric specification of an operation. */
-export interface MetricSpecification {
-  readonly aggregationType?: string;
-  readonly category?: string;
-  readonly dimensions?: readonly { readonly displayName?: string; readonly name?: string }[];
-  readonly displayDescription?: string;
-  readonly displayName?: string;
-  readonly fillGapWithZero?: boolean;
-  readonly name?: string;
-  readonly resourceIdDimensionNameOverride?: string;
-  readonly unit?: string;
 }
 
 /** Result of the request to list NetApp operations. */
@@ -381,6 +396,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** Refresh callback used to rotate an expired bearer token exactly once. */
+  refreshToken?: () => Promise<string>;
+  /** Lifetime of a rotated token in milliseconds (default 300000). */
+  tokenTtlMs?: number;
+  /** Injectable clock for deterministic token-expiry tests. */
+  now?: () => number;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -455,27 +476,10 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
-
-function encodeSegment(key: string, value: string): string {
-  if (value.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  if (value === "." || value === ".." || value.includes("/") || value.includes("\\")) {
-    throw new Error("Path traversal segment rejected");
-  }
-  return encodeURIComponent(value);
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -483,9 +487,9 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
     const key = rawKey.trim();
     const value = params[key];
     if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
+      throw new SecurityError(`Missing path parameter: ${key}`);
     }
-    return encodeSegment(key, value);
+    return encodePathSegment(key, value);
   });
 }
 
@@ -513,7 +517,7 @@ function parseBody(text: string, ok: boolean): unknown {
 export class NetAppClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly tokens: TokenProvider;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -521,10 +525,22 @@ export class NetAppClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    const base = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+    const pathname = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
+    this.baseUrl = base.origin + pathname;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.tokens = new TokenSource({
+      token: options.token,
+      refresh: options.refreshToken,
+      ttlMs: options.tokenTtlMs,
+      now: options.now,
+    });
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(options.headers ?? {})) {
+      assertHeaderName(key);
+      headers[key] = sanitizeHeaderValue(value);
+    }
+    this.headers = headers;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -533,14 +549,12 @@ export class NetAppClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    assertSafeQuery(query ?? {});
+    const base = assertSafeBaseUrl(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(base).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    const url = new URL(`${base.origin}${relative}`);
+    if (url.origin !== base.origin) {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -717,21 +731,23 @@ export class NetAppClient {
       subscriptionId: scope.subscriptionId,
       resourceGroupName: scope.resourceGroupName,
     });
-    return base.concat("/").concat(encodeSegment("accountName", scope.accountName));
+    return base.concat("/").concat(encodePathSegment("accountName", scope.accountName));
   }
 
   private poolPath(scope: PoolScope): string {
-    return this.accountPath(scope).concat("/capacityPools/").concat(encodeSegment("poolName", scope.poolName));
+    return this.accountPath(scope)
+      .concat("/capacityPools/")
+      .concat(encodePathSegment("poolName", scope.poolName));
   }
 
   private volumePath(scope: VolumeScope): string {
-    return this.poolPath(scope).concat("/volumes/").concat(encodeSegment("volumeName", scope.volumeName));
+    return this.poolPath(scope).concat("/volumes/").concat(encodePathSegment("volumeName", scope.volumeName));
   }
 
   private snapshotPath(scope: SnapshotScope): string {
     return this.volumePath(scope)
       .concat("/snapshots/")
-      .concat(encodeSegment("snapshotName", scope.snapshotName));
+      .concat(encodePathSegment("snapshotName", scope.snapshotName));
   }
 
   private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
@@ -741,10 +757,14 @@ export class NetAppClient {
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      assertSafePayload(options.body, "request body");
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      const token = await this.tokens.getToken();
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -758,8 +778,8 @@ export class NetAppClient {
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -778,7 +798,7 @@ export class NetAppClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.describe(method, path, response.status), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -788,7 +808,7 @@ export class NetAppClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw this.redactError(error, method, path, token);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -796,9 +816,25 @@ export class NetAppClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw this.redactError(lastError, method, path, undefined);
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  private describe(method: string, path: string, status: number): string {
+    return `HTTP ${status} for ${method} ${path}`;
+  }
+
+  private redactError(error: unknown, method: string, path: string, token: string | undefined): Error {
+    const secrets = token === undefined ? [] : [token];
+    const raw = error instanceof Error ? error.message : String(error);
+    const message = redactSecrets(raw, secrets);
+    if (error instanceof Error && error.name === "AbortError") {
+      return new Error(`Request aborted: ${method} ${path}`);
+    }
+    const wrapped = new Error(message);
+    wrapped.name = error instanceof Error && error.name === "SecurityError" ? "SecurityError" : "NetAppRequestError";
+    return wrapped;
   }
 
   private retryDelay(response: Response, attempt: number): number {

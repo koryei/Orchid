@@ -2,6 +2,7 @@ export {
   ApiError,
   NetAppClient,
   SDK_ENDPOINTS,
+  SecurityError,
   createClient,
   type AccountProperties,
   type AccountScope,
@@ -54,3 +55,19 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_NODES,
+  MAX_STRING_LENGTH,
+  assertHeaderName,
+  assertSafeBaseUrl,
+  assertSafeKey,
+  assertSafePayload,
+  assertSafeQuery,
+  encodePathSegment,
+  redactSecrets,
+  sanitizeHeaderValue,
+} from "./security";
+
+export { TokenSource, type TokenProvider, type TokenSourceOptions } from "./oauth";
