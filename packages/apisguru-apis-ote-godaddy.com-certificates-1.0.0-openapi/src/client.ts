@@ -3,6 +3,9 @@
  * (`apisguru-apis-ote-godaddy.com-certificates-1.0.0-openapi`).
  *
  * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All caller supplied identifiers, headers and payloads are hardened against
+ * SSRF, path traversal, prototype pollution, CRLF injection, ReDoS and
+ * oversized payloads before they reach the network.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -512,16 +515,140 @@ interface SendOptions {
 
 const DEFAULT_BASE_URL = "https://api.ote-godaddy.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const MAX_BODY_BYTES = 1_048_576;
+const MAX_DEPTH = 12;
+const MAX_PATH_PARAM_LENGTH = 512;
+const MAX_QUERY_VALUE_LENGTH = 8_192;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const UNSAFE_SEGMENT = /(\.\.|%2e|%2f|%5c|\\|[\0\r\n])/i;
+const CONTROL_CHARS = /[\0\r\n]/;
+const REDACTED = "[REDACTED]";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+/** Reject CRLF/NUL sequences so header values cannot inject extra headers. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Validate a header name and its value before it reaches `Headers`. */
+function sanitizeHeader(name: string, value: string): [string, string] {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name}`);
+  }
+  return [name, sanitizeHeaderValue(value)];
+}
+
+/** Remove credentials from any text that may be surfaced to a caller or log. */
+function redact(text: string, secret?: string): string {
+  let out = text
+    .replace(/sso-key\s+\S+/gi, `sso-key ${REDACTED}`)
+    .replace(/\b(bearer|basic)\s+\S+/gi, `$1 ${REDACTED}`);
+  if (secret !== undefined && secret.length >= 4) {
+    out = out.split(secret).join(REDACTED);
+  }
+  return out;
+}
+
+/** Deep-redact every string of a response body before it is stored on an error. */
+function redactDeep(value: unknown, secret?: string, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    return REDACTED;
+  }
+  if (typeof value === "string") {
+    return redact(value, secret);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactDeep(item, secret, depth + 1));
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = redactDeep(item, secret, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Strip prototype-polluting keys and bound nesting depth of an outgoing payload. */
+function sanitizePayload(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Request body exceeds maximum nesting depth");
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizePayload(item, depth + 1));
+  }
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = sanitizePayload(item, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Serialize a request body after sanitizing it and enforcing the size ceiling. */
+function serializeBody(body: unknown): string {
+  const text = JSON.stringify(sanitizePayload(body));
+  if (text === undefined) {
+    throw new Error("Request body is not serializable");
+  }
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) {
+    throw new Error("Request body exceeds the 1 MiB limit");
+  }
+  return text;
+}
+
+/** Validate and encode one path parameter, blocking traversal and separator tricks. */
+function sanitizePathParam(name: string, value: string | number): string {
+  const raw = String(value);
+  if (raw.length === 0) {
+    throw new Error(`Empty path parameter: ${name}`);
+  }
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (UNSAFE_SEGMENT.test(raw)) {
+    throw new Error(`Path traversal blocked in path parameter: ${name}`);
+  }
+  return encodeURIComponent(raw);
+}
+
+/** Apply validated query parameters, rejecting polluted keys and header injection. */
+function applyQuery(url: URL, query?: Record<string, QueryValue>): void {
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (DANGEROUS_KEYS.has(key)) {
+      throw new Error(`Prototype pollution blocked in query parameter: ${key}`);
+    }
+    if (!HEADER_NAME.test(key)) {
+      throw new Error(`Invalid query parameter name: ${key}`);
+    }
+    if (value === undefined || value === null || value === "") {
+      continue;
+    }
+    const text = String(value);
+    if (CONTROL_CHARS.test(text)) {
+      throw new Error(`Invalid CRLF sequence in query parameter: ${key}`);
+    }
+    if (text.length > MAX_QUERY_VALUE_LENGTH) {
+      throw new Error(`Query parameter too long: ${key}`);
+    }
+    url.searchParams.set(key, text);
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -536,7 +663,7 @@ function fillPath(template: string, params: Record<string, string | number>): st
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(String(value));
+    return sanitizePathParam(key, value);
   });
 }
 
@@ -554,11 +681,11 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function toApiError(status: number, method: string, path: string, body: unknown): ApiError {
+function toApiError(status: number, method: string, path: string, body: unknown, secret?: string): ApiError {
   const code = isRecord(body) && typeof body.code === "string" ? body.code : undefined;
   const message =
     isRecord(body) && typeof body.message === "string" ? body.message : `HTTP ${status} for ${method} ${path}`;
-  return new ApiError(message, status, body, code);
+  return new ApiError(redact(message, secret), status, redactDeep(body, secret), code);
 }
 
 /**
@@ -590,18 +717,21 @@ export class CertificatesClient {
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (/(^|\/)\.\.?(\/|$)/.test(relative) || relative.includes("\\")) {
+      throw new Error("Path traversal blocked in request path");
+    }
+    const baseUrl = new URL(base);
+    if (baseUrl.username.length > 0 || baseUrl.password.length > 0) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
-    }
+    applyQuery(url, query);
     return url;
   }
 
@@ -865,6 +995,7 @@ export class CertificatesClient {
   private async send<T>(method: string, template: string, options: SendOptions = {}): Promise<T> {
     const path = fillPath(template, options.pathParams ?? {});
     const url = this.buildUrl(path, options.query);
+    const bodyText = options.body === undefined ? undefined : serializeBody(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -875,25 +1006,28 @@ export class CertificatesClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(...sanitizeHeader(key, value));
         }
         if (this.apiKey !== undefined && this.apiKey.length > 0) {
-          headers.set("Authorization", sanitizeHeaderValue(`sso-key ${this.apiKey}`));
+          headers.set(...sanitizeHeader("Authorization", `sso-key ${this.apiKey}`));
         }
         for (const [key, value] of Object.entries(options.headers ?? {})) {
           if (value !== undefined && value.length > 0) {
-            headers.set(key, sanitizeHeaderValue(value));
+            headers.set(...sanitizeHeader(key, value));
           }
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (options.body !== undefined) {
+        if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(options.body);
+          init.body = bodyText;
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
+        if (text.length > MAX_BODY_BYTES) {
+          throw new ApiError("Response body exceeds the 1 MiB limit", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
@@ -903,7 +1037,7 @@ export class CertificatesClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw toApiError(response.status, method, path, parsed);
+        throw toApiError(response.status, method, path, parsed, this.apiKey);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -912,6 +1046,9 @@ export class CertificatesClient {
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
+        }
+        if (error instanceof Error) {
+          error.message = redact(error.message, this.apiKey);
         }
         throw error;
       } finally {

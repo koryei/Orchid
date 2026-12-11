@@ -63,18 +63,85 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-ote-godaddy.com-certificates-1.0.0-openapi";
 const SERVER_VERSION = "1.0.0";
 
+/** Hard ceilings that keep hostile MCP inputs from exhausting memory or CPU. */
+const MAX_INPUT_BYTES = 1_048_576;
+const MAX_INPUT_DEPTH = 12;
+const MAX_IDENTIFIER_LENGTH = 256;
+const MAX_BODY_TEXT_LENGTH = 262_144;
+const MAX_LIST_LENGTH = 100;
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Linear-time guards: no nested quantifiers, so no catastrophic backtracking. */
+const CONTROL_FREE = /^[^\0\r\n]*$/;
+const SAFE_IDENTIFIER = /^(?![\s\S]*(?:\.\.|%2e|%2f|%5c|\\|[\0\r\n]))[\s\S]*$/i;
+
+/** Walk an untrusted input tree, rejecting pollution keys and pathological nesting. */
+function inspectInput(value: unknown, depth = 0): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("Input exceeds the maximum nesting depth of 12");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      inspectInput(item, depth + 1);
+    }
+    return;
+  }
+  if (typeof value === "object" && value !== null) {
+    for (const key of Object.keys(value)) {
+      if (DANGEROUS_KEYS.has(key)) {
+        throw new Error(`Prototype pollution blocked: ${key}`);
+      }
+      inspectInput((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+}
+
+/** Reject oversized payloads before any schema work happens. */
+function assertInputSize(input: unknown): void {
+  let text: string;
+  try {
+    text = JSON.stringify(input ?? null) ?? "";
+  } catch {
+    throw new Error("Input is not serializable");
+  }
+  if (text.length > MAX_INPUT_BYTES) {
+    throw new Error("Input exceeds the 1 MiB limit");
+  }
+}
+
+/** Remove credentials from anything that may reach a caller or a log. */
+function redactText(text: string): string {
+  return text
+    .replace(/sso-key\s+\S+/gi, "sso-key [REDACTED]")
+    .replace(/\b(bearer|basic)\s+\S+/gi, "$1 [REDACTED]");
+}
+
+/** A bounded identifier that cannot carry traversal, separators or control characters. */
+function identifierSchema(label: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_IDENTIFIER_LENGTH)
+    .regex(SAFE_IDENTIFIER, "Unsafe characters in identifier")
+    .describe(label);
+}
+
+/** A bounded free-text value that cannot smuggle header separators. */
+function safeTextSchema(max: number): z.ZodString {
+  return z.string().max(max).regex(CONTROL_FREE, "Control characters are not allowed");
+}
+
 /** Reusable identifier schema for `{certificateId}` path segments. */
-const certificateIdSchema = z.string().min(1).describe("Certificate id to look up");
+const certificateIdSchema = identifierSchema("Certificate id to look up");
 
 /** Reusable identifier schema for `{customerId}` path segments (UUIDv4). */
-const customerIdSchema = z.string().min(1).describe("An identifier for a customer (UUIDv4)");
+const customerIdSchema = identifierSchema("An identifier for a customer (UUIDv4)");
 
 /** Reusable identifier schema for `{domain}` path segments. */
-const domainSchema = z.string().min(1).describe("A valid domain name in the certificate request");
+const domainSchema = identifierSchema("A valid domain name in the certificate request");
 
 /** Locale header accepted by the v1 write operations. */
-const marketIdSchema = z
-  .string()
+const marketIdSchema = safeTextSchema(64)
   .min(1)
   .optional()
   .describe("Locale for communications such as emails and error messages (X-Market-Id header)");
@@ -82,37 +149,37 @@ const marketIdSchema = z
 /** Contact details of the requestor. */
 const contactSchema = z
   .object({
-    nameFirst: z.string().min(1).describe("First name of requestor contact"),
-    nameLast: z.string().min(1).describe("Last name of requestor contact"),
-    email: z.string().min(3).describe("Email address of requestor contact"),
-    phone: z.string().min(1).describe("Phone number for requestor contact"),
-    jobTitle: z.string().optional().describe("Job title of requestor contact (EVSSL only)"),
-    nameMiddle: z.string().optional().describe("Middle initial of requestor contact"),
-    suffix: z.string().optional().describe("Suffix of requestor contact"),
+    nameFirst: safeTextSchema(128).min(1).describe("First name of requestor contact"),
+    nameLast: safeTextSchema(128).min(1).describe("Last name of requestor contact"),
+    email: safeTextSchema(320).min(3).describe("Email address of requestor contact"),
+    phone: safeTextSchema(64).min(1).describe("Phone number for requestor contact"),
+    jobTitle: safeTextSchema(128).optional().describe("Job title of requestor contact (EVSSL only)"),
+    nameMiddle: safeTextSchema(64).optional().describe("Middle initial of requestor contact"),
+    suffix: safeTextSchema(32).optional().describe("Suffix of requestor contact"),
   })
   .strict();
 
 /** Postal address of the organization. */
 const addressSchema = z
   .object({
-    address1: z.string().min(1).describe("Address line 1"),
-    country: z.string().length(2).describe("Two character country code"),
-    address2: z.string().optional().describe("Address line 2"),
-    city: z.string().optional().describe("City/Locality"),
-    postalCode: z.string().optional().describe("Postal code"),
-    state: z.string().optional().describe("State/Province/Territory"),
+    address1: safeTextSchema(256).min(1).describe("Address line 1"),
+    country: safeTextSchema(2).length(2).describe("Two character country code"),
+    address2: safeTextSchema(256).optional().describe("Address line 2"),
+    city: safeTextSchema(128).optional().describe("City/Locality"),
+    postalCode: safeTextSchema(32).optional().describe("Postal code"),
+    state: safeTextSchema(128).optional().describe("State/Province/Territory"),
   })
   .strict();
 
 /** Organization details supplied with an order. */
 const organizationCreateSchema = z
   .object({
-    name: z.string().min(1).describe("Name of the organization that owns the common name"),
-    phone: z.string().min(1).describe("Phone number for the organization"),
+    name: safeTextSchema(256).min(1).describe("Name of the organization that owns the common name"),
+    phone: safeTextSchema(64).min(1).describe("Phone number for the organization"),
     address: addressSchema.optional(),
-    assumedName: z.string().optional().describe("DBA name (EVSSL only)"),
-    registrationAgent: z.string().optional().describe("Registration agent (EVSSL only)"),
-    registrationNumber: z.string().optional().describe("Registration number (EVSSL only)"),
+    assumedName: safeTextSchema(256).optional().describe("DBA name (EVSSL only)"),
+    registrationAgent: safeTextSchema(256).optional().describe("Registration agent (EVSSL only)"),
+    registrationNumber: safeTextSchema(64).optional().describe("Registration number (EVSSL only)"),
   })
   .strict();
 
@@ -136,42 +203,46 @@ const slotSizeSchema = z.enum(["FIVE", "TEN", "FIFTEEN", "TWENTY", "THIRTY", "FO
 /** Body schema for `POST /v1/certificates` and `/v1/certificates/validate`. */
 const certificateCreateSchema = z
   .object({
-    csr: z.string().min(1).describe("Certificate Signing Request"),
+    csr: safeTextSchema(MAX_BODY_TEXT_LENGTH).min(1).describe("Certificate Signing Request"),
     productType: productTypeSchema.describe("Type of product requesting a certificate"),
-    period: z.number().int().positive().describe("Number of years for certificate validity"),
+    period: z.number().int().positive().max(10).describe("Number of years for certificate validity"),
     contact: contactSchema,
-    callbackUrl: z.string().optional().describe("Callback url used for stateful actions"),
-    commonName: z.string().optional().describe("Name to be secured; overrides the CSR CN"),
+    callbackUrl: safeTextSchema(2_048).optional().describe("Callback url used for stateful actions"),
+    commonName: safeTextSchema(253).optional().describe("Name to be secured; overrides the CSR CN"),
     intelVPro: z.boolean().optional().describe("Only used for OV"),
     organization: organizationCreateSchema.optional(),
     rootType: rootTypeSchema.optional(),
     slotSize: slotSizeSchema.optional(),
-    subjectAlternativeNames: z.array(z.string()).optional().describe("SANs to include"),
+    subjectAlternativeNames: z
+      .array(safeTextSchema(253))
+      .max(MAX_LIST_LENGTH)
+      .optional()
+      .describe("SANs to include"),
   })
   .strict();
 
 /** Body schema for `POST /v1/certificates/{certificateId}/reissue`. */
 const certificateReissueSchema = z
   .object({
-    callbackUrl: z.string().optional(),
-    commonName: z.string().optional(),
-    csr: z.string().optional(),
+    callbackUrl: safeTextSchema(2_048).optional(),
+    commonName: safeTextSchema(253).optional(),
+    csr: safeTextSchema(MAX_BODY_TEXT_LENGTH).optional(),
     delayExistingRevoke: z.number().int().min(0).max(168).optional(),
-    forceDomainRevetting: z.array(z.string()).optional(),
+    forceDomainRevetting: z.array(safeTextSchema(253)).max(MAX_LIST_LENGTH).optional(),
     rootType: rootTypeSchema.optional(),
-    subjectAlternativeNames: z.array(z.string()).optional(),
+    subjectAlternativeNames: z.array(safeTextSchema(253)).max(MAX_LIST_LENGTH).optional(),
   })
   .strict();
 
 /** Body schema for `POST /v1/certificates/{certificateId}/renew`. */
 const certificateRenewSchema = z
   .object({
-    callbackUrl: z.string().optional(),
-    commonName: z.string().optional(),
-    csr: z.string().optional(),
-    period: z.number().int().min(0).optional(),
+    callbackUrl: safeTextSchema(2_048).optional(),
+    commonName: safeTextSchema(253).optional(),
+    csr: safeTextSchema(MAX_BODY_TEXT_LENGTH).optional(),
+    period: z.number().int().min(0).max(10).optional(),
     rootType: rootTypeSchema.optional(),
-    subjectAlternativeNames: z.array(z.string()).optional(),
+    subjectAlternativeNames: z.array(safeTextSchema(253)).max(MAX_LIST_LENGTH).optional(),
   })
   .strict();
 
@@ -186,11 +257,11 @@ const certificateRevokeSchema = z
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactText(text ?? "null") }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redactText(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -203,6 +274,12 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    assertInputSize(input);
+    inspectInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -316,10 +393,12 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       method: "PUT",
       path: "/v1/certificates/{certificateId}/callback",
       operationId: "certificate_callback_replace",
-      inputSchema: z.object({ certificateId: certificateIdSchema, callbackUrl: z.string().min(1) }).strict(),
+      inputSchema: z
+        .object({ certificateId: certificateIdSchema, callbackUrl: safeTextSchema(2_048).min(1) })
+        .strict(),
       handler: (input) =>
         run(
-          z.object({ certificateId: certificateIdSchema, callbackUrl: z.string().min(1) }).strict(),
+          z.object({ certificateId: certificateIdSchema, callbackUrl: safeTextSchema(2_048).min(1) }).strict(),
           input,
           async (parsed): Promise<void> => client.certificateCallbackReplace(parsed.certificateId, parsed.callbackUrl)
         ),
@@ -368,12 +447,18 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       path: "/v1/certificates/{certificateId}/email/resend/{emailAddress}",
       operationId: "certificate_alternate_email_address",
       inputSchema: z
-        .object({ certificateId: certificateIdSchema, emailAddress: z.string().min(3).describe("Email address") })
+        .object({
+          certificateId: certificateIdSchema,
+          emailAddress: safeTextSchema(320).min(3).describe("Email address"),
+        })
         .strict(),
       handler: (input) =>
         run(
           z
-            .object({ certificateId: certificateIdSchema, emailAddress: z.string().min(3).describe("Email address") })
+            .object({
+              certificateId: certificateIdSchema,
+              emailAddress: safeTextSchema(320).min(3).describe("Email address"),
+            })
             .strict(),
           input,
           async (parsed): Promise<CertificateEmailHistory> =>
@@ -386,10 +471,10 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       method: "POST",
       path: "/v1/certificates/{certificateId}/email/{emailId}/resend",
       operationId: "certificate_resend_email",
-      inputSchema: z.object({ certificateId: certificateIdSchema, emailId: z.string().min(1) }).strict(),
+      inputSchema: z.object({ certificateId: certificateIdSchema, emailId: identifierSchema("Email id") }).strict(),
       handler: (input) =>
         run(
-          z.object({ certificateId: certificateIdSchema, emailId: z.string().min(1) }).strict(),
+          z.object({ certificateId: certificateIdSchema, emailId: identifierSchema("Email id") }).strict(),
           input,
           async (parsed): Promise<void> => client.certificateResendEmail(parsed.certificateId, parsed.emailId)
         ),
@@ -404,8 +489,8 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       inputSchema: z
         .object({
           certificateId: certificateIdSchema,
-          emailId: z.string().min(1),
-          emailAddress: z.string().min(3).describe("Email address"),
+          emailId: identifierSchema("Email id"),
+          emailAddress: safeTextSchema(320).min(3).describe("Email address"),
         })
         .strict(),
       handler: (input) =>
@@ -413,8 +498,8 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
           z
             .object({
               certificateId: certificateIdSchema,
-              emailId: z.string().min(1),
-              emailAddress: z.string().min(3).describe("Email address"),
+              emailId: identifierSchema("Email id"),
+              emailAddress: safeTextSchema(320).min(3).describe("Email address"),
             })
             .strict(),
           input,
@@ -477,7 +562,7 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
         .object({
           certificateId: certificateIdSchema,
           theme: z.enum(["DARK", "LIGHT"]).optional().describe("Visual theme of the seal"),
-          locale: z.string().optional().describe("Locale for seal text and verification page"),
+          locale: safeTextSchema(35).optional().describe("Locale for seal text and verification page"),
         })
         .strict(),
       handler: (input) =>
@@ -486,7 +571,7 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
             .object({
               certificateId: certificateIdSchema,
               theme: z.enum(["DARK", "LIGHT"]).optional().describe("Visual theme of the seal"),
-              locale: z.string().optional().describe("Locale for seal text and verification page"),
+              locale: safeTextSchema(35).optional().describe("Locale for seal text and verification page"),
             })
             .strict(),
           input,
@@ -515,7 +600,7 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       operationId: "certificate_get_entitlement",
       inputSchema: z
         .object({
-          entitlementId: z.string().min(1).describe("Entitlement id to look up"),
+          entitlementId: identifierSchema("Entitlement id to look up"),
           latest: z.boolean().optional().describe("Fetch only the most recent certificate"),
         })
         .strict(),
@@ -523,7 +608,7 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
         run(
           z
             .object({
-              entitlementId: z.string().min(1).describe("Entitlement id to look up"),
+              entitlementId: identifierSchema("Entitlement id to look up"),
               latest: z.boolean().optional().describe("Fetch only the most recent certificate"),
             })
             .strict(),
@@ -538,10 +623,10 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       method: "GET",
       path: "/v2/certificates/download",
       operationId: "certificate_download_entitlement",
-      inputSchema: z.object({ entitlementId: z.string().min(1).describe("Entitlement id to download") }).strict(),
+      inputSchema: z.object({ entitlementId: identifierSchema("Entitlement id to download") }).strict(),
       handler: (input) =>
         run(
-          z.object({ entitlementId: z.string().min(1).describe("Entitlement id to download") }).strict(),
+          z.object({ entitlementId: identifierSchema("Entitlement id to download") }).strict(),
           input,
           async (parsed): Promise<CertificateBundle> =>
             client.certificateDownloadEntitlement(parsed.entitlementId)
@@ -556,8 +641,8 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
       inputSchema: z
         .object({
           customerId: customerIdSchema,
-          offset: z.number().int().min(0).optional().describe("Number of results to skip"),
-          limit: z.number().int().min(0).optional().describe("Maximum number of items to return"),
+          offset: z.number().int().min(0).max(1_000_000).optional().describe("Number of results to skip"),
+          limit: z.number().int().min(0).max(500).optional().describe("Maximum number of items to return"),
         })
         .strict(),
       handler: (input) =>
@@ -565,8 +650,8 @@ export function createMcpTools(client: CertificatesClient): readonly McpTool[] {
           z
             .object({
               customerId: customerIdSchema,
-              offset: z.number().int().min(0).optional().describe("Number of results to skip"),
-              limit: z.number().int().min(0).optional().describe("Maximum number of items to return"),
+              offset: z.number().int().min(0).max(1_000_000).optional().describe("Number of results to skip"),
+              limit: z.number().int().min(0).max(500).optional().describe("Maximum number of items to return"),
             })
             .strict(),
           input,
@@ -659,7 +744,7 @@ export function createMcpServer(client: CertificatesClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactText(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
