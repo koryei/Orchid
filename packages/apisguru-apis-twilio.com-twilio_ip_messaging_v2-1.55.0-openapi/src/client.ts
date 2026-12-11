@@ -3,6 +3,10 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`
  * and `AbortController`. No runtime npm dependencies.
+ *
+ * Hardened against hostile input: SSRF origin overrides, path traversal,
+ * prototype pollution, CRLF header injection, oversized/deep-nested payloads
+ * and auth-token leakage in errors.
  */
 import type {
   Binding,
@@ -44,6 +48,12 @@ import type {
 /** Default API origin for the IP Messaging service. */
 export const DEFAULT_BASE_URL = "https://ip-messaging.twilio.com";
 
+/** Maximum accepted response body size in bytes (default 4 MiB). */
+export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+/** Maximum accepted JSON nesting depth in a response body (default 32). */
+export const MAX_RESPONSE_DEPTH = 32;
+
 /** A single OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -77,6 +87,8 @@ export interface IpMessagingClientConfig {
   baseDelayMs?: number;
   /** Upper bound for any single backoff or Retry-After wait (default 2000). */
   maxDelayMs?: number;
+  /** Maximum accepted response body size in bytes (default {@link MAX_RESPONSE_BYTES}). */
+  maxResponseBytes?: number;
 }
 
 /** Per-call overrides. */
@@ -104,7 +116,11 @@ export type QueryValues = Record<string, ParamValue> | object;
 /** Form body values; arrays are repeated as separate entries. */
 export type FormValues = Record<string, ParamValue> | object;
 
-/** Error thrown for non-2xx responses and malformed payloads. */
+/**
+ * Error thrown for non-2xx responses and malformed payloads.
+ *
+ * Messages and bodies are redacted so credentials never leak into logs.
+ */
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -114,6 +130,14 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error raised when a response body exceeds the configured size limit. */
+export class PayloadTooLargeError extends Error {
+  constructor(limit: number) {
+    super(`Response body exceeds the ${limit} byte limit`);
+    this.name = "PayloadTooLargeError";
   }
 }
 
@@ -459,17 +483,77 @@ export interface UpdateUserChannelForm {
 
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+const POLLUTION_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+
+/** Matches any CR, LF, NUL or other C0 control character. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/** Matches credential-shaped fragments inside an error message. */
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(?:basic|bearer)\s+[A-Za-z0-9+/=._-]{4,}/gi,
+  /\b(?:token|secret|password|apikey|api_key|auth)\b\s*[:=]\s*["']?[A-Za-z0-9+/=._-]{4,}/gi,
+];
+
+/** Strip credentials from an arbitrary string before it reaches a caller or a log. */
+export function redactSecrets(value: string): string {
+  let out = value;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, (match) => `${match.slice(0, match.search(/[\s:=]/) + 1)}[redacted]`);
+  }
+  return out;
+}
+
+/** Reject CRLF / control-character header injection. */
+export function sanitizeHeaderValue(value: string): string {
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character (CRLF injection) in header value");
   }
   return value;
 }
 
-function encodePathSegment(value: string | number | boolean): string {
+/** Reject header names that could smuggle a second header. */
+export function sanitizeHeaderName(name: string): string {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Invalid header name: ${redactSecrets(name)}`);
+  }
+  return name;
+}
+
+/** True when a key could pollute an object prototype. */
+export function isPollutingKey(key: string): boolean {
+  return POLLUTION_KEYS.has(key);
+}
+
+/**
+ * Encode a path parameter, rejecting traversal (`..`, encoded dots, slashes),
+ * control characters and empty values before they reach the URL.
+ */
+export function encodePathSegment(value: string | number | boolean): string {
   const raw = String(value);
-  if (raw.includes("/") || raw.includes("\\") || raw.includes("..")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  if (raw.length === 0) {
+    throw new Error("Empty path parameter");
+  }
+  if (CONTROL_CHARS.test(raw)) {
+    throw new Error(`Unsafe path parameter: ${redactSecrets(raw)}`);
+  }
+  let decoded = raw;
+  for (let i = 0; i < 3; i += 1) {
+    let next = decoded;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      break;
+    }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  if (/[/\\@]/.test(decoded) || decoded.includes("..") || decoded.includes("\u0000")) {
+    throw new Error(`Unsafe path parameter: ${redactSecrets(raw)}`);
+  }
+  if (/%2f|%5c|%2e/i.test(raw)) {
+    throw new Error(`Unsafe path parameter: ${redactSecrets(raw)}`);
   }
   return encodeURIComponent(raw);
 }
@@ -478,13 +562,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Append query/form values, skipping prototype-polluting keys. */
 function appendParams(target: URLSearchParams, values: object | undefined): void {
   if (!values) return;
-  const entries = Object.entries(values) as [string, ParamValue][];
-  for (const [key, value] of entries) {
+  for (const [key, value] of Object.entries(values) as [string, ParamValue][]) {
+    if (isPollutingKey(key)) continue;
     if (value === undefined || value === null) continue;
     if (Array.isArray(value)) {
-      for (const item of value) target.append(key, String(item));
+      for (const item of value) {
+        target.append(key, String(item));
+      }
     } else {
       target.append(key, String(value));
     }
@@ -495,11 +582,14 @@ function extractErrorMessage(body: unknown): string | undefined {
   if (body && typeof body === "object") {
     const record = body as { message?: unknown; error?: unknown; code?: unknown };
     if (typeof record.message === "string" && record.message.length > 0) {
-      return record.message;
+      return redactSecrets(record.message);
     }
     if (typeof record.code === "number" && typeof record.error === "string") {
-      return `Twilio error ${record.code}: ${record.error}`;
+      return redactSecrets(`Twilio error ${record.code}: ${record.error}`);
     }
+  }
+  if (typeof body === "string" && body.length > 0) {
+    return redactSecrets(body.slice(0, 512));
   }
   return undefined;
 }
@@ -511,8 +601,10 @@ function basicAuth(accountSid: string, authToken: string): string {
 /** Parse a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
 function parseRetryAfter(value: string | null): number | undefined {
   if (!value) return undefined;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  if (/^\d+(\.\d+)?$/.test(value.trim())) {
+    const seconds = Number(value);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  }
   const epoch = Date.parse(value);
   if (Number.isFinite(epoch)) return Math.max(0, epoch - Date.now());
   return undefined;
@@ -521,6 +613,39 @@ function parseRetryAfter(value: string | null): number | undefined {
 /** True for AbortController-driven failures (timeout or caller abort). */
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
+/**
+ * Maximum JSON nesting depth of a raw document, computed without parsing so a
+ * hostile deeply-nested body can never exhaust the call stack.
+ */
+export function jsonDepth(text: string): number {
+  let depth = 0;
+  let max = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{" || ch === "[") {
+      depth += 1;
+      if (depth > max) max = depth;
+    } else if (ch === "}" || ch === "]") {
+      depth -= 1;
+    }
+  }
+  return max;
 }
 
 /** Client for the Twilio IP Messaging REST API. */
@@ -568,9 +693,16 @@ export class IpMessagingClient {
   }
 
   private buildUrl(endpoint: EndpointSpec, options: RequestOptions): string {
+    const method = endpoint.method.toUpperCase();
+    if (!ALLOWED_METHODS.has(method)) {
+      throw new Error(`Unsupported HTTP method: ${method}`);
+    }
     const origin = new URL(this.baseUrl);
     if (origin.protocol !== "https:" && origin.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${origin.protocol}`);
+    }
+    if (origin.username || origin.password) {
+      throw new Error("Credentials in the base URL are not allowed");
     }
     const resolved = endpoint.path.replace(/\{([^}]+)\}/g, (_match: string, key: string) => {
       const value = options.pathParams?.[key];
@@ -579,8 +711,11 @@ export class IpMessagingClient {
       }
       return encodePathSegment(value);
     });
+    if (!resolved.startsWith("/")) {
+      throw new Error("Endpoint path must be absolute");
+    }
     const url = new URL(`${this.baseUrl}${resolved}`);
-    if (url.origin !== origin.origin) {
+    if (url.origin !== origin.origin || url.protocol !== origin.protocol) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     appendParams(url.searchParams, options.query);
@@ -589,7 +724,8 @@ export class IpMessagingClient {
 
   /**
    * Execute a single OpenAPI operation with bounded retries, Retry-After aware
-   * backoff, AbortController timeouts and defensive JSON handling.
+   * backoff, AbortController timeouts, response size/depth limits and
+   * defensive JSON handling.
    */
   async request<T>(endpoint: EndpointSpec, options: RequestOptions = {}): Promise<T> {
     const fetchFn = this.config.fetch ?? globalThis.fetch;
@@ -597,6 +733,7 @@ export class IpMessagingClient {
     const baseDelayMs = Math.max(0, this.config.baseDelayMs ?? 50);
     const maxDelayMs = Math.max(0, this.config.maxDelayMs ?? 2_000);
     const timeoutMs = options.timeoutMs ?? this.config.timeoutMs ?? 15_000;
+    const maxBytes = this.config.maxResponseBytes ?? MAX_RESPONSE_BYTES;
     const url = this.buildUrl(endpoint, options);
     const formParams = new URLSearchParams();
     appendParams(formParams, options.form);
@@ -616,10 +753,10 @@ export class IpMessagingClient {
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(this.config.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
       }
       for (const [key, value] of Object.entries(options.headers ?? {})) {
-        headers.set(key, sanitizeHeaderValue(value));
+        headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
       }
       const auth = await this.authHeader();
       if (auth) headers.set("Authorization", sanitizeHeaderValue(auth));
@@ -632,15 +769,25 @@ export class IpMessagingClient {
 
       try {
         const response = await fetchFn(url, {
-          method: endpoint.method,
+          method: endpoint.method.toUpperCase(),
           headers,
           body: payload.length > 0 ? payload : undefined,
           signal: controller.signal,
         });
+        const declared = Number(response.headers.get("Content-Length") ?? "");
+        if (Number.isFinite(declared) && declared > maxBytes) {
+          throw new PayloadTooLargeError(maxBytes);
+        }
         const text = await response.text();
+        if (text.length > maxBytes) {
+          throw new PayloadTooLargeError(maxBytes);
+        }
         let parsed: unknown = undefined;
         let malformed = false;
         if (text.length > 0) {
+          if (jsonDepth(text) > MAX_RESPONSE_DEPTH) {
+            throw new Error(`Response JSON nesting exceeds ${MAX_RESPONSE_DEPTH} levels`);
+          }
           try {
             parsed = JSON.parse(text);
           } catch {
@@ -650,7 +797,7 @@ export class IpMessagingClient {
         }
         if (response.ok) {
           if (!malformed) return parsed as T;
-          const error = new ApiError(`Malformed JSON response (${response.status})`, response.status, text);
+          const error = new ApiError(`Malformed JSON response (${response.status})`, response.status, text.slice(0, 512));
           if (attempt < maxRetries) {
             lastError = error;
             await sleep(backoff(attempt));
@@ -668,6 +815,8 @@ export class IpMessagingClient {
         throw error;
       } catch (error) {
         if (error instanceof ApiError) throw error;
+        if (error instanceof PayloadTooLargeError) throw error;
+        if (error instanceof Error && error.message.startsWith("Response JSON nesting")) throw error;
         lastError = error;
         const externallyAborted = options.signal?.aborted === true;
         if (externallyAborted || isAbortError(error) || attempt >= maxRetries) throw error;

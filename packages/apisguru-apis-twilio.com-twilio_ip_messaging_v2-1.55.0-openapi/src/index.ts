@@ -2,8 +2,17 @@ export {
   ApiError,
   DEFAULT_BASE_URL,
   IpMessagingClient,
+  MAX_RESPONSE_BYTES,
+  MAX_RESPONSE_DEPTH,
+  PayloadTooLargeError,
   SDK_ENDPOINTS,
   createClient,
+  encodePathSegment,
+  isPollutingKey,
+  jsonDepth,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
   webhookEnabledHeader,
 } from "./client";
 export type {
@@ -44,7 +53,14 @@ export type {
 } from "./client";
 
 export {
+  MAX_ARG_BYTES,
+  MAX_ARG_DEPTH,
+  MAX_ARG_LIST,
+  MAX_ARG_SHORT,
+  MAX_ARG_TEXT,
+  MAX_ARG_TOKEN,
   MCP_TOOLS,
+  assertSafeArgs,
   callTool,
   channelListSchema,
   createChannelSchema,
