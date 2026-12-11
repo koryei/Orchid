@@ -3,6 +3,8 @@
  * (`apisguru-apis-microsoft.com-cognitiveservices-training-3.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every operation is one row of {@link ROUTES}: `[METHOD, path, operationId]`,
+ * and every typed method funnels through one retrying request function.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -26,6 +28,9 @@ export type JsonPrimitive = string | number | boolean | null;
 
 /** Recursive JSON value union used for untyped service payloads. */
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+/** Path parameters keyed by template name. */
+export type PathParams = Readonly<Record<string, string>>;
 
 /** Per-call options. */
 export interface RequestOptions {
@@ -82,6 +87,78 @@ export function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
+/** Fill `{name}` path templates, rejecting traversal-shaped values. */
+export function expandPath(path: string, params: PathParams = {}): string {
+  return path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+    const raw = params[name];
+    if (raw === undefined) {
+      throw new Error(`Missing path parameter: ${name}`);
+    }
+    const value = String(raw);
+    if (value.includes("/") || value.includes("\\") || value.includes("..")) {
+      throw new Error(`Invalid path parameter ${name}: path traversal is not allowed`);
+    }
+    return encodeURIComponent(value);
+  });
+}
+
+/**
+ * Every operation of the OpenAPI document, as `[METHOD, path, operationId]`.
+ * `SDK_ENDPOINTS` and the MCP tool catalogue are both derived from this table.
+ */
+export const ROUTES: readonly (readonly [string, string, string])[] = [
+  ["GET", "/domains", "GetDomains"],
+  ["GET", "/domains/{domainId}", "GetDomain"],
+  ["GET", "/projects", "GetProjects"],
+  ["POST", "/projects", "CreateProject"],
+  ["DELETE", "/projects/{projectId}", "DeleteProject"],
+  ["GET", "/projects/{projectId}", "GetProject"],
+  ["PATCH", "/projects/{projectId}", "UpdateProject"],
+  ["DELETE", "/projects/{projectId}/images", "DeleteImages"],
+  ["POST", "/projects/{projectId}/images", "CreateImagesFromData"],
+  ["POST", "/projects/{projectId}/images/files", "CreateImagesFromFiles"],
+  ["GET", "/projects/{projectId}/images/id", "GetImagesByIds"],
+  ["POST", "/projects/{projectId}/images/predictions", "CreateImagesFromPredictions"],
+  ["DELETE", "/projects/{projectId}/images/regions", "DeleteImageRegions"],
+  ["POST", "/projects/{projectId}/images/regions", "CreateImageRegions"],
+  ["GET", "/projects/{projectId}/images/tagged", "GetTaggedImages"],
+  ["GET", "/projects/{projectId}/images/tagged/count", "GetTaggedImageCount"],
+  ["DELETE", "/projects/{projectId}/images/tags", "DeleteImageTags"],
+  ["POST", "/projects/{projectId}/images/tags", "CreateImageTags"],
+  ["GET", "/projects/{projectId}/images/untagged", "GetUntaggedImages"],
+  ["GET", "/projects/{projectId}/images/untagged/count", "GetUntaggedImageCount"],
+  ["POST", "/projects/{projectId}/images/urls", "CreateImagesFromUrls"],
+  ["POST", "/projects/{projectId}/images/{imageId}/regionproposals", "GetImageRegionProposals"],
+  ["GET", "/projects/{projectId}/iterations", "GetIterations"],
+  ["DELETE", "/projects/{projectId}/iterations/{iterationId}", "DeleteIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}", "GetIteration"],
+  ["PATCH", "/projects/{projectId}/iterations/{iterationId}", "UpdateIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/export", "GetExports"],
+  ["POST", "/projects/{projectId}/iterations/{iterationId}/export", "ExportIteration"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance", "GetIterationPerformance"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance/images", "GetImagePerformances"],
+  ["GET", "/projects/{projectId}/iterations/{iterationId}/performance/images/count", "GetImagePerformanceCount"],
+  ["DELETE", "/projects/{projectId}/iterations/{iterationId}/publish", "UnpublishIteration"],
+  ["POST", "/projects/{projectId}/iterations/{iterationId}/publish", "PublishIteration"],
+  ["DELETE", "/projects/{projectId}/predictions", "DeletePrediction"],
+  ["POST", "/projects/{projectId}/predictions/query", "QueryPredictions"],
+  ["POST", "/projects/{projectId}/quicktest/image", "QuickTestImage"],
+  ["POST", "/projects/{projectId}/quicktest/url", "QuickTestImageUrl"],
+  ["GET", "/projects/{projectId}/tags", "GetTags"],
+  ["POST", "/projects/{projectId}/tags", "CreateTag"],
+  ["DELETE", "/projects/{projectId}/tags/{tagId}", "DeleteTag"],
+  ["GET", "/projects/{projectId}/tags/{tagId}", "GetTag"],
+  ["PATCH", "/projects/{projectId}/tags/{tagId}", "UpdateTag"],
+  ["POST", "/projects/{projectId}/train", "TrainProject"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -102,21 +179,6 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/** Fill `{name}` path templates, rejecting traversal-shaped values. */
-export function expandPath(path: string, params: Readonly<Record<string, string>> = {}): string {
-  return path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-    const raw = params[name];
-    if (raw === undefined) {
-      throw new Error(`Missing path parameter: ${name}`);
-    }
-    const value = String(raw);
-    if (value.includes("/") || value.includes("\\") || value.includes("..")) {
-      throw new Error(`Invalid path parameter ${name}: path traversal is not allowed`);
-    }
-    return encodeURIComponent(value);
-  });
-}
-
 function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): void {
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === "") {
@@ -131,6 +193,10 @@ function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): voi
       url.searchParams.set(key, String(value));
     }
   }
+}
+
+function withJson(options: RequestOptions, payload: JsonBody): RequestOptions {
+  return { ...options, body: JSON.stringify(payload), contentType: "application/json" };
 }
 
 /** `GET`/`DELETE` style filter on a single iteration. */
@@ -192,73 +258,6 @@ export interface TrainParams {
   readonly notificationEmailAddress?: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/domains", operationId: "GetDomains" },
-  { method: "GET", path: "/domains/{domainId}", operationId: "GetDomain" },
-  { method: "GET", path: "/projects", operationId: "GetProjects" },
-  { method: "POST", path: "/projects", operationId: "CreateProject" },
-  { method: "DELETE", path: "/projects/{projectId}", operationId: "DeleteProject" },
-  { method: "GET", path: "/projects/{projectId}", operationId: "GetProject" },
-  { method: "PATCH", path: "/projects/{projectId}", operationId: "UpdateProject" },
-  { method: "DELETE", path: "/projects/{projectId}/images", operationId: "DeleteImages" },
-  { method: "POST", path: "/projects/{projectId}/images", operationId: "CreateImagesFromData" },
-  { method: "POST", path: "/projects/{projectId}/images/files", operationId: "CreateImagesFromFiles" },
-  { method: "GET", path: "/projects/{projectId}/images/id", operationId: "GetImagesByIds" },
-  { method: "POST", path: "/projects/{projectId}/images/predictions", operationId: "CreateImagesFromPredictions" },
-  { method: "DELETE", path: "/projects/{projectId}/images/regions", operationId: "DeleteImageRegions" },
-  { method: "POST", path: "/projects/{projectId}/images/regions", operationId: "CreateImageRegions" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged", operationId: "GetTaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/tagged/count", operationId: "GetTaggedImageCount" },
-  { method: "DELETE", path: "/projects/{projectId}/images/tags", operationId: "DeleteImageTags" },
-  { method: "POST", path: "/projects/{projectId}/images/tags", operationId: "CreateImageTags" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged", operationId: "GetUntaggedImages" },
-  { method: "GET", path: "/projects/{projectId}/images/untagged/count", operationId: "GetUntaggedImageCount" },
-  { method: "POST", path: "/projects/{projectId}/images/urls", operationId: "CreateImagesFromUrls" },
-  {
-    method: "POST",
-    path: "/projects/{projectId}/images/{imageId}/regionproposals",
-    operationId: "GetImageRegionProposals",
-  },
-  { method: "GET", path: "/projects/{projectId}/iterations", operationId: "GetIterations" },
-  { method: "DELETE", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "DeleteIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "GetIteration" },
-  { method: "PATCH", path: "/projects/{projectId}/iterations/{iterationId}", operationId: "UpdateIteration" },
-  { method: "GET", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "GetExports" },
-  { method: "POST", path: "/projects/{projectId}/iterations/{iterationId}/export", operationId: "ExportIteration" },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance",
-    operationId: "GetIterationPerformance",
-  },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance/images",
-    operationId: "GetImagePerformances",
-  },
-  {
-    method: "GET",
-    path: "/projects/{projectId}/iterations/{iterationId}/performance/images/count",
-    operationId: "GetImagePerformanceCount",
-  },
-  {
-    method: "DELETE",
-    path: "/projects/{projectId}/iterations/{iterationId}/publish",
-    operationId: "UnpublishIteration",
-  },
-  { method: "POST", path: "/projects/{projectId}/iterations/{iterationId}/publish", operationId: "PublishIteration" },
-  { method: "DELETE", path: "/projects/{projectId}/predictions", operationId: "DeletePrediction" },
-  { method: "POST", path: "/projects/{projectId}/predictions/query", operationId: "QueryPredictions" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/image", operationId: "QuickTestImage" },
-  { method: "POST", path: "/projects/{projectId}/quicktest/url", operationId: "QuickTestImageUrl" },
-  { method: "GET", path: "/projects/{projectId}/tags", operationId: "GetTags" },
-  { method: "POST", path: "/projects/{projectId}/tags", operationId: "CreateTag" },
-  { method: "DELETE", path: "/projects/{projectId}/tags/{tagId}", operationId: "DeleteTag" },
-  { method: "GET", path: "/projects/{projectId}/tags/{tagId}", operationId: "GetTag" },
-  { method: "PATCH", path: "/projects/{projectId}/tags/{tagId}", operationId: "UpdateTag" },
-  { method: "POST", path: "/projects/{projectId}/train", operationId: "TrainProject" },
-];
-
 /**
  * Typed client for the Custom Vision Training API.
  *
@@ -301,420 +300,327 @@ export class OrchidClient {
   }
 
   /** `GET /domains` */
-  async getDomains(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/domains", {}, options);
+  getDomains(options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/domains", {}, {}, options);
   }
 
   /** `GET /domains/{domainId}` */
-  async getDomain(domainId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", expandPath("/domains/{domainId}", { domainId }), {}, options);
+  getDomain(domainId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/domains/{domainId}", { domainId }, {}, options);
   }
 
   /** `GET /projects` */
-  async getProjects(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", "/projects", {}, options);
+  getProjects(options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/projects", {}, {}, options);
   }
 
   /** `POST /projects` */
-  async createProject(params: CreateProjectParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    const query = {
-      name: params.name,
-      description: params.description,
-      domainId: params.domainId,
-      classificationType: params.classificationType,
-      targetExportPlatforms: params.targetExportPlatforms,
-    };
-    return this.request<JsonValue>("POST", "/projects", query, options);
+  createProject(params: CreateProjectParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects", {}, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}` */
-  async getProject(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", expandPath("/projects/{projectId}", { projectId }), {}, options);
+  getProject(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/projects/{projectId}", { projectId }, {}, options);
   }
 
   /** `PATCH /projects/{projectId}` */
-  async updateProject(projectId: string, project: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}", { projectId });
-    return this.request<JsonValue>("PATCH", path, {}, this.withJson(options, project));
+  updateProject(projectId: string, project: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("PATCH", "/projects/{projectId}", { projectId }, {}, withJson(options, project));
   }
 
   /** `DELETE /projects/{projectId}` */
-  async deleteProject(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("DELETE", expandPath("/projects/{projectId}", { projectId }), {}, options);
+  deleteProject(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("DELETE", "/projects/{projectId}", { projectId }, {}, options);
   }
 
   /** `DELETE /projects/{projectId}/images` */
-  async deleteImages(
-    projectId: string,
-    imageIds: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images", { projectId });
-    return this.request<JsonValue>("DELETE", path, { imageIds }, options);
+  deleteImages(projectId: string, imageIds: readonly string[], options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("DELETE", "/projects/{projectId}/images", { projectId }, { imageIds }, options);
   }
 
   /** `POST /projects/{projectId}/images` (multipart/form-data) */
-  async createImagesFromData(
+  createImagesFromData(
     projectId: string,
     imageData: Blob,
     params: TagIdsParams = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images", { projectId });
     const form = new FormData();
     form.set("imageData", imageData);
-    return this.request<JsonValue>("POST", path, { tagIds: params.tagIds }, { ...options, body: form });
+    const query = { tagIds: params.tagIds };
+    return this.request("POST", "/projects/{projectId}/images", { projectId }, query, { ...options, body: form });
   }
 
   /** `POST /projects/{projectId}/images/files` */
-  async createImagesFromFiles(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/files", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, batch));
+  createImagesFromFiles(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/images/files", { projectId }, {}, withJson(options, batch));
   }
 
   /** `GET /projects/{projectId}/images/id` */
-  async getImagesByIds(
-    projectId: string,
-    params: ImagesByIdsParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/id", { projectId });
-    return this.request<JsonValue>(
-      "GET",
-      path,
-      { imageIds: params.imageIds, iterationId: params.iterationId },
-      options
-    );
+  getImagesByIds(projectId: string, params: ImagesByIdsParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
+    const query = { imageIds: params.imageIds, iterationId: params.iterationId };
+    return this.request("GET", "/projects/{projectId}/images/id", { projectId }, query, options);
   }
 
   /** `POST /projects/{projectId}/images/predictions` */
-  async createImagesFromPredictions(
-    projectId: string,
-    batch: JsonBody,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/predictions", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, batch));
+  createImagesFromPredictions(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/images/predictions";
+    return this.request("POST", path, { projectId }, {}, withJson(options, batch));
   }
 
   /** `DELETE /projects/{projectId}/images/regions` */
-  async deleteImageRegions(
-    projectId: string,
-    regionIds: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/regions", { projectId });
-    return this.request<JsonValue>("DELETE", path, { regionIds }, options);
+  deleteImageRegions(projectId: string, regionIds: readonly string[], options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/images/regions";
+    return this.request("DELETE", path, { projectId }, { regionIds }, options);
   }
 
   /** `POST /projects/{projectId}/images/regions` */
-  async createImageRegions(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/regions", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, batch));
+  createImageRegions(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/images/regions", { projectId }, {}, withJson(options, batch));
   }
 
   /** `GET /projects/{projectId}/images/tagged` */
-  async getTaggedImages(
-    projectId: string,
-    params: PagedTagParams = {},
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/tagged", { projectId });
-    const query = {
-      iterationId: params.iterationId,
-      tagIds: params.tagIds,
-      orderBy: params.orderBy,
-      take: params.take,
-      skip: params.skip,
-    };
-    return this.request<JsonValue>("GET", path, query, options);
+  getTaggedImages(projectId: string, params: PagedTagParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/projects/{projectId}/images/tagged", { projectId }, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}/images/tagged/count` */
-  async getTaggedImageCount(
+  getTaggedImageCount(
     projectId: string,
     params: IterationTagParams = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/tagged/count", { projectId });
-    return this.request<JsonValue>("GET", path, { iterationId: params.iterationId, tagIds: params.tagIds }, options);
+    const path = "/projects/{projectId}/images/tagged/count";
+    return this.request("GET", path, { projectId }, { ...params }, options);
   }
 
   /** `DELETE /projects/{projectId}/images/tags` */
-  async deleteImageTags(
+  deleteImageTags(
     projectId: string,
     imageIds: readonly string[],
     tagIds: readonly string[],
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/tags", { projectId });
-    return this.request<JsonValue>("DELETE", path, { imageIds, tagIds }, options);
+    return this.request("DELETE", "/projects/{projectId}/images/tags", { projectId }, { imageIds, tagIds }, options);
   }
 
   /** `POST /projects/{projectId}/images/tags` */
-  async createImageTags(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/tags", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, batch));
+  createImageTags(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/images/tags", { projectId }, {}, withJson(options, batch));
   }
 
   /** `GET /projects/{projectId}/images/untagged` */
-  async getUntaggedImages(
+  getUntaggedImages(
     projectId: string,
     params: PagedIterationParams = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/untagged", { projectId });
-    const query = {
-      iterationId: params.iterationId,
-      orderBy: params.orderBy,
-      take: params.take,
-      skip: params.skip,
-    };
-    return this.request<JsonValue>("GET", path, query, options);
+    return this.request("GET", "/projects/{projectId}/images/untagged", { projectId }, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}/images/untagged/count` */
-  async getUntaggedImageCount(
+  getUntaggedImageCount(
     projectId: string,
     params: IterationParam = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/untagged/count", { projectId });
-    return this.request<JsonValue>("GET", path, { iterationId: params.iterationId }, options);
+    const path = "/projects/{projectId}/images/untagged/count";
+    return this.request("GET", path, { projectId }, { ...params }, options);
   }
 
   /** `POST /projects/{projectId}/images/urls` */
-  async createImagesFromUrls(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/urls", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, batch));
+  createImagesFromUrls(projectId: string, batch: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/images/urls", { projectId }, {}, withJson(options, batch));
   }
 
   /** `POST /projects/{projectId}/images/{imageId}/regionproposals` */
-  async getImageRegionProposals(
-    projectId: string,
-    imageId: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/images/{imageId}/regionproposals", { projectId, imageId });
-    return this.request<JsonValue>("POST", path, {}, options);
+  getImageRegionProposals(projectId: string, imageId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/images/{imageId}/regionproposals";
+    return this.request("POST", path, { projectId, imageId }, {}, options);
   }
 
   /** `GET /projects/{projectId}/iterations` */
-  async getIterations(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request<JsonValue>("GET", expandPath("/projects/{projectId}/iterations", { projectId }), {}, options);
+  getIterations(projectId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/projects/{projectId}/iterations", { projectId }, {}, options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}` */
-  async getIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}", { projectId, iterationId });
-    return this.request<JsonValue>("GET", path, {}, options);
+  getIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/iterations/{iterationId}";
+    return this.request("GET", path, { projectId, iterationId }, {}, options);
   }
 
   /** `PATCH /projects/{projectId}/iterations/{iterationId}` */
-  async updateIteration(
+  updateIteration(
     projectId: string,
     iterationId: string,
     iteration: JsonBody,
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}", { projectId, iterationId });
-    return this.request<JsonValue>("PATCH", path, {}, this.withJson(options, iteration));
+    const path = "/projects/{projectId}/iterations/{iterationId}";
+    return this.request("PATCH", path, { projectId, iterationId }, {}, withJson(options, iteration));
   }
 
   /** `DELETE /projects/{projectId}/iterations/{iterationId}` */
-  async deleteIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}", { projectId, iterationId });
-    return this.request<JsonValue>("DELETE", path, {}, options);
+  deleteIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/iterations/{iterationId}";
+    return this.request("DELETE", path, { projectId, iterationId }, {}, options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/export` */
-  async getExports(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/export", { projectId, iterationId });
-    return this.request<JsonValue>("GET", path, {}, options);
+  getExports(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/iterations/{iterationId}/export";
+    return this.request("GET", path, { projectId, iterationId }, {}, options);
   }
 
   /** `POST /projects/{projectId}/iterations/{iterationId}/export` */
-  async exportIteration(
+  exportIteration(
     projectId: string,
     iterationId: string,
     platform: string,
     flavor?: string,
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/export", { projectId, iterationId });
-    return this.request<JsonValue>("POST", path, { platform, flavor }, options);
+    const path = "/projects/{projectId}/iterations/{iterationId}/export";
+    return this.request("POST", path, { projectId, iterationId }, { platform, flavor }, options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance` */
-  async getIterationPerformance(
+  getIterationPerformance(
     projectId: string,
     iterationId: string,
     params: PerformanceParams = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/performance", {
-      projectId,
-      iterationId,
-    });
-    return this.request<JsonValue>(
-      "GET",
-      path,
-      { threshold: params.threshold, overlapThreshold: params.overlapThreshold },
-      options
-    );
+    const path = "/projects/{projectId}/iterations/{iterationId}/performance";
+    return this.request("GET", path, { projectId, iterationId }, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance/images` */
-  async getImagePerformances(
+  getImagePerformances(
     projectId: string,
     iterationId: string,
     params: PagedTagParams = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/performance/images", {
-      projectId,
-      iterationId,
-    });
-    const query = {
-      tagIds: params.tagIds,
-      orderBy: params.orderBy,
-      take: params.take,
-      skip: params.skip,
-    };
-    return this.request<JsonValue>("GET", path, query, options);
+    const path = "/projects/{projectId}/iterations/{iterationId}/performance/images";
+    return this.request("GET", path, { projectId, iterationId }, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}/iterations/{iterationId}/performance/images/count` */
-  async getImagePerformanceCount(
+  getImagePerformanceCount(
     projectId: string,
     iterationId: string,
     tagIds?: readonly string[],
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/performance/images/count", {
-      projectId,
-      iterationId,
-    });
-    return this.request<JsonValue>("GET", path, { tagIds }, options);
+    const path = "/projects/{projectId}/iterations/{iterationId}/performance/images/count";
+    return this.request("GET", path, { projectId, iterationId }, { tagIds }, options);
   }
 
   /** `POST /projects/{projectId}/iterations/{iterationId}/publish` */
-  async publishIteration(
+  publishIteration(
     projectId: string,
     iterationId: string,
     publishName: string,
     predictionId: string,
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/publish", { projectId, iterationId });
-    return this.request<JsonValue>("POST", path, { publishName, predictionId }, options);
+    const path = "/projects/{projectId}/iterations/{iterationId}/publish";
+    return this.request("POST", path, { projectId, iterationId }, { publishName, predictionId }, options);
   }
 
   /** `DELETE /projects/{projectId}/iterations/{iterationId}/publish` */
-  async unpublishIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/iterations/{iterationId}/publish", { projectId, iterationId });
-    return this.request<JsonValue>("DELETE", path, {}, options);
+  unpublishIteration(projectId: string, iterationId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/iterations/{iterationId}/publish";
+    return this.request("DELETE", path, { projectId, iterationId }, {}, options);
   }
 
   /** `DELETE /projects/{projectId}/predictions` */
-  async deletePrediction(projectId: string, ids: readonly string[], options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/predictions", { projectId });
-    return this.request<JsonValue>("DELETE", path, { ids }, options);
+  deletePrediction(projectId: string, ids: readonly string[], options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("DELETE", "/projects/{projectId}/predictions", { projectId }, { ids }, options);
   }
 
   /** `POST /projects/{projectId}/predictions/query` */
-  async queryPredictions(projectId: string, token: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/predictions/query", { projectId });
-    return this.request<JsonValue>("POST", path, {}, this.withJson(options, token));
+  queryPredictions(projectId: string, token: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/predictions/query";
+    return this.request("POST", path, { projectId }, {}, withJson(options, token));
   }
 
   /** `POST /projects/{projectId}/quicktest/image` (multipart/form-data) */
-  async quickTestImage(
+  quickTestImage(
     projectId: string,
     imageData: Blob,
     params: IterationParam = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/quicktest/image", { projectId });
     const form = new FormData();
     form.set("imageData", imageData);
-    return this.request<JsonValue>("POST", path, { iterationId: params.iterationId }, { ...options, body: form });
+    const query = { iterationId: params.iterationId };
+    const path = "/projects/{projectId}/quicktest/image";
+    return this.request("POST", path, { projectId }, query, { ...options, body: form });
   }
 
   /** `POST /projects/{projectId}/quicktest/url` */
-  async quickTestImageUrl(
+  quickTestImageUrl(
     projectId: string,
     imageUrl: JsonBody,
     params: IterationParam = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/quicktest/url", { projectId });
-    return this.request<JsonValue>("POST", path, { iterationId: params.iterationId }, this.withJson(options, imageUrl));
+    const query = { iterationId: params.iterationId };
+    const path = "/projects/{projectId}/quicktest/url";
+    return this.request("POST", path, { projectId }, query, withJson(options, imageUrl));
   }
 
   /** `GET /projects/{projectId}/tags` */
-  async getTags(projectId: string, params: IterationParam = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/tags", { projectId });
-    return this.request<JsonValue>("GET", path, { iterationId: params.iterationId }, options);
+  getTags(projectId: string, params: IterationParam = {}, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("GET", "/projects/{projectId}/tags", { projectId }, { ...params }, options);
   }
 
   /** `POST /projects/{projectId}/tags` */
-  async createTag(projectId: string, params: CreateTagParams, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/tags", { projectId });
-    const query = { name: params.name, description: params.description, type: params.type };
-    return this.request<JsonValue>("POST", path, query, options);
+  createTag(projectId: string, params: CreateTagParams, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/tags", { projectId }, { ...params }, options);
   }
 
   /** `GET /projects/{projectId}/tags/{tagId}` */
-  async getTag(
+  getTag(
     projectId: string,
     tagId: string,
     params: IterationParam = {},
     options: RequestOptions = {}
   ): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/tags/{tagId}", { projectId, tagId });
-    return this.request<JsonValue>("GET", path, { iterationId: params.iterationId }, options);
+    return this.request("GET", "/projects/{projectId}/tags/{tagId}", { projectId, tagId }, { ...params }, options);
   }
 
   /** `PATCH /projects/{projectId}/tags/{tagId}` */
-  async updateTag(projectId: string, tagId: string, tag: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/tags/{tagId}", { projectId, tagId });
-    return this.request<JsonValue>("PATCH", path, {}, this.withJson(options, tag));
+  updateTag(projectId: string, tagId: string, tag: JsonBody, options: RequestOptions = {}): Promise<JsonValue> {
+    const path = "/projects/{projectId}/tags/{tagId}";
+    return this.request("PATCH", path, { projectId, tagId }, {}, withJson(options, tag));
   }
 
   /** `DELETE /projects/{projectId}/tags/{tagId}` */
-  async deleteTag(projectId: string, tagId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/tags/{tagId}", { projectId, tagId });
-    return this.request<JsonValue>("DELETE", path, {}, options);
+  deleteTag(projectId: string, tagId: string, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("DELETE", "/projects/{projectId}/tags/{tagId}", { projectId, tagId }, {}, options);
   }
 
   /** `POST /projects/{projectId}/train` */
-  async trainProject(projectId: string, params: TrainParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
-    const path = expandPath("/projects/{projectId}/train", { projectId });
-    const query = {
-      trainingType: params.trainingType,
-      reservedBudgetInHours: params.reservedBudgetInHours,
-      forceTrain: params.forceTrain,
-      notificationEmailAddress: params.notificationEmailAddress,
-    };
-    return this.request<JsonValue>("POST", path, query, options);
+  trainProject(projectId: string, params: TrainParams = {}, options: RequestOptions = {}): Promise<JsonValue> {
+    return this.request("POST", "/projects/{projectId}/train", { projectId }, { ...params }, options);
   }
 
-  private withJson(options: RequestOptions, payload: JsonBody): RequestOptions {
-    return { ...options, body: JSON.stringify(payload), contentType: "application/json" };
-  }
-
-  /** Perform one HTTP request for an endpoint of this API. */
+  /** Perform one HTTP request, retrying 429/502/503/504 and network failures. */
   private async request<T>(
     method: string,
-    path: string,
+    template: string,
+    params: PathParams,
     query: Readonly<Record<string, QueryValue>>,
     options: RequestOptions
   ): Promise<T> {
+    const path = expandPath(template, params);
     const url = this.buildUrl(path, query);
-    let lastError: unknown = null;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -731,8 +637,7 @@ export class OrchidClient {
           headers.set(HEADER_KEY, sanitizeHeaderValue(this.apiKey));
         }
         headers.set("Accept", "application/json");
-        const isForm = options.body instanceof FormData;
-        if (options.contentType !== undefined && options.body !== undefined && !isForm) {
+        if (options.contentType !== undefined && options.body !== undefined && !(options.body instanceof FormData)) {
           headers.set("Content-Type", options.contentType);
         }
 
@@ -741,8 +646,7 @@ export class OrchidClient {
           init.body = options.body;
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -756,22 +660,15 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
