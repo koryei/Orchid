@@ -214,7 +214,7 @@ function placeholders(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
 }
 
-/** Split `p_`-free params into path parameters (by placeholder name) and query/body. */
+/** Split params into path parameters (by placeholder name) and query/body. */
 function toArgs(path: string, params: Record<string, unknown>): CallArgs {
   const pathParams: Record<string, string | number | boolean> = {};
   const rest: Record<string, unknown> = { ...params };
@@ -299,6 +299,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** True when the caller signal is already aborted (narrowing-free helper). */
+function callerAborted(options: RequestOptions): boolean {
+  const signal: AbortSignal | undefined = options.signal;
+  return signal !== undefined && signal.aborted;
+}
+
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
     return undefined;
@@ -368,22 +374,53 @@ function serializeBody(body: unknown): string {
   return payload;
 }
 
-/** Reduce a hostile payload to a short summary without echoing nested structures. */
+/** Maximum nodes visited while summarising an error payload (bounded work). */
+const MAX_SUMMARY_NODES = 64;
+
+/**
+ * Reduce a hostile payload to a short summary without echoing nested
+ * structures. Walks at most {@link MAX_SUMMARY_NODES} nodes, so a deeply
+ * nested or cyclic body cannot stall error reporting.
+ */
 function summarize(payload: unknown): string {
   if (typeof payload === "string") {
     return payload.length > 200 ? payload.slice(0, 200) : payload;
   }
-  if (payload !== null && typeof payload === "object") {
-    const record = payload as Record<string, unknown>;
-    for (const key of ["error", "message"]) {
+  if (payload === null || typeof payload !== "object") {
+    return String(payload);
+  }
+  const stack: unknown[] = [payload];
+  let visited = 0;
+  let firstObject: Record<string, unknown> | null = null;
+  while (stack.length > 0 && visited < MAX_SUMMARY_NODES) {
+    const node = stack.shift();
+    visited += 1;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node.slice(0, 8)) {
+        stack.push(child);
+      }
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    firstObject ??= record;
+    for (const key of ["error", "message", "error_description"]) {
       const value = record[key];
-      if (typeof value === "string") {
-        return value;
+      if (typeof value === "string" && value.length > 0) {
+        return value.length > 200 ? value.slice(0, 200) : value;
       }
     }
-    return `object with keys [${Object.keys(record).slice(0, 8).join(", ")}]`;
+    for (const key of ["error", "message", "errors", "details"]) {
+      const value = record[key];
+      if (value !== null && typeof value === "object") {
+        stack.push(value);
+      }
+    }
   }
-  return String(payload);
+  const keys = firstObject === null ? [] : Object.keys(firstObject).slice(0, 8);
+  return `object with keys [${keys.join(", ")}]`;
 }
 
 /** Strip bearer material and configured secrets from an error message. */
@@ -429,6 +466,11 @@ export class CloudChannelClient {
   /** Register the OAuth refresh callback used when a token expires. */
   setRefreshHandler(refresh: () => Promise<string>): void {
     this.refreshFn = refresh;
+  }
+
+  /** Current bearer token, or `undefined` when the client is anonymous. */
+  get token(): string | undefined {
+    return this.accessToken;
   }
 
   /**
@@ -532,13 +574,16 @@ export class CloudChannelClient {
     }
     const url = this.buildUrl(pathTemplate, args.pathParams, query);
     const payload = args.body === undefined ? undefined : serializeBody(args.body);
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
+      if (callerAborted(options)) {
+        throw new Error(`Request aborted: ${verb} ${pathTemplate}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const retryable = attempt < this.maxRetries;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -561,11 +606,11 @@ export class CloudChannelClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (response.status === 401 && this.refreshFn !== null && attempt < this.maxRetries) {
+        if (response.status === 401 && this.refreshFn !== null && retryable) {
           await this.refreshAccessToken();
           continue;
         }
-        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && retryable) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -579,22 +624,16 @@ export class CloudChannelClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        const giveUp = !retryable || controller.signal.aborted || callerAborted(options);
+        if (giveUp) {
+          throw error;
         }
-        throw error;
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${verb}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {

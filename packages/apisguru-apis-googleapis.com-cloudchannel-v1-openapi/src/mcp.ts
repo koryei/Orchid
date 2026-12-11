@@ -179,8 +179,10 @@ function invoke(
   op: { method: string; path: string },
   parsed: Record<string, unknown>
 ): Promise<unknown> {
+  const fields = placeholders(op.path);
+  const pathFields = new Set(fields);
   const pathParams: Record<string, string | number | boolean> = {};
-  for (const field of placeholders(op.path)) {
+  for (const field of fields) {
     const value = parsed[field];
     if (typeof value !== "string") {
       throw new Error(`Missing required path parameter: ${field}`);
@@ -189,6 +191,9 @@ function invoke(
   }
   const args: Record<string, unknown> = { pathParams };
   for (const field of [...QUERY_KEYS, ...COMMON_KEYS]) {
+    if (pathFields.has(field)) {
+      continue;
+    }
     const value = parsed[field];
     if (value !== undefined) {
       args[field] = value;
