@@ -146,14 +146,18 @@ export class HardenedStorageSyncClient extends StorageSyncClient {
     const guardedFetch: FetchLike = async (input, init) => {
       validateRequestInit(init);
       try {
-        const first = await state.delegate(input, init);
+        const headers = new Headers(init?.headers);
+        if (state.token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(state.token)}`);
+        }
+        const first = await state.delegate(input, { ...init, headers });
         if (first.status !== 401 || state.refresh === undefined) {
           return first;
         }
         const refreshed = await refreshOnce(state);
-        const headers = new Headers(init?.headers);
-        headers.set("Authorization", `Bearer ${sanitizeHeaderValue(refreshed)}`);
-        return await state.delegate(input, { ...init, headers });
+        const retryHeaders = new Headers(headers);
+        retryHeaders.set("Authorization", `Bearer ${sanitizeHeaderValue(refreshed)}`);
+        return await state.delegate(input, { ...init, headers: retryHeaders });
       } catch (error) {
         const message = error instanceof Error ? error.message : "Request failed";
         throw new Error(redactAll(message, state.secrets));
