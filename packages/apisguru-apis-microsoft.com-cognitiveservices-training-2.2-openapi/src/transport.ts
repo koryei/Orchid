@@ -16,6 +16,24 @@ export const API_KEY_HEADER = "Training-Key";
 /** Status codes that are worth retrying. */
 export const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
+/** Object keys that can reach the prototype chain of a plain object. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** RFC 7230 field-name token. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** Control characters that must never reach a header value. */
+const HEADER_CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+
+/** Control characters that must never reach a URL path segment. */
+const PATH_CONTROL = /[\u0000-\u001f\u007f]/;
+
+/** Maximum nesting accepted in a JSON body or query object. */
+const MAX_DEPTH = 32;
+
+/** Maximum length accepted for a single path parameter. */
+const MAX_PATH_PARAM = 512;
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -29,12 +47,81 @@ export class ApiError extends Error {
   }
 }
 
-/** Rejects CRLF sequences that could inject extra headers. */
+/**
+ * Walks a JSON-like value and rejects prototype-polluting keys or absurd
+ * nesting before it is serialised.
+ */
+export function assertSafeKeys(value: unknown, depth = 0): void {
+  if (depth > MAX_DEPTH) {
+    throw new Error("Unsafe payload: nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafeKeys(item, depth + 1);
+    }
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
+    assertSafeKeys((value as Record<string, unknown>)[key], depth + 1);
+  }
+}
+
+/** Validates a header name (token only, no prototype keys). */
+export function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name) || UNSAFE_KEYS.has(name.toLowerCase())) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Rejects CRLF sequences and control characters that could inject headers. */
 export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (HEADER_CONTROL.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
   return value;
+}
+
+/** True when any decoding level of `raw` hides a separator, traversal or control byte. */
+function unsafeSegment(raw: string): boolean {
+  let current = raw;
+  for (let level = 0; level < 3; level += 1) {
+    if (
+      current.includes("..") ||
+      current.includes("/") ||
+      current.includes("\\") ||
+      current.includes("?") ||
+      current.includes("#") ||
+      PATH_CONTROL.test(current)
+    ) {
+      return true;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return /%[0-9a-fA-F]{2}/.test(current);
+    }
+    if (decoded === current) {
+      return false;
+    }
+    current = decoded;
+  }
+  return (
+    current.includes("..") ||
+    current.includes("/") ||
+    current.includes("\\") ||
+    PATH_CONTROL.test(current)
+  );
 }
 
 /** Rejects traversal, separators and encoded separators in a path parameter. */
@@ -43,7 +130,7 @@ export function sanitizePathParam(value: PathValue): string {
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e|%2f/i.test(raw)) {
+  if (raw.length > MAX_PATH_PARAM || unsafeSegment(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -60,6 +147,15 @@ export function resolveUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Base URL must not contain credentials");
+  }
+  if (base.hostname === "") {
+    throw new Error("Base URL must have a host");
+  }
+  if (base.search !== "" || base.hash !== "") {
+    throw new Error("Base URL must not contain a query or fragment");
+  }
   const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams[key];
     if (value === undefined) {
@@ -67,10 +163,13 @@ export function resolveUrl(
     }
     return sanitizePathParam(value);
   });
+  if (/[{}]/.test(resolved)) {
+    throw new Error("Unresolved path template");
+  }
   const basePath = base.pathname.replace(/\/+$/, "");
   const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
   const url = new URL(`${base.origin}${basePath}${relative}`);
-  if (url.origin !== base.origin) {
+  if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
     throw new Error("URL origin mismatch (SSRF blocked)");
   }
   appendQuery(url, query);
@@ -79,9 +178,22 @@ export function resolveUrl(
 
 /** Appends query parameters; arrays use `style: form, explode: false`. */
 export function appendQuery(url: URL, query: Record<string, QueryValue> | undefined): void {
+  assertSafeKeys(query);
   for (const [key, value] of Object.entries(query ?? {})) {
+    if (UNSAFE_KEYS.has(key)) {
+      throw new Error(`Unsafe object key: ${key}`);
+    }
     if (value === undefined || value === null || value === "") continue;
-    url.searchParams.set(key, typeof value === "object" ? value.join(",") : String(value));
+    if (typeof value === "object") {
+      for (const item of value) {
+        if (typeof item !== "string" && typeof item !== "number") {
+          throw new Error(`Invalid query value for ${key}`);
+        }
+      }
+      url.searchParams.set(key, value.join(","));
+      continue;
+    }
+    url.searchParams.set(key, String(value));
   }
 }
 
@@ -123,6 +235,7 @@ export function encodeBody(body: RequestBody | undefined, headers: Headers): Bod
     headers.set("Content-Type", "text/plain");
     return body;
   }
+  assertSafeKeys(body);
   headers.set("Content-Type", "application/json");
   return JSON.stringify(body);
 }

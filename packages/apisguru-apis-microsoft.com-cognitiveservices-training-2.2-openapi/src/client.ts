@@ -15,6 +15,7 @@ import {
   parseBody,
   resolveUrl,
   retryDelay,
+  sanitizeHeaderName,
   sanitizeHeaderValue,
   sleep,
 } from "./transport";
@@ -251,7 +252,7 @@ export class TrainingClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         const token = await this.credential();
         if (token) {
