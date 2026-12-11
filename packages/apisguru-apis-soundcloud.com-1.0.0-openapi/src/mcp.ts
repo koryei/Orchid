@@ -210,7 +210,7 @@ const playlistSearchSchema = z
   .strict();
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  const text = typeof data === "string" ? data : (JSON.stringify(data) ?? "null");
   return { content: [{ type: "text", text }] };
 }
 

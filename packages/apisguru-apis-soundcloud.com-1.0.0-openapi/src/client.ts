@@ -919,3 +919,79 @@ export class OrchidClient {
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
+
+/** Options for {@link TokenRefresher}. */
+export interface TokenRefresherOptions {
+  /** Treat a cached token as fresh this many milliseconds before it expires (default 0). */
+  skewMs?: number;
+}
+
+/**
+ * Single-flight OAuth2 token refresh coordinator.
+ *
+ * Concurrent callers that need a token for the same grant share exactly one
+ * network round trip, which removes the refresh stampede (and the token leak
+ * that follows it) when several in-flight requests observe a 401 at once.
+ */
+export class TokenRefresher {
+  private readonly client: OrchidClient;
+  private readonly skewMs: number;
+  private readonly inflight = new Map<string, Promise<OAuthToken>>();
+  private current: OAuthToken | undefined;
+  private expiresAt = 0;
+
+  constructor(client: OrchidClient, options: TokenRefresherOptions = {}) {
+    this.client = client;
+    this.skewMs = options.skewMs ?? 0;
+  }
+
+  /** The most recently obtained token, if any. */
+  get token(): OAuthToken | undefined {
+    return this.current;
+  }
+
+  /** Number of refreshes currently in flight (observability). */
+  get pending(): number {
+    return this.inflight.size;
+  }
+
+  /** Grant identity used to de-duplicate concurrent refreshes. */
+  static keyOf(payload: OAuthTokenRequest): string {
+    const identity = payload.refresh_token ?? payload.code ?? payload.username ?? payload.client_id;
+    return `${payload.grant_type}:${identity}`;
+  }
+
+  /** True when a cached token exists and has not expired yet. */
+  isFresh(now: number = Date.now()): boolean {
+    return this.current !== undefined && now + this.skewMs < this.expiresAt;
+  }
+
+  /** Refresh the token, sharing one in-flight request between concurrent callers. */
+  refresh(payload: OAuthTokenRequest): Promise<OAuthToken> {
+    if (this.isFresh()) {
+      const cached = this.current;
+      if (cached !== undefined) {
+        return Promise.resolve(cached);
+      }
+    }
+    const key = TokenRefresher.keyOf(payload);
+    const existing = this.inflight.get(key);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const pending = this.client.exchangeToken(payload).then(
+      (token) => {
+        this.current = token;
+        this.expiresAt = Date.now() + (token.expires_in ?? 0) * 1000;
+        this.inflight.delete(key);
+        return token;
+      },
+      (error: unknown) => {
+        this.inflight.delete(key);
+        throw error;
+      }
+    );
+    this.inflight.set(key, pending);
+    return pending;
+  }
+}
