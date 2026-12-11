@@ -397,6 +397,7 @@ export interface ClientOptions {
   timeoutMs?: number;
   maxRetries?: number;
   baseDelayMs?: number;
+  maxRetryDelayMs?: number;
   fetch?: FetchLike;
 }
 
@@ -432,7 +433,10 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01";
+const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
+const MAX_JSON_DEPTH = 256;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -448,10 +452,51 @@ function encodeSegment(value: string, label: string): string {
   return encodeURIComponent(value);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function abortError(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  if (reason instanceof Error && reason.name !== "AbortError") {
+    return reason;
+  }
+  return new Error("The operation was aborted");
+}
+
+/** Abort-aware sleep so retry backoff never outlives the caller's signal. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(abortError(signal));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(abortError(signal as AbortSignal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+/** Depth-limited, prototype-pollution-safe rebuild of a parsed JSON document. */
+function sanitizeJson(value: unknown, depth = 0): unknown {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new ApiError("Response JSON nested too deeply", 200, undefined);
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizeJson(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (UNSAFE_KEYS.has(key)) {
+        continue;
+      }
+      out[key] = sanitizeJson(entry, depth + 1);
+    }
+    return out;
+  }
+  return value;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -459,13 +504,32 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return sanitizeJson(JSON.parse(text));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
     }
     return text;
   }
+}
+
+/** Parse a `Retry-After` header expressed as delta-seconds or an HTTP date. */
+function parseRetryAfter(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return null;
+  }
+  return Math.max(0, date - Date.now());
 }
 
 /** Build a collection path with every templated segment interpolated. */
@@ -552,6 +616,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -562,6 +627,7 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
@@ -980,6 +1046,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError(options.signal);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1007,7 +1076,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
@@ -1015,9 +1084,12 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (options.signal?.aborted) {
+          throw abortError(options.signal);
+        }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.baseDelayMs * (attempt + 1), options.signal);
           continue;
         }
         throw error;
@@ -1034,11 +1106,12 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return Math.min(retryAfter, this.maxRetryDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    const backoff = this.baseDelayMs * 2 ** attempt;
+    return Math.min(backoff, this.maxRetryDelayMs);
   }
 }
 
