@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * The tool table is built from `OPERATION_IDS` so the endpoint surface stays
+ * exactly in sync with the SDK.
  */
 import { z } from "zod";
 import {
@@ -26,7 +28,6 @@ const TRANSACTION_ID = z
   .min(1)
   .max(255)
   .describe("An opaque identifier for a transaction.");
-const OPTIONAL_TRANSACTION_ID = TRANSACTION_ID.optional();
 const QUERY_ID = z.string().length(36).describe("The ID of the plan query operation.");
 const NEXT_TOKEN = z
   .string()
@@ -40,157 +41,78 @@ const MAX_RESULTS = z
   .max(1000)
   .optional()
   .describe("The maximum number of results to return.");
-const PERMISSION_VALUES = [
-  "ALL",
-  "SELECT",
-  "ALTER",
-  "DROP",
-  "DELETE",
-  "INSERT",
-  "DESCRIBE",
-  "CREATE_DATABASE",
-  "CREATE_TABLE",
-  "DATA_LOCATION_ACCESS",
-  "CREATE_LF_TAG",
-  "ASSOCIATE",
-  "GRANT_WITH_LF_TAG_EXPRESSION",
-] as const;
 const PERMISSIONS = z
-  .array(z.enum(PERMISSION_VALUES))
+  .array(
+    z.enum([
+      "ALL",
+      "SELECT",
+      "ALTER",
+      "DROP",
+      "DELETE",
+      "INSERT",
+      "DESCRIBE",
+      "CREATE_DATABASE",
+      "CREATE_TABLE",
+      "DATA_LOCATION_ACCESS",
+      "CREATE_LF_TAG",
+      "ASSOCIATE",
+      "GRANT_WITH_LF_TAG_EXPRESSION",
+    ])
+  )
   .describe("The permissions granted to the principal on the resource.");
 const PRINCIPAL = z
   .object({
-    DataLakePrincipalIdentifier: z
-      .string()
-      .min(1)
-      .max(255)
-      .optional()
-      .describe("An identifier for the Lake Formation principal."),
+    DataLakePrincipalIdentifier: z.string().min(1).max(255).optional(),
   })
   .strict()
   .describe("The Lake Formation principal. Supported principals are IAM users or IAM roles.");
 const RESOURCE = z
-  .object({
-    Catalog: z.record(z.unknown()).optional().describe("The catalog resource."),
-    Database: z.record(z.unknown()).optional().describe("The database resource."),
-    Table: z.record(z.unknown()).optional().describe("The table resource."),
-    TableWithColumns: z.record(z.unknown()).optional().describe("The table with columns resource."),
-    DataLocation: z.record(z.unknown()).optional().describe("The Amazon S3 data location."),
-    DataCellsFilter: z.record(z.unknown()).optional().describe("A data cell filter."),
-    LFTag: z.record(z.unknown()).optional().describe("The LF-tag key and values."),
-    LFTagPolicy: z.record(z.unknown()).optional().describe("An LF-tag policy."),
-  })
-  .strict()
-  .describe("A structure for the resource.");
+  .record(z.unknown())
+  .describe("A structure for the resource: Catalog, Database, Table, LFTag and friends.");
 const LF_TAG_KEY = z.string().min(1).max(128).describe("The key-name for the LF-tag.");
 const TAG_VALUES = z
   .array(z.string().max(256))
   .min(1)
   .max(50)
   .describe("A list of possible values an attribute can take.");
-const LF_TAG_PAIR = z
-  .object({ CatalogId: CATALOG_ID, TagKey: LF_TAG_KEY, TagValues: TAG_VALUES })
-  .strict()
-  .describe("A structure containing an LF-tag key-value pair.");
 const LF_TAGS = z
-  .array(LF_TAG_PAIR)
+  .array(z.object({ CatalogId: CATALOG_ID, TagKey: LF_TAG_KEY, TagValues: TAG_VALUES }).strict())
   .min(1)
   .max(50)
   .describe("The LF-tags associated with the operation.");
 const TABLE_DATA = z
   .object({
-    TableCatalogId: z.string().min(1).max(255).describe("The ID of the catalog of the table."),
-    DatabaseName: z.string().min(1).max(255).describe("A database in the Glue Data Catalog."),
-    TableName: z.string().min(1).max(255).describe("A table in the database."),
-    Name: z.string().min(1).max(255).describe("The name of the data cells filter."),
-    RowFilter: z.record(z.unknown()).optional().describe("A PartiQL predicate."),
-    ColumnNames: z.array(z.string().min(1)).optional().describe("Column names to include."),
-    ColumnWildcard: z.record(z.unknown()).optional().describe("A wildcard with exclusions."),
-    VersionId: z.string().min(1).max(255).optional().describe("The data cells filter version ID."),
+    TableCatalogId: z.string().min(1).max(255),
+    DatabaseName: z.string().min(1).max(255),
+    TableName: z.string().min(1).max(255),
+    Name: z.string().min(1).max(255),
+    RowFilter: z.record(z.unknown()).optional(),
+    ColumnNames: z.array(z.string().min(1)).optional(),
+    ColumnWildcard: z.record(z.unknown()).optional(),
+    VersionId: z.string().min(1).max(255).optional(),
   })
   .strict()
   .describe("A structure that describes certain columns on certain rows.");
-const BATCH_ENTRY = z
-  .object({
-    Id: z.string().min(1).max(255).describe("A unique identifier for the batch entry."),
-    Principal: PRINCIPAL.optional(),
-    Resource: RESOURCE.optional(),
-    Permissions: PERMISSIONS.optional(),
-    PermissionsWithGrantOption: PERMISSIONS.optional(),
-  })
-  .strict()
-  .describe("A permission to a resource granted by batch operation to the principal.");
-const BATCH_ENTRIES = z
-  .array(BATCH_ENTRY)
+const DATABASE_NAME = z.string().min(1).max(255).describe("A database in the Glue Data Catalog.");
+const TABLE_NAME = z.string().min(1).max(255).describe("A table in the database.");
+const ENTRIES = z
+  .array(
+    z
+      .object({
+        Id: z.string().min(1).max(255),
+        Principal: PRINCIPAL.optional(),
+        Resource: RESOURCE.optional(),
+        Permissions: PERMISSIONS.optional(),
+        PermissionsWithGrantOption: PERMISSIONS.optional(),
+      })
+      .strict()
+  )
   .min(1)
   .max(20)
   .describe("A list of up to 20 entries for resource permissions.");
-const VIRTUAL_OBJECT = z
-  .object({
-    Uri: z.string().min(1).max(1024).describe("The path to the Amazon S3 object."),
-    ETag: z.string().min(1).max(255).optional().describe("The ETag of the Amazon S3 object."),
-  })
-  .strict()
-  .describe("An object that defines an Amazon S3 object to be deleted if a transaction cancels.");
-const FILTER_CONDITION = z
-  .object({
-    Field: z.enum(["RESOURCE_ARN", "ROLE_ARN", "LAST_MODIFIED"]).optional(),
-    ComparisonOperator: z
-      .enum([
-        "EQ",
-        "NE",
-        "LE",
-        "LT",
-        "GE",
-        "GT",
-        "CONTAINS",
-        "NOT_CONTAINS",
-        "BEGINS_WITH",
-        "IN",
-        "BETWEEN",
-      ])
-      .optional(),
-    StringValueList: z.array(z.string()).optional(),
-  })
-  .strict()
-  .describe("A filter condition on a resource field.");
 const DATA_LAKE_SETTINGS = z
-  .object({
-    DataLakeAdmins: z.array(PRINCIPAL).max(30).optional(),
-    ReadOnlyAdmins: z.array(PRINCIPAL).max(30).optional(),
-    CreateDatabaseDefaultPermissions: z.array(z.record(z.unknown())).optional(),
-    CreateTableDefaultPermissions: z.array(z.record(z.unknown())).optional(),
-    Parameters: z.record(z.string().max(512000)).optional(),
-    TrustedResourceOwners: z.array(z.string()).optional(),
-    AllowExternalDataFiltering: z.boolean().optional(),
-    AllowFullTableExternalDataAccess: z.boolean().optional(),
-    ExternalDataFilteringAllowList: z.array(PRINCIPAL).max(30).optional(),
-    AuthorizedSessionTagValueList: z.array(z.string()).optional(),
-  })
-  .strict()
-  .describe("A structure representing the data lake administrators and default permissions.");
-const SEARCH_TAG = z
-  .object({ TagKey: LF_TAG_KEY, TagValues: TAG_VALUES })
-  .strict()
-  .describe("An LF-tag condition used in a search expression.");
-const AUDIT_CONTEXT = z
-  .object({ AdditionalAuditContext: z.string().max(2048).optional() })
-  .strict()
-  .describe("Auditing information for the privileged API.")
-  .optional();
-const PERMISSION_TYPES = z
-  .array(
-    z.enum([
-      "COLUMN_PERMISSION",
-      "CELL_FILTER_PERMISSION",
-      "NESTED_PERMISSION",
-      "NESTED_CELL_PERMISSION",
-    ])
-  )
-  .min(1)
-  .max(255)
-  .optional()
-  .describe("A list of supported permission types.");
+  .record(z.unknown())
+  .describe("The data lake administrators and default permissions.");
 const DURATION_SECONDS = z
   .number()
   .int()
@@ -198,16 +120,11 @@ const DURATION_SECONDS = z
   .max(43200)
   .optional()
   .describe("The time period, in seconds, for the temporary credentials.");
-const QUERY_PLANNING_CONTEXT = z
-  .object({
-    CatalogId: z.string().min(1).max(255).optional(),
-    DatabaseName: z.string().min(1).describe("The database containing the table."),
-    QueryAsOfTime: z.string().optional().describe("The time as of when to read the table contents."),
-    QueryParameters: z.record(z.string()).optional().describe("A map of query parameters."),
-    TransactionId: z.string().min(1).max(255).optional().describe("The transaction ID to read at."),
-  })
+const AUDIT_CONTEXT = z
+  .object({ AdditionalAuditContext: z.string().max(2048).optional() })
   .strict()
-  .describe("A structure containing information about the query plan.");
+  .optional()
+  .describe("Auditing information for the privileged API.");
 
 /** One semantic MCP tool backed by exactly one OpenAPI operation. */
 export interface McpTool {
@@ -235,16 +152,16 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
       SAMLAssertion: z.string().min(4).max(100000).describe("Base64 encoded SAML assertion."),
       RoleArn: z.string().min(1).describe("The IAM role to assume."),
       PrincipalArn: z.string().min(1).describe("The ARN of the SAML provider in IAM."),
-      DurationSeconds: z.number().int().min(900).max(43200).optional(),
+      DurationSeconds: DURATION_SECONDS,
     },
   },
   BatchGrantPermissions: {
     summary: "Grants permissions to the principal for up to 20 resource entries.",
-    shape: { CatalogId: CATALOG_ID, Entries: BATCH_ENTRIES },
+    shape: { CatalogId: CATALOG_ID, Entries: ENTRIES },
   },
   BatchRevokePermissions: {
     summary: "Revokes permissions from the principal for up to 20 resource entries.",
-    shape: { CatalogId: CATALOG_ID, Entries: BATCH_ENTRIES },
+    shape: { CatalogId: CATALOG_ID, Entries: ENTRIES },
   },
   CancelTransaction: {
     summary: "Attempts to cancel the specified transaction.",
@@ -266,8 +183,8 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Deletes a data cell filter.",
     shape: {
       TableCatalogId: z.string().min(1).max(255).optional(),
-      DatabaseName: z.string().min(1).max(255).optional(),
-      TableName: z.string().min(1).max(255).optional(),
+      DatabaseName: DATABASE_NAME.optional(),
+      TableName: TABLE_NAME.optional(),
       Name: z.string().min(1).max(255).optional(),
     },
   },
@@ -279,10 +196,13 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Lists Amazon S3 objects to delete automatically if a transaction cancels.",
     shape: {
       CatalogId: CATALOG_ID,
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
       TransactionId: TRANSACTION_ID,
-      Objects: z.array(VIRTUAL_OBJECT).min(1).max(100),
+      Objects: z
+        .array(z.object({ Uri: z.string().min(1), ETag: z.string().min(1).optional() }).strict())
+        .min(1)
+        .max(100),
     },
   },
   DeregisterResource: {
@@ -299,14 +219,14 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
   },
   ExtendTransaction: {
     summary: "Marks a transaction as still active so it is not aborted as idle.",
-    shape: { TransactionId: OPTIONAL_TRANSACTION_ID },
+    shape: { TransactionId: TRANSACTION_ID.optional() },
   },
   GetDataCellsFilter: {
     summary: "Returns a data cells filter.",
     shape: {
       TableCatalogId: z.string().min(1).max(255),
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
       Name: z.string().min(1).max(255),
     },
   },
@@ -347,9 +267,9 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Returns the Amazon S3 objects that make up a governed table.",
     shape: {
       CatalogId: CATALOG_ID,
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
-      TransactionId: OPTIONAL_TRANSACTION_ID,
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
+      TransactionId: TRANSACTION_ID.optional(),
       QueryAsOfTime: z.string().optional().describe("The time as of when to read the table."),
       PartitionPredicate: z.string().max(2048).optional(),
       MaxResults: MAX_RESULTS,
@@ -360,13 +280,11 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Vends temporary credentials scoped down to a single table partition.",
     shape: {
       TableArn: RESOURCE_ARN,
-      Partition: z
-        .record(z.unknown())
-        .describe("A list of partition values identifying a single partition."),
+      Partition: z.record(z.unknown()).describe("The values identifying a single partition."),
       Permissions: PERMISSIONS.optional(),
       DurationSeconds: DURATION_SECONDS,
       AuditContext: AUDIT_CONTEXT,
-      SupportedPermissionTypes: PERMISSION_TYPES,
+      SupportedPermissionTypes: z.array(z.string()).optional(),
     },
   },
   GetTemporaryGlueTableCredentials: {
@@ -376,7 +294,7 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
       Permissions: PERMISSIONS.optional(),
       DurationSeconds: DURATION_SECONDS,
       AuditContext: AUDIT_CONTEXT,
-      SupportedPermissionTypes: PERMISSION_TYPES,
+      SupportedPermissionTypes: z.array(z.string()).optional(),
     },
   },
   GetWorkUnitResults: {
@@ -384,10 +302,7 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     shape: {
       QueryId: QUERY_ID,
       WorkUnitId: z.number().int().min(0).describe("The work unit ID for which to get results."),
-      WorkUnitToken: z
-        .string()
-        .min(1)
-        .describe("A work token used to query the execution service."),
+      WorkUnitToken: z.string().min(1).describe("A work token used to query the service."),
     },
   },
   GetWorkUnits: {
@@ -430,18 +345,7 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     shape: {
       CatalogId: CATALOG_ID,
       Principal: PRINCIPAL.optional(),
-      ResourceType: z
-        .enum([
-          "CATALOG",
-          "DATABASE",
-          "TABLE",
-          "DATA_LOCATION",
-          "LF_TAG",
-          "LF_TAG_POLICY",
-          "LF_TAG_POLICY_DATABASE",
-          "LF_TAG_POLICY_TABLE",
-        ])
-        .optional(),
+      ResourceType: z.string().max(64).optional(),
       Resource: RESOURCE.optional(),
       NextToken: NEXT_TOKEN,
       MaxResults: MAX_RESULTS,
@@ -451,7 +355,7 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
   ListResources: {
     summary: "Lists the resources registered to be managed by the Data Catalog.",
     shape: {
-      FilterConditionList: z.array(FILTER_CONDITION).min(1).max(20).optional(),
+      FilterConditionList: z.array(z.record(z.unknown())).min(1).max(20).optional(),
       MaxResults: MAX_RESULTS,
       NextToken: NEXT_TOKEN,
     },
@@ -460,8 +364,8 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Returns the configuration of storage optimizers for a table.",
     shape: {
       CatalogId: CATALOG_ID,
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
       StorageOptimizerType: z.enum(["COMPACTION", "GARBAGE_COLLECTION", "ALL"]).optional(),
       MaxResults: MAX_RESULTS,
       NextToken: NEXT_TOKEN,
@@ -509,7 +413,7 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
       NextToken: NEXT_TOKEN,
       MaxResults: z.number().int().min(1).max(100).optional(),
       CatalogId: CATALOG_ID,
-      Expression: z.array(SEARCH_TAG).describe("Conditions to search for in database resources."),
+      Expression: z.array(z.object({ TagKey: LF_TAG_KEY, TagValues: TAG_VALUES }).strict()),
     },
   },
   SearchTablesByLFTags: {
@@ -518,13 +422,13 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
       NextToken: NEXT_TOKEN,
       MaxResults: z.number().int().min(1).max(100).optional(),
       CatalogId: CATALOG_ID,
-      Expression: z.array(SEARCH_TAG).describe("Conditions to search for in table resources."),
+      Expression: z.array(z.object({ TagKey: LF_TAG_KEY, TagValues: TAG_VALUES }).strict()),
     },
   },
   StartQueryPlanning: {
     summary: "Submits a request to process a PartiQL query statement.",
     shape: {
-      QueryPlanningContext: QUERY_PLANNING_CONTEXT,
+      QueryPlanningContext: z.record(z.unknown()),
       QueryString: z.string().min(1).describe("A PartiQL query statement."),
     },
   },
@@ -557,9 +461,9 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Updates the manifest of Amazon S3 objects of a governed table.",
     shape: {
       CatalogId: CATALOG_ID,
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
-      TransactionId: OPTIONAL_TRANSACTION_ID,
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
+      TransactionId: TRANSACTION_ID.optional(),
       WriteOperations: z.array(z.record(z.unknown())).min(1).max(100),
     },
   },
@@ -567,8 +471,8 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
     summary: "Updates the configuration of the storage optimizers for a table.",
     shape: {
       CatalogId: CATALOG_ID,
-      DatabaseName: z.string().min(1).max(255),
-      TableName: z.string().min(1).max(255),
+      DatabaseName: DATABASE_NAME,
+      TableName: TABLE_NAME,
       StorageOptimizerConfig: z.record(z.record(z.string())),
     },
   },
@@ -578,10 +482,9 @@ const OPERATION_META: Record<LakeFormationOperation, ToolMeta> = {
 export function toRequestBody(input: JsonObject): JsonObject {
   const body: JsonObject = {};
   for (const [key, value] of Object.entries(input)) {
-    if (value === undefined) {
-      continue;
+    if (value !== undefined) {
+      body[key] = value;
     }
-    body[key] = value;
   }
   return body;
 }
@@ -601,7 +504,7 @@ export function toQueryParams(body: JsonObject): QueryParams {
 type SdkMethod = (input: JsonObject, options?: RequestOptions) => Promise<unknown>;
 
 /**
- * Dispatches one operation to the matching typed SDK client method. The
+ * Dispatches one operation to the matching generated SDK client method. The
  * operation id and the method name differ only in the case of the first
  * character, which is what the OpenAPI document defines.
  */
@@ -641,9 +544,10 @@ function buildTool(operationId: LakeFormationOperation): McpTool {
     inputSchema: schema,
     handler: (input: unknown, client?: LakeFormationClient): Promise<unknown> => {
       const parsed = schema.parse(input) as JsonObject;
-      const active = client ?? getSharedClient();
       const body = toRequestBody(parsed);
-      return invokeOperation(active, operationId, body, { query: toQueryParams(body) });
+      return invokeOperation(client ?? getSharedClient(), operationId, body, {
+        query: toQueryParams(body),
+      });
     },
   };
 }
