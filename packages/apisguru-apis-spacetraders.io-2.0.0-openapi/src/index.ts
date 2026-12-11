@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  invoke,
   methodName,
   pathParams,
   type Agent,
@@ -38,10 +39,26 @@ export {
 export { createRefreshFetch, type RefreshFetchOptions } from "./auth";
 
 export {
+  MAX_ARRAY_LENGTH,
+  MAX_HEADER_LENGTH,
+  MAX_JSON_DEPTH,
+  MAX_STRING_LENGTH,
+  assertHeaderValue,
+  assertSafePath,
+  isUnsafeKey,
+  redact,
+  redactSecrets,
+  safeEntries,
+  sanitizeJson,
+  sanitizePathParam,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,
   createMcpTools,
+  guardInput,
   type McpServer,
   type McpTextContent,
   type McpTool,

@@ -6,8 +6,21 @@
  * Every operation comes from the compact route table in `./endpoints`: the
  * typed method surface is declared once as an interface (erased at build
  * time) and bound from the table at runtime, which keeps the bundle tiny.
+ *
+ * Hostile input handling lives in `./security`: origin overrides, path
+ * traversal, prototype pollution, CRLF injection and oversized payloads are
+ * rejected before a request leaves the process, and error messages never
+ * carry the bearer token.
  */
 import { ROUTES, SDK_ENDPOINTS, splitRow } from "./endpoints";
+import {
+  assertHeaderValue,
+  assertSafePath,
+  redact,
+  safeEntries,
+  sanitizeJson,
+  sanitizePathParam,
+} from "./security";
 
 export { SDK_ENDPOINTS } from "./endpoints";
 export type { EndpointSpec } from "./endpoints";
@@ -334,7 +347,6 @@ export interface OrchidMethods {
   getMarket(systemSymbol: string, waypointSymbol: string, options?: RequestOptions): Promise<Envelope<Market>>;
   getShipyard(systemSymbol: string, waypointSymbol: string, options?: RequestOptions): Promise<Envelope<Shipyard>>;
 }
-
 /** Method name of an operation: `get-factions` becomes `getFactions`. */
 export function methodName(operationId: string): string {
   const [first = "", ...rest] = operationId.split("-");
@@ -350,20 +362,14 @@ const BASE = "https://api.spacetraders.io/v2";
 const RETRY = new Set([429, 502, 503, 504]);
 
 function fillPath(template: string, params: Record<string, string> | undefined): string {
-  return template.replace(/\{(\w+)\}/g, (_m, key: string) => {
+  const filled = template.replace(/\{(\w+)\}/g, (_m, key: string) => {
     const value = params?.[key];
     if (value === undefined || value === "") {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(sanitizePathParam(key, value));
   });
-}
-
-function header(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
+  return assertSafePath(filled);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -435,20 +441,26 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    const safePath = assertSafePath(path);
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const origin = new URL(base).origin;
+    const url = new URL(`${base}${safePath.startsWith("/") ? safePath : `/${safePath}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin || url.username !== "" || url.password !== "") {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    for (const [key, value] of safeEntries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
     return url;
+  }
+
+  private fail(message: string, status: number, body: unknown): ApiError {
+    return new ApiError(redact(message, this.token), status, body);
   }
 
   private async request<T>(method: string, template: string, call: Call = {}): Promise<T> {
@@ -463,17 +475,17 @@ export class OrchidClient {
       call.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, header(value));
+        for (const [key, value] of safeEntries(this.headers)) {
+          headers.set(assertHeaderValue(key, "header name"), assertHeaderValue(String(value)));
         }
         headers.set("Accept", "application/json");
         if (this.token !== undefined && this.token !== "") {
-          headers.set("Authorization", `Bearer ${header(this.token)}`);
+          headers.set("Authorization", `Bearer ${assertHeaderValue(this.token, "authorization")}`);
         }
         let payload: string | undefined;
         if (call.body !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(call.body);
+          payload = JSON.stringify(sanitizeJson(call.body));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -489,13 +501,13 @@ export class OrchidClient {
           try {
             parsed = JSON.parse(text);
           } catch {
-            throw new ApiError("Malformed JSON response", response.status, text);
+            throw this.fail("Malformed JSON response", response.status, text);
           }
         }
         if (response.ok) {
           return parsed as T;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw this.fail(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

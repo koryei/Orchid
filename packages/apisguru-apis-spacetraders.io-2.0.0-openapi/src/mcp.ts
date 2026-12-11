@@ -5,10 +5,15 @@
  * is generated from the route row (path parameters, optional query object and
  * optional JSON body), so 100% parity with the spec is structural rather than
  * hand-written per endpoint.
+ *
+ * Hostile tool input is bounded before it reaches Zod: nesting depth, array
+ * length and string length are capped, prototype-polluting keys are refused
+ * and path parameters reject traversal sequences.
  */
 import { z } from "zod";
 import { ApiError, invoke, methodName, pathParams, type ClientOptions, type OrchidClient, OrchidClient as Client } from "./client";
 import { ROUTES, splitRow } from "./endpoints";
+import { MAX_ARRAY_LENGTH, MAX_JSON_DEPTH, MAX_STRING_LENGTH, isUnsafeKey } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -52,6 +57,18 @@ const PATH_DESCRIPTIONS: Record<string, string> = {
   systemSymbol: "The system symbol",
   waypointSymbol: "The waypoint symbol",
 };
+
+/** A path parameter: bounded, control-character free and traversal free. */
+const pathField = z
+  .string()
+  .min(1)
+  .max(MAX_STRING_LENGTH)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Control characters are not allowed")
+  .refine((value) => !/%2e|%2f|%5c|%00/i.test(value), "Encoded path traversal is not allowed")
+  .refine(
+    (value) => value.split(/[\\/]/).every((segment) => segment !== "." && segment !== ".."),
+    "Path traversal is not allowed"
+  );
 
 const pageFields = {
   page: z.number().int().min(1).optional().describe("What entry offset to request"),
@@ -131,12 +148,51 @@ function errorResult(error: unknown): McpToolResult {
   return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
+/**
+ * Bounded pre-validation of untrusted tool input.
+ *
+ * Returns an error message when the payload is too deep, too wide, or carries
+ * a prototype-polluting key; otherwise `null`.
+ */
+export function guardInput(value: unknown, depth = 0): string | null {
+  if (depth > MAX_JSON_DEPTH) {
+    return "Input nesting exceeds the allowed depth";
+  }
+  if (typeof value === "string" && value.length > MAX_STRING_LENGTH * 16) {
+    return "Input string exceeds the allowed length";
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_LENGTH) {
+      return "Input array exceeds the allowed length";
+    }
+    for (const entry of value) {
+      const problem = guardInput(entry, depth + 1);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+    return null;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      if (isUnsafeKey(key)) {
+        return `Forbidden key: ${key}`;
+      }
+      const problem = guardInput((value as Record<string, unknown>)[key], depth + 1);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+  }
+  return null;
+}
+
 /** Build the strict input schema of one route row. */
 function schemaFor(row: string): z.ZodTypeAny {
   const { path, operationId, flags } = splitRow(row);
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams(path)) {
-    shape[name] = z.string().min(1).describe(PATH_DESCRIPTIONS[name] ?? name);
+    shape[name] = pathField.describe(PATH_DESCRIPTIONS[name] ?? name);
   }
   if (flags.includes("q")) {
     Object.assign(shape, pageFields);
@@ -185,6 +241,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        const unsafe = guardInput(input);
+        if (unsafe !== null) {
+          return errorResult(new Error(unsafe));
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
           return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
