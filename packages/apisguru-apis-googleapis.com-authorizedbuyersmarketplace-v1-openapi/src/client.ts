@@ -426,7 +426,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -436,11 +436,103 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://authorizedbuyersmarketplace.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+/** Maximum serialized request body accepted by the client. */
+export const MAX_PAYLOAD_BYTES = 1_000_000;
+/** Maximum length of a single query-string value. */
+export const MAX_QUERY_VALUE_LENGTH = 8_192;
+/** Maximum response body size before the request is rejected. */
+export const MAX_RESPONSE_BYTES = 8_000_000;
+/** Maximum accepted JSON nesting depth for request bodies. */
+export const MAX_NESTING_DEPTH = 32;
+
+const REDACTED = "[REDACTED]";
+const SECRET_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+const SECRET_PATTERN =
+  /(access_token|oauth_token|id_token|refresh_token|api_key|apikey|client_secret|password|authorization|token|key)(\s*[=:]\s*|\s+)(Bearer\s+)?[^\s&,;"']+/gi;
+const BEARER_PATTERN = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const TRAVERSAL_RE = /(^|[/\\])\.\.?([/\\]|$)/;
+
+/**
+ * Remove credentials from any text that may surface in errors, logs or MCP
+ * tool results.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(SECRET_PATTERN, (_match, name: string) => `${name}=${REDACTED}`).replace(BEARER_PATTERN, `Bearer ${REDACTED}`);
+}
+
+/** Validate header names/values against CRLF and control-character injection. */
+export function sanitizeHeader(name: string, value: string): { name: string; value: string } {
+  if (!HEADER_NAME_RE.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
   }
-  return value;
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header value for ${name}`);
+  }
+  return { name, value };
+}
+
+/** Reject `__proto__` / `constructor.prototype` keys and oversized nesting. */
+export function assertSafePayload(value: unknown, depth = 0): void {
+  if (depth > MAX_NESTING_DEPTH) {
+    throw new Error("Payload nesting limit exceeded");
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (SECRET_KEYS.has(key)) {
+        throw new Error(`Blocked prototype-polluting key: ${key}`);
+      }
+      assertSafePayload(entry, depth + 1);
+    }
+  }
+}
+
+/**
+ * Detect a `..` or `.` path segment after fully decoding the value, so
+ * `../x`, `%2e%2e/x`, `..%2fx` and `%252e%252e/x` are all caught.
+ */
+function hasTraversalSegment(value: string): boolean {
+  let probe = value;
+  for (let round = 0; round < 4; round += 1) {
+    if (TRAVERSAL_RE.test(probe)) {
+      return true;
+    }
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(probe);
+    } catch {
+      return false;
+    }
+    if (decoded === probe) {
+      return false;
+    }
+    probe = decoded;
+  }
+  return TRAVERSAL_RE.test(probe);
+}
+
+/** Encode one path parameter, rejecting traversal, absolute URLs and CRLF. */
+export function encodePathParam(key: string, value: string): string {
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${key}`);
+  }
+  if (hasTraversalSegment(value)) {
+    throw new Error(`Path traversal blocked in path parameter: ${key}`);
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^[/\\]{2}/.test(value)) {
+    throw new Error(`Absolute URL blocked in path parameter: ${key}`);
+  }
+  return encodeURIComponent(value);
+}
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -457,7 +549,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text);
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, 512));
     }
     return text;
   }
@@ -497,12 +589,15 @@ export class AuthorizedBuyersMarketplaceClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Credentials in the base URL are not allowed");
+    }
     const expanded = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      return encodeURIComponent(value);
+      return encodePathParam(key, value);
     });
     const prefix = base.pathname.replace(/\/+$/, "");
     const url = new URL(`${base.origin}${prefix}${expanded.startsWith("/") ? expanded : `/${expanded}`}`);
@@ -510,9 +605,17 @@ export class AuthorizedBuyersMarketplaceClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (value === undefined || value === null || value === "") {
+        continue;
       }
+      const text = String(value);
+      if (text.length > MAX_QUERY_VALUE_LENGTH) {
+        throw new Error(`Query parameter too long: ${key}`);
+      }
+      if (/[\u0000\r\n]/.test(text)) {
+        throw new Error(`Invalid control character in query parameter: ${key}`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -522,12 +625,20 @@ export class AuthorizedBuyersMarketplaceClient {
     const url = this.buildUrl(path, call.pathParams ?? {}, call.query ?? {});
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
+      const safe = sanitizeHeader(key, value);
+      headers.set(safe.name, safe.value);
     }
     headers.set("Accept", "application/json");
     let payload: string | undefined;
     if (call.body !== undefined) {
+      assertSafePayload(call.body);
       payload = JSON.stringify(call.body);
+      if (payload === undefined) {
+        throw new Error("Request body is not JSON serializable");
+      }
+      if (byteLength(payload) > MAX_PAYLOAD_BYTES) {
+        throw new Error("Request payload too large");
+      }
       headers.set("Content-Type", "application/json");
     }
 
@@ -546,6 +657,9 @@ export class AuthorizedBuyersMarketplaceClient {
           signal: controller.signal,
         });
         const text = await response.text();
+        if (text.length > MAX_RESPONSE_BYTES) {
+          throw new ApiError("Response payload too large", response.status, undefined);
+        }
         const parsed = parseBody(text, response.ok);
 
         if (response.ok) {
