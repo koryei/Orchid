@@ -7,6 +7,7 @@
  * exposed as a typed method and listed in {@link SDK_ENDPOINTS}.
  */
 import { appendQuery, fillPath, resolveSameOrigin, type QueryValue } from "./url";
+import { assertSafeStructure, sanitizeHeaders } from "./security";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -520,7 +521,9 @@ interface CallSpec {
  * Client for the Amazon MQ API.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so every endpoint method stays a thin, typed wrapper.
+ * place so every endpoint method stays a thin, typed wrapper. Every outbound
+ * URL, header and body is passed through the hardening helpers before it is
+ * sent.
  */
 export class MqClient {
   private readonly baseUrl: string;
@@ -533,10 +536,10 @@ export class MqClient {
   constructor(config: MqClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://mq.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = {
+    this.defaultHeaders = sanitizeHeaders({
       Accept: "application/json",
       ...config.headers,
-    };
+    });
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
@@ -552,7 +555,11 @@ export class MqClient {
     const templated = fillPath(spec.path, spec.pathParams ?? {});
     const path = appendQuery(templated, spec.query ?? {});
     const url = this.buildUrl(path);
-    const payload = spec.body === undefined ? undefined : JSON.stringify(spec.body);
+    const payload =
+      spec.body === undefined
+        ? undefined
+        : JSON.stringify(assertSafeStructure(spec.body) as JsonObject);
+    const extraHeaders = sanitizeHeaders(spec.options?.headers ?? {});
     const external = spec.options?.signal ?? this.signal;
     let lastError: unknown;
 
@@ -566,7 +573,7 @@ export class MqClient {
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        for (const [key, value] of Object.entries(spec.options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(extraHeaders)) {
           headers.set(key, value);
         }
         const init: RequestInit = {

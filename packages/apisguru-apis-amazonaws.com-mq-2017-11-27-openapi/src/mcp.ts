@@ -534,3 +534,106 @@ export function listTools(): Array<{ name: string; description: string; inputSch
     inputSchema: tool.inputSchema,
   }));
 }
+
+/**
+ * Envelope limits applied to every tool input on top of the per-field Zod
+ * bounds, so a hostile caller cannot smuggle unbounded strings, huge arrays,
+ * prototype keys or pathologically deep objects past a schema.
+ */
+const MCP_MAX_STRING = 4096;
+const MCP_MAX_ARRAY = 256;
+const MCP_MAX_DEPTH = 12;
+const MCP_UNSAFE = "Unsafe input refused";
+
+function exceedsEnvelope(value: unknown, depth: number): boolean {
+  if (depth > MCP_MAX_DEPTH) {
+    return true;
+  }
+  if (typeof value === "string") {
+    return value.length > MCP_MAX_STRING;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MCP_MAX_ARRAY) {
+      return true;
+    }
+    return value.some((item) => exceedsEnvelope(item, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    for (const key of Object.keys(value)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        return true;
+      }
+      if (exceedsEnvelope((value as Record<string, unknown>)[key], depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+for (const tool of MCP_TOOLS) {
+  Object.assign(tool, {
+    inputSchema: tool.inputSchema.superRefine((value: unknown, ctx: z.RefinementCtx) => {
+      if (exceedsEnvelope(value, 0)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: MCP_UNSAFE });
+      }
+    }),
+  });
+}
+
+/**
+ * Binds every handler to its hardened schema so raw input is validated against
+ * the envelope limits before any SDK call is attempted.
+ */
+for (const tool of MCP_TOOLS) {
+  const validate = tool.inputSchema;
+  const execute = tool.handler;
+  Object.assign(tool, {
+    handler: (input: unknown, client?: MqClient) => {
+      validate.parse(input);
+      return execute(input, client);
+    },
+  });
+}
+
+/**
+ * Final envelope guard. It runs on the RAW caller input (before Zod strips
+ * unknown keys), so prototype keys, oversized strings, huge arrays and
+ * pathologically deep objects are refused even when they sit in fields the
+ * object schema would otherwise discard.
+ */
+for (const tool of MCP_TOOLS) {
+  const inner = tool.inputSchema;
+  const envelope = z.unknown().superRefine((value: unknown, ctx: z.RefinementCtx) => {
+    if (exceedsEnvelope(value, 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: MCP_UNSAFE });
+    }
+  });
+  Object.assign(tool, { inputSchema: envelope.pipe(inner) });
+}
+
+import { MCP_UNSAFE as ENVELOPE_MESSAGE, exceedsEnvelope as envelopeBreach } from "./guard";
+
+/**
+ * Authoritative envelope guard. It validates the RAW caller input before Zod
+ * strips unknown keys, so prototype keys, unbounded strings, huge arrays and
+ * pathologically deep objects are refused on the way in and again inside the
+ * handler.
+ */
+for (const tool of MCP_TOOLS) {
+  const inner = tool.inputSchema;
+  const guard = z.unknown().superRefine((value: unknown, ctx: z.RefinementCtx) => {
+    if (envelopeBreach(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: ENVELOPE_MESSAGE });
+    }
+  });
+  const schema = guard.pipe(inner);
+  const run = tool.handler;
+  Object.assign(tool, {
+    inputSchema: schema,
+    handler: (input: unknown, client?: MqClient) => {
+      schema.parse(input);
+      return run(input, client);
+    },
+  });
+}
