@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError, OrchidClient } from "./client";
+import { ApiError, OrchidClient, redactSecrets } from "./client";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,12 +36,75 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-sportsdata.io-cbb-v3-stats-1.0-openapi";
 const SERVER_VERSION = "1.0.0";
 
+/** Maximum nesting depth accepted for any tool input (DoS bound). */
+export const MAX_INPUT_DEPTH = 8;
+/** Maximum number of keys/elements accepted at any input level (DoS bound). */
+export const MAX_INPUT_WIDTH = 32;
+/** Maximum length of any string accepted by a tool schema (DoS bound). */
+export const MAX_INPUT_STRING = 512;
+/** Maximum length of a path/query segment forwarded to the API. */
+export const MAX_SEGMENT_LENGTH = 256;
+
+/** Keys that would pollute `Object.prototype` if merged into an object. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/**
+ * Bounded, traversal-free segment accepted by every path parameter schema:
+ * starts alphanumeric, only `A-Z a-z 0-9 . _ : -`, never `..`, never `%`, no
+ * slashes or control characters (linear-time regex, no ReDoS).
+ */
+const SAFE_SEGMENT = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+/**
+ * Reject oversized, deeply nested or prototype-polluting tool input before it
+ * reaches Zod, so hostile payloads cannot exhaust the stack or the heap.
+ */
+export function assertBoundedInput(value: unknown, depth = 0): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("MCP input exceeds the maximum nesting depth");
+  }
+  if (typeof value === "string") {
+    if (value.length > MAX_INPUT_STRING) {
+      throw new Error("MCP input string exceeds the maximum length");
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_INPUT_WIDTH) {
+      throw new Error("MCP input array exceeds the maximum width");
+    }
+    for (const item of value) {
+      assertBoundedInput(item, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length > MAX_INPUT_WIDTH) {
+      throw new Error("MCP input object exceeds the maximum width");
+    }
+    for (const key of keys) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error("Prototype pollution key rejected");
+      }
+      assertBoundedInput(record[key], depth + 1);
+    }
+  }
+}
+
 const formatField = z
   .enum(["JSON", "XML"])
   .optional()
   .describe("Desired response format; defaults to the client format (JSON).");
 
-const requiredString = (description: string): z.ZodString => z.string().min(1).describe(description);
+const requiredString = (description: string): z.ZodString =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_LENGTH)
+    .regex(SAFE_SEGMENT, "Segment contains an unsafe character or traversal sequence")
+    .describe(description);
 
 const idField = (description: string): z.ZodString => requiredString(description);
 
@@ -65,8 +128,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -93,6 +157,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       ...meta,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          assertBoundedInput(input);
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
           return errorResult(new Error(parsed.error.message));
@@ -455,9 +524,12 @@ export function createMcpServer(client: OrchidClient): McpServer {
         inputSchema: tool.inputSchema,
       })),
     callTool: async (name, input) => {
+      if (FORBIDDEN_KEYS.has(name) || !/^[A-Za-z0-9_-]{1,64}$/.test(name)) {
+        return { content: [{ type: "text", text: "Invalid tool name" }], isError: true };
+      }
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },

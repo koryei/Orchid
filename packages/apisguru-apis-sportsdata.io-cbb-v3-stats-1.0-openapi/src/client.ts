@@ -4,6 +4,10 @@
  *
  * Built exclusively on Web Standards: `fetch`, `URL`, `URLSearchParams`,
  * `Headers` and `AbortController` — no runtime npm dependencies.
+ *
+ * Hardened against hostile inputs: origin-override/SSRF base URLs, path
+ * traversal in path parameters, prototype-polluted parameter objects, CRLF
+ * header injection and subscription-key leakage in error messages.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -549,11 +553,43 @@ export interface Tournament {
   readonly RightTopBracketConference?: string;
 }
 
+const MAX_PARAM_LENGTH = 256;
+
+/** Dangerous parameter names that would pollute `Object.prototype`. */
+const FORBIDDEN_PARAM_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+
+/** Percent-encoded traversal sequences that must never reach the path. */
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+
+function assertSafeParamValue(name: string, raw: string): void {
+  if (raw.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(raw)) {
+    throw new Error(`Control character in path parameter: ${name}`);
+  }
+  if (ENCODED_TRAVERSAL.test(raw)) {
+    throw new Error(`Encoded traversal sequence in path parameter: ${name}`);
+  }
+  if (raw.includes("/") || raw.includes("\\") || raw.includes("..")) {
+    throw new Error(`Path traversal blocked in parameter: ${name}`);
+  }
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Redact secret-looking material (API keys, bearer tokens) from text. */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/(Ocp-Apim-Subscription-Key)[=:]\s*[^\s,;]+/gi, "$1: [REDACTED]")
+    .replace(/\bkey=[^&\s]+/gi, "key=[REDACTED]")
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/\bsk-[A-Za-z0-9_-]{4,}/g, "[REDACTED]");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -563,12 +599,32 @@ function sleep(ms: number): Promise<void> {
 }
 
 function fillPath(template: string, params: PathParams): string {
+  const source: PathParams = {};
+  for (const key of Object.keys(params)) {
+    if (FORBIDDEN_PARAM_KEYS.has(key)) {
+      continue;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(params, key);
+    if (!descriptor || typeof descriptor.value === "undefined") {
+      continue;
+    }
+    const value = descriptor.value;
+    if (typeof value !== "string" && typeof value !== "number") {
+      throw new Error(`Invalid path parameter type: ${key}`);
+    }
+    source[key] = value;
+  }
   return template.replace(/\{(\w+)\}/g, (_match, name: string) => {
-    const value = params[name];
+    if (FORBIDDEN_PARAM_KEYS.has(name)) {
+      throw new Error(`Forbidden path parameter: ${name}`);
+    }
+    const value = source[name];
     if (value === undefined || value === null || value === "") {
       throw new Error(`Missing path parameter: ${name}`);
     }
-    return encodeURIComponent(String(value));
+    const raw = String(value);
+    assertSafeParamValue(name, raw);
+    return encodeURIComponent(raw);
   });
 }
 
@@ -616,20 +672,47 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for an endpoint path, filling path parameters. */
+  /**
+   * Build a same-origin URL for an endpoint path, filling path parameters.
+   *
+   * Rejects non-HTTP(S) protocols, credentials/userinfo, origin overrides
+   * (`@host`, `//host`), backslash normalisation and path traversal so a
+   * hostile parameter can never redirect a request to another origin.
+   */
   buildUrl(template: string, params: PathParams = {}): URL {
     const merged: PathParams = { ...params };
     if (merged.format === undefined) {
       merged.format = this.format;
     }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const baseUrl = new URL(base);
+    if (baseUrl.protocol !== "https:" && baseUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${baseUrl.protocol}`);
+    }
+    if (baseUrl.username || baseUrl.password) {
+      throw new Error("Credentials in base URL are not allowed");
+    }
     const relative = fillPath(template, merged);
+    if (relative.includes("\\") || relative.includes("://") || relative.startsWith("//")) {
+      throw new Error("Host override blocked in request path");
+    }
     const url = new URL(`${base}${relative.startsWith("/") ? relative : `/${relative}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username || url.password || url.host !== baseUrl.host) {
+      throw new Error("Host override blocked (SSRF)");
+    }
+    const basePath = baseUrl.pathname.endsWith("/") ? baseUrl.pathname : `${baseUrl.pathname}/`;
+    if (!url.pathname.startsWith(basePath)) {
+      throw new Error("Path escape blocked (SSRF)");
+    }
+    const segments = url.pathname.split("/");
+    if (segments.some((segment) => segment === "." || segment === "..")) {
+      throw new Error("Path traversal blocked");
     }
     if (this.apiKey !== undefined && this.apiKeyIn === "query") {
       url.searchParams.set("key", this.apiKey);
@@ -652,6 +735,9 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
+          if (/[\r\n\u0000]/.test(key)) {
+            throw new Error("Invalid header name");
+          }
           headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -670,7 +756,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${url.pathname}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

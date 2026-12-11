@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  redactSecrets,
   type BoxScore,
   type ClientOptions,
   type Conference,
@@ -26,8 +27,13 @@ export {
 } from "./client";
 
 export {
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_STRING,
+  MAX_INPUT_WIDTH,
+  MAX_SEGMENT_LENGTH,
   MCP_SERVER,
   MCP_TOOLS,
+  assertBoundedInput,
   createMcpServer,
   createMcpTools,
   type McpServer,
