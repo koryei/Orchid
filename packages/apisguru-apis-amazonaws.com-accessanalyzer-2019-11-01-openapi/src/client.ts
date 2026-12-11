@@ -659,8 +659,11 @@ export interface AccessAnalyzerSdk {
 /** Query parameters that travel in the query string rather than the body. */
 const QUERY_KEYS = "maxResults nextToken tagKeys clientToken includeResourcePlaceholders includeServiceLevelTemplate";
 
-/** Reserved call fields that are never request parameters. */
+/** Statuses worth retrying: rate limits and transient upstream failures. */
 const RETRYABLE = [429, 500, 502, 503, 504];
+
+/** Upper bound on a Retry-After driven backoff, in milliseconds. */
+const MAX_BACKOFF_MS = 2000;
 
 /** Error thrown for every non-2xx response. */
 export class AccessAnalyzerApiError extends Error {
@@ -688,16 +691,48 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/**
+ * Waits `ms` milliseconds, waking immediately (and rejecting) when `signal`
+ * aborts, so an aborted call never sits out a Retry-After backoff.
+ */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
+/**
+ * Backoff for one retry: honours a numeric or HTTP-date `Retry-After` header
+ * (capped at {@link MAX_BACKOFF_MS}) and falls back to linear backoff.
+ */
 function backoffMs(attempt: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+  if (retryAfter !== null) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, MAX_BACKOFF_MS);
+    }
+    const date = Date.parse(retryAfter);
+    if (Number.isFinite(date)) {
+      const wait = date - Date.now();
+      if (wait > 0) {
+        return Math.min(wait, MAX_BACKOFF_MS);
+      }
+      if (wait <= 0) {
+        return 0;
+      }
+    }
   }
   return 50 * (attempt + 1);
 }
@@ -839,7 +874,7 @@ export class AccessAnalyzerClient {
           return parsed as T;
         }
         if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new AccessAnalyzerApiError(
@@ -852,8 +887,11 @@ export class AccessAnalyzerClient {
         if (error instanceof AccessAnalyzerApiError) {
           throw error;
         }
+        if (external?.aborted === true) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, null));
+          await sleep(backoffMs(attempt, null), external);
           continue;
         }
         throw error;
