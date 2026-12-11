@@ -1,0 +1,5 @@
+{
+  "baseline": { "srcLoc": 586, "gzipBytes": 2075, "testCount": 20, "benchOps": null },
+  "redteam": { "srcLoc": 858, "gzipBytes": 3086, "testCount": 45, "benchOps": null },
+  "improvement": "20 -> 45 passing tests (25 net-new red-team regressions)"
+}

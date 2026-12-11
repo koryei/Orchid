@@ -8,6 +8,13 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions, type CommonParams, type FetchLike } from "./client";
 import { OPS, type EndpointSpec } from "./endpoints";
+import {
+  assertSafePathSegment,
+  isForbiddenKey,
+  redact,
+  MAX_PATH_PARAM_CHARS,
+  MAX_QUERY_VALUE_CHARS,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,16 +50,35 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-policyinsights-policystates-2019-10-01-swagger";
 const SERVER_VERSION = "0.0.1";
+const UNKNOWN_TOOL = "Unknown tool";
 
-const apiVersion = z.string().min(1).optional().describe("Client Api Version, e.g. 2019-10-01");
+/** Text without control characters (blocks CRLF / request splitting). */
+const PLAIN_TEXT = /^[^\u0000-\u001f\u007f]*$/;
+
+/** Bounded, CRLF-free OData expression. */
+const odata = (description: string): z.ZodOptional<z.ZodString> =>
+  z
+    .string()
+    .max(MAX_QUERY_VALUE_CHARS)
+    .regex(PLAIN_TEXT, "control characters are not allowed")
+    .optional()
+    .describe(description);
+
+const apiVersion = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(PLAIN_TEXT, "control characters are not allowed")
+  .optional()
+  .describe("Client Api Version, e.g. 2019-10-01");
 const top = z.number().int().min(0).optional().describe("Maximum number of records to return ($top)");
-const orderBy = z.string().optional().describe("Ordering expression using OData notation ($orderby)");
-const select = z.string().optional().describe("Select expression limiting the returned columns ($select)");
-const from = z.string().optional().describe("ISO 8601 start of the queried interval ($from)");
-const to = z.string().optional().describe("ISO 8601 end of the queried interval ($to)");
-const filter = z.string().optional().describe("OData filter expression ($filter)");
-const apply = z.string().optional().describe("OData apply expression for aggregations ($apply)");
-const expand = z.string().optional().describe("The $expand query parameter, e.g. policyEvaluationDetails");
+const orderBy = odata("Ordering expression using OData notation ($orderby)");
+const select = odata("Select expression limiting the returned columns ($select)");
+const from = odata("ISO 8601 start of the queried interval ($from)");
+const to = odata("ISO 8601 end of the queried interval ($to)");
+const filter = odata("OData filter expression ($filter)");
+const apply = odata("OData apply expression for aggregations ($apply)");
+const expand = odata("The $expand query parameter, e.g. policyEvaluationDetails");
 
 const queryShape = { top, orderBy, select, from, to, filter, apply, expand };
 const summaryShape = { top, from, to, filter };
@@ -63,6 +89,26 @@ const POLICY_STATES_RESOURCE = z
 const POLICY_STATES_SUMMARY_RESOURCE = z
   .enum(["latest"])
   .describe("The virtual resource for summarize; 'latest' is the only allowed value");
+
+/** Bounded string that can never escape its path segment. */
+function safeSegment(name: string, description: string): z.ZodTypeAny {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_PATH_PARAM_CHARS)
+    .refine(
+      (value: string) => {
+        try {
+          assertSafePathSegment(name, value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "must not contain traversal, encoded separators or control characters" }
+    )
+    .describe(description);
+}
 
 /** Zod schema for one path parameter, keyed by its placeholder name. */
 function pathParam(name: string): z.ZodTypeAny {
@@ -83,27 +129,27 @@ function pathParam(name: string): z.ZodTypeAny {
     return POLICY_STATES_SUMMARY_RESOURCE;
   }
   if (name === "resourceId") {
-    return z
-      .string()
-      .min(1)
-      .describe("Resource ID, e.g. subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}");
+    return safeSegment(
+      name,
+      "Resource ID, e.g. subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}"
+    );
   }
   if (name === "subscriptionId") {
-    return z.string().min(1).describe("Microsoft Azure subscription ID");
+    return safeSegment(name, "Microsoft Azure subscription ID");
   }
   if (name === "resourceGroupName") {
-    return z.string().min(1).describe("Resource group name");
+    return safeSegment(name, "Resource group name");
   }
   if (name === "managementGroupName") {
-    return z.string().min(1).describe("Management group name");
+    return safeSegment(name, "Management group name");
   }
   if (name === "policyAssignmentName") {
-    return z.string().min(1).describe("Policy assignment name");
+    return safeSegment(name, "Policy assignment name");
   }
   if (name === "policyDefinitionName") {
-    return z.string().min(1).describe("Policy definition name");
+    return safeSegment(name, "Policy definition name");
   }
-  return z.string().min(1).describe("Policy set definition name");
+  return safeSegment(name, "Policy set definition name");
 }
 
 /** Build the strict Zod schema of one operation from its path template. */
@@ -118,7 +164,13 @@ function schemaFor(operation: EndpointSpec): z.ZodTypeAny {
     : operation.path.endsWith("/queryResults")
       ? queryShape
       : {};
-  return z.object({ ...extra, ...shape, apiVersion }).strict();
+  return z
+    .object({ ...extra, ...shape, apiVersion })
+    .strict()
+    .refine(
+      (value: Record<string, unknown>) => !Object.keys(value).some((key) => isForbiddenKey(key)),
+      { message: "prototype-polluting keys are not allowed" }
+    );
 }
 
 /** `PolicyStates_ListQueryResultsForResourceGroup` -> `policy_states_list_query_results_for_resource_group`. */
@@ -137,9 +189,12 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redact(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -191,7 +246,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: UNKNOWN_TOOL }], isError: true };
       }
       return tool.handler(input);
     },

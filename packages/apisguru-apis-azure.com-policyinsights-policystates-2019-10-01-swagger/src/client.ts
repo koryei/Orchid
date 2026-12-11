@@ -3,9 +3,24 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation is described once in the table of `./endpoints` and driven
- * by the single generic request pipeline below.
+ * by the single generic request pipeline below, hardened by `./security`.
  */
 import { OPS, SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
+import {
+  assertBodySize,
+  assertHeaderName,
+  assertHeaderValue,
+  assertQueryKey,
+  assertQueryValue,
+  assertSafePath,
+  assertSafePathSegment,
+  assertSafeRecord,
+  isForbiddenKey,
+  redact,
+  redactJson,
+  sanitizeJson,
+} from "./security";
+import { SingleFlightToken } from "./token";
 
 export { SDK_ENDPOINTS };
 export type { EndpointSpec };
@@ -163,6 +178,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /** OAuth refresh hook, single-flighted across concurrent 401 responses. */
+  refreshToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -192,28 +209,34 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-10-01";
 const RETRYABLE = [429, 502, 503, 504];
 
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function decode<T>(text: string): T {
+/** Parse a body, bounding its size, dropping polluting keys and redacting secrets. */
+function decode<T>(text: string, secret?: string): T {
+  assertBodySize(text);
   if (text.length === 0) {
     return undefined as T;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text) as T;
+    parsed = JSON.parse(text) as unknown;
   } catch {
-    throw new ApiError("Malformed JSON response", 200, text);
+    throw new ApiError("Malformed JSON response", 200, redact(text, secret));
   }
+  return redactJson(sanitizeJson(parsed), secret) as T;
+}
+
+/** Encode a resource id segment by segment, keeping the readable slashes. */
+function encodeResourceId(text: string): string {
+  return text
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== "." && segment !== "..")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
 }
 
 /**
@@ -230,7 +253,8 @@ function decode<T>(text: string): T {
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
+  private readonly token: SingleFlightToken;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -240,7 +264,8 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.token = new SingleFlightToken(options.accessToken);
+    this.refreshToken = options.refreshToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -248,9 +273,15 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Current bearer token (never logged, never echoed in errors). */
+  get accessToken(): string | undefined {
+    return this.token.current;
+  }
+
   /** Build an absolute URL for an endpoint path, rejecting foreign origins. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/$/, "");
+    assertSafePath(path);
     const url = new URL(base + (path.startsWith("/") ? path : `/${path}`));
     if (!/^https?:$/.test(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -260,21 +291,26 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        assertQueryKey(key);
+        url.searchParams.set(key, assertQueryValue(String(value)));
       }
     }
     return url;
   }
 
-  /** Replace `{name}` placeholders with encoded (or raw) path values. */
+  /** Replace `{name}` placeholders with validated, encoded path values. */
   private resolve(template: string, values: Record<string, unknown>): string {
+    assertSafeRecord("path parameters", values);
     return template.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+      if (isForbiddenKey(name)) {
+        throw new Error(`Prototype pollution blocked in path parameter: ${name}`);
+      }
       const value = values[name];
       if (value === undefined || value === null || String(value).length === 0) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      const text = String(value);
-      return name === "resourceId" ? text : encodeURIComponent(text);
+      const text = assertSafePathSegment(name, String(value));
+      return name === "resourceId" ? encodeResourceId(text) : encodeURIComponent(text);
     });
   }
 
@@ -294,10 +330,10 @@ export class OrchidClient {
 
   /** Execute any operation of the table with a plain parameter bag. */
   async invoke<T>(operation: EndpointSpec, params: CommonParams = {}): Promise<T> {
-    const bag = params as Record<string, unknown>;
+    const bag = params as unknown as Record<string, unknown>;
     const path = this.resolve(operation.path, bag);
     const response = await this.send(operation.method, path, this.query(params), params.signal);
-    return decode<T>(await response.text());
+    return decode<T>(await response.text(), this.token.current);
   }
 
   /** `GET /providers/Microsoft.PolicyInsights/operations` — lists available operations. */
@@ -371,34 +407,45 @@ export class OrchidClient {
     query: Record<string, QueryValue>,
     signal: AbortSignal | undefined
   ): Promise<Response> {
-    const { timeoutMs, maxRetries, baseDelayMs, headers: extra, accessToken, fetchFn } = this;
+    const { timeoutMs, maxRetries, baseDelayMs, headers: extra, fetchFn, refreshToken } = this;
     const url = this.buildUrl(path, query);
+    assertSafeRecord("headers", extra);
+    for (const [key, value] of Object.entries(extra)) {
+      assertHeaderName(key);
+      assertHeaderValue(value);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
+      const used = this.token.current;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const composed = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(extra)) {
-          headers.set(key, sanitize(value));
+          headers.set(key, value);
         }
         headers.set("Accept", "application/json");
-        if (accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(accessToken)}`);
+        if (used !== undefined) {
+          headers.set("Authorization", `Bearer ${assertHeaderValue(used)}`);
         }
 
         const response = await fetchFn(url, { method, headers, signal: composed });
+        if (response.status === 401 && refreshToken !== undefined && attempt < maxRetries) {
+          await response.text();
+          await this.token.get(refreshToken, used);
+          continue;
+        }
         if (response.ok) {
           return response;
         }
-        const text = await response.text();
-        let parsed: unknown = text;
+        const text = assertBodySize(await response.text());
+        let parsed: unknown = redact(text, used);
         if (text.length > 0) {
           try {
-            parsed = JSON.parse(text) as unknown;
+            parsed = redactJson(sanitizeJson(JSON.parse(text) as unknown), used);
           } catch {
-            parsed = text;
+            parsed = redact(text, used);
           }
         }
         const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
@@ -410,7 +457,11 @@ export class OrchidClient {
           await sleep(delay);
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, used),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -419,7 +470,7 @@ export class OrchidClient {
           await sleep(baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new Error(redact(error instanceof Error ? error.message : "Request failed", used));
       } finally {
         clearTimeout(timer);
       }
