@@ -1,1 +1,0 @@
-    expect((await call("product_list_by_service", { resourceGroupName: "rg1", serviceName: "apimService1" })).isError).toBeUndefined();

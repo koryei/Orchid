@@ -50,6 +50,7 @@ export {
   type TagCollection,
   type TagContract,
   type TagContractProperties,
+  type TokenProvider,
   type UpdateProductParams,
 } from "./client";
 
@@ -81,8 +82,9 @@ export {
   DEFAULT_TIMEOUT_MS,
   MAX_RETRY_AFTER_MS,
   RETRYABLE_STATUS,
+  TimeoutError,
   isAborted,
   retryDelay,
   sleep,
+  sleepWithSignal,
 } from "./http";
-

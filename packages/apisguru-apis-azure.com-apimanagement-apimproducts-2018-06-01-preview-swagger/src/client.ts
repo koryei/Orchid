@@ -10,9 +10,10 @@ import {
   DEFAULT_MAX_RETRIES,
   DEFAULT_TIMEOUT_MS,
   RETRYABLE_STATUS,
+  TimeoutError,
   isAborted,
   retryDelay,
-  sleep,
+  sleepWithSignal,
 } from "./http";
 import {
   SecurityError,
@@ -78,6 +79,9 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
+
+/** Supplies a fresh OAuth access token; may resolve asynchronously. */
+export type TokenProvider = () => string | Promise<string>;
 
 /** Product publication state. */
 export type ProductState = "notPublished" | "published";
@@ -384,6 +388,14 @@ export interface ClientOptions {
   subscriptionId?: string;
   /** Bearer token sent in the `Authorization` header. */
   accessToken?: string;
+  /**
+   * Single-flight OAuth refresh hook. Called at most once for any number of
+   * concurrent requests that observe an expired token; every waiter reuses the
+   * same resolved token.
+   */
+  refreshToken?: TokenProvider;
+  /** Status codes that trigger a token refresh before retrying (default `401`). */
+  refreshOnStatus?: readonly number[];
   /** Default `api-version` query value (default `2018-06-01-preview`). */
   apiVersion?: string;
   /** Extra headers merged into every request. */
@@ -420,6 +432,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-06-01-preview";
+const DEFAULT_REFRESH_ON_STATUS: readonly number[] = [401];
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -454,7 +467,8 @@ interface RequestInput {
 export class ProductClient {
   readonly baseUrl: string;
   private readonly subscriptionId: string;
-  private readonly accessToken: string | undefined;
+  private readonly refreshTokenFn: TokenProvider | undefined;
+  private readonly refreshOnStatus: ReadonlySet<number>;
   private readonly apiVersion: string;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
@@ -462,11 +476,15 @@ export class ProductClient {
   private readonly baseDelayMs: number;
   private readonly maxBodyDepth: number;
   private readonly fetchFn: FetchLike;
+  private accessToken: string | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.subscriptionId = options.subscriptionId ?? "";
     this.accessToken = options.accessToken;
+    this.refreshTokenFn = options.refreshToken;
+    this.refreshOnStatus = new Set<number>(options.refreshOnStatus ?? DEFAULT_REFRESH_ON_STATUS);
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -474,6 +492,11 @@ export class ProductClient {
     this.baseDelayMs = options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
     this.maxBodyDepth = options.maxBodyDepth ?? 32;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Currently held bearer token, if any. */
+  get currentToken(): string | undefined {
+    return this.accessToken;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -493,6 +516,31 @@ export class ProductClient {
       const value = values[key];
       return value === undefined ? match : sanitizePathSegment(key, value);
     });
+  }
+
+  /**
+   * Obtain a token through the refresh hook, collapsing every concurrent
+   * caller onto a single in-flight refresh (OAuth refresh mutex).
+   */
+  async refreshAccessToken(): Promise<string> {
+    if (this.refreshTokenFn === undefined) {
+      return this.accessToken ?? "";
+    }
+    if (this.refreshInFlight !== null) {
+      return this.refreshInFlight;
+    }
+    const pending = Promise.resolve(this.refreshTokenFn()).then((token) => {
+      this.accessToken = token;
+      return token;
+    });
+    this.refreshInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.refreshInFlight === pending) {
+        this.refreshInFlight = null;
+      }
+    }
   }
 
   private values(params: ProductParams): Record<string, string> {
@@ -889,10 +937,15 @@ export class ProductClient {
       throw new Error(`Request aborted: ${input.method} ${input.path}`);
     }
     let lastError: unknown = null;
+    let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -934,8 +987,21 @@ export class ProductClient {
               : parsed;
           return payload as T;
         }
+        if (
+          !refreshed &&
+          this.refreshTokenFn !== undefined &&
+          this.refreshOnStatus.has(response.status)
+        ) {
+          refreshed = true;
+          await this.refreshAccessToken();
+          attempt -= 1;
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
+          await sleepWithSignal(
+            retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs),
+            callerSignal
+          );
           continue;
         }
         throw new ApiError(
@@ -944,6 +1010,14 @@ export class ProductClient {
           parsed
         );
       } catch (error) {
+        if (timedOut && !isAborted(callerSignal)) {
+          lastError = new TimeoutError(this.timeoutMs);
+          if (attempt < this.maxRetries) {
+            await sleepWithSignal(this.baseDelayMs * (attempt + 1), callerSignal);
+            continue;
+          }
+          throw lastError;
+        }
         if (
           error instanceof ApiError ||
           error instanceof SecurityError ||
@@ -953,7 +1027,7 @@ export class ProductClient {
         }
         lastError = error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleepWithSignal(this.baseDelayMs * (attempt + 1), callerSignal);
           continue;
         }
         throw error;
