@@ -407,7 +407,11 @@ export class CalendarClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (options.signal?.aborted) {
+        controller.abort();
+      } else {
+        options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }
       try {
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal, body: payload });
         const text = await readLimitedBody(response, LIMIT);

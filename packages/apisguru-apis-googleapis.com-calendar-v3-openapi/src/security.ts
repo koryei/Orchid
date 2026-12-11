@@ -13,6 +13,22 @@ const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "p
 /** Maximum nesting accepted in request, response and tool payloads. */
 export const MAX_PAYLOAD_DEPTH = 64;
 
+/** Credential-bearing parameter and field names, in snake and camel case. */
+const SECRET_NAMES =
+  "oauth_token|access_token|id_token|refresh_token|client_secret|api_key|accessToken|refreshToken|idToken|clientSecret|apiKey";
+
+/** `?name=value` or `&name=value` inside a request URL. */
+const QUERY_SECRET = new RegExp(`([?&](?:${SECRET_NAMES}|key)=)[^&\\s"']*`, "gi");
+
+/** `"name": "value"` or `name=value` inside a JSON payload or log line. */
+const FIELD_SECRET = new RegExp(`(["']?(?:${SECRET_NAMES})["']?\\s*[:=]\\s*["']?)[^"',}\\s]+`, "gi");
+
+/** `Bearer <credential>` authorization headers. */
+const BEARER_SECRET = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+
+/** `authorization: <credential>` header dumps. */
+const AUTH_HEADER = /(authorization["']?\s*[:=]\s*["']?)[^"',\s}]+/gi;
+
 /** True when the string contains a control character (CRLF, NUL, ...). */
 export function hasControlChars(value: string): boolean {
   return CONTROL_CHAR.test(value);
@@ -26,12 +42,16 @@ export function isUnsafeKey(key: string): boolean {
 /**
  * Mask OAuth tokens, API keys and bearer credentials inside a message so that
  * they never reach logs or error surfaces.
+ *
+ * Handles credentials in request URLs (`?oauth_token=`), in JSON payloads
+ * (`"refresh_token": "..."`), in `authorization` headers and after `Bearer`.
  */
 export function redactSecrets(message: string): string {
   return message
-    .replace(/([?&](?:oauth_token|access_token|id_token|refresh_token|client_secret|key)=)[^&\s"']*/gi, "$1[REDACTED]")
-    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
-    .replace(/(authorization["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, "$1[REDACTED]");
+    .replace(QUERY_SECRET, "$1[REDACTED]")
+    .replace(BEARER_SECRET, "Bearer [REDACTED]")
+    .replace(AUTH_HEADER, "$1[REDACTED]")
+    .replace(FIELD_SECRET, "$1[REDACTED]");
 }
 
 /**
