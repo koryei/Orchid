@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-peering-2019-07-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * All untrusted input (path parameters, query values, headers, JSON bodies)
+ * passes through the hardening helpers at the bottom of this file.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -312,24 +314,131 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-07-01-preview";
-const RP = "/providers/Microsoft.Peering";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+/** Maximum length accepted for a path parameter, query value or auth token. */
+const MAX_TOKEN_LENGTH = 8_192;
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+/** Maximum nesting depth accepted in a JSON request body. */
+const MAX_JSON_DEPTH = 8;
+
+/** Maximum number of nodes accepted in a JSON request body. */
+const MAX_JSON_NODES = 5_000;
+
+/** Maximum serialized request body size in bytes. */
+const MAX_BODY_BYTES = 1_000_000;
+
+/** Placeholder used when a secret is scrubbed from a diagnostic message. */
+const REDACTED = "[REDACTED]";
+
+/** Object keys that would pollute prototypes when merged or parsed. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Path parameter shapes that enable traversal, encoding tricks or redirection. */
+const FORBIDDEN_SEGMENT: readonly RegExp[] = [
+  /\.\./,
+  /%2e/i,
+  /%2f/i,
+  /%5c/i,
+  /%00/i,
+  /[\u0000-\u001f\u007f]/,
+  /^~/,
+  /[?#]/,
+];
+
+/** Header/query values must never carry control characters (CRLF injection). */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Remove credentials from a diagnostic string so tokens never reach logs,
+ * error messages or MCP tool results.
+ */
+export function redactSecrets(text: string): string {
+  return text
+    .replace(/Bearer\s+[^\s,;"']+/gi, `Bearer ${REDACTED}`)
+    .replace(/eyJ[A-Za-z0-9._-]{8,}/g, REDACTED)
+    .replace(/((?:access_token|refresh_token|id_token|sig|signature|token|code|key|secret|password)=)[^&\s"']+/gi, `$1${REDACTED}`);
+}
+
+/** Throw when a JSON value is too deep, too large or carries a polluting key. */
+export function assertSafeJson(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_JSON_NODES) {
+      throw new Error("Request body rejected: too many JSON nodes");
+    }
+    if (current.depth > MAX_JSON_DEPTH) {
+      throw new Error("Request body rejected: JSON nesting too deep");
+    }
+    const node = current.node;
+    if (typeof node === "string" && node.length > MAX_TOKEN_LENGTH) {
+      throw new Error("Request body rejected: oversized string value");
+    }
+    if (Array.isArray(node)) {
+      for (const entry of node) {
+        stack.push({ node: entry, depth: current.depth + 1 });
+      }
+      continue;
+    }
+    if (node !== null && typeof node === "object") {
+      for (const key of Object.keys(node as JsonObject)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          throw new Error(`Request body rejected: forbidden key ${key}`);
+        }
+        stack.push({ node: (node as JsonObject)[key], depth: current.depth + 1 });
+      }
+    }
+  }
+  const size = JSON.stringify(value)?.length ?? 0;
+  if (size > MAX_BODY_BYTES) {
+    throw new Error("Request body rejected: payload too large");
+  }
+}
+
+/** Validate a header value against CRLF and control-character injection. */
+export function sanitizeHeaderValue(value: string): string {
+  if (value.length > MAX_TOKEN_LENGTH) {
+    throw new Error("Invalid header value: too long");
+  }
+  if (CONTROL_CHARS.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
-function encodeSegment(value: string, label: string): string {
+/** Validate a query-string value against control-character injection. */
+export function sanitizeQueryValue(value: string): string {
+  if (value.length > MAX_TOKEN_LENGTH) {
+    throw new Error("Invalid query value: too long");
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid query value: control characters are not allowed");
+  }
+  return value;
+}
+
+/** Validate and percent-encode one path parameter. */
+export function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  if (value.length > MAX_TOKEN_LENGTH) {
+    throw new Error(`Path parameter too long: ${label}`);
+  }
+  if (FORBIDDEN_SEGMENT.some((pattern) => pattern.test(value))) {
+    throw new Error(`Unsafe path parameter: ${label}`);
+  }
   return encodeURIComponent(value);
 }
+
+const DEFAULT_BASE_URL = "https://management.azure.com";
+const DEFAULT_API_VERSION = "2019-07-01-preview";
+const RP = "/providers/Microsoft.Peering";
+const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -394,20 +503,30 @@ export class PeeringClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path. */
+  /**
+   * Build a same-origin URL for a known endpoint path.
+   *
+   * The path is always treated as a relative reference: an absolute URL,
+   * a protocol-relative `//host` path or a backslash variant can never
+   * change the origin of the request (SSRF/origin-override defence).
+   */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path) || path.startsWith("//") || path.includes("\\")) {
+      throw new Error("Invalid endpoint path: absolute URLs are not allowed");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
+    const baseUrl = new URL(base);
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeQueryValue(key), sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -783,6 +902,9 @@ export class PeeringClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
+    if (body !== undefined) {
+      assertSafeJson(body);
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -793,7 +915,7 @@ export class PeeringClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderValue(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
@@ -816,7 +938,11 @@ export class PeeringClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -826,6 +952,9 @@ export class PeeringClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redactSecrets(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -834,7 +963,7 @@ export class PeeringClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redactSecrets(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${path}`);
   }

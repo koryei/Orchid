@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   ApiError,
   PeeringClient,
+  assertSafeJson,
+  redactSecrets,
   type CheckServiceProviderAvailabilityInput,
   type CheckServiceProviderAvailabilityResult,
   type ClientOptions,
@@ -69,21 +71,38 @@ const PREFIX_PATH = `${PREFIXES_PATH}/{prefixName}`;
 const RG_PEERINGS_PATH = `${RG}${RP}/peerings`;
 const RG_PEERING_PATH = `${RG_PEERINGS_PATH}/{peeringName}`;
 
+/** Plain ARM resource names: no dots-dots, slashes, percent-encoding or controls. */
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** API versions are short, dash separated tokens. */
+const SAFE_VERSION = /^[0-9A-Za-z][0-9A-Za-z-]*$/;
+
+/** Bounded, traversal-free path parameter schema. */
+function nameSchema(label: string, maxLength = 90): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(maxLength)
+    .regex(SAFE_NAME, `${label} must be a plain resource name`)
+    .describe(`The ${label}`);
+}
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(SAFE_VERSION, "apiVersion must be a plain version token")
   .optional()
   .describe("Client API version query parameter, e.g. 2019-07-01-preview");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(90)
+  .regex(SAFE_NAME, "subscriptionId must be a plain subscription identifier")
   .describe("The Azure subscription ID that uniquely identifies the subscription");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("The name of the Azure resource group");
+const resourceGroupNameSchema = nameSchema("name of the Azure resource group");
 
 const subscriptionFields = {
   subscriptionId: subscriptionIdSchema,
@@ -97,26 +116,43 @@ const resourceGroupFields = {
 
 const peeringServiceFields = {
   ...resourceGroupFields,
-  peeringServiceName: z.string().min(1).describe("The name of the peering service"),
+  peeringServiceName: nameSchema("name of the peering service"),
 };
 
 const prefixFields = {
   ...peeringServiceFields,
-  prefixName: z.string().min(1).describe("The name of the peering service prefix"),
+  prefixName: nameSchema("name of the peering service prefix"),
 };
 
 const peeringFields = {
   ...resourceGroupFields,
-  peeringName: z.string().min(1).describe("The name of the peering"),
+  peeringName: nameSchema("name of the peering"),
 };
 
-const jsonObjectSchema = z.record(z.string(), z.unknown()).describe("Arbitrary JSON object payload");
+/** Reject polluting keys, deep nesting and oversized payloads before use. */
+function safeJson(value: unknown): boolean {
+  try {
+    assertSafeJson(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const jsonObjectSchema = z
+  .record(z.string(), z.unknown())
+  .refine(safeJson, { message: "Payload rejected: unsafe, deeply nested or oversized JSON" })
+  .describe("Arbitrary JSON object payload");
 
 const tagsSchema = z
   .object({
-    tags: z.record(z.string(), z.string()).optional().describe("The resource tags"),
+    tags: z
+      .record(z.string().max(128), z.string().max(256))
+      .optional()
+      .describe("The resource tags"),
   })
   .strict()
+  .refine(safeJson, { message: "Payload rejected: unsafe, deeply nested or oversized JSON" })
   .describe("The resource tags request body");
 
 const operationsListSchema = z.object({ apiVersion: apiVersionSchema }).strict();
@@ -126,8 +162,8 @@ const availabilitySchema = z
     ...subscriptionFields,
     body: z
       .object({
-        peeringServiceLocation: z.string().optional().describe("The PeeringServiceLocation of the customer"),
-        peeringServiceProvider: z.string().optional().describe("The MAPS provider name"),
+        peeringServiceLocation: z.string().max(256).optional().describe("The PeeringServiceLocation of the customer"),
+        peeringServiceProvider: z.string().max(256).optional().describe("The MAPS provider name"),
       })
       .strict()
       .describe("The CheckServiceProviderAvailabilityInput"),
@@ -137,7 +173,7 @@ const availabilitySchema = z
 const legacyListSchema = z
   .object({
     ...subscriptionFields,
-    peeringLocation: z.string().min(1).describe("The location of the peering"),
+    peeringLocation: z.string().min(1).max(256).describe("The location of the peering"),
     kind: z.enum(["Direct", "Exchange"]).describe("The kind of the peering"),
   })
   .strict();
@@ -146,7 +182,7 @@ const subscriptionOnlySchema = z.object({ ...subscriptionFields }).strict();
 
 const peerAsnNameFields = {
   ...subscriptionFields,
-  peerAsnName: z.string().min(1).describe("The peer ASN name"),
+  peerAsnName: nameSchema("peer ASN name"),
 };
 
 const peerAsnReadSchema = z.object({ ...peerAsnNameFields }).strict();
@@ -184,16 +220,16 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
+  let text: string;
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    text = `Invalid input: ${detail.join("; ")}`;
+  } else {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    const status = error instanceof ApiError ? error.status : 0;
+    text = status > 0 ? `${status}: ${message}` : message;
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  return { content: [{ type: "text", text: redactSecrets(text) }], isError: true };
 }
 
 async function run<Schema extends z.ZodTypeAny, Out>(
@@ -216,7 +252,6 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 
 type SubscriptionInput = z.infer<typeof subscriptionOnlySchema>;
 type ResourceGroupInput = z.infer<typeof resourceGroupOnlySchema>;
-type PeeringServiceInput = z.infer<typeof peeringServiceReadSchema>;
 type PrefixInput = z.infer<typeof prefixReadSchema>;
 type PeeringInput = z.infer<typeof peeringReadSchema>;
 type JsonPayload = z.infer<typeof jsonObjectSchema>;
@@ -677,7 +712,7 @@ export function createMcpServer(client: PeeringClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
