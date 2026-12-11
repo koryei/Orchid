@@ -90,6 +90,11 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+/** True when a caller supplied signal has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
 // ---------------------------------------------------------------------------
 // Enumerations
 // ---------------------------------------------------------------------------
@@ -1204,6 +1209,10 @@ export class TerminalApiClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      // A caller that already cancelled must not spend a request.
+      if (isAborted(external)) {
+        throw lastError ?? new Error("Request aborted by the caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -1236,6 +1245,10 @@ export class TerminalApiClient {
       } catch (error) {
         lastError = error;
         if (error instanceof TerminalApiError || error instanceof SecurityError) {
+          throw error;
+        }
+        // A cancelled request must never be retried.
+        if (isAborted(external)) {
           throw error;
         }
         if (attempt < this.maxRetries) {
