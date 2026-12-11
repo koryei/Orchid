@@ -6,6 +6,7 @@ export {
   SDK_ENDPOINTS,
   SERVICE_NAME,
   createClient,
+  parseRetryAfter,
 } from "./client";
 
 export type {
@@ -20,6 +21,10 @@ export type {
   QueryValue,
   RequestOptions,
 } from "./client";
+
+export { TokenManager } from "./auth";
+
+export type { TokenManagerOptions, TokenSet } from "./auth";
 
 export {
   MCP_OPERATION_IDS,

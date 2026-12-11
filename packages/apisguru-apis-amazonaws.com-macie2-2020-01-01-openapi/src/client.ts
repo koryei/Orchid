@@ -1,3 +1,4 @@
+import type { TokenManager } from "./auth";
 import { ENDPOINTS, type Endpoint } from "./endpoints";
 import type { OperationMethods } from "./operations";
 import {
@@ -67,6 +68,12 @@ export interface ClientOptions {
   readonly maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   readonly baseDelayMs?: number;
+  /** Upper bound applied to a `Retry-After` delay in milliseconds (default 2000). */
+  readonly maxRetryDelayMs?: number;
+  /** Overrides which HTTP statuses are retried (default 429/500/502/503/504). */
+  readonly retryOn?: (status: number, attempt: number) => boolean;
+  /** Single-flight OAuth token source; adds a bearer `Authorization` header. */
+  readonly auth?: TokenManager;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   readonly fetch?: FetchLike;
 }
@@ -98,7 +105,8 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_REGION = "us-east-1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
+const DEFAULT_RETRY_ON = (status: number): boolean => RETRYABLE_STATUS.has(status);
 
 /** Positional arguments of a generated operation method. */
 export type OperationArgs = readonly unknown[];
@@ -108,49 +116,6 @@ export type OperationMethod = (...args: OperationArgs) => Promise<Json>;
 
 /** Generated operation methods, keyed by camelCase operation name. */
 export type Operations = OperationMethods;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-/** Build the outgoing header list, validating every name and value. */
-function buildHeaders(
-  base: Readonly<Record<string, string>>,
-  extra: Readonly<Record<string, string>>,
-  hasPayload: boolean
-): Headers {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries({ ...base, ...extra })) {
-    const [name, safeValue] = sanitizeHeader(key, value);
-    headers.set(name, safeValue);
-  }
-  headers.set("Accept", "application/json");
-  if (hasPayload) {
-    headers.set("Content-Type", "application/json");
-  }
-  return headers;
-}
-
-function findEndpoint(operationId: string): Endpoint {
-  const endpoint = ENDPOINTS.find((entry) => entry.operationId === operationId);
-  if (!endpoint) {
-    throw new Error(`Unknown operation: ${operationId}`);
-  }
-  return endpoint;
-}
 
 /**
  * Generated operation methods merged into the {@link MacieClient} instance
@@ -173,6 +138,9 @@ export class MacieClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxRetryDelayMs: number;
+  private readonly retryOn: (status: number, attempt: number) => boolean;
+  private readonly auth: TokenManager | undefined;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -183,6 +151,9 @@ export class MacieClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 2_000;
+    this.retryOn = options.retryOn ?? DEFAULT_RETRY_ON;
+    this.auth = options.auth;
     this.fetchFn = options.fetch ?? globalThis.fetch;
     return new Proxy(this, {
       get: (target, property, receiver) => {
@@ -272,31 +243,37 @@ export class MacieClient {
     const url = this.buildUrl(endpoint.path, pathParams, query);
     const payload = body === undefined ? undefined : serializeJsonBody(body);
     const headers = options?.headers ?? {};
-    const signal = options?.signal;
+    const callerSignal = options?.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (callerSignal?.aborted) {
+        throw new Error("Request aborted");
+      }
+      const token = this.auth ? await this.auth.getToken() : undefined;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const response = await this.fetchFn(url, {
           method,
-          headers: buildHeaders(this.headers, headers, payload !== undefined),
+          headers: buildHeaders(this.headers, headers, payload !== undefined, token),
           body: payload,
           signal: controller.signal,
         });
         const parsed = parseBody(await response.text());
         if (response.ok) {
-          return parsed !== null && typeof parsed === "object" ? (parsed as Json) : {};
+          return toJson(parsed);
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          const delay =
-            Number.isFinite(retryAfter) && retryAfter > 0
-              ? Math.min(retryAfter * 1000, 2_000)
-              : this.baseDelayMs * (attempt + 1);
-          await sleep(delay);
+        if (response.status === 401 && this.auth) {
+          this.auth.invalidate(token);
+        }
+        if (this.retryOn(response.status, attempt) && attempt < this.maxRetries) {
+          await sleep(this.retryDelay(response.headers.get("Retry-After"), attempt));
           continue;
         }
         throw new ApiError(
@@ -308,18 +285,123 @@ export class MacieClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+        const aborted = callerSignal?.aborted === true;
+        const reason = timedOut
+          ? `Request timed out after ${this.timeoutMs}ms`
+          : aborted
+            ? "Request aborted"
+            : redactSecrets(error instanceof Error ? error.message : "Request failed");
+        if (attempt < this.maxRetries && !aborted) {
+          await sleep(this.backoff(attempt));
           continue;
         }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
+        throw new Error(reason);
       } finally {
         clearTimeout(timer);
-        signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
     throw new Error(`Request failed: ${operationId}`);
   }
+
+  /** Exponential backoff with a cap, used for transport failures. */
+  private backoff(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxRetryDelayMs);
+  }
+
+  /**
+   * Delay before retrying a rejected response.
+   *
+   * `Retry-After` is honoured in both forms allowed by RFC 9110: a number of
+   * seconds or an HTTP date. The result is capped by `maxRetryDelayMs` so a
+   * hostile header cannot stall the client.
+   */
+  private retryDelay(retryAfter: string | null, attempt: number): number {
+    const parsed = parseRetryAfter(retryAfter);
+    if (parsed !== undefined) {
+      return Math.min(parsed, this.maxRetryDelayMs);
+    }
+    return this.backoff(attempt);
+  }
+}
+
+/**
+ * Parse a `Retry-After` header into milliseconds.
+ *
+ * Returns `undefined` for a missing or unparseable value so the caller falls
+ * back to exponential backoff.
+ */
+export function parseRetryAfter(value: string | null, now: number = Date.now()): number | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return Number(trimmed) * 1000;
+  }
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  return Math.max(0, date - now);
+}
+
+/** Coerce a decoded reply into the object envelope every operation returns. */
+function toJson(parsed: unknown): Json {
+  if (Array.isArray(parsed)) {
+    return { items: parsed };
+  }
+  return parsed !== null && typeof parsed === "object" ? (parsed as Json) : {};
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function parseBody(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Build the outgoing header list, validating every name and value. */
+function buildHeaders(
+  base: Readonly<Record<string, string>>,
+  extra: Readonly<Record<string, string>>,
+  hasPayload: boolean,
+  token?: string
+): Headers {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries({ ...base, ...extra })) {
+    const [name, safeValue] = sanitizeHeader(key, value);
+    headers.set(name, safeValue);
+  }
+  if (token !== undefined && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  headers.set("Accept", "application/json");
+  if (hasPayload) {
+    headers.set("Content-Type", "application/json");
+  }
+  return headers;
+}
+
+function findEndpoint(operationId: string): Endpoint {
+  const endpoint = ENDPOINTS.find((entry) => entry.operationId === operationId);
+  if (!endpoint) {
+    throw new Error(`Unknown operation: ${operationId}`);
+  }
+  return endpoint;
 }
 
 /** Convenience factory mirroring `new MacieClient(options)`. */
