@@ -25,6 +25,16 @@ export {
 
 export { appendQuery, resolveSameOrigin } from "./url";
 
+export { RefreshingAuth, createAuth } from "./auth";
+
+export {
+  DEFAULT_BACKOFF_MS,
+  MAX_BACKOFF_MS,
+  MAX_RETRY_AFTER_MS,
+  parseRetryAfter,
+  retryDelay,
+} from "./retry";
+
 export type {
   ActionDefinition,
   Attachment,
@@ -102,6 +112,8 @@ export type {
   UpdateToken,
   VpcId,
 } from "./client";
+
+export type { AuthHeaders, RefreshingAuthConfig } from "./auth";
 
 export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
 
