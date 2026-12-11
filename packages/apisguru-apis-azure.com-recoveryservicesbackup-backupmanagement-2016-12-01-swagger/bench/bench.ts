@@ -1,10 +1,4 @@
-/**
- * Deterministic micro-benchmark for the backup management SDK and MCP server.
- *
- * Runs real SDK dispatches (URL building, header assembly, JSON decoding) and
- * real MCP tool dispatches (Zod validation plus handler execution) against an
- * in-process fetch stub, then prints a single JSON metrics line.
- */
+import { describe, expect, test } from "bun:test";
 import { BackupManagementClient, type FetchLike, type VaultParams } from "../src/client";
 import { createMcpServer, type McpServer } from "../src/mcp";
 

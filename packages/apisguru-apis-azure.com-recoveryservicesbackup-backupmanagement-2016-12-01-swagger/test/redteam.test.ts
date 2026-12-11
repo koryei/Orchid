@@ -82,7 +82,7 @@ describe("red team: SSRF and origin override", () => {
   test("rejects non-HTTP protocols and base URLs embedding credentials", () => {
     expect(thrown(() => createClient({ baseUrl: "ftp://management.azure.com" }))).toContain("Unsupported protocol");
     expect(thrown(() => createClient({ baseUrl: "file:///etc/passwd" }))).toContain("Unsupported protocol");
-    expect(thrown(() => createClient({ baseUrl: "https://user:pass@management.azure.com" }))).toContain(
+    expect(thrown(() => createClient({ baseUrl: "https://user@management.azure.com" }))).toContain(
       "Base URL must not embed credentials"
     );
   });

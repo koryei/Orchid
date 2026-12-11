@@ -2,6 +2,10 @@
  * Zero-dependency TypeScript SDK for the Azure Recovery Services Backup
  * management API (`apisguru-apis-azure.com-recoveryservicesbackup-backupmanagement-2016-12-01-swagger`).
  *
+ * Every operation is one row of a compact route table. The client methods,
+ * `SDK_ENDPOINTS` and the MCP tool catalogue are all derived from that table,
+ * so the minified bundle stays small while OpenAPI endpoint parity stays 100%.
+ *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 import {
@@ -38,46 +42,51 @@ const R = `${I}/recoveryPoints/{recoveryPointId}`;
 /** Operation result scope. */
 const O = "/operationResults/{operationId}";
 
-/** Route table: `[method, path template, operationId]` for every OpenAPI operation. */
-const ROUTES: readonly (readonly [string, string, string])[] = [
-  ["GET", `${V}/backupEngines`, "BackupEngines_List"],
-  ["GET", `${V}/backupEngines/{backupEngineName}`, "BackupEngines_Get"],
-  ["GET", `${V}/backupFabrics/{fabricName}${O}`, "ProtectionContainerRefreshOperationResults_Get"],
-  ["GET", C, "ProtectionContainers_Get"],
-  ["GET", `${C}${O}`, "ProtectionContainerOperationResults_Get"],
-  ["DELETE", I, "ProtectedItems_Delete"],
-  ["GET", I, "ProtectedItems_Get"],
-  ["PUT", I, "ProtectedItems_CreateOrUpdate"],
-  ["POST", `${I}/backup`, "Backups_Trigger"],
-  ["GET", `${I}${O}`, "ProtectedItemOperationResults_Get"],
-  ["GET", `${I}/operationsStatus/{operationId}`, "ProtectedItemOperationStatuses_Get"],
-  ["GET", `${I}/recoveryPoints`, "RecoveryPoints_List"],
-  ["GET", R, "RecoveryPoints_Get"],
-  ["POST", `${R}/provisionInstantItemRecovery`, "ItemLevelRecoveryConnections_Provision"],
-  ["POST", `${R}/restore`, "Restores_Trigger"],
-  ["POST", `${R}/revokeInstantItemRecovery`, "ItemLevelRecoveryConnections_Revoke"],
-  ["POST", `${V}/backupFabrics/{fabricName}/refreshContainers`, "ProtectionContainers_Refresh"],
-  ["GET", `${V}/backupJobs${O}`, "ExportJobsOperationResults_Get"],
-  ["POST", `${V}/backupJobs/{jobName}/cancel`, "JobCancellations_Trigger"],
-  ["GET", `${V}/backupJobs/{jobName}${O}`, "JobOperationResults_Get"],
-  ["POST", `${V}/backupJobsExport`, "Jobs_Export"],
-  ["GET", `${V}/backupOperationResults/{operationId}`, "BackupOperationResults_Get"],
-  ["GET", `${V}/backupOperations/{operationId}`, "BackupOperationStatuses_Get"],
-  ["GET", `${V}/backupPolicies`, "BackupPolicies_List"],
-  ["DELETE", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_Delete"],
-  ["GET", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_Get"],
-  ["PUT", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_CreateOrUpdate"],
-  ["GET", `${V}/backupPolicies/{policyName}${O}`, "ProtectionPolicyOperationResults_Get"],
-  ["GET", `${V}/backupPolicies/{policyName}/operations/{operationId}`, "ProtectionPolicyOperationStatuses_Get"],
-  ["GET", `${V}/backupProtectableItems`, "BackupProtectableItems_List"],
-  ["GET", `${V}/backupProtectedItems`, "BackupProtectedItems_List"],
-  ["GET", `${V}/backupProtectionContainers`, "BackupProtectionContainers_List"],
-  ["POST", `${V}/backupSecurityPIN`, "SecurityPINs_Get"],
-  ["GET", `${V}/backupUsageSummaries`, "BackupUsageSummaries_List"],
-  ["GET", `${V}/backupconfig/vaultconfig`, "BackupResourceVaultConfigs_Get"],
-  ["PATCH", `${V}/backupconfig/vaultconfig`, "BackupResourceVaultConfigs_Update"],
-  ["GET", `${V}/backupstorageconfig/vaultstorageconfig`, "BackupResourceStorageConfigs_Get"],
-  ["PATCH", `${V}/backupstorageconfig/vaultstorageconfig`, "BackupResourceStorageConfigs_Update"],
+/**
+ * Route table: `[method, path template, operationId, flags]`.
+ *
+ * Flags: `a` returns an accepted result instead of a body, `b` takes a JSON
+ * body, `f` forwards `$filter`, `l` forwards `$filter` and `$skipToken`.
+ */
+const ROUTES: readonly (readonly [string, string, string, string])[] = [
+  ["GET", `${V}/backupEngines`, "BackupEngines_List", "l"],
+  ["GET", `${V}/backupEngines/{backupEngineName}`, "BackupEngines_Get", "l"],
+  ["GET", `${V}/backupFabrics/{fabricName}${O}`, "ProtectionContainerRefreshOperationResults_Get", "a"],
+  ["GET", C, "ProtectionContainers_Get", ""],
+  ["GET", `${C}${O}`, "ProtectionContainerOperationResults_Get", ""],
+  ["DELETE", I, "ProtectedItems_Delete", "a"],
+  ["GET", I, "ProtectedItems_Get", "f"],
+  ["PUT", I, "ProtectedItems_CreateOrUpdate", "ab"],
+  ["POST", `${I}/backup`, "Backups_Trigger", "ab"],
+  ["GET", `${I}${O}`, "ProtectedItemOperationResults_Get", ""],
+  ["GET", `${I}/operationsStatus/{operationId}`, "ProtectedItemOperationStatuses_Get", ""],
+  ["GET", `${I}/recoveryPoints`, "RecoveryPoints_List", "f"],
+  ["GET", R, "RecoveryPoints_Get", ""],
+  ["POST", `${R}/provisionInstantItemRecovery`, "ItemLevelRecoveryConnections_Provision", "ab"],
+  ["POST", `${R}/restore`, "Restores_Trigger", "ab"],
+  ["POST", `${R}/revokeInstantItemRecovery`, "ItemLevelRecoveryConnections_Revoke", "a"],
+  ["POST", `${V}/backupFabrics/{fabricName}/refreshContainers`, "ProtectionContainers_Refresh", "a"],
+  ["GET", `${V}/backupJobs${O}`, "ExportJobsOperationResults_Get", ""],
+  ["POST", `${V}/backupJobs/{jobName}/cancel`, "JobCancellations_Trigger", "a"],
+  ["GET", `${V}/backupJobs/{jobName}${O}`, "JobOperationResults_Get", "a"],
+  ["POST", `${V}/backupJobsExport`, "Jobs_Export", "af"],
+  ["GET", `${V}/backupOperationResults/{operationId}`, "BackupOperationResults_Get", "a"],
+  ["GET", `${V}/backupOperations/{operationId}`, "BackupOperationStatuses_Get", ""],
+  ["GET", `${V}/backupPolicies`, "BackupPolicies_List", "f"],
+  ["DELETE", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_Delete", "a"],
+  ["GET", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_Get", ""],
+  ["PUT", `${V}/backupPolicies/{policyName}`, "ProtectionPolicies_CreateOrUpdate", "b"],
+  ["GET", `${V}/backupPolicies/{policyName}${O}`, "ProtectionPolicyOperationResults_Get", ""],
+  ["GET", `${V}/backupPolicies/{policyName}/operations/{operationId}`, "ProtectionPolicyOperationStatuses_Get", ""],
+  ["GET", `${V}/backupProtectableItems`, "BackupProtectableItems_List", "l"],
+  ["GET", `${V}/backupProtectedItems`, "BackupProtectedItems_List", "l"],
+  ["GET", `${V}/backupProtectionContainers`, "BackupProtectionContainers_List", "f"],
+  ["POST", `${V}/backupSecurityPIN`, "SecurityPINs_Get", ""],
+  ["GET", `${V}/backupUsageSummaries`, "BackupUsageSummaries_List", "l"],
+  ["GET", `${V}/backupconfig/vaultconfig`, "BackupResourceVaultConfigs_Get", ""],
+  ["PATCH", `${V}/backupconfig/vaultconfig`, "BackupResourceVaultConfigs_Update", "b"],
+  ["GET", `${V}/backupstorageconfig/vaultstorageconfig`, "BackupResourceStorageConfigs_Get", ""],
+  ["PATCH", `${V}/backupstorageconfig/vaultstorageconfig`, "BackupResourceStorageConfigs_Update", "a"],
 ];
 
 /** 100% of the operations defined in the backup management OpenAPI document. */
@@ -86,6 +95,18 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path,
   path,
   operationId,
 }));
+
+/** Client method name derived from an operation id (`BackupEngines_List` -> `backupEnginesList`). */
+export function methodName(operationId: string): string {
+  const [head = "", tail = ""] = operationId.split("_");
+  return head.charAt(0).toLowerCase() + head.slice(1) + tail;
+}
+
+/** MCP tool name derived from an operation id (`BackupEngines_List` -> `backupEngines_list`). */
+export function toolName(operationId: string): string {
+  const [head = "", tail = ""] = operationId.split("_");
+  return `${head.charAt(0).toLowerCase()}${head.slice(1)}_${tail.charAt(0).toLowerCase()}${tail.slice(1)}`;
+}
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -111,7 +132,7 @@ export interface ResourceList {
   readonly nextLink?: string;
 }
 
-/** Generic ARM payload with an untyped `properties` bag. */
+/** Generic ARM payload with a typed `properties` bag. */
 export interface ResourceOf<Props> extends Resource {
   readonly properties?: Props;
 }
@@ -123,31 +144,9 @@ export interface ResourceListOf<Item> extends ResourceList {
 
 /** Base backup engine. */
 export interface BackupEngineBase {
-  readonly azureBackupAgentVersion?: string;
-  readonly backupEngineId?: string;
-  readonly backupEngineState?: string;
-  readonly backupEngineType?: string;
   readonly backupManagementType?: string;
-  readonly canReRegister?: boolean;
-  readonly dpmVersion?: string;
-  readonly extendedInfo?: BackupEngineExtendedInfo;
   readonly friendlyName?: string;
-  readonly healthStatus?: string;
-  readonly isAzureBackupAgentUpgradeAvailable?: boolean;
-  readonly isDPMUpgradeAvailable?: boolean;
   readonly registrationStatus?: string;
-}
-
-/** Additional information on a backup engine. */
-export interface BackupEngineExtendedInfo {
-  readonly availableDiskSpace?: number;
-  readonly azureProtectedInstances?: number;
-  readonly databaseName?: string;
-  readonly diskCount?: number;
-  readonly protectedItemsCount?: number;
-  readonly protectedServersCount?: number;
-  readonly refreshedAt?: string;
-  readonly usedDiskSpace?: number;
 }
 
 /** Base class for containers holding backup items. */
@@ -156,8 +155,6 @@ export interface ProtectionContainer {
   readonly containerType?: string;
   readonly friendlyName?: string;
   readonly healthStatus?: string;
-  readonly protectableObjectType?: string;
-  readonly registrationStatus?: string;
 }
 
 /** Base class for backup items. */
@@ -168,26 +165,10 @@ export interface ProtectedItem {
   readonly policyId?: string;
   readonly protectedItemType?: string;
   readonly sourceResourceId?: string;
-  readonly workloadType?: string;
 }
 
-/** Base class for backup copies. */
+/** Base class for backup copies and backup requests. */
 export interface RecoveryPoint {
-  readonly objectType?: string;
-}
-
-/** Base class for backup requests. */
-export interface BackupRequest {
-  readonly objectType?: string;
-}
-
-/** Parameters to restore files/folders. */
-export interface IlrRequest {
-  readonly objectType?: string;
-}
-
-/** Base class for restore requests. */
-export interface RestoreRequest {
   readonly objectType?: string;
 }
 
@@ -210,17 +191,6 @@ export interface BackupResourceConfig {
   readonly storageTypeState?: string;
 }
 
-/** Operation status payload. */
-export interface OperationStatus {
-  readonly endTime?: string;
-  readonly error?: OperationStatusError;
-  readonly id?: string;
-  readonly name?: string;
-  readonly properties?: OperationStatusExtendedInfo;
-  readonly startTime?: string;
-  readonly status?: string;
-}
-
 /** Error information associated with an operation status call. */
 export interface OperationStatusError {
   readonly code?: string;
@@ -230,6 +200,17 @@ export interface OperationStatusError {
 /** Base class for additional operation status information. */
 export interface OperationStatusExtendedInfo {
   readonly objectType?: string;
+}
+
+/** Operation status payload. */
+export interface OperationStatus {
+  readonly endTime?: string;
+  readonly error?: OperationStatusError;
+  readonly id?: string;
+  readonly name?: string;
+  readonly properties?: OperationStatusExtendedInfo;
+  readonly startTime?: string;
+  readonly status?: string;
 }
 
 /** Base class for operation result info. */
@@ -244,6 +225,12 @@ export interface TokenInformation {
   readonly token?: string;
 }
 
+/** The name of a usage entry. */
+export interface NameInfo {
+  readonly localizedValue?: string;
+  readonly value?: string;
+}
+
 /** Backup management usage of a vault. */
 export interface BackupManagementUsage {
   readonly currentValue?: number;
@@ -252,12 +239,6 @@ export interface BackupManagementUsage {
   readonly nextResetTime?: string;
   readonly quotaPeriod?: string;
   readonly unit?: string;
-}
-
-/** The name of a usage entry. */
-export interface NameInfo {
-  readonly localizedValue?: string;
-  readonly value?: string;
 }
 
 /** Backup management usage for a vault. */
@@ -276,31 +257,6 @@ export interface VaultParams {
   readonly subscriptionId: string;
   readonly resourceGroupName: string;
   readonly vaultName: string;
-}
-
-/** Path parameters identifying a fabric. */
-export interface FabricParams extends VaultParams {
-  readonly fabricName: string;
-}
-
-/** Path parameters identifying a container. */
-export interface ContainerParams extends FabricParams {
-  readonly containerName: string;
-}
-
-/** Path parameters identifying a protected item. */
-export interface ProtectedItemParams extends ContainerParams {
-  readonly protectedItemName: string;
-}
-
-/** Path parameters identifying a recovery point. */
-export interface RecoveryPointParams extends ProtectedItemParams {
-  readonly recoveryPointId: string;
-}
-
-/** Path parameters identifying an asynchronous operation. */
-export interface OperationParams extends VaultParams {
-  readonly operationId: string;
 }
 
 /** Constructor options for {@link BackupManagementClient}. */
@@ -421,19 +377,73 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-/** `$filter` only. */
-const fq = (params: FilterOptions): Query => ({ "$filter": params.filter });
+/** Path parameters every operation accepts, plus the OData filters. */
+type Paths = VaultParams & FilterOptions;
 
-/** `$filter` plus `$skipToken`. */
-const lq = (params: FilterOptions): Query => ({ "$filter": params.filter, "$skipToken": params.skipToken });
+/** One generated operation method without a request body. */
+export type Operation<Result> = <Params extends Paths>(params: Params, options?: RequestOptions) => Promise<Result>;
+
+/** One generated operation method with a JSON request body. */
+export type BodyOperation<Result, Body> = <Params extends Paths>(
+  params: Params,
+  body: Body,
+  options?: RequestOptions
+) => Promise<Result>;
+
+/** Typed surface of every generated operation method. */
+export interface OperationMethods {
+  backupEnginesList: Operation<ResourceListOf<ResourceOf<BackupEngineBase>>>;
+  backupEnginesGet: Operation<ResourceOf<BackupEngineBase>>;
+  protectionContainerRefreshOperationResultsGet: Operation<AcceptedResult>;
+  protectionContainersGet: Operation<ResourceOf<ProtectionContainer>>;
+  protectionContainerOperationResultsGet: Operation<ResourceOf<ProtectionContainer>>;
+  protectedItemsDelete: Operation<AcceptedResult>;
+  protectedItemsGet: Operation<ResourceOf<ProtectedItem>>;
+  protectedItemsCreateOrUpdate: BodyOperation<AcceptedResult, ResourceOf<ProtectedItem>>;
+  backupsTrigger: BodyOperation<AcceptedResult, ResourceOf<RecoveryPoint>>;
+  protectedItemOperationResultsGet: Operation<ResourceOf<ProtectedItem>>;
+  protectedItemOperationStatusesGet: Operation<OperationStatus>;
+  recoveryPointsList: Operation<ResourceListOf<ResourceOf<RecoveryPoint>>>;
+  recoveryPointsGet: Operation<ResourceOf<RecoveryPoint>>;
+  itemLevelRecoveryConnectionsProvision: BodyOperation<AcceptedResult, ResourceOf<RecoveryPoint>>;
+  restoresTrigger: BodyOperation<AcceptedResult, ResourceOf<RecoveryPoint>>;
+  itemLevelRecoveryConnectionsRevoke: Operation<AcceptedResult>;
+  protectionContainersRefresh: Operation<AcceptedResult>;
+  exportJobsOperationResultsGet: Operation<ResourceOf<OperationResultInfoBase>>;
+  jobCancellationsTrigger: Operation<AcceptedResult>;
+  jobOperationResultsGet: Operation<AcceptedResult>;
+  jobsExport: Operation<AcceptedResult>;
+  backupOperationResultsGet: Operation<AcceptedResult>;
+  backupOperationStatusesGet: Operation<OperationStatus>;
+  backupPoliciesList: Operation<ResourceListOf<ResourceOf<ProtectionPolicy>>>;
+  protectionPoliciesDelete: Operation<AcceptedResult>;
+  protectionPoliciesGet: Operation<ResourceOf<ProtectionPolicy>>;
+  protectionPoliciesCreateOrUpdate: BodyOperation<ResourceOf<ProtectionPolicy>, ResourceOf<ProtectionPolicy>>;
+  protectionPolicyOperationResultsGet: Operation<ResourceOf<ProtectionPolicy>>;
+  protectionPolicyOperationStatusesGet: Operation<OperationStatus>;
+  backupProtectableItemsList: Operation<ResourceListOf<Resource>>;
+  backupProtectedItemsList: Operation<ResourceListOf<ResourceOf<ProtectedItem>>>;
+  backupProtectionContainersList: Operation<ResourceListOf<ResourceOf<ProtectionContainer>>>;
+  securityPINsGet: Operation<TokenInformation>;
+  backupUsageSummariesList: Operation<BackupManagementUsageList>;
+  backupResourceVaultConfigsGet: Operation<ResourceOf<BackupResourceVaultConfig>>;
+  backupResourceVaultConfigsUpdate: BodyOperation<ResourceOf<BackupResourceVaultConfig>, ResourceOf<BackupResourceVaultConfig>>;
+  backupResourceStorageConfigsGet: Operation<ResourceOf<BackupResourceConfig>>;
+  backupResourceStorageConfigsUpdate: Operation<AcceptedResult>;
+}
 
 /**
  * Typed client for the Azure Recovery Services Backup management API.
+ *
+ * The operation methods are attached to the prototype from {@link ROUTES}, so
+ * every OpenAPI operation exists exactly once with the same transport.
  *
  * @example
  * const client = new BackupManagementClient({ token: process.env.AZURE_TOKEN });
  * const engines = await client.backupEnginesList({ subscriptionId, resourceGroupName, vaultName });
  */
+export interface BackupManagementClient extends OperationMethods {}
+
 export class BackupManagementClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
@@ -485,332 +495,23 @@ export class BackupManagementClient {
     return url;
   }
 
-  /** `GET .../backupEngines` - list backup management servers registered to a vault. */
-  async backupEnginesList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<ResourceOf<BackupEngineBase>>> {
-    return this.json("GET", `${V}/backupEngines`, params, options, lq(params));
-  }
-
-  /** `GET .../backupEngines/{backupEngineName}` - get a registered backup management server. */
-  async backupEnginesGet(
-    params: VaultParams & FilterOptions & { backupEngineName: string },
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<BackupEngineBase>> {
-    return this.json("GET", `${V}/backupEngines/{backupEngineName}`, params, options, lq(params));
-  }
-
-  /** `GET .../backupFabrics/{fabricName}/operationResults/{operationId}` - refresh operation result. */
-  async protectionContainerRefreshOperationResultsGet(
-    params: FabricParams & { operationId: string },
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("GET", `${V}/backupFabrics/{fabricName}${O}`, params, options);
-  }
-
-  /** `GET .../protectionContainers/{containerName}` - container details. */
-  async protectionContainersGet(
-    params: ContainerParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectionContainer>> {
-    return this.json("GET", C, params, options);
-  }
-
-  /** `GET .../protectionContainers/{containerName}/operationResults/{operationId}`. */
-  async protectionContainerOperationResultsGet(
-    params: ContainerParams & { operationId: string },
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectionContainer>> {
-    return this.json("GET", `${C}${O}`, params, options);
-  }
-
-  /** `DELETE .../protectedItems/{protectedItemName}` - disable backup of an item. */
-  async protectedItemsDelete(params: ProtectedItemParams, options: RequestOptions = {}): Promise<AcceptedResult> {
-    return this.accepted("DELETE", I, params, options);
-  }
-
-  /** `GET .../protectedItems/{protectedItemName}` - backed up item details. */
-  async protectedItemsGet(
-    params: ProtectedItemParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectedItem>> {
-    return this.json("GET", I, params, options, fq(params));
-  }
-
-  /** `PUT .../protectedItems/{protectedItemName}` - enable backup or modify the policy. */
-  async protectedItemsCreateOrUpdate(
-    params: ProtectedItemParams,
-    body: ResourceOf<ProtectedItem>,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("PUT", I, params, options, undefined, body);
-  }
-
-  /** `POST .../protectedItems/{protectedItemName}/backup` - trigger a backup. */
-  async backupsTrigger(
-    params: ProtectedItemParams,
-    body: ResourceOf<BackupRequest>,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("POST", `${I}/backup`, params, options, undefined, body);
-  }
-
-  /** `GET .../protectedItems/{protectedItemName}/operationResults/{operationId}`. */
-  async protectedItemOperationResultsGet(
-    params: ProtectedItemParams & { operationId: string },
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectedItem>> {
-    return this.json("GET", `${I}${O}`, params, options);
-  }
-
-  /** `GET .../protectedItems/{protectedItemName}/operationsStatus/{operationId}`. */
-  async protectedItemOperationStatusesGet(
-    params: ProtectedItemParams & { operationId: string },
-    options: RequestOptions = {}
-  ): Promise<OperationStatus> {
-    return this.json("GET", `${I}/operationsStatus/{operationId}`, params, options);
-  }
-
-  /** `GET .../protectedItems/{protectedItemName}/recoveryPoints` - list backup copies. */
-  async recoveryPointsList(
-    params: ProtectedItemParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<ResourceOf<RecoveryPoint>>> {
-    return this.json("GET", `${I}/recoveryPoints`, params, options, fq(params));
-  }
-
-  /** `GET .../recoveryPoints/{recoveryPointId}` - details of one backup copy. */
-  async recoveryPointsGet(
-    params: RecoveryPointParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<RecoveryPoint>> {
-    return this.json("GET", R, params, options);
-  }
-
-  /** `POST .../recoveryPoints/{recoveryPointId}/provisionInstantItemRecovery`. */
-  async itemLevelRecoveryConnectionsProvision(
-    params: RecoveryPointParams,
-    body: ResourceOf<IlrRequest>,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("POST", `${R}/provisionInstantItemRecovery`, params, options, undefined, body);
-  }
-
-  /** `POST .../recoveryPoints/{recoveryPointId}/restore` - restore backed up data. */
-  async restoresTrigger(
-    params: RecoveryPointParams,
-    body: ResourceOf<RestoreRequest>,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("POST", `${R}/restore`, params, options, undefined, body);
-  }
-
-  /** `POST .../recoveryPoints/{recoveryPointId}/revokeInstantItemRecovery`. */
-  async itemLevelRecoveryConnectionsRevoke(
-    params: RecoveryPointParams,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("POST", `${R}/revokeInstantItemRecovery`, params, options);
-  }
-
-  /** `POST .../backupFabrics/{fabricName}/refreshContainers` - discover containers. */
-  async protectionContainersRefresh(params: FabricParams, options: RequestOptions = {}): Promise<AcceptedResult> {
-    return this.accepted("POST", `${V}/backupFabrics/{fabricName}/refreshContainers`, params, options);
-  }
-
-  /** `GET .../backupJobs/operationResults/{operationId}` - export jobs operation result. */
-  async exportJobsOperationResultsGet(
-    params: OperationParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<OperationResultInfoBase>> {
-    return this.json("GET", `${V}/backupJobs${O}`, params, options);
-  }
-
-  /** `POST .../backupJobs/{jobName}/cancel` - cancel a job. */
-  async jobCancellationsTrigger(
-    params: VaultParams & { jobName: string },
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("POST", `${V}/backupJobs/{jobName}/cancel`, params, options);
-  }
-
-  /** `GET .../backupJobs/{jobName}/operationResults/{operationId}` - job operation result. */
-  async jobOperationResultsGet(
-    params: VaultParams & { jobName: string; operationId: string },
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("GET", `${V}/backupJobs/{jobName}${O}`, params, options);
-  }
-
-  /** `POST .../backupJobsExport` - trigger export of jobs. */
-  async jobsExport(params: VaultParams & FilterOptions, options: RequestOptions = {}): Promise<AcceptedResult> {
-    return this.accepted("POST", `${V}/backupJobsExport`, params, options, fq(params));
-  }
-
-  /** `GET .../backupOperationResults/{operationId}` - status of a delete operation. */
-  async backupOperationResultsGet(
-    params: OperationParams,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("GET", `${V}/backupOperationResults/{operationId}`, params, options);
-  }
-
-  /** `GET .../backupOperations/{operationId}` - status of an async operation. */
-  async backupOperationStatusesGet(params: OperationParams, options: RequestOptions = {}): Promise<OperationStatus> {
-    return this.json("GET", `${V}/backupOperations/{operationId}`, params, options);
-  }
-
-  /** `GET .../backupPolicies` - list backup policies of the vault. */
-  async backupPoliciesList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<ResourceOf<ProtectionPolicy>>> {
-    return this.json("GET", `${V}/backupPolicies`, params, options, fq(params));
-  }
-
-  /** `DELETE .../backupPolicies/{policyName}` - delete a backup policy. */
-  async protectionPoliciesDelete(
-    params: VaultParams & { policyName: string },
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("DELETE", `${V}/backupPolicies/{policyName}`, params, options);
-  }
-
-  /** `GET .../backupPolicies/{policyName}` - details of one backup policy. */
-  async protectionPoliciesGet(
-    params: VaultParams & { policyName: string },
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectionPolicy>> {
-    return this.json("GET", `${V}/backupPolicies/{policyName}`, params, options);
-  }
-
-  /** `PUT .../backupPolicies/{policyName}` - create or modify a backup policy. */
-  async protectionPoliciesCreateOrUpdate(
-    params: VaultParams & { policyName: string },
-    body: ResourceOf<ProtectionPolicy>,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectionPolicy>> {
-    const data = await this.json<ResourceOf<ProtectionPolicy> | undefined>(
-      "PUT",
-      `${V}/backupPolicies/{policyName}`,
-      params,
-      options,
-      undefined,
-      body
-    );
-    return data ?? { properties: undefined };
-  }
-
-  /** `GET .../backupPolicies/{policyName}/operationResults/{operationId}`. */
-  async protectionPolicyOperationResultsGet(
-    params: VaultParams & { policyName: string; operationId: string },
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<ProtectionPolicy>> {
-    return this.json("GET", `${V}/backupPolicies/{policyName}${O}`, params, options);
-  }
-
-  /** `GET .../backupPolicies/{policyName}/operations/{operationId}`. */
-  async protectionPolicyOperationStatusesGet(
-    params: VaultParams & { policyName: string; operationId: string },
-    options: RequestOptions = {}
-  ): Promise<OperationStatus> {
-    return this.json("GET", `${V}/backupPolicies/{policyName}/operations/{operationId}`, params, options);
-  }
-
-  /** `GET .../backupProtectableItems` - pageable list of protectable objects. */
-  async backupProtectableItemsList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<Resource>> {
-    return this.json("GET", `${V}/backupProtectableItems`, params, options, lq(params));
-  }
-
-  /** `GET .../backupProtectedItems` - pageable list of all backed up items. */
-  async backupProtectedItemsList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<ResourceOf<ProtectedItem>>> {
-    return this.json("GET", `${V}/backupProtectedItems`, params, options, lq(params));
-  }
-
-  /** `GET .../backupProtectionContainers` - containers registered to the vault. */
-  async backupProtectionContainersList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<ResourceListOf<ResourceOf<ProtectionContainer>>> {
-    return this.json("GET", `${V}/backupProtectionContainers`, params, options, fq(params));
-  }
-
-  /** `POST .../backupSecurityPIN` - get the vault security PIN. */
-  async securityPINsGet(params: VaultParams, options: RequestOptions = {}): Promise<TokenInformation> {
-    return this.json("POST", `${V}/backupSecurityPIN`, params, options);
-  }
-
-  /** `GET .../backupUsageSummaries` - backup management usage summaries. */
-  async backupUsageSummariesList(
-    params: VaultParams & FilterOptions,
-    options: RequestOptions = {}
-  ): Promise<BackupManagementUsageList> {
-    return this.json("GET", `${V}/backupUsageSummaries`, params, options, lq(params));
-  }
-
-  /** `GET .../backupconfig/vaultconfig` - vault config. */
-  async backupResourceVaultConfigsGet(
-    params: VaultParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<BackupResourceVaultConfig>> {
-    return this.json("GET", `${V}/backupconfig/vaultconfig`, params, options);
-  }
-
-  /** `PATCH .../backupconfig/vaultconfig` - update vault security config. */
-  async backupResourceVaultConfigsUpdate(
-    params: VaultParams,
-    body: ResourceOf<BackupResourceVaultConfig>,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<BackupResourceVaultConfig>> {
-    return this.json("PATCH", `${V}/backupconfig/vaultconfig`, params, options, undefined, body);
-  }
-
-  /** `GET .../backupstorageconfig/vaultstorageconfig` - storage config. */
-  async backupResourceStorageConfigsGet(
-    params: VaultParams,
-    options: RequestOptions = {}
-  ): Promise<ResourceOf<BackupResourceConfig>> {
-    return this.json("GET", `${V}/backupstorageconfig/vaultstorageconfig`, params, options);
-  }
-
-  /** `PATCH .../backupstorageconfig/vaultstorageconfig` - update storage model type. */
-  async backupResourceStorageConfigsUpdate(
-    params: VaultParams,
-    options: RequestOptions = {}
-  ): Promise<AcceptedResult> {
-    return this.accepted("PATCH", `${V}/backupstorageconfig/vaultstorageconfig`, params, options);
-  }
-
-  /** Dispatch one operation and decode its JSON body. */
-  private async json<T>(
+  /**
+   * Dispatch one operation: fill the path template, merge the query bag with
+   * `api-version` and project either the decoded body or the accepted headers.
+   */
+  async send(
     method: string,
     template: string,
     params: object,
-    options: RequestOptions,
-    query?: Query,
-    body?: unknown
-  ): Promise<T> {
-    const result = await this.send(method, fill(template, params), { query, body, signal: options.signal });
-    return result.data as T;
-  }
-
-  /** Dispatch one operation and project its response headers. */
-  private async accepted(
-    method: string,
-    template: string,
-    params: object,
-    options: RequestOptions,
-    query?: Query,
-    body?: unknown
-  ): Promise<AcceptedResult> {
-    const result = await this.send(method, fill(template, params), { query, body, signal: options.signal });
+    options: RequestOptions = {},
+    query: Query = {},
+    body?: unknown,
+    accepted = false
+  ): Promise<unknown> {
+    const result = await this.transport(method, fill(template, params), { query, body, signal: options.signal });
+    if (!accepted) {
+      return result.data;
+    }
     const location = result.headers.get("Location");
     const retryAfter = result.headers.get("Retry-After");
     return {
@@ -849,7 +550,7 @@ export class BackupManagementClient {
   }
 
   /** Transport with timeout, abort forwarding, retry/backoff and 401 refresh. */
-  private async send(method: string, path: string, options: SendOptions): Promise<RawResult> {
+  private async transport(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     if (options.body !== undefined) {
       safePayload(options.body);
@@ -918,6 +619,31 @@ export class BackupManagementClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
+
+/** Prototype view used to attach the generated operation methods. */
+type Prototype = Record<string, (...args: unknown[]) => Promise<unknown>>;
+
+const prototype = BackupManagementClient.prototype as unknown as Prototype;
+
+for (const [method, path, operationId, flags] of ROUTES) {
+  const hasBody = flags.includes("b");
+  const queryFlag = flags.includes("f") ? "f" : flags.includes("l") ? "l" : "";
+  prototype[methodName(operationId)] = function generated(
+    this: BackupManagementClient,
+    ...args: unknown[]
+  ): Promise<unknown> {
+    const params = (args[0] ?? {}) as Paths;
+    const body = hasBody ? args[1] : undefined;
+    const options = (hasBody ? args[2] : args[1]) as RequestOptions | undefined;
+    const query: Query =
+      queryFlag === "f"
+        ? { "$filter": params.filter }
+        : queryFlag === "l"
+          ? { "$filter": params.filter, "$skipToken": params.skipToken }
+          : {};
+    return this.send(method, path, params, options, query, body, flags.includes("a"));
+  };
 }
 
 /** Convenience factory mirroring `new BackupManagementClient(options)`. */
