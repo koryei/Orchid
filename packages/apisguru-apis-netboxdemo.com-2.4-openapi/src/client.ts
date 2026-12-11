@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { isAborted } from "./signal";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -35,6 +36,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Longest single backoff wait in milliseconds (default 2000). */
+  maxDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -64,6 +67,17 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.body = body;
+  }
+}
+
+/** Error thrown when a single attempt exceeds the configured timeout. */
+export class TimeoutError extends Error {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`Request timed out after ${timeoutMs}ms`);
+    this.name = "TimeoutError";
+    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -479,6 +493,7 @@ export class OrchidClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
@@ -488,7 +503,13 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxDelayMs = options.maxDelayMs ?? 2_000;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (CRLF.test(key) || CRLF.test(value)) {
+        throw new Error("Invalid CRLF sequence in header");
+      }
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -532,19 +553,23 @@ export class OrchidClient {
     const target = this.expandPath(path, params.path);
     const url = this.buildUrl(target, params.query);
     const upperMethod = method.toUpperCase();
-    let lastError: unknown = null;
+    const callerSignal = options.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(callerSignal)) {
+        throw new DOMException("Aborted", "AbortError");
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          if (CRLF.test(key) || CRLF.test(value)) {
-            throw new Error("Invalid CRLF sequence in header");
-          }
           headers.set(key, value);
         }
         headers.set("Accept", "application/json");
@@ -578,21 +603,27 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (isAborted(callerSignal)) {
+          throw error;
+        }
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            await sleep(this.backoff(attempt));
+            continue;
+          }
+          throw new TimeoutError(this.timeoutMs);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.backoff(attempt));
           continue;
         }
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${upperMethod} ${target}`);
   }
 
@@ -609,12 +640,18 @@ export class OrchidClient {
     return this.request<T>(endpoint.method, endpoint.path, params, options);
   }
 
+  private backoff(attempt: number): number {
+    const exponential = this.baseDelayMs * 2 ** attempt;
+    const jitter = Math.floor(Math.random() * Math.max(1, this.baseDelayMs));
+    return Math.min(exponential + jitter, this.maxDelayMs);
+  }
+
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, this.maxDelayMs);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoff(attempt);
   }
 }
 

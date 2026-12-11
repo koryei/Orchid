@@ -66,7 +66,14 @@ function toolDescription(endpoint: EndpointSpec): string {
 }
 
 function textResult(data: unknown): McpToolResult {
-  const text = typeof data === "string" ? data : JSON.stringify(data);
+  let text: string;
+  if (typeof data === "string") {
+    text = data;
+  } else if (data === undefined || data === null) {
+    text = "OK";
+  } else {
+    text = JSON.stringify(data);
+  }
   return { content: [{ type: "text", text }] };
 }
 
