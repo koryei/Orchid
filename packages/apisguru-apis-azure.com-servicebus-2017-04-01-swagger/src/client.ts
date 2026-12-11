@@ -4,6 +4,7 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import { encodePathParam, ownValue, sanitizeHeaderValue } from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -318,22 +319,21 @@ const DEFAULT_API_VERSION = "2017-04-01";
 const RETRYABLE = new Set<number>([429, 502, 503, 504]);
 const TEMPLATE = /\{(\w+)\}/g;
 
-function sanitize(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-/** Substitute and percent-encode every `{placeholder}` of a route path. */
+/**
+ * Substitute and percent-encode every `{placeholder}` of a route path.
+ *
+ * Only own properties of `params` are consulted (an inherited
+ * `__proto__`/`constructor` value can never be substituted) and values
+ * carrying NUL bytes, backslashes or already-encoded traversal sequences are
+ * refused outright.
+ */
 function fill(path: string, params: object): string {
-  const bag = params as Record<string, unknown>;
   return path.replace(TEMPLATE, (_match: string, name: string) => {
-    const value = bag[name];
+    const value = ownValue(params, name);
     if (value === undefined || value === null || `${value}`.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(`${value}`);
+    return encodePathParam(name, `${value}`);
   });
 }
 
@@ -489,11 +489,11 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitize(value));
+          headers.set(key, sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitize(token)}`);
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {

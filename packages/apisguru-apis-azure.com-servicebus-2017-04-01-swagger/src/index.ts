@@ -49,3 +49,5 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export * from "./index-extra";
