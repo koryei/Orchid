@@ -1,0 +1,59 @@
+Amazon GameLift API (2015-10-01) - operation inventory
+======================================================
+
+Generated from specs/valid/apisguru-apis-amazonaws.com-gamelift-2015-10-01-openapi.json.
+Every operation is an AWS JSON 1.1 POST to /#X-Amz-Target=GameLift.<Operation>.
+The typed source of truth is src/operations.ts; this file is a human-readable index.
+
+AcceptMatch                          CreateAlias
+ClaimGameServer                      CreateBuild
+CreateFleet                          CreateFleetLocations
+CreateGameServerGroup                CreateGameSession
+CreateGameSessionQueue               CreateLocation
+CreateMatchmakingConfiguration       CreateMatchmakingRuleSet
+CreatePlayerSession                  CreatePlayerSessions
+CreateScript                         CreateVpcPeeringAuthorization
+CreateVpcPeeringConnection           DeleteAlias
+DeleteBuild                          DeleteFleet
+DeleteFleetLocations                 DeleteGameServerGroup
+DeleteGameSessionQueue               DeleteLocation
+DeleteMatchmakingConfiguration       DeleteMatchmakingRuleSet
+DeleteScalingPolicy                  DeleteScript
+DeleteVpcPeeringAuthorization        DeleteVpcPeeringConnection
+DeregisterCompute                    DeregisterGameServer
+DescribeAlias                        DescribeBuild
+DescribeCompute                      DescribeEC2InstanceLimits
+DescribeFleetAttributes              DescribeFleetCapacity
+DescribeFleetEvents                  DescribeFleetLocationAttributes
+DescribeFleetLocationCapacity        DescribeFleetLocationUtilization
+DescribeFleetPortSettings            DescribeFleetUtilization
+DescribeGameServer                   DescribeGameServerGroup
+DescribeGameServerInstances          DescribeGameSessionDetails
+DescribeGameSessionPlacement         DescribeGameSessionQueues
+DescribeGameSessions                 DescribeInstances
+DescribeMatchmaking                  DescribeMatchmakingConfigurations
+DescribeMatchmakingRuleSets          DescribePlayerSessions
+DescribeRuntimeConfiguration         DescribeScalingPolicies
+DescribeScript                       DescribeVpcPeeringAuthorizations
+DescribeVpcPeeringConnections        GetComputeAccess
+GetComputeAuthToken                  GetGameSessionLogUrl
+GetInstanceAccess                    ListAliases
+ListBuilds                           ListCompute
+ListFleets                           ListGameServerGroups
+ListGameServers                      ListLocations
+ListScripts                         ListTagsForResource
+PutScalingPolicy                     RegisterCompute
+RegisterGameServer                  RequestUploadCredentials
+ResolveAlias                         ResumeGameServerGroup
+SearchGameSessions                   StartFleetActions
+StartGameSessionPlacement            StartMatchBackfill
+StartMatchmaking                     StopFleetActions
+StopGameSessionPlacement             StopMatchmaking
+SuspendGameServerGroup               TagResource
+UntagResource                        UpdateAlias
+UpdateBuild                          UpdateFleetAttributes
+UpdateFleetCapacity                  UpdateFleetPortSettings
+UpdateGameServer                     UpdateGameServerGroup
+UpdateGameSession                    UpdateGameSessionQueue
+UpdateMatchmakingConfiguration       UpdateRuntimeConfiguration
+UpdateScript                         ValidateMatchmakingRuleSet
