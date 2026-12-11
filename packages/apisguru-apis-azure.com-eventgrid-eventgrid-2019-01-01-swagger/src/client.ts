@@ -3,7 +3,19 @@
  * (`apisguru-apis-azure.com-eventgrid-eventgrid-2019-01-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every request is hardened against SSRF origin overrides, path traversal,
+ * prototype pollution, CRLF header injection and secret leakage.
  */
+
+import {
+  assertSafeBaseUrl,
+  assertSafeJson,
+  hasControlChars,
+  redact,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -364,13 +376,7 @@ export interface TopicRegenerateKeyRequest {
 
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const SKIP_ENCODE = new Set<string>(["scope"]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
+const HTTP_METHOD = /^[A-Z]+$/;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -410,7 +416,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = assertSafeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.apiVersion = options.apiVersion ?? API_VERSION;
     this.accessToken = options.accessToken;
     this.headers = options.headers ?? {};
@@ -420,18 +426,23 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Expand an OpenAPI path template and attach query parameters. */
+  /**
+   * Expand an OpenAPI path template and attach query parameters.
+   *
+   * Path parameters are traversal-checked, query values are CRLF-checked and
+   * the resulting origin must match the configured service root (SSRF guard).
+   */
   buildUrl(path: string, params: PathParams = {}, query: Record<string, QueryValue> = {}): URL {
-    const base = this.baseUrl.replace(/\/+$/, "");
+    if (hasControlChars(path) || !path.startsWith("/")) {
+      throw new Error("Invalid request path");
+    }
+    const base = assertSafeBaseUrl(this.baseUrl);
     const expanded = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = params[key];
       if (typeof value !== "string" || value.length === 0) {
         throw new Error(`Missing path parameter: ${key}`);
       }
-      if (/(^|\/)\.\.(\/|$)/.test(value)) {
-        throw new Error(`Invalid path parameter ${key} (path traversal blocked)`);
-      }
-      return SKIP_ENCODE.has(key) ? value.replace(/^\/+|\/+$/g, "") : encodeURIComponent(value);
+      return sanitizePathParam(key, value, SKIP_ENCODE.has(key));
     });
     const url = new URL(`${base}${expanded.startsWith("/") ? expanded : `/${expanded}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -442,9 +453,17 @@ export class OrchidClient {
     }
     url.searchParams.set("api-version", this.apiVersion);
     for (const [key, value] of Object.entries(query)) {
-      if (key !== "api-version" && value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+      if (key === "api-version" || value === undefined || value === null || value === "") {
+        continue;
       }
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new Error(`Unsafe query parameter rejected: ${key}`);
+      }
+      const text = String(value);
+      if (hasControlChars(text)) {
+        throw new Error(`Invalid query parameter ${key} (control characters blocked)`);
+      }
+      url.searchParams.set(key, text);
     }
     return url;
   }
@@ -456,7 +475,13 @@ export class OrchidClient {
     params: PathParams = {},
     options: RequestOptions = {}
   ): Promise<T> {
+    if (!HTTP_METHOD.test(method)) {
+      throw new Error("Invalid HTTP method");
+    }
     const url = this.buildUrl(path, params, options.query);
+    if (options.body !== undefined) {
+      assertSafeJson(options.body);
+    }
     const body = options.body === undefined ? undefined : JSON.stringify(options.body);
     let lastError: unknown = null;
 
@@ -468,7 +493,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         if (this.accessToken !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
@@ -515,6 +540,11 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /** Redact the bearer token from free-form text (error messages, logs). */
+  redactSecrets(value: string): string {
+    return redact(value, this.accessToken);
   }
 
   private retryDelay(response: Response, attempt: number): number {

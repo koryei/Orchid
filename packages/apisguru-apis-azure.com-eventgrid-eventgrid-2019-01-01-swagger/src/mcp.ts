@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { MAX_QUERY_VALUE_LENGTH, isBoundedJson } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -36,41 +37,111 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2019-01-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const jsonObject = z.record(z.string(), z.unknown());
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const FORBIDDEN_KEY = /^(?:__proto__|constructor|prototype)$/;
+const BRACES = /[{}]/;
+const MAX_MESSAGE_LENGTH = 512;
 
-const subscriptionId = z.string().min(1).describe("Azure subscription id");
-const resourceGroupName = z.string().min(1).describe("Resource group name");
-const location = z.string().min(1).describe("Azure location, e.g. westus2");
-const topicTypeName = z.string().min(1).describe("Topic type name, e.g. Microsoft.Storage.StorageAccounts");
-const topicName = z.string().min(1).describe("Event Grid topic name");
-const eventSubscriptionName = z.string().min(3).describe("Event subscription name (3-64 alphanumeric characters)");
-const providerNamespace = z.string().min(1).describe("Provider namespace of the topic, e.g. Microsoft.EventGrid");
-const resourceTypeName = z.string().min(1).describe("Resource type name, e.g. topics");
-const resourceName = z.string().min(1).describe("Resource name, e.g. mytopic");
-const scope = z
+function noControlChars(value: string): boolean {
+  return !CONTROL_CHARS.test(value);
+}
+
+function noBraces(value: string): boolean {
+  return !BRACES.test(value);
+}
+
+function notForbiddenKey(value: string): boolean {
+  return !FORBIDDEN_KEY.test(value);
+}
+
+/** Arbitrary JSON object bounded in depth, node count and string length. */
+const boundedJson = z
+  .record(z.string(), z.unknown())
+  .superRefine((value, ctx) => {
+    if (!isBoundedJson(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "payload too large, too deeply nested or contains unsafe keys",
+      });
+    }
+  })
+  .describe("Arbitrary JSON object (bounded depth, size and key set)");
+
+type SafePath = z.ZodType<string, z.ZodTypeDef, string>;
+
+/** Path-parameter string: no template braces, no CRLF or other control characters. */
+function safePath(base: z.ZodString): SafePath {
+  return base
+    .refine(noBraces, { message: "braces are not allowed in path parameters" })
+    .refine(noControlChars, { message: "control characters are not allowed in path parameters" });
+}
+
+const subscriptionId = safePath(z.string().min(1).max(256).describe("Azure subscription id"));
+const resourceGroupName = safePath(z.string().min(1).max(90).describe("Resource group name"));
+const location = safePath(z.string().min(1).max(64).describe("Azure location, e.g. westus2"));
+const topicTypeName = safePath(
+  z.string().min(1).max(256).describe("Topic type name, e.g. Microsoft.Storage.StorageAccounts")
+);
+const topicName = safePath(z.string().min(1).max(256).describe("Event Grid topic name"));
+const eventSubscriptionName = safePath(
+  z.string().min(3).max(64).describe("Event subscription name (3-64 alphanumeric characters)")
+);
+const providerNamespace = safePath(
+  z.string().min(1).max(256).describe("Provider namespace of the topic, e.g. Microsoft.EventGrid")
+);
+const resourceTypeName = safePath(z.string().min(1).max(256).describe("Resource type name, e.g. topics"));
+const resourceName = safePath(z.string().min(1).max(256).describe("Resource name, e.g. mytopic"));
+const scope = safePath(
+  z
+    .string()
+    .min(1)
+    .max(1024)
+    .describe(
+      "Scope of the event subscription, e.g. subscriptions/{id}, subscriptions/{id}/resourceGroups/{rg}, or subscriptions/{id}/resourceGroups/{rg}/providers/Microsoft.EventGrid/topics/{topic}"
+    )
+);
+
+const queryKey = z
   .string()
   .min(1)
-  .describe(
-    "Scope of the event subscription, e.g. subscriptions/{id}, subscriptions/{id}/resourceGroups/{rg}, or subscriptions/{id}/resourceGroups/{rg}/providers/Microsoft.EventGrid/topics/{topic}"
-  );
+  .max(256)
+  .refine(notForbiddenKey, { message: "unsafe query parameter name" })
+  .refine(noControlChars, { message: "control characters are not allowed in query parameter names" });
+
+const queryValue = z.union([
+  z.string().max(MAX_QUERY_VALUE_LENGTH).refine(noControlChars, { message: "control characters are not allowed" }),
+  z.number().finite(),
+  z.boolean(),
+]);
+
 const query = z
-  .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+  .record(queryKey, queryValue)
+  .refine((value) => isBoundedJson(value, 4, 256), { message: "query parameters are too large or unsafe" })
   .optional()
   .describe("Extra query parameters");
+
+const tagKey = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(notForbiddenKey, { message: "unsafe tag name" })
+  .refine(noControlChars, { message: "control characters are not allowed in tag names" });
+
+const tagValue = z.string().max(256).refine(noControlChars, { message: "control characters are not allowed" });
 
 const destinationSchema = z
   .object({
     endpointType: z.string().min(1).describe("WebHook, EventHub, StorageQueue or HybridConnection"),
-    properties: jsonObject.optional(),
+    properties: boundedJson.optional(),
   })
   .describe("Destination of the event subscription");
 
 const filterSchema = z
   .object({
-    includedEventTypes: z.array(z.string()).optional(),
+    includedEventTypes: z.array(z.string().max(256)).optional(),
     isSubjectCaseSensitive: z.boolean().optional(),
-    subjectBeginsWith: z.string().optional(),
-    subjectEndsWith: z.string().optional(),
+    subjectBeginsWith: z.string().max(1024).optional(),
+    subjectEndsWith: z.string().max(1024).optional(),
   })
   .describe("Filter for the event subscription");
 
@@ -91,33 +162,35 @@ const eventSubscriptionBody = z
         topic: z.string().optional(),
         destination: destinationSchema.optional(),
         filter: filterSchema.optional(),
-        labels: z.array(z.string()).optional(),
+        labels: z.array(z.string().max(256)).optional(),
         provisioningState: z.string().optional(),
         retryPolicy: retryPolicySchema.optional(),
         deadLetterDestination: destinationSchema.optional(),
       })
       .optional(),
   })
+  .refine((value) => isBoundedJson(value), { message: "event subscription payload is too large or unsafe" })
   .describe("Event subscription properties containing destination and filter information");
 
 const eventSubscriptionUpdateBody = z
   .object({
     destination: destinationSchema.optional(),
     filter: filterSchema.optional(),
-    labels: z.array(z.string()).optional(),
+    labels: z.array(z.string().max(256)).optional(),
     retryPolicy: retryPolicySchema.optional(),
     deadLetterDestination: destinationSchema.optional(),
   })
+  .refine((value) => isBoundedJson(value), { message: "event subscription payload is too large or unsafe" })
   .describe("Updated event subscription information");
 
 const topicUpdateBody = z
-  .object({ tags: z.record(z.string(), z.string()).optional() })
+  .object({ tags: z.record(tagKey, tagValue).optional() })
   .describe("Topic update information");
 
 const topicBody = z
   .object({
-    location: z.string().min(1),
-    tags: z.record(z.string(), z.string()).optional(),
+    location: z.string().min(1).max(64),
+    tags: z.record(tagKey, tagValue).optional(),
     id: z.string().optional(),
     name: z.string().optional(),
     type: z.string().optional(),
@@ -125,9 +198,25 @@ const topicBody = z
       .object({ endpoint: z.string().optional(), provisioningState: z.string().optional() })
       .optional(),
   })
+  .refine((value) => isBoundedJson(value), { message: "topic payload is too large or unsafe" })
   .describe("Topic information");
 
 const regenerateKeyBody = z.object({ keyName: z.string().min(1) }).describe("Request body to regenerate key");
+
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  /(?:key[12]|access_token|api[_-]?key|token|password|secret)["']?\s*[:=]\s*["']?[A-Za-z0-9+/=._-]{8,}/gi,
+];
+
+/** Strip bearer tokens, JWTs and key material out of free-form error text. */
+function redactSecrets(text: string): string {
+  let out = text;
+  for (const pattern of SECRET_PATTERNS) {
+    out = out.replace(pattern, "[REDACTED]");
+  }
+  return out.length > MAX_MESSAGE_LENGTH ? `${out.slice(0, MAX_MESSAGE_LENGTH)}[truncated]` : out;
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
@@ -137,8 +226,31 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+function bodyMessage(body: unknown): string | undefined {
+  if (typeof body === "string") {
+    return body;
+  }
+  if (body !== null && typeof body === "object" && "message" in body) {
+    const raw = (body as { message?: unknown }).message;
+    if (typeof raw === "string") {
+      return raw;
+    }
+  }
+  return undefined;
+}
+
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const parts: string[] = [];
+  if (error instanceof Error && error.message.length > 0) {
+    parts.push(error.message);
+  }
+  if (error instanceof ApiError) {
+    const detail = bodyMessage(error.body);
+    if (detail !== undefined) {
+      parts.push(detail);
+    }
+  }
+  const message = redactSecrets(parts.length > 0 ? parts.join(": ") : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -547,3 +659,6 @@ export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
 /** Re-export of the SDK client options accepted by the MCP factories. */
 export type { ClientOptions };
+
+/** Re-export of the bounded-JSON helper used by the MCP schema refinements. */
+export { isBoundedJson };
