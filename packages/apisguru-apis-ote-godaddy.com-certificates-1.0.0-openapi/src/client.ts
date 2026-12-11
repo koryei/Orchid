@@ -996,13 +996,18 @@ export class CertificatesClient {
     const path = fillPath(template, options.pathParams ?? {});
     const url = this.buildUrl(path, options.query);
     const bodyText = options.body === undefined ? undefined : serializeBody(options.body);
+    const signal = options.signal;
+    const callerAborted = (): boolean => signal !== undefined && signal.aborted;
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (callerAborted()) {
+        throw new Error(`Request aborted: ${method} ${path}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -1043,6 +1048,9 @@ export class CertificatesClient {
           throw error;
         }
         lastError = error;
+        if (callerAborted()) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -1053,7 +1061,7 @@ export class CertificatesClient {
         throw error;
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 

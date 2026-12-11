@@ -45,6 +45,8 @@ export {
   type SubjectAlternativeNameDetails,
 } from "./client";
 
+export { createOAuthFetch, type OAuthFetch, type OAuthRefreshOptions } from "./auth";
+
 export {
   MCP_SERVER,
   MCP_TOOLS,
