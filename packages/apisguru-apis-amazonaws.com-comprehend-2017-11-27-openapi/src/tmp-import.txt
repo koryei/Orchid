@@ -1,0 +1,7 @@
+Shared @factory/core subpath imports used by src/client.ts:
+
+  @factory/core/aws-json-signed   -> AwsJsonSignedClient, AwsSignedApiError, assertRegion
+  @factory/core/aws-sigv4         -> signAwsRequest
+  @factory/core/aws-json-hardening-> hardening helpers re-exported by the SDK
+  @factory/core/origin-lock      -> HttpQueryParams, appendQueryParams, splitTemplate
+  @factory/core/table-transport  -> JsonObject

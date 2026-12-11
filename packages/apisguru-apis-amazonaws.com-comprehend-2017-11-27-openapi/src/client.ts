@@ -12,6 +12,7 @@ import { AwsJsonSignedClient, AwsSignedApiError, assertRegion } from "@factory/c
 import type { JsonRecord, SignedClientConfig, SignedRequestOptions } from "@factory/core/aws-json-signed";
 import { signAwsRequest } from "@factory/core/aws-sigv4";
 import type { SignRequestOptions } from "@factory/core/aws-sigv4";
+import type { HttpQueryParams } from "@factory/core/origin-lock";
 import type { JsonObject } from "@factory/core/table-transport";
 
 export {
@@ -319,6 +320,24 @@ export class ComprehendClient extends AwsJsonSignedClient {
   protected override makeError(message: string, status: number, body: unknown): Error {
     return new ComprehendApiError(message, status, body);
   }
+
+  /**
+   * Fails fast when the caller's signal is already aborted.
+   *
+   * An abort listener added to an already-aborted signal never fires, so
+   * without this guard a cancelled request would still be sent over the wire.
+   */
+  override async call<T>(
+    operationId: string,
+    body: JsonRecord = {},
+    options: SignedRequestOptions = {},
+    query?: HttpQueryParams
+  ): Promise<T> {
+    if (options.signal?.aborted === true) {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    }
+    return super.call<T>(operationId, body, options, query);
+  }
 }
 
 type Installed = (input?: JsonRecord, options?: RequestOptions) => Promise<unknown>;
@@ -361,3 +380,11 @@ export function createClient(config: ComprehendClientConfig = {}): ComprehendCli
 }
 
 export type { SignedRequestOptions };
+
+/** Generic method signature installed at runtime for every operation. */
+export type OperationMethods = {
+  [K in OperationId as Uncapitalize<K>]: SdkMethod;
+};
+
+/** The complete client surface: the typed highlights plus every operation. */
+export type ComprehendApi = ComprehendClient & OperationMethods;
