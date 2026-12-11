@@ -4,6 +4,8 @@ import {
   ApiError,
   RgdClient,
   SDK_ENDPOINTS,
+  SDK_METHODS,
+  SDK_METHOD_NAMES,
   buildUrl,
   createClient,
   getOperation,
@@ -56,6 +58,15 @@ describe("SDK endpoint manifest", () => {
     const spec = getOperation("get", "/genes/{rgdId}");
     expect(spec?.operationId).toBe("getGeneByRgdIdUsingGET");
     expect(getOperation("POST", "/genes/{rgdId}")).toBeUndefined();
+  });
+
+  test("binds one convenience method per operationId", () => {
+    const ids = new Set(ALL_OPERATIONS.map((entry) => entry.operationId));
+    expect(SDK_METHOD_NAMES.length).toBe(ids.size);
+    expect(new Set(SDK_METHOD_NAMES).size).toBe(SDK_METHOD_NAMES.length);
+    for (const name of SDK_METHOD_NAMES) {
+      expect(ids.has(name)).toBe(true);
+    }
   });
 });
 

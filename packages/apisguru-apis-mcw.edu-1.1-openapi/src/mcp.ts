@@ -1,25 +1,63 @@
 /**
  * Semantic MCP server for the Rat Genome Database (RGD) REST API.
  *
- * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
- * schema and an executable handler wired to {@link RgdClient}.
+ * Every OpenAPI operation is exposed as one MCP tool with a strict, bounded Zod
+ * input schema and an executable handler wired to {@link RgdClient}.
  */
 import { z } from "zod";
-import {
-  ALL_OPERATIONS,
-  RgdClient,
-  pathParamNames,
-  type ClientConfig,
-  type OperationSpec,
-} from "./client.js";
+import { pathParamNames, type ClientConfig, type OperationSpec } from "./core.js";
+import { RgdClient } from "./client-impl.js";
+import { ALL_OPERATIONS } from "./endpoints/operations.js";
+import { assertBounded, assertLinearInput, isUnsafeText } from "./security.js";
 
-const paramValue = z.union([z.string(), z.number(), z.boolean()]);
+const MAX_PARAM = 512;
+const MAX_QUERY_VALUE = 2048;
+const MAX_QUERY_KEYS = 64;
+const MAX_HEADER_VALUE = 4096;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 
-const paramsSchema: z.ZodType<{ [key: string]: string | number | boolean }> = z.record(paramValue);
+const paramValue = z.union([z.string().max(MAX_QUERY_VALUE), z.number().finite(), z.boolean()]);
 
-const jsonBody = z
-  .unknown()
-  .describe("JSON request body forwarded verbatim to the RGD endpoint.");
+const safeKey = (key: string): boolean => key.length > 0 && key.length <= 128 && !isUnsafeText(key);
+
+const paramsSchema = z
+  .record(paramValue)
+  .refine((value) => Object.keys(value).length <= MAX_QUERY_KEYS, "too many query parameters")
+  .refine((value) => Object.keys(value).every(safeKey), "unsafe query parameter name");
+
+const headersSchema = z
+  .record(z.string().max(MAX_HEADER_VALUE))
+  .refine((value) => Object.keys(value).length <= MAX_QUERY_KEYS, "too many headers")
+  .refine(
+    (value) =>
+      Object.entries(value).every(([key, headerValue]) => HEADER_NAME.test(key) && !isUnsafeText(headerValue)),
+    "unsafe header"
+  );
+
+const boundedBody = z.unknown().refine((value) => {
+  if (value === undefined) return true;
+  try {
+    assertBounded(value);
+    return true;
+  } catch {
+    return false;
+  }
+}, "body is oversized, deeply nested, or carries prototype pollution keys");
+
+const jsonBody = boundedBody.describe("JSON request body forwarded verbatim to the RGD endpoint.");
+
+const pathParamSchema = (name: string, isInt: boolean): z.ZodTypeAny =>
+  isInt
+    ? z.number().int().finite().describe(`Integer path parameter ${name}.`)
+    : z
+        .string()
+        .min(1)
+        .max(MAX_PARAM)
+        .refine(
+          (value) => !isUnsafeText(value) && !value.includes("..") && !value.includes("/") && !value.includes("\\"),
+          `Path parameter ${name} must not contain traversal or separator characters.`
+        )
+        .describe(`Path parameter ${name}.`);
 
 /** Runtime context handed to every MCP tool handler. */
 export interface McpToolContext {
@@ -50,12 +88,10 @@ function schemaFor(spec: OperationSpec): z.ZodTypeAny {
   const pathInts = spec.ints?.split(",") ?? [];
   const shape: { [key: string]: z.ZodTypeAny } = {};
   for (const name of pathParamNames(spec.path)) {
-    shape[name] = pathInts.includes(name)
-      ? z.number().int().describe(`Integer path parameter ${name}.`)
-      : z.string().min(1).describe(`Path parameter ${name}.`);
+    shape[name] = pathParamSchema(name, pathInts.includes(name));
   }
   shape.query = paramsSchema.optional().describe("Optional query string parameters.");
-  shape.headers = z.record(z.string()).optional().describe("Optional extra request headers.");
+  shape.headers = headersSchema.optional().describe("Optional extra request headers.");
   if (spec.body) {
     shape.body = jsonBody.optional();
   }
@@ -107,8 +143,9 @@ export function createToolContext(config: ClientConfig = {}): McpToolContext {
 
 /** Invokes a tool by name after validating its input schema. */
 export async function callTool(name: string, input: unknown, context: McpToolContext): Promise<unknown> {
+  assertLinearInput(name, 256);
   const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
+  if (!tool) throw new Error(`Unknown MCP tool: ${name.slice(0, 256)}`);
   return tool.handler(input, context);
 }
 

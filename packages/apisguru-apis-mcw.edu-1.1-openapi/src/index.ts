@@ -2,16 +2,13 @@
  * Public entry point for the RGD SDK and MCP server.
  */
 export {
-  ALL_OPERATIONS,
   ApiError,
-  RgdClient,
-  SDK_ENDPOINTS,
-  XDB_SOURCES,
   buildUrl,
-  createClient,
-  getOperation,
+  parseBase,
   pathParamNames,
-} from "./client.js";
+  safeHeaders,
+  DEFAULT_BASE_URL,
+} from "./core.js";
 
 export type {
   ClientConfig,
@@ -22,7 +19,24 @@ export type {
   OperationSpec,
   Params,
   RequestOptions,
-} from "./client.js";
+} from "./core.js";
+
+export { ALL_OPERATIONS, SDK_ENDPOINTS, XDB_SOURCES, getOperation } from "./endpoints/operations.js";
+export { SDK_METHODS, SDK_METHOD_NAMES } from "./endpoints/methods.js";
+export { RgdClient, createClient } from "./client-impl.js";
+export type { AuthConfig, RgdClientOptions } from "./client-impl.js";
+export { SingleFlight } from "./single-flight.js";
+export {
+  assertBounded,
+  assertLinearInput,
+  assertSafeHeader,
+  encodePathSegment,
+  fullyDecode,
+  isPollutingKey,
+  isSensitiveHeader,
+  redactSecrets,
+  sanitizeRecord,
+} from "./security.js";
 
 export {
   MCP_TOOLS,
