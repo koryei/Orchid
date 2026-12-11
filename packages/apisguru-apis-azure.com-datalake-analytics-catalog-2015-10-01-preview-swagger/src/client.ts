@@ -7,6 +7,7 @@
  * the validators in `./security` before it goes on the wire, and credentials are
  * never interpolated into error messages.
  */
+import { ABORTED, aborted, backoff } from "./abort";
 import {
   MAX_DEPTH,
   assertAccountName,
@@ -430,12 +431,6 @@ export const MAX_INPUT_DEPTH: number = MAX_DEPTH;
 /** Path parameter values, in template order. */
 type Values = readonly (string | undefined)[];
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
 function positive(value: number | undefined, fallback: number, name: string): number {
   if (value === undefined) {
     return fallback;
@@ -658,8 +653,8 @@ export class CatalogClient {
     const secrets: readonly (string | undefined)[] = [this.tokenValue];
 
     for (let attempt = 0; ; attempt += 1) {
-      if (signal?.aborted === true) {
-        throw new Error("Request aborted");
+      if (aborted(signal)) {
+        throw new Error(ABORTED);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -687,7 +682,7 @@ export class CatalogClient {
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? 0) * 1000;
           const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : this.baseDelayMs * (attempt + 1);
-          await sleep(Math.min(wait, RETRY_AFTER_CAP_MS));
+          await backoff(Math.min(wait, RETRY_AFTER_CAP_MS), signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${redact(path, secrets)}`, response.status, parsed);
@@ -695,8 +690,11 @@ export class CatalogClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (aborted(signal)) {
+          throw new Error(ABORTED);
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await backoff(this.baseDelayMs * (attempt + 1), signal);
           continue;
         }
         const message = error instanceof Error ? error.message : "Request failed";
