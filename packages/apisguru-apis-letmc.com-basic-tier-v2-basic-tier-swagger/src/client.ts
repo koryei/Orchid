@@ -9,6 +9,7 @@
  * oversized payloads are refused instead of forwarded.
  */
 import { UNSAFE_KEYS, headerName, headerValue, pathSegment, plain, redact } from "./guard";
+import { sessionFetch } from "./session";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -165,6 +166,10 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Obtains a fresh access token after a 401 (single flight per client). */
+  onUnauthorized?: () => string | undefined | Promise<string | undefined>;
+  /** How many refreshes one request may trigger (default 1). */
+  maxAuthRetries?: number;
 }
 
 /** Per-call options. */
@@ -320,6 +325,14 @@ export interface MakeViewingBookingParams extends EntityParams {
   readonly subscribeToSMSAlerts?: boolean;
 }
 
+/** Readable reason from an unknown thrown value. */
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    return error.name === "AbortError" ? "Request aborted" : error.message;
+  }
+  return "Request failed";
+}
+
 /**
  * Typed client for the LetMC Api V2, Basic (Tier 2).
  *
@@ -348,7 +361,12 @@ export class OrchidClient {
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    const base = options.fetch ?? globalThis.fetch;
+    const refresh = options.onUnauthorized;
+    this.fetchFn =
+      refresh === undefined
+        ? base
+        : sessionFetch({ fetch: base, onUnauthorized: refresh, maxAuthRetries: options.maxAuthRetries });
   }
 
   /**
@@ -725,10 +743,18 @@ export class OrchidClient {
     const url = this.buildUrl(path, query);
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const retryAllowed = attempt < this.maxRetries;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forward = (): void => controller.abort();
       options.signal?.addEventListener("abort", forward, { once: true });
       try {
+        if (options.signal?.aborted === true) {
+          throw new Error("Request aborted by caller");
+        }
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.extra)) {
           headers.set(headerName(key), headerValue(value));
@@ -751,7 +777,7 @@ export class OrchidClient {
           signal: controller.signal,
           body: payload,
         });
-        if (retryable(response.status) && attempt < this.maxRetries) {
+        if (retryable(response.status) && retryAllowed) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -768,8 +794,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        if (attempt >= this.maxRetries) {
-          throw new Error(this.scrub(error instanceof Error ? error.message : "Request failed"));
+        const reason = timedOut ? `Request timed out after ${this.timeoutMs}ms` : describe(error);
+        if (options.signal?.aborted === true || !retryAllowed) {
+          throw new Error(this.scrub(reason));
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
@@ -780,8 +807,16 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    return retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+    const header = response.headers.get("Retry-After") ?? "";
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(seconds * 1000, 2_000);
+    }
+    const at = Date.parse(header);
+    if (!Number.isNaN(at)) {
+      return Math.min(Math.max(at - Date.now(), 0), 2_000);
+    }
+    return this.baseDelayMs * (attempt + 1);
   }
 }
 
