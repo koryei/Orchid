@@ -3,6 +3,9 @@
  * (`apisguru-apis-googleapis.com-cloudchannel-v1-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound value is hardened against hostile input: origin overrides,
+ * path traversal, prototype pollution, CRLF/header injection, oversized or
+ * deeply nested payloads, and concurrent OAuth refresh races.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -114,7 +117,7 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Bearer token sent in the `Authorization` header. */
   accessToken?: string;
-  /** Static API key sent as the `key` query parameter. */
+  /** API key sent as the `key` query parameter. */
   apiKey?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
@@ -148,6 +151,8 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://cloudchannel.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const ALLOWED_METHODS = new Set<string>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
 const COMMON_QUERY: Readonly<Record<string, string>> = {
   dollarXgafv: "$.xgafv",
   accessToken: "access_token",
@@ -163,22 +168,72 @@ const COMMON_QUERY: Readonly<Record<string, string>> = {
 };
 const RESERVED_ARGS = new Set<string>(["pathParams", "body", ...Object.keys(COMMON_QUERY)]);
 
+/** Maximum accepted JSON nesting depth for request bodies (stack-safe). */
+export const MAX_BODY_DEPTH = 32;
+/** Maximum accepted characters of a serialized request body. */
+export const MAX_BODY_BYTES = 1_048_576;
+/** Maximum accepted length of any single path parameter value. */
+export const MAX_PATH_PARAM_LENGTH = 1024;
+/** Maximum accepted length of any single query parameter value. */
+export const MAX_QUERY_VALUE_LENGTH = 8192;
+
+/** Decode every layer of percent-encoding so `%2e%2e` cannot hide a traversal. */
+function fullyDecode(value: string): string {
+  let current = value;
+  for (let round = 0; round < 5; round += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (next === current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/** Enforce a hard length cap and reject control characters. */
+function assertSafeText(value: string, label: string, maxLength: number): string {
+  if (value.length > maxLength) {
+    throw new Error(`${label} exceeds the maximum length of ${maxLength} characters`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) {
+    throw new Error(`${label} contains control characters`);
+  }
+  return value;
+}
+
+/** Reject CRLF and control characters in a header value (header injection). */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\u0000]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Reject traversal, encoded slashes, origin overrides and CRLF in a path parameter. */
 function sanitizePathParam(value: string | number | boolean, name: string): string {
   const raw = String(value).replace(/^\/+/, "");
   if (raw.length === 0) {
     throw new Error(`Empty path parameter: ${name}`);
   }
-  if (raw.includes("..") || raw.includes("\\") || raw.includes("?") || raw.includes("#")) {
+  assertSafeText(raw, `Path parameter ${name}`, MAX_PATH_PARAM_LENGTH);
+  const decoded = fullyDecode(raw);
+  if (
+    decoded.includes("..") ||
+    raw.includes("..") ||
+    decoded.includes("\\") ||
+    raw.includes("\\") ||
+    decoded.includes("?") ||
+    decoded.includes("#") ||
+    /[%\/]2e|%2f|%5c/i.test(raw)
+  ) {
     throw new Error(`Unsafe path parameter ${name}: ${raw}`);
   }
-  if (/[\r\n]/.test(raw)) {
+  if (/[\r\n]/.test(decoded)) {
     throw new Error(`Invalid CRLF sequence in path parameter ${name}`);
   }
   return raw
@@ -227,6 +282,99 @@ function isQueryValue(value: unknown): value is Exclude<QueryValue, null | undef
   );
 }
 
+/** Reject prototype-pollution keys anywhere in a request body (iterative, stack-safe). */
+function assertNoPrototypePollution(value: unknown): void {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+      continue;
+    }
+    if (current === null || typeof current !== "object") {
+      continue;
+    }
+    for (const key of Object.keys(current as Record<string, unknown>)) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe property "${key}" in request body (prototype pollution blocked)`);
+      }
+      stack.push((current as Record<string, unknown>)[key]);
+    }
+  }
+}
+
+/** Measure JSON nesting depth iteratively so hostile payloads cannot blow the stack. */
+function measureDepth(value: unknown): number {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 1 }];
+  let deepest = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      continue;
+    }
+    const { node, depth } = entry;
+    if (depth > deepest) {
+      deepest = depth;
+    }
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    const children = Array.isArray(node) ? node : Object.values(node as Record<string, unknown>);
+    for (const child of children) {
+      stack.push({ node: child, depth: depth + 1 });
+    }
+  }
+  return deepest;
+}
+
+/** Serialize a request body after depth, size and prototype-pollution validation. */
+function serializeBody(body: unknown): string {
+  assertNoPrototypePollution(body);
+  if (measureDepth(body) > MAX_BODY_DEPTH) {
+    throw new Error(`Request body exceeds the maximum nesting depth of ${MAX_BODY_DEPTH}`);
+  }
+  const payload = JSON.stringify(body);
+  if (payload.length > MAX_BODY_BYTES) {
+    throw new Error(`Request body exceeds the maximum size of ${MAX_BODY_BYTES} bytes`);
+  }
+  return payload;
+}
+
+/** Reduce a hostile payload to a short summary without echoing nested structures. */
+function summarize(payload: unknown): string {
+  if (typeof payload === "string") {
+    return payload.length > 200 ? `${payload.slice(0, 200)}` : payload;
+  }
+  if (payload === null || payload === undefined) {
+    return String(payload);
+  }
+  if (typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    const message = record["error"];
+    if (typeof message === "string") {
+      return message;
+    }
+    const nested = record["message"];
+    if (typeof nested === "string") {
+      return nested;
+    }
+    return `object with keys [${Object.keys(record).slice(0, 8).join(", ")}]`;
+  }
+  return String(payload);
+}
+
+function redactSecrets(text: string, secrets: readonly string[]): string {
+  let output = text;
+  for (const secret of secrets) {
+    if (secret.length > 0) {
+      output = output.split(secret).join("[REDACTED]");
+    }
+  }
+  return output.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]");
+}
+
 /**
  * Typed client for the Google Cloud Channel API v1.
  *
@@ -236,13 +384,15 @@ function isQueryValue(value: unknown): value is Exclude<QueryValue, null | undef
  */
 export class CloudChannelClient {
   readonly baseUrl: string;
-  private readonly accessToken: string | undefined;
+  private accessToken: string | undefined;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private refreshPromise: Promise<string> | null = null;
+  private refreshFn: (() => Promise<string>) | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -255,6 +405,36 @@ export class CloudChannelClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
+  /** Register the OAuth refresh callback used when a token expires. */
+  setRefreshHandler(refresh: () => Promise<string>): void {
+    this.refreshFn = refresh;
+  }
+
+  /**
+   * Refresh the access token with single-flight semantics: concurrent callers
+   * share one in-flight refresh so a token is never fetched twice or leaked.
+   */
+  async refreshAccessToken(): Promise<string> {
+    if (this.refreshPromise === null) {
+      const refresh = this.refreshFn;
+      if (!refresh) {
+        throw new Error("No OAuth refresh handler registered");
+      }
+      this.refreshPromise = refresh()
+        .then((token) => {
+          if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
+            throw new Error("OAuth refresh returned an invalid access token");
+          }
+          this.accessToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.refreshPromise = null;
+        });
+    }
+    return this.refreshPromise;
+  }
+
   /** Build a same-origin URL for a known endpoint path template. */
   buildUrl(
     pathTemplate: string,
@@ -265,8 +445,22 @@ export class CloudChannelClient {
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
     }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-      const value = pathParams[name];
+    if (base.username.length > 0 || base.password.length > 0) {
+      throw new Error("Credentials in the base URL are not allowed");
+    }
+    const template = assertSafeText(pathTemplate, "Path template", MAX_QUERY_VALUE_LENGTH);
+    if (!template.startsWith("/") || template.includes("..") || template.includes("\\") || template.includes("://")) {
+      throw new Error(`Unsafe path template: ${template}`);
+    }
+    const params = Object.create(null) as Record<string, string | number | boolean>;
+    for (const [key, value] of Object.entries(pathParams)) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe path parameter name: ${key}`);
+      }
+      params[key] = value;
+    }
+    const resolved = template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+      const value = params[name];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
@@ -277,9 +471,16 @@ export class CloudChannelClient {
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.protocol !== base.protocol) {
+      throw new Error("URL protocol mismatch (SSRF blocked)");
+    }
     for (const [key, value] of Object.entries(query)) {
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, normalizeQueryValue(value));
+        const normalized = assertSafeText(normalizeQueryValue(value), `Query parameter ${key}`, MAX_QUERY_VALUE_LENGTH);
+        url.searchParams.set(key, normalized);
       }
     }
     return url;
@@ -292,10 +493,17 @@ export class CloudChannelClient {
     args: CallArgs = {},
     options: RequestOptions = {}
   ): Promise<T> {
+    const verb = method.toUpperCase();
+    if (!ALLOWED_METHODS.has(verb)) {
+      throw new Error(`Unsupported HTTP method: ${method}`);
+    }
     const query: Record<string, QueryValue> = {};
     for (const [key, value] of Object.entries(args)) {
       if (RESERVED_ARGS.has(key) || !isQueryValue(value)) {
         continue;
+      }
+      if (POLLUTION_KEYS.has(key)) {
+        throw new Error(`Unsafe query parameter name: ${key}`);
       }
       query[COMMON_QUERY[key] ?? key] = value;
     }
@@ -303,6 +511,7 @@ export class CloudChannelClient {
       query["key"] = this.apiKey;
     }
     const url = this.buildUrl(pathTemplate, args.pathParams, query);
+    const payload = args.body === undefined ? undefined : serializeBody(args.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -313,20 +522,18 @@ export class CloudChannelClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeText(key, "Header name", 256), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken !== undefined) {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${this.accessToken}`));
         }
-        let payload: string | undefined;
-        if (args.body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(args.body);
         }
 
         const response = await this.fetchFn(url, {
-          method,
+          method: verb,
           headers,
           body: payload,
           signal: controller.signal,
@@ -336,11 +543,20 @@ export class CloudChannelClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.refreshFn !== null && attempt < this.maxRetries) {
+          await this.refreshAccessToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        const secrets = [this.accessToken ?? "", this.apiKey ?? ""];
+        throw new ApiError(
+          redactSecrets(`${verb} ${pathTemplate} failed with HTTP ${response.status}: ${summarize(parsed)}`, secrets),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -360,7 +576,7 @@ export class CloudChannelClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    throw new Error(`Request failed: ${verb}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
