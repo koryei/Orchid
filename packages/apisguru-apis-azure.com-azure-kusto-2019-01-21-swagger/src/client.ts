@@ -360,6 +360,12 @@ export interface DataConnectionValidationListResult {
   readonly value?: readonly DataConnectionValidationResult[];
 }
 
+/** Supplies OAuth2 bearer tokens, optionally forcing a refresh after a 401. */
+export interface TokenProvider {
+  /** Resolve the current token; `forceRefresh` asks for a brand new one. */
+  getToken(options?: { readonly forceRefresh?: boolean }): Promise<string>;
+}
+
 /** Constructor options for {@link KustoClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -368,6 +374,8 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /** OAuth2 token source with single-flight refresh support (wins over `token`). */
+  tokenProvider?: TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -402,6 +410,7 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-21";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const API_VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.-]{0,31}$/;
+const MAX_RETRY_DELAY_MS = 2_000;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -421,6 +430,32 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function abortError(message = "The operation was aborted"): Error {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+/** Parse a `Retry-After` header (delta seconds or HTTP date) into milliseconds. */
+function parseRetryAfter(value: string | null): number | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+  const date = Date.parse(trimmed);
+  if (!Number.isNaN(date)) {
+    return Math.max(0, date - Date.now());
+  }
+  return null;
 }
 
 function fillPath(template: string, params: Readonly<Record<string, string>>): string {
@@ -459,11 +494,14 @@ export class KustoClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
+  private readonly tokenProvider: TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private lastToken: string | undefined;
+  private refreshInFlight: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -472,6 +510,7 @@ export class KustoClient {
       throw new Error("Invalid api-version");
     }
     this.token = options.token;
+    this.tokenProvider = options.tokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -871,11 +910,36 @@ export class KustoClient {
     return result.data as T;
   }
 
+  /**
+   * Resolve the bearer token for one attempt. Forced refreshes are
+   * single-flight: every concurrent 401 shares one provider call.
+   */
+  private async acquireToken(forceRefresh: boolean): Promise<string | undefined> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return this.token;
+    }
+    if (!forceRefresh) {
+      const token = await provider.getToken();
+      this.lastToken = token;
+      return token;
+    }
+    if (this.refreshInFlight === null) {
+      this.refreshInFlight = provider.getToken({ forceRefresh: true }).finally(() => {
+        this.refreshInFlight = null;
+      });
+    }
+    const refreshed = await this.refreshInFlight;
+    this.lastToken = refreshed;
+    return refreshed;
+  }
+
   private redactError(error: unknown): unknown {
-    if (this.token === undefined || !(error instanceof Error)) {
+    if (!(error instanceof Error)) {
       return error;
     }
-    const message = redactSecrets(error.message, [this.token]);
+    const secrets = [this.token, this.lastToken];
+    const message = redactSecrets(error.message, secrets);
     if (message === error.message) {
       return error;
     }
@@ -887,29 +951,44 @@ export class KustoClient {
     return replacement;
   }
 
+  private async buildHeaders(hasBody: boolean): Promise<Headers> {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    headers.set("Accept", "application/json");
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    const token = await this.acquireToken(false);
+    if (token !== undefined) {
+      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+    }
+    return headers;
+  }
+
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    let attempt = 0;
+    let refreshed = false;
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
+      let headers: Headers;
+      try {
+        headers = await this.buildHeaders(bodyText !== undefined);
+      } catch (error) {
+        throw this.redactError(error);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
-        }
-
         const response = await this.fetchFn(url, {
           method,
           headers,
@@ -922,8 +1001,15 @@ export class KustoClient {
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
+        if (response.status === 401 && this.tokenProvider !== undefined && !refreshed) {
+          refreshed = true;
+          await this.acquireToken(true);
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          const delay = this.retryDelay(response, attempt);
+          attempt += 1;
+          await sleep(delay);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -932,8 +1018,12 @@ export class KustoClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw this.redactError(abortError());
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          attempt += 1;
+          await sleep(this.baseDelayMs * attempt);
           continue;
         }
         throw this.redactError(error);
@@ -950,9 +1040,9 @@ export class KustoClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfterMs = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfterMs !== null && retryAfterMs > 0) {
+      return Math.min(retryAfterMs, MAX_RETRY_DELAY_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }

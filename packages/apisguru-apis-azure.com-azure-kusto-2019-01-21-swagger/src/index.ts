@@ -39,6 +39,7 @@ export {
   type QueryValue,
   type RequestOptions,
   type Resource,
+  type TokenProvider,
 } from "./client";
 
 export {
