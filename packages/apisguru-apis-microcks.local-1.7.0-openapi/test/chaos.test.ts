@@ -79,7 +79,7 @@ describe("chaos: 429 rate limiting and Retry-After backoff", () => {
   });
 
   test("429 honours an HTTP-date Retry-After header", async () => {
-    const retryAt = new Date(Date.now() + 1_000).toUTCString();
+    const retryAt = new Date(Date.now() + 3_000).toUTCString();
     const { fetch, calls } = recordingFetch((call) =>
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": retryAt }) : json({ counter: 1 })
     );

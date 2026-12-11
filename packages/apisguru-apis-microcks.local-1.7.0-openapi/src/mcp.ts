@@ -45,99 +45,148 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-microcks.local-1.7.0-openapi";
 const SERVER_VERSION = "0.0.1";
 
-const idSchema = z.string().min(1).describe("Unique identifier of the entity to manage");
-const pageSchema = z.number().int().min(0).optional().describe("Page to retrieve (starts at 0)");
-const sizeSchema = z.number().int().min(1).optional().describe("Maximum number of items per page");
+/** Maximum accepted nesting depth for any tool input (DoS guard). */
+const MAX_INPUT_DEPTH = 64;
+/** Maximum accepted node count for any tool input (DoS guard). */
+const MAX_INPUT_NODES = 50_000;
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Control characters are rejected everywhere they could reach a header or log. */
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\r\n]/;
+
+/** Longest accepted string field, keeping payloads bounded and regex work linear. */
+const MAX_STRING = 4_096;
+
+/**
+ * Bounded string.
+ *
+ * The explicit maximum keeps payloads small so no schema check can be turned
+ * into a denial of service; control characters are rejected up front by
+ * {@link assertSafeInput} so no value can carry a CRLF injection.
+ */
+function boundedString(max = MAX_STRING): z.ZodString {
+  return z.string().max(max);
+}
+
+const idSchema = boundedString(256).min(1).describe("Unique identifier of the entity to manage");
+const pageSchema = z.number().int().min(0).max(1_000_000).optional().describe("Page to retrieve (starts at 0)");
+const sizeSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(1_000)
+  .optional()
+  .describe("Maximum number of items per page");
 const daySchema = z
   .string()
+  .max(8)
   .regex(/^\d{8}$/)
   .optional()
   .describe("Day formatted with the yyyyMMdd pattern (defaults to today)");
-const limitSchema = z.number().int().min(1).optional().describe("Maximum number of entries to return");
+const limitSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(1_000)
+  .optional()
+  .describe("Maximum number of entries to return");
+
+/** Key schema for open maps: rejects prototype-polluting keys. */
+const safeKeySchema = z
+  .string()
+  .max(256)
+  .refine((key) => !UNSAFE_KEYS.has(key), { message: "Unsafe object key rejected" });
 
 const metadataSchema = z
   .object({
-    annotations: z.record(z.string(), z.string()).optional(),
+    annotations: z.record(safeKeySchema, boundedString()).optional(),
     createdOn: z.number().int(),
     lastUpdate: z.number().int(),
-    labels: z.record(z.string(), z.string()).optional(),
+    labels: z.record(safeKeySchema, boundedString()).optional(),
   })
   .strict();
 
-const secretRefSchema = z.object({ secretId: z.string().min(1), name: z.string().min(1) }).strict();
+const secretRefSchema = z
+  .object({ secretId: boundedString(256).min(1), name: boundedString(256).min(1) })
+  .strict();
 
 const serviceRefSchema = z
-  .object({ serviceId: z.string().min(1), name: z.string().min(1), version: z.string().min(1) })
+  .object({
+    serviceId: boundedString(256).min(1),
+    name: boundedString(256).min(1),
+    version: boundedString(256).min(1),
+  })
   .strict();
 
 const bindingSchema = z
   .object({
     type: z.enum(["KAFKA", "MQTT", "WS", "AMQP", "NATS", "GOOGLEPUBSUB"]),
-    destinationName: z.string().min(1),
-    destinationType: z.string().optional(),
-    keyType: z.string().optional(),
-    method: z.string().optional(),
+    destinationName: boundedString().min(1),
+    destinationType: boundedString().optional(),
+    keyType: boundedString().optional(),
+    method: boundedString().optional(),
     persistent: z.boolean().optional(),
-    qoS: z.string().optional(),
+    qoS: boundedString().optional(),
   })
   .strict();
 
 const operationSchema = z
   .object({
-    name: z.string().min(1),
-    method: z.string().min(1),
-    bindings: z.record(z.string(), bindingSchema).optional(),
+    name: boundedString().min(1),
+    method: boundedString().min(1),
+    bindings: z.record(safeKeySchema, bindingSchema).optional(),
     defaultDelay: z.number().optional(),
-    dispatcher: z.string().optional(),
-    dispatcherRules: z.string().optional(),
-    inputName: z.string().optional(),
-    outputName: z.string().optional(),
-    parameterContraints: z.array(z.record(z.string(), z.unknown())).optional(),
-    resourcePaths: z.array(z.string()).optional(),
+    dispatcher: boundedString().optional(),
+    dispatcherRules: boundedString().optional(),
+    inputName: boundedString().optional(),
+    outputName: boundedString().optional(),
+    parameterContraints: z.array(z.record(safeKeySchema, z.unknown())).max(128).optional(),
+    resourcePaths: z.array(boundedString()).max(128).optional(),
   })
   .strict();
 
 const serviceSchema = z
   .object({
-    id: z.string().optional(),
+    id: boundedString(256).optional(),
     metadata: metadataSchema.optional(),
-    name: z.string().min(1),
-    operations: z.array(operationSchema).optional(),
+    name: boundedString().min(1),
+    operations: z.array(operationSchema).max(1_000).optional(),
     type: z.enum(["REST", "SOAP_HTTP", "GENERIC_REST", "GENERIC_EVENT", "EVENT", "GRPC", "GRAPHQL"]),
-    version: z.string().min(1),
-    xmlNS: z.string().optional(),
+    version: boundedString().min(1),
+    xmlNS: boundedString().optional(),
   })
   .strict();
 
 const importJobSchema = z
   .object({
-    name: z.string().min(1),
-    repositoryUrl: z.string().url(),
+    name: boundedString().min(1),
+    repositoryUrl: boundedString().url(),
     active: z.boolean().optional(),
-    createdDate: z.string().optional(),
-    etag: z.string().optional(),
-    frequency: z.string().optional(),
-    id: z.string().optional(),
-    lastImportDate: z.string().optional(),
-    lastImportError: z.string().optional(),
+    createdDate: boundedString().optional(),
+    etag: boundedString().optional(),
+    frequency: boundedString().optional(),
+    id: boundedString(256).optional(),
+    lastImportDate: boundedString().optional(),
+    lastImportError: boundedString().optional(),
     mainArtifact: z.boolean().optional(),
     metadata: metadataSchema.optional(),
     repositoryDisableSSLValidation: z.boolean().optional(),
     secretRef: secretRefSchema.optional(),
-    serviceRefs: z.array(serviceRefSchema).optional(),
+    serviceRefs: z.array(serviceRefSchema).max(1_000).optional(),
   })
   .strict();
 
 const secretSchema = z
   .object({
-    name: z.string().min(1),
-    description: z.string(),
-    id: z.string().optional(),
-    username: z.string().optional(),
-    password: z.string().optional(),
-    token: z.string().optional(),
-    tokenHeader: z.string().optional(),
-    caCertPem: z.string().optional(),
+    name: boundedString().min(1),
+    description: boundedString(),
+    id: boundedString(256).optional(),
+    username: boundedString().optional(),
+    password: boundedString().optional(),
+    token: boundedString().optional(),
+    tokenHeader: boundedString(256).optional(),
+    caCertPem: boundedString(MAX_STRING * 16).optional(),
   })
   .strict();
 
@@ -153,47 +202,109 @@ const runnerTypeSchema = z.enum([
 ]);
 
 const operationHeadersSchema = z.record(
-  z.string(),
-  z.array(z.object({ name: z.string().min(1), values: z.string() }).strict())
+  safeKeySchema,
+  z.array(z.object({ name: boundedString(256).min(1), values: boundedString() }).strict()).max(64)
 );
 
 const testRequestSchema = z
   .object({
-    serviceId: z.string().min(1),
-    testEndpoint: z.string().min(1),
+    serviceId: boundedString(256).min(1),
+    testEndpoint: boundedString().min(1),
     runnerType: runnerTypeSchema,
     timeout: z.number().int().min(0),
-    filteredOperations: z.array(z.string()).optional(),
+    filteredOperations: z.array(boundedString()).max(1_000).optional(),
     operationHeaders: operationHeadersSchema.optional(),
-    secretName: z.string().optional(),
+    secretName: boundedString(256).optional(),
   })
   .strict();
 
 const operationOverrideSchema = z
   .object({
     defaultDelay: z.number().int().optional(),
-    dispatcher: z.string().optional(),
-    dispatcherRules: z.string().optional(),
+    dispatcher: boundedString().optional(),
+    dispatcherRules: boundedString().optional(),
     parameterConstraints: z
       .array(
         z
           .object({
-            name: z.string().min(1),
+            name: boundedString().min(1),
             in: z.enum(["path", "query", "header"]).optional(),
-            mustMatchRegexp: z.string().optional(),
+            mustMatchRegexp: boundedString().optional(),
             recopy: z.boolean().optional(),
             required: z.boolean().optional(),
           })
           .strict()
       )
+      .max(128)
       .optional(),
   })
   .strict();
 
-const fileSchema = z.string().min(1).describe("Raw text content of the uploaded artifact file");
-const fileNameSchema = z.string().min(1).default("artifact.json").describe("Name of the uploaded file");
+const fileSchema = boundedString(MAX_STRING * 64)
+  .min(1)
+  .describe("Raw text content of the uploaded artifact file");
+const fileNameSchema = boundedString(256).min(1).default("artifact.json").describe("Name of the uploaded file");
 
 const emptySchema = z.object({}).strict();
+
+/**
+ * Reject hostile input shapes before a schema ever walks them.
+ *
+ * The walk is iterative, so a payload nested thousands of levels deep cannot
+ * exhaust the stack. Prototype-polluting keys and control characters (the only
+ * way a CRLF/header injection could travel) are refused outright.
+ */
+function assertSafeInput(input: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      throw new Error("Input too large");
+    }
+    if (current.depth > MAX_INPUT_DEPTH) {
+      throw new Error("Input nested too deeply");
+    }
+    const node = current.node;
+    if (typeof node === "string") {
+      if (CONTROL_CHARACTERS.test(node)) {
+        throw new Error("Control characters are not allowed");
+      }
+      continue;
+    }
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: current.depth + 1 });
+      }
+      continue;
+    }
+    for (const key of Object.keys(node)) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error("Unsafe object key rejected");
+      }
+      stack.push({ node: (node as Record<string, unknown>)[key], depth: current.depth + 1 });
+    }
+  }
+}
+
+/**
+ * Strip anything that looks like a credential from an outbound message.
+ *
+ * Errors are surfaced to MCP clients, so bearer tokens, basic credentials and
+ * long opaque secrets must never be echoed back.
+ */
+function redact(message: string): string {
+  return message
+    .replace(/\b(bearer|basic|token|apikey|api[_-]?key)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "$1 [REDACTED]")
+    .replace(/[A-Za-z0-9._~+/=-]{40,}/g, "[REDACTED]");
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
@@ -206,8 +317,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError && error.status >= 400 ? error.status : 0;
+  const safe = redact(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -219,6 +331,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeInput(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -272,7 +385,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/export",
         operationId: "exportSnapshot",
-        schema: z.object({ serviceIds: z.array(z.string().min(1)).min(1) }).strict(),
+        schema: z.object({ serviceIds: z.array(boundedString(256).min(1)).min(1).max(1_000) }).strict(),
       },
       async (parsed) => client.exportSnapshot(parsed.serviceIds)
     ),
@@ -305,7 +418,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/jobs",
         operationId: "GetImportJobs",
-        schema: z.object({ page: pageSchema, size: sizeSchema, name: z.string().optional() }).strict(),
+        schema: z.object({ page: pageSchema, size: sizeSchema, name: boundedString(256).optional() }).strict(),
       },
       async (parsed) => client.getImportJobs({ page: parsed.page, size: parsed.size, name: parsed.name })
     ),
@@ -473,8 +586,8 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         operationId: "GetInvocationStatsByService",
         schema: z
           .object({
-            serviceName: z.string().min(1),
-            serviceVersion: z.string().min(1),
+            serviceName: boundedString(256).min(1),
+            serviceVersion: boundedString(256).min(1),
             day: daySchema,
           })
           .strict(),
@@ -511,7 +624,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/resources/{name}",
         operationId: "GetResource",
-        schema: z.object({ name: z.string().min(1) }).strict(),
+        schema: z.object({ name: boundedString(256).min(1) }).strict(),
       },
       async (parsed) => client.getResource(parsed.name)
     ),
@@ -621,7 +734,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "GET",
         path: "/services/search",
         operationId: "SearchServices",
-        schema: z.object({ queryMap: z.record(z.string(), z.string()) }).strict(),
+        schema: z.object({ queryMap: z.record(safeKeySchema, boundedString(256)) }).strict(),
       },
       async (parsed) => client.searchServices(parsed.queryMap)
     ),
@@ -665,7 +778,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "PUT",
         path: "/services/{id}/operation",
         operationId: "OverrideServiceOperation",
-        schema: z.object({ id: idSchema, operationName: z.string().min(1), override: operationOverrideSchema }).strict(),
+        schema: z
+          .object({ id: idSchema, operationName: boundedString(256).min(1), override: operationOverrideSchema })
+          .strict(),
       },
       async (parsed) =>
         client.overrideServiceOperation(parsed.id, parsed.operationName, parsed.override as OperationOverrideDTO)
@@ -743,7 +858,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
         method: "POST",
         path: "/tests/{id}/testCaseResult",
         operationId: "ReportTestCaseResult",
-        schema: z.object({ id: idSchema, result: z.object({ operationName: z.string().min(1) }).strict() }).strict(),
+        schema: z
+          .object({ id: idSchema, result: z.object({ operationName: boundedString(256).min(1) }).strict() })
+          .strict(),
       },
       async (parsed) => client.reportTestCaseResult(parsed.id, parsed.result)
     ),
@@ -766,7 +883,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const entry = tools.find((candidate) => candidate.name === name);
       if (!entry) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return entry.handler(input);
     },

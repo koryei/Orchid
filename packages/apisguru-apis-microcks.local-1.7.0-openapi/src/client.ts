@@ -3,6 +3,9 @@
  * (`apisguru-apis-microcks.local-1.7.0-openapi`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers`, `FormData` and `AbortController`.
+ *
+ * Hardened against SSRF/origin override, path traversal, prototype pollution,
+ * CRLF header injection, oversized/deeply nested payloads and token leakage.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -479,17 +482,95 @@ export class TimeoutError extends Error {
 const DEFAULT_BASE_URL = "http://microcks.local/api";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
+/** Maximum depth accepted while walking request payloads (prototype/DoS guard). */
+const MAX_PAYLOAD_DEPTH = 100;
+/** Maximum number of nodes accepted while walking request payloads (DoS guard). */
+const MAX_PAYLOAD_NODES = 200_000;
+
+const HEADER_NAME_PATTERN = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Reject header values containing CR/LF or NUL so no header injection is possible.
+ * The offending value is never echoed back, preventing secret leakage.
+ */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
+}
+
+/** Reject malformed header names (request smuggling / header injection). */
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/**
+ * Walk a payload iteratively (no recursion, so deep nesting cannot overflow the
+ * stack) and reject prototype-pollution keys or oversized/deeply nested input.
+ */
+function assertSafePayload(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_PAYLOAD_NODES) {
+      throw new Error("Payload too large");
+    }
+    if (current.depth > MAX_PAYLOAD_DEPTH) {
+      throw new Error("Payload nested too deeply");
+    }
+    const node = current.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: current.depth + 1 });
+      }
+      continue;
+    }
+    if (node instanceof Blob || node instanceof FormData || node instanceof Date) {
+      continue;
+    }
+    for (const key of Object.keys(node)) {
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error("Unsafe object key rejected");
+      }
+      stack.push({ node: (node as Record<string, unknown>)[key], depth: current.depth + 1 });
+    }
+  }
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/**
+ * Encode a single path parameter so it can never become a dot segment.
+ *
+ * `encodeURIComponent` keeps `..` intact, and the URL parser would then pop the
+ * preceding segment; encoding bare dot segments keeps every value in one segment.
+ */
+function encodePathSegment(value: string | number): string {
+  const encoded = encodeURIComponent(String(value));
+  if (encoded === ".") {
+    return "%2E";
+  }
+  if (encoded === "..") {
+    return "%2E%2E";
+  }
+  return encoded;
 }
 
 function fillPath(template: string, params: Record<string, string | number> | undefined): string {
@@ -501,7 +582,7 @@ function fillPath(template: string, params: Record<string, string | number> | un
     if (value === undefined) {
       return match;
     }
-    return encodeURIComponent(String(value));
+    return encodePathSegment(value);
   });
 }
 
@@ -525,6 +606,7 @@ async function parseResponse(response: globalThis.Response): Promise<unknown> {
 }
 
 function serializeBody(body: unknown): { payload: string; contentType: string } {
+  assertSafePayload(body);
   if (typeof body === "string") {
     return { payload: body, contentType: "application/json" };
   }
@@ -562,13 +644,14 @@ function parseRetryAfter(value: string | null): number {
 class SingleFlightTokenSource {
   private readonly provider: TokenProvider;
   private inflight: Promise<string> | null = null;
+  private refreshes = 0;
 
   constructor(provider: TokenProvider) {
     this.provider = provider;
   }
 
   get headerName(): string {
-    return this.provider.headerName ?? "Authorization";
+    return sanitizeHeaderName(this.provider.headerName ?? "Authorization");
   }
 
   get prefix(): string {
@@ -578,8 +661,6 @@ class SingleFlightTokenSource {
   get refreshCount(): number {
     return this.refreshes;
   }
-
-  private refreshes = 0;
 
   resolve(): Promise<string> {
     if (this.inflight === null) {
@@ -645,13 +726,24 @@ export class OrchidClient {
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    const baseUrl = new URL(base);
+    if (url.origin !== baseUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL credentials are not allowed");
+    }
+    const basePath = baseUrl.pathname.endsWith("/") ? baseUrl.pathname : `${baseUrl.pathname}/`;
+    const resolvedPath = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
+    if (!resolvedPath.startsWith(basePath)) {
+      throw new Error("Path traversal blocked");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null) {
         continue;
+      }
+      if (UNSAFE_KEYS.has(key)) {
+        throw new Error("Unsafe query parameter rejected");
       }
       if (Array.isArray(value)) {
         for (const item of value) {
@@ -1076,10 +1168,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         for (const [key, value] of Object.entries(cfg.headers ?? {})) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.tokenSource) {
