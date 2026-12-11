@@ -343,3 +343,12 @@ export * from "./wellarchitected-types";
 export * from "./route-client";
 
 export * from "./aws-json";
+
+export * from "./datashare-kit";
+
+export * from "./azure-rp-guards";
+export * from "./azure-rp-client";
+
+export * from "./azure-rp-dispatch";
+
+export * from "./azure-rp-mcp";

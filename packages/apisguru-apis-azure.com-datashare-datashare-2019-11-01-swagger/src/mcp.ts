@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
-  ApiError,
-  OrchidClient,
-  SDK_ENDPOINTS,
-  type ClientOptions,
-  type EndpointSpec,
-} from "./client";
-import { MAX_JSON_DEPTH, MAX_PATH_PARAM_LENGTH, redact } from "./security";
+  DATASHARE_FORBIDDEN_KEYS,
+  DATASHARE_MAX_JSON_DEPTH,
+  DATASHARE_MAX_JSON_NODES,
+  DATASHARE_MAX_PATH_PARAM_LENGTH,
+  DATASHARE_MAX_QUERY_VALUE,
+  boundedJsonBodySchema,
+  pathSegmentSchema,
+} from "@factory/core";
+import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions, type EndpointSpec } from "./client";
+import { redact } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -43,18 +46,9 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-datashare-datashare-2019-11-01-swagger";
 const SERVER_VERSION = "0.0.1";
 const PATH_PARAM = /\{([^}]+)\}/g;
-const MAX_QUERY_VALUE = 2048;
-const MAX_NODES = 5000;
-const POLLUTION_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const POLLUTION_KEYS: ReadonlySet<string> = new Set(DATASHARE_FORBIDDEN_KEYS);
 
-/** A path parameter value: bounded, single-line, separator free, not a traversal hop. */
-const segmentSchema = z
-  .string()
-  .min(1)
-  .max(MAX_PATH_PARAM_LENGTH)
-  .refine((value) => !/[\u0000-\u001F\u007F]/.test(value), "control characters are not allowed")
-  .refine((value) => !/[/\\?#]/.test(value), "path separators are not allowed")
-  .refine((value) => value !== "." && value !== "..", "path traversal is not allowed");
+const segmentSchema = pathSegmentSchema(DATASHARE_MAX_PATH_PARAM_LENGTH, "Path parameter.");
 
 const apiVersionSchema = z
   .string()
@@ -67,74 +61,15 @@ const apiVersionSchema = z
 const skipTokenSchema = z
   .string()
   .min(1)
-  .max(MAX_QUERY_VALUE)
+  .max(DATASHARE_MAX_QUERY_VALUE)
   .optional()
   .describe("Continuation token returned by a previous page of results.");
 
-function depthOf(value: unknown): number {
-  const pending: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
-  let deepest = 0;
-  let visited = 0;
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current === undefined) {
-      break;
-    }
-    visited += 1;
-    if (visited > MAX_NODES) {
-      return Number.POSITIVE_INFINITY;
-    }
-    deepest = Math.max(deepest, current.depth);
-    if (current.depth > MAX_JSON_DEPTH) {
-      return current.depth;
-    }
-    const node = current.node;
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        pending.push({ node: item, depth: current.depth + 1 });
-      }
-    } else if (node !== null && typeof node === "object") {
-      const record = node as Record<string, unknown>;
-      for (const key of Object.keys(record)) {
-        pending.push({ node: record[key], depth: current.depth + 1 });
-      }
-    }
-  }
-  return deepest;
-}
-
-function hasPollutionKey(value: unknown): boolean {
-  const pending: unknown[] = [value];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (Array.isArray(node)) {
-      pending.push(...node);
-    } else if (node !== null && typeof node === "object") {
-      const record = node as Record<string, unknown>;
-      for (const key of Object.keys(record)) {
-        if (POLLUTION_KEYS.has(key)) {
-          return true;
-        }
-        pending.push(record[key]);
-      }
-    }
-  }
-  return false;
-}
-
-/** JSON body schema: bounded depth and size, free of prototype-pollution keys. */
-const jsonBodySchema = z
-  .unknown()
-  .superRefine((value, ctx) => {
-    if (hasPollutionKey(value)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "body must not contain prototype keys" });
-    }
-    if (depthOf(value) > MAX_JSON_DEPTH) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `body must not nest deeper than ${MAX_JSON_DEPTH}` });
-    }
-  })
-  .pipe(z.record(z.unknown()))
-  .describe("JSON request body as defined by the Data Share resource provider.");
+const jsonBodySchema = boundedJsonBodySchema(
+  DATASHARE_MAX_JSON_DEPTH,
+  DATASHARE_MAX_JSON_NODES,
+  "JSON request body as defined by the Data Share resource provider."
+);
 
 const synchronizeBodySchema = z
   .object({ synchronizationMode: z.enum(["Incremental", "FullSync"]).optional() })
@@ -198,19 +133,14 @@ export function toolNameOf(operationId: string): string {
     .toLowerCase();
 }
 
-function describeEndpoint(spec: EndpointSpec): string {
-  const params = pathParamsOf(spec);
-  const suffix = params.length > 0 ? ` Path parameters: ${params.join(", ")}.` : "";
-  return `${spec.operationId} calls ${spec.method} ${spec.path} on the Azure Data Share resource provider.${suffix}`;
-}
-
 /** Build one MCP tool for an endpoint, wired to the SDK client. */
 export function toolFor(client: OrchidClient, spec: EndpointSpec): McpTool {
   const schema = schemaFor(spec);
   const params = pathParamsOf(spec);
+  const suffix = params.length > 0 ? ` Path parameters: ${params.join(", ")}.` : "";
   return {
     name: toolNameOf(spec.operationId),
-    description: describeEndpoint(spec),
+    description: `${spec.operationId} calls ${spec.method} ${spec.path} on the Azure Data Share resource provider.${suffix}`,
     method: spec.method,
     path: spec.path,
     operationId: spec.operationId,
