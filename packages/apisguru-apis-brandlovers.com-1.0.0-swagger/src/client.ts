@@ -1,3 +1,12 @@
+import {
+  assertSafeHeaderName,
+  assertSafeHeaderValue,
+  assertSafePathValue,
+  assertSafeQueryParam,
+  parseBaseUrl,
+  sanitizeJson,
+} from "./security";
+
 /**
  * Zero-dependency TypeScript SDK for the BrandLovers Marketplace API V1
  * (`apisguru-apis-brandlovers.com-1.0.0-swagger`).
@@ -551,13 +560,6 @@ export interface Newshipmentstatus {
 const DEFAULT_BASE_URL = "https://api.brandlovers.com/marketplace/v1";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -587,6 +589,10 @@ interface CallOptions extends RequestOptions {
 
 /**
  * Typed client for the BrandLovers Marketplace API.
+ *
+ * Path parameters, query values, headers and JSON bodies are hardened before
+ * they reach the network: traversal sequences, prototype pollution keys, CRLF
+ * injection and oversized payloads are refused.
  *
  * @example
  * const client = new BrandLoversClient({ authorization: process.env.BRANDLOVERS_TOKEN });
@@ -619,23 +625,28 @@ export class BrandLoversClient {
   ): URL {
     let resolved = path;
     for (const [key, value] of Object.entries(pathParams ?? {})) {
-      resolved = resolved.split(`{${key}}`).join(encodeURIComponent(String(value)));
+      const raw = String(value);
+      assertSafePathValue(key, raw);
+      resolved = resolved.split(`{${key}}`).join(encodeURIComponent(raw));
     }
     if (/\{[^}]+\}/.test(resolved)) {
       throw new Error(`Missing path parameter for ${path}`);
     }
     const base = this.baseUrl.replace(/\/+$/, "");
+    const origin = parseBaseUrl(base);
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== origin.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryParam(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -644,6 +655,7 @@ export class BrandLoversClient {
   private async call<T>(method: string, path: string, options: CallOptions = {}): Promise<T> {
     const url = this.buildUrl(path, options.pathParams, options.query);
     const authorization = options.authorization ?? this.authorization;
+    const body = options.body === undefined ? undefined : sanitizeJson(options.body);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -654,16 +666,16 @@ export class BrandLoversClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(assertSafeHeaderName(key), assertSafeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (authorization !== undefined) {
-          headers.set("authorization", sanitizeHeaderValue(authorization));
+          headers.set("authorization", assertSafeHeaderValue(authorization));
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (options.body !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(options.body);
+          init.body = JSON.stringify(body);
         }
 
         const response = await this.fetchFn(url, init);
