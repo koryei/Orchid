@@ -1,7 +1,7 @@
 /**
  * Shared zero-dependency hardening primitives for the Security Insights SDK:
- * URL/header sanitisation, path-segment encoding, prototype-pollution guards
- * and credential redaction.
+ * URL/header sanitisation, path-segment encoding, prototype-pollution guards,
+ * retry/backoff math and credential redaction.
  */
 
 /** Maximum length accepted for a single path parameter. */
@@ -10,6 +10,8 @@ export const maxParamLength = 512;
 export const maxQueryValueLength = 2048;
 /** Maximum object nesting accepted for JSON payloads. */
 export const maxPayloadDepth = 32;
+/** Upper bound applied to any computed retry delay. */
+export const maxRetryDelayMs = 30_000;
 /** Keys that would enable prototype pollution if copied. */
 export const forbiddenKeys: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 /** RFC 7230 header-name token characters. */
@@ -164,6 +166,52 @@ export function redactSecrets(value: unknown, depth = 0): unknown {
     out[key] = sensitiveKey.test(key) ? redacted : redactSecrets(source[key], depth + 1);
   }
   return out;
+}
+
+/**
+ * Compute the delay before the next retry attempt.
+ *
+ * Honours `Retry-After` in both RFC 7231 forms (delta-seconds and HTTP-date),
+ * falls back to capped exponential backoff when the header is absent, zero,
+ * negative or unparseable, and never exceeds {@link maxRetryDelayMs}.
+ */
+export function retryAfterMs(
+  headerValue: string | null,
+  attempt: number,
+  baseDelayMs: number,
+  now: number = Date.now()
+): number {
+  const exponent = Math.max(0, attempt - 1);
+  const fallback = Math.min(baseDelayMs * 2 ** exponent, maxRetryDelayMs);
+  if (headerValue === null) {
+    return fallback;
+  }
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return seconds > 0 ? Math.min(seconds * 1000, maxRetryDelayMs) : fallback;
+  }
+  const when = Date.parse(trimmed);
+  if (Number.isNaN(when)) {
+    return fallback;
+  }
+  const delta = when - now;
+  return delta > 0 ? Math.min(delta, maxRetryDelayMs) : fallback;
+}
+
+/**
+ * True for failures worth retrying: aborted/timeout signals, undici network
+ * errors (`TypeError`) and broken response streams. Validation errors thrown by
+ * this SDK are plain `Error` instances and are therefore never retried.
+ */
+export function isTransientError(error: unknown): boolean {
+  if (error instanceof TypeError) {
+    return true;
+  }
+  if (error instanceof Error) {
+    return error.name === "AbortError" || error.name === "TimeoutError";
+  }
+  return false;
 }
 
 /** Promise-based delay used by retry backoff. */

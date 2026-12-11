@@ -12,10 +12,12 @@
 import {
   controlChars,
   forbiddenKeys,
+  isTransientError,
   normalizeBaseUrl,
   queryKeyPattern,
   redactSecrets,
   retryableStatus,
+  retryAfterMs,
   safeQueryValue,
   safeSegment,
   sanitizeHeaderName,
@@ -25,9 +27,11 @@ import {
 } from "./security";
 
 export {
+  isTransientError,
   normalizeBaseUrl,
   redactSecrets,
   redactText,
+  retryAfterMs,
   safeQueryValue,
   safeSegment,
   sanitizeHeaderName,
@@ -496,6 +500,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Error thrown when an attempt exceeds the per-attempt timeout. */
+export class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
+  }
+}
+
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-01-01-preview";
 
@@ -539,6 +551,7 @@ export class OrchidClient {
   private readonly headers: Readonly<Record<string, string>>;
   private readonly tokenOption: string | TokenProvider | undefined;
   private tokenPromise: Promise<string> | null = null;
+  private tokenGeneration = 0;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -628,15 +641,31 @@ export class OrchidClient {
       pending.catch(() => {
         if (this.tokenPromise === pending) {
           this.tokenPromise = null;
+          this.tokenGeneration += 1;
         }
       });
     }
     return this.tokenPromise;
   }
 
-  /** Drop the cached token so the next call refreshes it (used after a 401). */
-  invalidateToken(): void {
+  /** Current token generation; bumped whenever a refresh is requested. */
+  private generation(): number {
+    return this.tokenGeneration;
+  }
+
+  /**
+   * Drop the cached token so the next call refreshes it.
+   *
+   * When `expectedGeneration` is supplied the token is only dropped if no other
+   * caller refreshed it meanwhile, so a burst of concurrent 401s triggers
+   * exactly one refresh instead of one per failed request.
+   */
+  invalidateToken(expectedGeneration?: number): void {
+    if (expectedGeneration !== undefined && expectedGeneration !== this.tokenGeneration) {
+      return;
+    }
     this.tokenPromise = null;
+    this.tokenGeneration += 1;
   }
 
   /** `GET /providers/Microsoft.SecurityInsights/operations` */
@@ -1202,12 +1231,16 @@ export class OrchidClient {
     let attempt = 0;
     let refreshed = false;
 
-    while (attempt <= this.maxRetries) {
+    for (;;) {
       if (options.signal?.aborted) {
         throw new Error(`Request aborted: ${method} ${path}`);
       }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
@@ -1216,6 +1249,7 @@ export class OrchidClient {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
+        const generation = this.generation();
         const token = await this.currentToken();
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
@@ -1240,12 +1274,12 @@ export class OrchidClient {
         }
         if (response.status === 401 && typeof this.tokenOption === "function" && !refreshed) {
           refreshed = true;
-          this.invalidateToken();
+          this.invalidateToken(generation);
           continue;
         }
         if (retryableStatus.has(response.status) && attempt < this.maxRetries) {
           attempt += 1;
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(retryAfterMs(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, redactSecrets(parsed));
@@ -1256,27 +1290,28 @@ export class OrchidClient {
         if (options.signal?.aborted) {
           throw new Error(`Request aborted: ${method} ${path}`);
         }
-        if (attempt < this.maxRetries) {
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            attempt += 1;
+            await sleep(retryAfterMs(null, attempt, this.baseDelayMs));
+            continue;
+          }
+          throw new TimeoutError(`Request timed out after ${this.timeoutMs}ms: ${method} ${path}`);
+        }
+        if (isTransientError(error) && attempt < this.maxRetries) {
           attempt += 1;
-          await sleep(this.baseDelayMs * attempt);
+          await sleep(retryAfterMs(null, attempt, this.baseDelayMs));
           continue;
         }
-        throw new Error(`Request failed: ${method} ${path}`);
+        if (isTransientError(error)) {
+          throw new Error(`Request failed: ${method} ${path}`);
+        }
+        throw error;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * attempt;
   }
 }
 
