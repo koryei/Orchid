@@ -418,6 +418,16 @@ export interface ServerChildParams extends ServerParams {
   resourceName: string;
 }
 
+/** Union of every parameter accepted by any operation of this SDK. */
+export interface Params extends Partial<ServerChildParams> {
+  locationName?: string;
+  operationId?: string;
+  queryIds?: readonly string[];
+  sessionId?: string;
+  databaseName?: string;
+  body?: unknown;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -437,6 +447,7 @@ const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
 const MAX_JSON_DEPTH = 256;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const FIXED_PARAMS = "subscriptionId,resourceGroupName,serverName,locationName,operationId";
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -489,10 +500,9 @@ function sanitizeJson(value: unknown, depth = 0): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (UNSAFE_KEYS.has(key)) {
-        continue;
+      if (!UNSAFE_KEYS.has(key)) {
+        out[key] = sanitizeJson(entry, depth + 1);
       }
-      out[key] = sanitizeJson(entry, depth + 1);
     }
     return out;
   }
@@ -526,80 +536,84 @@ function parseRetryAfter(value: string | null): number | null {
     return Number(trimmed) * 1000;
   }
   const date = Date.parse(trimmed);
-  if (Number.isNaN(date)) {
-    return null;
-  }
-  return Math.max(0, date - Date.now());
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
-/** Build a collection path with every templated segment interpolated. */
-function fillPath(template: string, values: Record<string, string>): string {
+/** Interpolate every templated segment of a path template. */
+function fillPath(template: string, values: Params): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
-    const value = values[key];
-    if (value === undefined) {
+    const record = values as unknown as Record<string, unknown>;
+    const raw = record[key] ?? (FIXED_PARAMS.includes(key) ? undefined : values.resourceName);
+    if (typeof raw !== "string") {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodeSegment(value, key);
+    return encodeSegment(raw, key);
   });
 }
 
+/** `Servers_ListByResourceGroup` -> `serversListByResourceGroup`. */
+function methodName(operationId: string): string {
+  return operationId
+    .split("_")
+    .map((part, index) => {
+      const head = part.charAt(0);
+      return (index === 0 ? head.toLowerCase() : head.toUpperCase()) + part.slice(1);
+    })
+    .join("");
+}
+
+/** Every operation of the OpenAPI document as `[method, path, operationId]`. */
+const OPS = [
+  ["GET", P.OPERATIONS_PATH, "Operations_List"],
+  ["POST", P.CHECK_NAME_AVAILABILITY_PATH, "CheckNameAvailability_Execute"],
+  ["GET", P.PERFORMANCE_TIERS_PATH, "LocationBasedPerformanceTier_List"],
+  ["GET", P.RECOMMENDED_ACTION_SESSION_STATUS_PATH, "LocationBasedRecommendedActionSessionsOperationStatus_Get"],
+  ["GET", P.RECOMMENDED_ACTION_SESSION_RESULT_PATH, "LocationBasedRecommendedActionSessionsResult_List"],
+  ["GET", P.SERVERS_SUBSCRIPTION_PATH, "Servers_List"],
+  ["GET", P.SERVERS_RESOURCE_GROUP_PATH, "Servers_ListByResourceGroup"],
+  ["DELETE", P.SERVER_PATH, "Servers_Delete"],
+  ["GET", P.SERVER_PATH, "Servers_Get"],
+  ["PATCH", P.SERVER_PATH, "Servers_Update"],
+  ["PUT", P.SERVER_PATH, "Servers_Create"],
+  ["GET", P.ADVISORS_PATH, "Advisors_ListByServer"],
+  ["GET", P.ADVISOR_PATH, "Advisors_Get"],
+  ["POST", P.RECOMMENDED_ACTION_SESSION_PATH, "CreateRecommendedActionSession"],
+  ["GET", P.RECOMMENDED_ACTIONS_PATH, "RecommendedActions_ListByServer"],
+  ["GET", P.RECOMMENDED_ACTION_PATH, "RecommendedActions_Get"],
+  ["GET", P.CONFIGURATIONS_PATH, "Configurations_ListByServer"],
+  ["GET", P.CONFIGURATION_PATH, "Configurations_Get"],
+  ["PUT", P.CONFIGURATION_PATH, "Configurations_CreateOrUpdate"],
+  ["GET", P.DATABASES_PATH, "Databases_ListByServer"],
+  ["DELETE", P.DATABASE_PATH, "Databases_Delete"],
+  ["GET", P.DATABASE_PATH, "Databases_Get"],
+  ["PUT", P.DATABASE_PATH, "Databases_CreateOrUpdate"],
+  ["GET", P.FIREWALL_RULES_PATH, "FirewallRules_ListByServer"],
+  ["DELETE", P.FIREWALL_RULE_PATH, "FirewallRules_Delete"],
+  ["GET", P.FIREWALL_RULE_PATH, "FirewallRules_Get"],
+  ["PUT", P.FIREWALL_RULE_PATH, "FirewallRules_CreateOrUpdate"],
+  ["GET", P.LOG_FILES_PATH, "LogFiles_ListByServer"],
+  ["GET", P.QUERY_TEXTS_PATH, "QueryTexts_ListByServer"],
+  ["GET", P.QUERY_TEXT_PATH, "QueryTexts_Get"],
+  ["GET", P.REPLICAS_PATH, "Replicas_ListByServer"],
+  ["POST", P.RESTART_PATH, "Servers_Restart"],
+  ["GET", P.SECURITY_ALERT_POLICY_PATH, "ServerSecurityAlertPolicies_Get"],
+  ["PUT", P.SECURITY_ALERT_POLICY_PATH, "ServerSecurityAlertPolicies_CreateOrUpdate"],
+  ["GET", P.TOP_QUERY_STATISTICS_PATH, "TopQueryStatistics_ListByServer"],
+  ["GET", P.TOP_QUERY_STATISTIC_PATH, "TopQueryStatistics_Get"],
+  ["GET", P.VIRTUAL_NETWORK_RULES_PATH, "VirtualNetworkRules_ListByServer"],
+  ["DELETE", P.VIRTUAL_NETWORK_RULE_PATH, "VirtualNetworkRules_Delete"],
+  ["GET", P.VIRTUAL_NETWORK_RULE_PATH, "VirtualNetworkRules_Get"],
+  ["PUT", P.VIRTUAL_NETWORK_RULE_PATH, "VirtualNetworkRules_CreateOrUpdate"],
+  ["GET", P.WAIT_STATISTICS_PATH, "WaitStatistics_ListByServer"],
+  ["GET", P.WAIT_STATISTIC_PATH, "WaitStatistics_Get"],
+] as const;
+
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: P.OPERATIONS_PATH, operationId: "Operations_List" },
-  { method: "POST", path: P.CHECK_NAME_AVAILABILITY_PATH, operationId: "CheckNameAvailability_Execute" },
-  { method: "GET", path: P.PERFORMANCE_TIERS_PATH, operationId: "LocationBasedPerformanceTier_List" },
-  {
-    method: "GET",
-    path: P.RECOMMENDED_ACTION_SESSION_STATUS_PATH,
-    operationId: "LocationBasedRecommendedActionSessionsOperationStatus_Get",
-  },
-  {
-    method: "GET",
-    path: P.RECOMMENDED_ACTION_SESSION_RESULT_PATH,
-    operationId: "LocationBasedRecommendedActionSessionsResult_List",
-  },
-  { method: "GET", path: P.SERVERS_SUBSCRIPTION_PATH, operationId: "Servers_List" },
-  { method: "GET", path: P.SERVERS_RESOURCE_GROUP_PATH, operationId: "Servers_ListByResourceGroup" },
-  { method: "DELETE", path: P.SERVER_PATH, operationId: "Servers_Delete" },
-  { method: "GET", path: P.SERVER_PATH, operationId: "Servers_Get" },
-  { method: "PATCH", path: P.SERVER_PATH, operationId: "Servers_Update" },
-  { method: "PUT", path: P.SERVER_PATH, operationId: "Servers_Create" },
-  { method: "GET", path: P.ADVISORS_PATH, operationId: "Advisors_ListByServer" },
-  { method: "GET", path: P.ADVISOR_PATH, operationId: "Advisors_Get" },
-  { method: "POST", path: P.RECOMMENDED_ACTION_SESSION_PATH, operationId: "CreateRecommendedActionSession" },
-  { method: "GET", path: P.RECOMMENDED_ACTIONS_PATH, operationId: "RecommendedActions_ListByServer" },
-  { method: "GET", path: P.RECOMMENDED_ACTION_PATH, operationId: "RecommendedActions_Get" },
-  { method: "GET", path: P.CONFIGURATIONS_PATH, operationId: "Configurations_ListByServer" },
-  { method: "GET", path: P.CONFIGURATION_PATH, operationId: "Configurations_Get" },
-  { method: "PUT", path: P.CONFIGURATION_PATH, operationId: "Configurations_CreateOrUpdate" },
-  { method: "GET", path: P.DATABASES_PATH, operationId: "Databases_ListByServer" },
-  { method: "DELETE", path: P.DATABASE_PATH, operationId: "Databases_Delete" },
-  { method: "GET", path: P.DATABASE_PATH, operationId: "Databases_Get" },
-  { method: "PUT", path: P.DATABASE_PATH, operationId: "Databases_CreateOrUpdate" },
-  { method: "GET", path: P.FIREWALL_RULES_PATH, operationId: "FirewallRules_ListByServer" },
-  { method: "DELETE", path: P.FIREWALL_RULE_PATH, operationId: "FirewallRules_Delete" },
-  { method: "GET", path: P.FIREWALL_RULE_PATH, operationId: "FirewallRules_Get" },
-  { method: "PUT", path: P.FIREWALL_RULE_PATH, operationId: "FirewallRules_CreateOrUpdate" },
-  { method: "GET", path: P.LOG_FILES_PATH, operationId: "LogFiles_ListByServer" },
-  { method: "GET", path: P.QUERY_TEXTS_PATH, operationId: "QueryTexts_ListByServer" },
-  { method: "GET", path: P.QUERY_TEXT_PATH, operationId: "QueryTexts_Get" },
-  { method: "GET", path: P.REPLICAS_PATH, operationId: "Replicas_ListByServer" },
-  { method: "POST", path: P.RESTART_PATH, operationId: "Servers_Restart" },
-  { method: "GET", path: P.SECURITY_ALERT_POLICY_PATH, operationId: "ServerSecurityAlertPolicies_Get" },
-  {
-    method: "PUT",
-    path: P.SECURITY_ALERT_POLICY_PATH,
-    operationId: "ServerSecurityAlertPolicies_CreateOrUpdate",
-  },
-  { method: "GET", path: P.TOP_QUERY_STATISTICS_PATH, operationId: "TopQueryStatistics_ListByServer" },
-  { method: "GET", path: P.TOP_QUERY_STATISTIC_PATH, operationId: "TopQueryStatistics_Get" },
-  { method: "GET", path: P.VIRTUAL_NETWORK_RULES_PATH, operationId: "VirtualNetworkRules_ListByServer" },
-  { method: "DELETE", path: P.VIRTUAL_NETWORK_RULE_PATH, operationId: "VirtualNetworkRules_Delete" },
-  { method: "GET", path: P.VIRTUAL_NETWORK_RULE_PATH, operationId: "VirtualNetworkRules_Get" },
-  { method: "PUT", path: P.VIRTUAL_NETWORK_RULE_PATH, operationId: "VirtualNetworkRules_CreateOrUpdate" },
-  { method: "GET", path: P.WAIT_STATISTICS_PATH, operationId: "WaitStatistics_ListByServer" },
-  { method: "GET", path: P.WAIT_STATISTIC_PATH, operationId: "WaitStatistics_Get" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map((op) => ({
+  method: op[0],
+  path: op[1],
+  operationId: op[2],
+}));
 
 /**
  * Typed client for the Azure Database for MariaDB management API.
@@ -608,6 +622,61 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
  * const client = new OrchidClient({ accessToken: token });
  * const servers = await client.serversList({ subscriptionId: "sub" });
  */
+export interface OrchidClient {
+  operationsList(params?: Params, options?: RequestOptions): Promise<OperationListResult>;
+  checkNameAvailabilityExecute(params?: Params, options?: RequestOptions): Promise<NameAvailability>;
+  locationBasedPerformanceTierList(params?: Params, options?: RequestOptions): Promise<PerformanceTierListResult>;
+  locationBasedRecommendedActionSessionsOperationStatusGet(
+    params?: Params,
+    options?: RequestOptions
+  ): Promise<RecommendedActionSessionsOperationStatus>;
+  locationBasedRecommendedActionSessionsResultList(
+    params?: Params,
+    options?: RequestOptions
+  ): Promise<RecommendationActionsResultList>;
+  serversList(params?: Params, options?: RequestOptions): Promise<ServerListResult>;
+  serversListByResourceGroup(params?: Params, options?: RequestOptions): Promise<ServerListResult>;
+  serversDelete(params?: Params, options?: RequestOptions): Promise<void>;
+  serversGet(params?: Params, options?: RequestOptions): Promise<Server>;
+  serversUpdate(params?: Params, options?: RequestOptions): Promise<Server>;
+  serversCreate(params?: Params, options?: RequestOptions): Promise<Server>;
+  advisorsListByServer(params?: Params, options?: RequestOptions): Promise<AdvisorsResultList>;
+  advisorsGet(params?: Params, options?: RequestOptions): Promise<Advisor>;
+  createRecommendedActionSession(params?: Params, options?: RequestOptions): Promise<void>;
+  recommendedActionsListByServer(params?: Params, options?: RequestOptions): Promise<RecommendationActionsResultList>;
+  recommendedActionsGet(params?: Params, options?: RequestOptions): Promise<RecommendationAction>;
+  configurationsListByServer(params?: Params, options?: RequestOptions): Promise<ConfigurationListResult>;
+  configurationsGet(params?: Params, options?: RequestOptions): Promise<Configuration>;
+  configurationsCreateOrUpdate(params?: Params, options?: RequestOptions): Promise<Configuration>;
+  databasesListByServer(params?: Params, options?: RequestOptions): Promise<DatabaseListResult>;
+  databasesDelete(params?: Params, options?: RequestOptions): Promise<void>;
+  databasesGet(params?: Params, options?: RequestOptions): Promise<Database>;
+  databasesCreateOrUpdate(params?: Params, options?: RequestOptions): Promise<Database>;
+  firewallRulesListByServer(params?: Params, options?: RequestOptions): Promise<FirewallRuleListResult>;
+  firewallRulesDelete(params?: Params, options?: RequestOptions): Promise<void>;
+  firewallRulesGet(params?: Params, options?: RequestOptions): Promise<FirewallRule>;
+  firewallRulesCreateOrUpdate(params?: Params, options?: RequestOptions): Promise<FirewallRule>;
+  logFilesListByServer(params?: Params, options?: RequestOptions): Promise<LogFileListResult>;
+  queryTextsListByServer(params?: Params, options?: RequestOptions): Promise<QueryTextsResultList>;
+  queryTextsGet(params?: Params, options?: RequestOptions): Promise<QueryText>;
+  replicasListByServer(params?: Params, options?: RequestOptions): Promise<ServerListResult>;
+  serversRestart(params?: Params, options?: RequestOptions): Promise<void>;
+  serverSecurityAlertPoliciesGet(params?: Params, options?: RequestOptions): Promise<ServerSecurityAlertPolicy>;
+  serverSecurityAlertPoliciesCreateOrUpdate(
+    params?: Params,
+    options?: RequestOptions
+  ): Promise<ServerSecurityAlertPolicy>;
+  topQueryStatisticsListByServer(params?: Params, options?: RequestOptions): Promise<TopQueryStatisticsResultList>;
+  topQueryStatisticsGet(params?: Params, options?: RequestOptions): Promise<QueryStatistic>;
+  virtualNetworkRulesListByServer(params?: Params, options?: RequestOptions): Promise<VirtualNetworkRuleListResult>;
+  virtualNetworkRulesDelete(params?: Params, options?: RequestOptions): Promise<void>;
+  virtualNetworkRulesGet(params?: Params, options?: RequestOptions): Promise<VirtualNetworkRule>;
+  virtualNetworkRulesCreateOrUpdate(params?: Params, options?: RequestOptions): Promise<VirtualNetworkRule>;
+  waitStatisticsListByServer(params?: Params, options?: RequestOptions): Promise<WaitStatisticsResultList>;
+  waitStatisticsGet(params?: Params, options?: RequestOptions): Promise<WaitStatistic>;
+}
+
+/** Table-driven client: one shared request pipeline for every operation. */
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
@@ -634,8 +703,7 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -650,396 +718,26 @@ export class OrchidClient {
     return url;
   }
 
-  private serverPath(params: ServerParams): Record<string, string> {
-    return {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      serverName: params.serverName,
-    };
-  }
-
-  private childPath(params: ServerChildParams): Record<string, string> {
-    const name = params.resourceName;
-    return {
-      ...this.serverPath(params),
-      advisorName: name,
-      recommendedActionName: name,
-      configurationName: name,
-      databaseName: name,
-      firewallRuleName: name,
-      queryId: name,
-      queryStatisticId: name,
-      securityAlertPolicyName: name,
-      virtualNetworkRuleName: name,
-      waitStatisticsId: name,
-    };
-  }
-
-  /** `GET /providers/Microsoft.DBforMariaDB/operations` */
-  async operationsList(
-    params: { apiVersion?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<OperationListResult> {
-    return this.request(
-      "GET",
-      P.OPERATIONS_PATH,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/checkNameAvailability` */
-  async checkNameAvailabilityExecute(
-    params: SubscriptionParams & { body: NameAvailabilityRequest },
-    options: RequestOptions = {}
-  ): Promise<NameAvailability> {
-    const path = fillPath(P.CHECK_NAME_AVAILABILITY_PATH, { subscriptionId: params.subscriptionId });
-    return this.request("POST", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../locations/{locationName}/performanceTiers` */
-  async locationBasedPerformanceTierList(
-    params: SubscriptionParams & { locationName: string },
-    options: RequestOptions = {}
-  ): Promise<PerformanceTierListResult> {
-    const path = fillPath(P.PERFORMANCE_TIERS_PATH, {
-      subscriptionId: params.subscriptionId,
-      locationName: params.locationName,
-    });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../locations/{locationName}/recommendedActionSessionsAzureAsyncOperation/{operationId}` */
-  async locationBasedRecommendedActionSessionsOperationStatusGet(
-    params: SubscriptionParams & { locationName: string; operationId: string },
-    options: RequestOptions = {}
-  ): Promise<RecommendedActionSessionsOperationStatus> {
-    const path = fillPath(P.RECOMMENDED_ACTION_SESSION_STATUS_PATH, {
-      subscriptionId: params.subscriptionId,
-      locationName: params.locationName,
-      operationId: params.operationId,
-    });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../locations/{locationName}/recommendedActionSessionsOperationResults/{operationId}` */
-  async locationBasedRecommendedActionSessionsResultList(
-    params: SubscriptionParams & { locationName: string; operationId: string },
-    options: RequestOptions = {}
-  ): Promise<RecommendationActionsResultList> {
-    const path = fillPath(P.RECOMMENDED_ACTION_SESSION_RESULT_PATH, {
-      subscriptionId: params.subscriptionId,
-      locationName: params.locationName,
-      operationId: params.operationId,
-    });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.DBforMariaDB/servers` */
-  async serversList(params: SubscriptionParams, options: RequestOptions = {}): Promise<ServerListResult> {
-    const path = fillPath(P.SERVERS_SUBSCRIPTION_PATH, { subscriptionId: params.subscriptionId });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.DBforMariaDB/servers` */
-  async serversListByResourceGroup(
-    params: SubscriptionParams & { resourceGroupName: string },
-    options: RequestOptions = {}
-  ): Promise<ServerListResult> {
-    const path = fillPath(P.SERVERS_RESOURCE_GROUP_PATH, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-    });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `DELETE .../servers/{serverName}` */
-  async serversDelete(params: ServerParams, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath(P.SERVER_PATH, this.serverPath(params));
-    await this.request("DELETE", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}` */
-  async serversGet(params: ServerParams, options: RequestOptions = {}): Promise<Server> {
-    const path = fillPath(P.SERVER_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PATCH .../servers/{serverName}` */
-  async serversUpdate(
-    params: ServerParams & { body: ServerUpdateParameters },
-    options: RequestOptions = {}
-  ): Promise<Server> {
-    const path = fillPath(P.SERVER_PATH, this.serverPath(params));
-    return this.request("PATCH", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `PUT .../servers/{serverName}` */
-  async serversCreate(params: ServerParams & { body: ServerForCreate }, options: RequestOptions = {}): Promise<Server> {
-    const path = fillPath(P.SERVER_PATH, this.serverPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/advisors` */
-  async advisorsListByServer(params: ServerParams, options: RequestOptions = {}): Promise<AdvisorsResultList> {
-    const path = fillPath(P.ADVISORS_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}/advisors/{advisorName}` */
-  async advisorsGet(params: ServerChildParams, options: RequestOptions = {}): Promise<Advisor> {
-    const path = fillPath(P.ADVISOR_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `POST .../advisors/{advisorName}/createRecommendedActionSession?databaseName=` */
-  async createRecommendedActionSession(
-    params: ServerChildParams & { databaseName: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath(P.RECOMMENDED_ACTION_SESSION_PATH, this.childPath(params));
-    await this.request(
-      "POST",
-      path,
-      { "api-version": params.apiVersion ?? this.apiVersion, databaseName: params.databaseName },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../advisors/{advisorName}/recommendedActions` */
-  async recommendedActionsListByServer(
-    params: ServerChildParams & { sessionId?: string },
-    options: RequestOptions = {}
-  ): Promise<RecommendationActionsResultList> {
-    const path = fillPath(P.RECOMMENDED_ACTIONS_PATH, this.childPath(params));
-    return this.request(
-      "GET",
-      path,
-      { "api-version": params.apiVersion ?? this.apiVersion, sessionId: params.sessionId },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../recommendedActions/{recommendedActionName}` */
-  async recommendedActionsGet(
-    params: ServerParams & { advisorName: string; recommendedActionName: string },
-    options: RequestOptions = {}
-  ): Promise<RecommendationAction> {
-    const path = fillPath(P.RECOMMENDED_ACTION_PATH, {
-      ...this.serverPath(params),
-      advisorName: params.advisorName,
-      recommendedActionName: params.recommendedActionName,
-    });
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}/configurations` */
-  async configurationsListByServer(
-    params: ServerParams,
-    options: RequestOptions = {}
-  ): Promise<ConfigurationListResult> {
-    const path = fillPath(P.CONFIGURATIONS_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../configurations/{configurationName}` */
-  async configurationsGet(params: ServerChildParams, options: RequestOptions = {}): Promise<Configuration> {
-    const path = fillPath(P.CONFIGURATION_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PUT .../configurations/{configurationName}` */
-  async configurationsCreateOrUpdate(
-    params: ServerChildParams & { body: Configuration },
-    options: RequestOptions = {}
-  ): Promise<Configuration> {
-    const path = fillPath(P.CONFIGURATION_PATH, this.childPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/databases` */
-  async databasesListByServer(params: ServerParams, options: RequestOptions = {}): Promise<DatabaseListResult> {
-    const path = fillPath(P.DATABASES_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `DELETE .../databases/{databaseName}` */
-  async databasesDelete(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath(P.DATABASE_PATH, this.childPath(params));
-    await this.request("DELETE", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../databases/{databaseName}` */
-  async databasesGet(params: ServerChildParams, options: RequestOptions = {}): Promise<Database> {
-    const path = fillPath(P.DATABASE_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PUT .../databases/{databaseName}` */
-  async databasesCreateOrUpdate(
-    params: ServerChildParams & { body: Database },
-    options: RequestOptions = {}
-  ): Promise<Database> {
-    const path = fillPath(P.DATABASE_PATH, this.childPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/firewallRules` */
-  async firewallRulesListByServer(
-    params: ServerParams,
-    options: RequestOptions = {}
-  ): Promise<FirewallRuleListResult> {
-    const path = fillPath(P.FIREWALL_RULES_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `DELETE .../firewallRules/{firewallRuleName}` */
-  async firewallRulesDelete(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath(P.FIREWALL_RULE_PATH, this.childPath(params));
-    await this.request("DELETE", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../firewallRules/{firewallRuleName}` */
-  async firewallRulesGet(params: ServerChildParams, options: RequestOptions = {}): Promise<FirewallRule> {
-    const path = fillPath(P.FIREWALL_RULE_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PUT .../firewallRules/{firewallRuleName}` */
-  async firewallRulesCreateOrUpdate(
-    params: ServerChildParams & { body: FirewallRule },
-    options: RequestOptions = {}
-  ): Promise<FirewallRule> {
-    const path = fillPath(P.FIREWALL_RULE_PATH, this.childPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/logFiles` */
-  async logFilesListByServer(params: ServerParams, options: RequestOptions = {}): Promise<LogFileListResult> {
-    const path = fillPath(P.LOG_FILES_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}/queryTexts?queryIds=` */
-  async queryTextsListByServer(
-    params: ServerParams & { queryIds: readonly string[] },
-    options: RequestOptions = {}
-  ): Promise<QueryTextsResultList> {
-    const path = fillPath(P.QUERY_TEXTS_PATH, this.serverPath(params));
-    const url = this.buildUrl(path, { "api-version": params.apiVersion ?? this.apiVersion });
-    for (const queryId of params.queryIds) {
-      url.searchParams.append("queryIds", queryId);
-    }
-    return this.dispatch<QueryTextsResultList>("GET", url, undefined, options);
-  }
-
-  /** `GET .../queryTexts/{queryId}` */
-  async queryTextsGet(params: ServerChildParams, options: RequestOptions = {}): Promise<QueryText> {
-    const path = fillPath(P.QUERY_TEXT_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}/replicas` */
-  async replicasListByServer(params: ServerParams, options: RequestOptions = {}): Promise<ServerListResult> {
-    const path = fillPath(P.REPLICAS_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `POST .../servers/{serverName}/restart` */
-  async serversRestart(params: ServerParams, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath(P.RESTART_PATH, this.serverPath(params));
-    await this.request("POST", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../securityAlertPolicies/{securityAlertPolicyName}` */
-  async serverSecurityAlertPoliciesGet(
-    params: ServerChildParams,
-    options: RequestOptions = {}
-  ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(P.SECURITY_ALERT_POLICY_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PUT .../securityAlertPolicies/{securityAlertPolicyName}` */
-  async serverSecurityAlertPoliciesCreateOrUpdate(
-    params: ServerChildParams & { body: ServerSecurityAlertPolicy },
-    options: RequestOptions = {}
-  ): Promise<ServerSecurityAlertPolicy> {
-    const path = fillPath(P.SECURITY_ALERT_POLICY_PATH, this.childPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/topQueryStatistics` */
-  async topQueryStatisticsListByServer(
-    params: ServerParams & { body: TopQueryStatisticsInput },
-    options: RequestOptions = {}
-  ): Promise<TopQueryStatisticsResultList> {
-    const path = fillPath(P.TOP_QUERY_STATISTICS_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../topQueryStatistics/{queryStatisticId}` */
-  async topQueryStatisticsGet(params: ServerChildParams, options: RequestOptions = {}): Promise<QueryStatistic> {
-    const path = fillPath(P.TOP_QUERY_STATISTIC_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../servers/{serverName}/virtualNetworkRules` */
-  async virtualNetworkRulesListByServer(
-    params: ServerParams,
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRuleListResult> {
-    const path = fillPath(P.VIRTUAL_NETWORK_RULES_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `DELETE .../virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesDelete(params: ServerChildParams, options: RequestOptions = {}): Promise<void> {
-    const path = fillPath(P.VIRTUAL_NETWORK_RULE_PATH, this.childPath(params));
-    await this.request("DELETE", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `GET .../virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesGet(params: ServerChildParams, options: RequestOptions = {}): Promise<VirtualNetworkRule> {
-    const path = fillPath(P.VIRTUAL_NETWORK_RULE_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  /** `PUT .../virtualNetworkRules/{virtualNetworkRuleName}` */
-  async virtualNetworkRulesCreateOrUpdate(
-    params: ServerChildParams & { body: VirtualNetworkRule },
-    options: RequestOptions = {}
-  ): Promise<VirtualNetworkRule> {
-    const path = fillPath(P.VIRTUAL_NETWORK_RULE_PATH, this.childPath(params));
-    return this.request("PUT", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../servers/{serverName}/waitStatistics` */
-  async waitStatisticsListByServer(
-    params: ServerParams & { body: WaitStatisticsInput },
-    options: RequestOptions = {}
-  ): Promise<WaitStatisticsResultList> {
-    const path = fillPath(P.WAIT_STATISTICS_PATH, this.serverPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, params.body, options);
-  }
-
-  /** `GET .../waitStatistics/{waitStatisticsId}` */
-  async waitStatisticsGet(params: ServerChildParams, options: RequestOptions = {}): Promise<WaitStatistic> {
-    const path = fillPath(P.WAIT_STATISTIC_PATH, this.childPath(params));
-    return this.request("GET", path, { "api-version": params.apiVersion ?? this.apiVersion }, undefined, options);
-  }
-
-  private async request<T>(
+  /** Execute one table row: interpolate, add query parameters, dispatch. */
+  send<T>(
     method: string,
     path: string,
-    query: Record<string, QueryValue>,
-    body: unknown,
-    options: RequestOptions
+    params: Params = {},
+    options: RequestOptions = {}
   ): Promise<T> {
-    return this.dispatch<T>(method, this.buildUrl(path, query), body, options);
+    const url = this.buildUrl(fillPath(path, params), {
+      "api-version": params.apiVersion ?? this.apiVersion,
+    });
+    for (const queryId of params.queryIds ?? []) {
+      url.searchParams.append("queryIds", queryId);
+    }
+    if (params.sessionId !== undefined) {
+      url.searchParams.set("sessionId", params.sessionId);
+    }
+    if (params.databaseName !== undefined) {
+      url.searchParams.set("databaseName", params.databaseName);
+    }
+    return this.dispatch<T>(method, url, params.body, options);
   }
 
   private async dispatch<T>(method: string, url: URL, body: unknown, options: RequestOptions): Promise<T> {
@@ -1069,8 +767,7 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -1110,9 +807,19 @@ export class OrchidClient {
     if (retryAfter !== null) {
       return Math.min(retryAfter, this.maxRetryDelayMs);
     }
-    const backoff = this.baseDelayMs * 2 ** attempt;
-    return Math.min(backoff, this.maxRetryDelayMs);
+    return Math.min(this.baseDelayMs * 2 ** attempt, this.maxRetryDelayMs);
   }
+}
+
+const prototype = OrchidClient.prototype as unknown as Record<string, unknown>;
+for (const op of OPS) {
+  prototype[methodName(op[2])] = function (
+    this: OrchidClient,
+    params: Params = {},
+    options: RequestOptions = {}
+  ): Promise<unknown> {
+    return this.send(op[0], op[1], params, options);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
