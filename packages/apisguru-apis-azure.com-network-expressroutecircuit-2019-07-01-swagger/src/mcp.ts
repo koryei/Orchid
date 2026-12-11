@@ -63,6 +63,10 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-expressroutecircuit-2019-07-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+const MAX_INPUT_DEPTH = 64;
+const MAX_INPUT_NODES = 200_000;
+const MAX_INPUT_STRING = 1_000_000;
+
 const CIRCUITS =
   "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits";
 const CIRCUIT = `${CIRCUITS}/{circuitName}`;
@@ -83,28 +87,31 @@ const CIRCUIT_STATS = `${CIRCUIT}/stats`;
 const apiVersionField = z
   .string()
   .min(1)
+  .max(64)
   .optional()
   .describe("Client API version query parameter, e.g. 2019-07-01");
 
 const subscriptionIdField = z
   .string()
   .min(1)
+  .max(512)
   .describe("Subscription credentials that uniquely identify the Microsoft Azure subscription");
 
-const resourceGroupNameField = z.string().min(1).describe("The name of the resource group");
+const resourceGroupNameField = z.string().min(1).max(512).describe("The name of the resource group");
 
-const circuitNameField = z.string().min(1).describe("The name of the express route circuit");
+const circuitNameField = z.string().min(1).max(512).describe("The name of the express route circuit");
 
-const authorizationNameField = z.string().min(1).describe("The name of the authorization");
+const authorizationNameField = z.string().min(1).max(512).describe("The name of the authorization");
 
-const peeringNameField = z.string().min(1).describe("The name of the peering");
+const peeringNameField = z.string().min(1).max(512).describe("The name of the peering");
 
 const connectionNameField = z
   .string()
   .min(1)
+  .max(512)
   .describe("The name of the express route circuit connection");
 
-const devicePathField = z.string().min(1).describe("The path of the device");
+const devicePathField = z.string().min(1).max(512).describe("The path of the device");
 
 const subscriptionInput = z
   .object({ subscriptionId: subscriptionIdField, apiVersion: apiVersionField })
@@ -125,19 +132,19 @@ const connectionInput = peeringInput.extend({ connectionName: connectionNameFiel
 const devicePathInput = peeringInput.extend({ devicePath: devicePathField }).strict();
 
 const tagsBody = z
-  .object({ tags: z.record(z.string()).optional().describe("Resource tags") })
+  .object({ tags: z.record(z.string().max(4096)).optional().describe("Resource tags") })
   .strict()
   .describe("Tags object for patch operations");
 
 const circuitBody = z
   .object({
-    id: z.string().optional(),
-    location: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    id: z.string().max(4096).optional(),
+    location: z.string().max(512).optional(),
+    tags: z.record(z.string().max(4096)).optional(),
     sku: z
       .object({
         family: z.enum(["UnlimitedData", "MeteredData"]).optional(),
-        name: z.string().optional(),
+        name: z.string().max(512).optional(),
         tier: z.enum(["Standard", "Premium", "Basic", "Local"]).optional(),
       })
       .strict()
@@ -149,11 +156,11 @@ const circuitBody = z
 
 const authorizationBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(4096).optional(),
+    name: z.string().max(512).optional(),
     properties: z
       .object({
-        authorizationKey: z.string().optional(),
+        authorizationKey: z.string().max(4096).optional(),
         authorizationUseStatus: z.enum(["Available", "InUse"]).optional(),
       })
       .strict()
@@ -164,8 +171,8 @@ const authorizationBody = z
 
 const peeringBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(4096).optional(),
+    name: z.string().max(512).optional(),
     properties: z.record(z.unknown()).optional(),
   })
   .strict()
@@ -173,14 +180,14 @@ const peeringBody = z
 
 const connectionBody = z
   .object({
-    id: z.string().optional(),
-    name: z.string().optional(),
+    id: z.string().max(4096).optional(),
+    name: z.string().max(512).optional(),
     properties: z
       .object({
-        addressPrefix: z.string().optional(),
-        authorizationKey: z.string().optional(),
-        expressRouteCircuitPeering: z.object({ id: z.string().optional() }).strict().optional(),
-        peerExpressRouteCircuitPeering: z.object({ id: z.string().optional() }).strict().optional(),
+        addressPrefix: z.string().max(512).optional(),
+        authorizationKey: z.string().max(4096).optional(),
+        expressRouteCircuitPeering: z.object({ id: z.string().max(4096).optional() }).strict().optional(),
+        peerExpressRouteCircuitPeering: z.object({ id: z.string().max(4096).optional() }).strict().optional(),
       })
       .strict()
       .optional(),
@@ -193,6 +200,55 @@ const circuitWithTags = circuitInput.extend({ body: tagsBody }).strict();
 const authorizationWithBody = authorizationInput.extend({ body: authorizationBody }).strict();
 const peeringWithBody = peeringInput.extend({ body: peeringBody }).strict();
 const connectionWithBody = connectionInput.extend({ body: connectionBody }).strict();
+
+/**
+ * Iteratively bound the raw tool input before Zod walks it, so hostile
+ * deep-nesting or oversized payloads cannot exhaust the stack or memory.
+ */
+function inspectInput(input: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (!entry) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_INPUT_NODES) {
+      return "Input exceeds the maximum node count";
+    }
+    if (entry.depth > MAX_INPUT_DEPTH) {
+      return "Input exceeds the maximum nesting depth";
+    }
+    const value = entry.value;
+    if (typeof value === "string" && value.length > MAX_INPUT_STRING) {
+      return "Input string exceeds the maximum length";
+    }
+    if (value !== null && typeof value === "object") {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          stack.push({ value: item, depth: entry.depth + 1 });
+        }
+      } else {
+        const record = value as Record<string, unknown>;
+        for (const key of Object.keys(record)) {
+          stack.push({ value: record[key], depth: entry.depth + 1 });
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Remove credentials from free-form error text before it leaves the server. */
+function redactSecrets(text: string): string {
+  return text
+    .replace(/Bearer\s+[^\s"',;]+/gi, "Bearer [redacted]")
+    .replace(
+      /("(?:authorizationKey|sharedKey|serviceKey|accessToken|authResourceGuid|clientSecret)"\s*:\s*")[^"]*"/gi,
+      '$1[redacted]"'
+    );
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -209,12 +265,16 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const text = status > 0 ? `${status}: ${message}` : message;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: redactSecrets(text) }],
     isError: true,
   };
 }
@@ -224,14 +284,16 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const problem = inspectInput(input);
+  if (problem !== null) {
+    return { content: [{ type: "text", text: `Invalid input: ${problem}` }], isError: true };
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(parsed.error);
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -814,7 +876,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
