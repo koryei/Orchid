@@ -3,10 +3,16 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ *
+ * Input reaching a handler is untrusted: every payload is size limited,
+ * depth limited, stripped of prototype-mutating keys and validated by Zod
+ * before any network call happens.
  */
 import { z } from "zod";
 import {
   BillingConductorClient,
+  MAX_PAYLOAD_DEPTH,
+  sanitizeJsonValue,
   type AssociateAccountsRequest,
   type AssociatePricingRulesRequest,
   type BatchAssociateResourcesToCustomLineItemRequest,
@@ -39,41 +45,72 @@ import {
   type UpdatePricingRuleRequest,
 } from "./client";
 
+/** Largest accepted MCP tool input, in characters of JSON. */
+export const MAX_MCP_INPUT_BYTES = 262_144;
+/** Longest accepted pagination token. */
+export const MAX_TOKEN_LENGTH = 512;
+
+const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const UNSAFE_SEQUENCE = /\.\.|%2e|%2f|%5c|\\|[\u0000-\u001f\u007f]/i;
+
+/** Rejects dot segments, encoded slashes and control characters in identifiers. */
+export function isSafeIdentifier(value: string): boolean {
+  return !UNSAFE_SEQUENCE.test(value);
+}
+
+/**
+ * Validates raw MCP input before it reaches any Zod schema or handler:
+ * bounded size, bounded depth, no prototype-mutating keys.
+ */
+export function assertSafeMcpInput(input: unknown): unknown {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(input) ?? "";
+  } catch {
+    throw new Error("MCP input must be JSON serializable");
+  }
+  if (serialized.length > MAX_MCP_INPUT_BYTES) {
+    throw new Error("MCP input exceeds maximum size");
+  }
+  return sanitizeJsonValue(input, 0);
+}
+
+/** Parses raw input with a tool schema after the structural guards ran. */
+export function parseToolInput<S extends z.ZodTypeAny>(schema: S, input: unknown): z.infer<S> {
+  const guarded = assertSafeMcpInput(input);
+  return schema.parse(guarded) as z.infer<S>;
+}
+
 const arnPattern =
   /^(arn:aws(-cn)?:billingconductor::[0-9]{12}:(billinggroup|pricingplan|pricingrule|customlineitem)\/)?[a-zA-Z0-9-]+$/;
+const safeArnPattern =
+  /^(?!.*(?:\.\.|%2e|%2f|%5c|\\|[\u0000-\u001f\u007f])).*$/i;
 
-const billingGroupArnSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(arnPattern)
-  .describe("Billing group ARN or 12 digit account ID identifying the billing group.");
+function arnSchema(description: string): z.ZodString {
+  return z.string().min(1).max(100).regex(arnPattern).describe(description);
+}
 
-const pricingPlanArnSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(arnPattern)
-  .describe("Pricing plan ARN or 10 character pricing plan identifier.");
+const billingGroupArnSchema = arnSchema(
+  "Billing group ARN or 12 digit account ID identifying the billing group."
+);
 
-const pricingRuleArnSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(arnPattern)
-  .describe("Pricing rule ARN or 10 character pricing rule identifier.");
+const pricingPlanArnSchema = arnSchema(
+  "Pricing plan ARN or 10 character pricing plan identifier."
+);
 
-const customLineItemArnSchema = z
-  .string()
-  .min(1)
-  .max(100)
-  .regex(arnPattern)
-  .describe("Custom line item ARN or 10 character custom line item identifier.");
+const pricingRuleArnSchema = arnSchema(
+  "Pricing rule ARN or 10 character pricing rule identifier."
+);
+
+const customLineItemArnSchema = arnSchema(
+  "Custom line item ARN or 10 character custom line item identifier."
+);
 
 const resourceArnSchema = z
   .string()
   .min(1)
   .max(100)
+  .regex(safeArnPattern)
   .describe("ARN of the tagged resource (billing group, pricing plan, pricing rule or custom line item).");
 
 const accountIdSchema = z
@@ -94,7 +131,7 @@ const billingPeriodSchema = z
 
 const nextTokenSchema = z
   .string()
-  .max(2048)
+  .max(MAX_TOKEN_LENGTH)
   .describe("Opaque pagination token returned by a previous call.");
 
 const maxResultsSchema = z
@@ -106,6 +143,9 @@ const maxResultsSchema = z
 
 const tagMapSchema = z
   .record(z.string().min(1).max(128), z.string().max(256))
+  .refine((tags) => Object.keys(tags).every((key) => !RESERVED_KEYS.has(key)), {
+    message: "Reserved tag key",
+  })
   .describe("Map of tag keys to tag values.");
 
 const billingPeriodRangeSchema = z
@@ -143,7 +183,7 @@ const paginationQuerySchema = {
     .describe("Query-string pagination limit forwarded to the service."),
   NextToken: z
     .string()
-    .max(2048)
+    .max(MAX_TOKEN_LENGTH)
     .optional()
     .describe("Query-string pagination token forwarded to the service."),
 };
@@ -178,6 +218,9 @@ interface ToolSpec<S extends z.ZodTypeAny> {
 
 let sharedClient: BillingConductorClient | null = null;
 
+/** Maximum object nesting accepted by any tool input. */
+export const MCP_MAX_DEPTH = MAX_PAYLOAD_DEPTH;
+
 /** Lazily created default client used when a handler gets no explicit one. */
 export function getSharedClient(): BillingConductorClient {
   if (sharedClient === null) {
@@ -194,12 +237,31 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: BillingConductorClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = parseToolInput(spec.inputSchema, input);
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },
   };
 }
+
+/** Builds the idempotency header options, or undefined when no token was given. */
+function clientTokenOptions(token: string | undefined): { headers: Record<string, string> } | undefined {
+  if (token === undefined) {
+    return undefined;
+  }
+  if (!/^[a-zA-Z0-9-]+$/.test(token)) {
+    throw new Error("Invalid client token");
+  }
+  return { headers: { "X-Amzn-Client-Token": token } };
+}
+
+const clientTokenSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-zA-Z0-9-]+$/)
+  .optional()
+  .describe("Idempotency token sent as the X-Amzn-Client-Token header.");
 
 /** Every MCP tool exposed by this server, one per OpenAPI operation. */
 export const MCP_TOOLS: McpTool[] = [
@@ -272,18 +334,14 @@ export const MCP_TOOLS: McpTool[] = [
       PrimaryAccountId: accountIdSchema.optional(),
       Description: z.string().max(1024).optional(),
       Tags: tagMapSchema.optional(),
-      ClientToken: z
-        .string()
-        .min(1)
-        .max(64)
-        .regex(/^[a-zA-Z0-9-]+$/)
-        .optional()
-        .describe("Idempotency token sent as the X-Amzn-Client-Token header."),
+      ClientToken: clientTokenSchema,
     }),
     handler: (input, client) => {
       const { ClientToken, ...body } = input;
-      const options = ClientToken === undefined ? undefined : { headers: { "X-Amzn-Client-Token": ClientToken } };
-      return client.createBillingGroup(body as CreateBillingGroupRequest, options);
+      return client.createBillingGroup(
+        body as CreateBillingGroupRequest,
+        clientTokenOptions(ClientToken)
+      );
     },
   }),
   defineTool({
@@ -307,12 +365,14 @@ export const MCP_TOOLS: McpTool[] = [
       }),
       BillingPeriodRange: billingPeriodRangeSchema.optional(),
       Tags: tagMapSchema.optional(),
-      ClientToken: z.string().min(1).max(64).regex(/^[a-zA-Z0-9-]+$/).optional(),
+      ClientToken: clientTokenSchema,
     }),
     handler: (input, client) => {
       const { ClientToken, ...body } = input;
-      const options = ClientToken === undefined ? undefined : { headers: { "X-Amzn-Client-Token": ClientToken } };
-      return client.createCustomLineItem(body as CreateCustomLineItemRequest, options);
+      return client.createCustomLineItem(
+        body as CreateCustomLineItemRequest,
+        clientTokenOptions(ClientToken)
+      );
     },
   }),
   defineTool({
@@ -325,12 +385,14 @@ export const MCP_TOOLS: McpTool[] = [
       Description: z.string().max(1024).optional(),
       PricingRuleArns: z.array(pricingRuleArnSchema).max(30).optional(),
       Tags: tagMapSchema.optional(),
-      ClientToken: z.string().min(1).max(64).regex(/^[a-zA-Z0-9-]+$/).optional(),
+      ClientToken: clientTokenSchema,
     }),
     handler: (input, client) => {
       const { ClientToken, ...body } = input;
-      const options = ClientToken === undefined ? undefined : { headers: { "X-Amzn-Client-Token": ClientToken } };
-      return client.createPricingPlan(body as CreatePricingPlanRequest, options);
+      return client.createPricingPlan(
+        body as CreatePricingPlanRequest,
+        clientTokenOptions(ClientToken)
+      );
     },
   }),
   defineTool({
@@ -350,12 +412,14 @@ export const MCP_TOOLS: McpTool[] = [
       Tiering: z.object({ FreeTier: z.object({ Activated: z.boolean() }) }).optional(),
       UsageType: z.string().min(1).max(256).optional(),
       Operation: z.string().min(1).max(256).optional(),
-      ClientToken: z.string().min(1).max(64).regex(/^[a-zA-Z0-9-]+$/).optional(),
+      ClientToken: clientTokenSchema,
     }),
     handler: (input, client) => {
       const { ClientToken, ...body } = input;
-      const options = ClientToken === undefined ? undefined : { headers: { "X-Amzn-Client-Token": ClientToken } };
-      return client.createPricingRule(body as CreatePricingRuleRequest, options);
+      return client.createPricingRule(
+        body as CreatePricingRuleRequest,
+        clientTokenOptions(ClientToken)
+      );
     },
   }),
   defineTool({
@@ -435,10 +499,9 @@ export const MCP_TOOLS: McpTool[] = [
     }),
     handler: (input, client) => {
       const { QueryNextToken, ...body } = input;
-      return client.listAccountAssociations(
-        body as ListAccountAssociationsRequest,
-        { NextToken: QueryNextToken }
-      );
+      return client.listAccountAssociations(body as ListAccountAssociationsRequest, {
+        NextToken: QueryNextToken,
+      });
     },
   }),
   defineTool({
@@ -456,10 +519,10 @@ export const MCP_TOOLS: McpTool[] = [
     }),
     handler: (input, client) => {
       const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listBillingGroupCostReports(
-        body as ListBillingGroupCostReportsRequest,
-        { MaxResults: QueryMaxResults, NextToken: QueryNextToken }
-      );
+      return client.listBillingGroupCostReports(body as ListBillingGroupCostReportsRequest, {
+        MaxResults: QueryMaxResults,
+        NextToken: QueryNextToken,
+      });
     },
   }),
   defineTool({
@@ -514,10 +577,10 @@ export const MCP_TOOLS: McpTool[] = [
     }),
     handler: (input, client) => {
       const { QueryMaxResults, QueryNextToken, ...body } = input;
-      return client.listCustomLineItemVersions(
-        body as ListCustomLineItemVersionsRequest,
-        { MaxResults: QueryMaxResults, NextToken: QueryNextToken }
-      );
+      return client.listCustomLineItemVersions(body as ListCustomLineItemVersionsRequest, {
+        MaxResults: QueryMaxResults,
+        NextToken: QueryNextToken,
+      });
     },
   }),
   defineTool({
@@ -641,9 +704,7 @@ export const MCP_TOOLS: McpTool[] = [
       BillingPeriod: billingPeriodSchema.optional(),
       MaxResults: maxResultsSchema.optional(),
       NextToken: nextTokenSchema.optional(),
-      Filters: z
-        .object({ Relationship: z.enum(["PARENT", "CHILD"]).optional() })
-        .optional(),
+      Filters: z.object({ Relationship: z.enum(["PARENT", "CHILD"]).optional() }).optional(),
       QueryMaxResults: paginationQuerySchema.MaxResults,
       QueryNextToken: paginationQuerySchema.NextToken,
     }),

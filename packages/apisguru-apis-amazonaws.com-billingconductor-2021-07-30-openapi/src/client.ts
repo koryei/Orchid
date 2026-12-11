@@ -34,6 +34,10 @@ export interface BillingConductorClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Supplies a short-lived bearer/security token; concurrent callers share one refresh. */
+  tokenProvider?: () => Promise<string>;
+  /** Header the token is written to. Defaults to `Authorization`. */
+  authHeader?: string;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -780,11 +784,32 @@ export const SDK_ENDPOINTS = [
 
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
-/** Encodes one path segment, rejecting CRLF injection attempts. */
-function encodeSegment(value: string): string {
+/** Deepest object nesting accepted in a request body. */
+export const MAX_PAYLOAD_DEPTH = 32;
+/** Largest serialized request body accepted, in characters. */
+export const MAX_PAYLOAD_BYTES = 1_048_576;
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+const PRE_ENCODED_TRAVERSAL = /%2e|%2f|%5c/i;
+
+/** Rejects pre-encoded traversal, dot segments and backslashes. */
+function assertSafeSegment(value: string): void {
+  if (value.length === 0) {
+    throw new Error("Path parameter must be a non-empty string");
+  }
+  if (value.includes("..") || PRE_ENCODED_TRAVERSAL.test(value) || value.includes("\\")) {
+    throw new Error("Refusing path traversal sequence in path parameter");
+  }
+}
+
+/** Encodes one path segment, rejecting CRLF and traversal attempts. */
+export function encodeSegment(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in path parameter");
   }
+  assertSafeSegment(value);
   return encodeURIComponent(value);
 }
 
@@ -799,6 +824,15 @@ function fillPath(template: string, params: Record<string, string>): string {
   });
 }
 
+function assertSafeQueryPart(value: string): void {
+  if (FORBIDDEN_KEYS.has(value)) {
+    throw new Error(`Refusing forbidden query key: ${value}`);
+  }
+  if (CONTROL_CHARS.test(value) || /[\r\n]/.test(value)) {
+    throw new Error("Invalid control character in query parameter");
+  }
+}
+
 /** Appends query parameters to `path`, preserving any fragment. */
 export function appendQuery(path: string, params: Record<string, QueryValue>): string {
   const search = new URLSearchParams();
@@ -806,12 +840,16 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
     if (value === undefined || value === "") {
       continue;
     }
+    assertSafeQueryPart(key);
     if (Array.isArray(value)) {
       for (const item of value) {
+        assertSafeQueryPart(item);
         search.append(key, item);
       }
     } else {
-      search.append(key, String(value));
+      const text = String(value);
+      assertSafeQueryPart(text);
+      search.append(key, text);
     }
   }
   const qs = search.toString();
@@ -823,6 +861,83 @@ export function appendQuery(path: string, params: Record<string, QueryValue>): s
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
   const sep = head.includes("?") ? "&" : "?";
   return `${head}${sep}${qs}${tail}`;
+}
+
+/** Strips credentials and secret tokens from a message before it is surfaced. */
+export function redactSecrets(input: string): string {
+  return input
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [redacted]")
+    .replace(/\b[A-Za-z0-9+/]{20,}={0,2}\b/g, "[redacted]")
+    .replace(
+      /([?&](?:X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|token|api[_-]?key)=)[^&\s]*/gi,
+      "$1[redacted]"
+    );
+}
+
+/** Validates a header name and value, refusing CRLF injection. */
+export function sanitizeHeader(name: string, value: string): { name: string; value: string } {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  if (/[\r\n\u0000]/.test(value)) {
+    throw new Error(`Invalid CRLF sequence in header ${name}`);
+  }
+  return { name, value };
+}
+
+/** Recursively copies a JSON value, rejecting prototype keys, cycles and deep nesting. */
+export function sanitizeJsonValue(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload exceeds maximum nesting depth");
+  }
+  if (typeof value === "string") {
+    if (CONTROL_CHARS.test(value)) {
+      throw new Error("Invalid control character in payload");
+    }
+    return value;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error("Non finite number in payload");
+    }
+    return value;
+  }
+  if (typeof value === "bigint" || typeof value === "function" || typeof value === "symbol") {
+    throw new Error(`Unsupported payload value of type ${typeof value}`);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    throw new Error("Cyclic payload is not allowed");
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    const items = value.map((entry) => sanitizeJsonValue(entry, depth + 1, seen));
+    seen.delete(value);
+    return items;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Refusing forbidden payload key: ${key}`);
+    }
+    if (CONTROL_CHARS.test(key)) {
+      throw new Error("Invalid control character in payload key");
+    }
+    out[key] = sanitizeJsonValue(entry, depth + 1, seen);
+  }
+  seen.delete(value);
+  return out;
+}
+
+/** Sanitizes a request body and enforces the maximum serialized size. */
+export function sanitizePayload(body: JsonObject): JsonObject {
+  const clean = sanitizeJsonValue(body) as Record<string, unknown>;
+  if (JSON.stringify(clean).length > MAX_PAYLOAD_BYTES) {
+    throw new Error("Payload exceeds maximum size");
+  }
+  return clean as JsonObject;
 }
 
 function parseBody(text: string): unknown {
@@ -850,51 +965,107 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
   return baseDelayMs * (attempt + 1);
 }
 
+function resolveBaseUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new Error("Base URL must use http or https");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  return url;
+}
+
 /**
  * Client for the AWS Billing Conductor API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (origin locking, payload sanitization, header injection
+ * checks, single-flight token refresh, timeouts, abort signals, retry with
+ * backoff) live in one place so each endpoint method stays a thin typed wrapper.
  */
 export class BillingConductorClient {
   private readonly baseUrl: string;
+  private readonly baseOrigin: string;
   private readonly defaultHeaders: Record<string, string>;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private readonly authHeader: string;
+  private cachedToken: string | null = null;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(config: BillingConductorClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (
-      config.baseUrl ?? `https://billingconductor.${region}.amazonaws.com`
-    ).replace(/\/+$/, "");
-    this.defaultHeaders = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      ...config.headers,
-    };
+    const base = resolveBaseUrl(config.baseUrl ?? `https://billingconductor.${region}.amazonaws.com`);
+    this.baseOrigin = base.origin;
+    this.baseUrl = `${base.origin}${base.pathname}`.replace(/\/+$/, "");
+    this.defaultHeaders = { "Content-Type": "application/json", Accept: "application/json" };
+    for (const [key, value] of Object.entries(config.headers ?? {})) {
+      const safe = sanitizeHeader(key, value);
+      this.defaultHeaders[safe.name] = safe.value;
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenProvider;
+    this.authHeader = config.authHeader ?? "Authorization";
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
-    const base = new URL(this.baseUrl);
     const relative = path.startsWith("/") ? path : `/${path}`;
     if (relative.startsWith("//") || relative.includes("\\")) {
       throw new Error("Refusing to send a request to a foreign origin");
     }
-    const url = new URL(`${base.origin}${relative}`);
-    if (url.origin !== base.origin || url.protocol !== base.protocol) {
+    if (/[\r\n]/.test(relative)) {
+      throw new Error("Invalid CRLF sequence in request path");
+    }
+    const url = new URL(`${this.baseOrigin}${relative}`);
+    if (url.origin !== this.baseOrigin || url.username !== "" || url.password !== "") {
       throw new Error("Refusing to send a request to a foreign origin");
     }
     return url.toString();
   }
 
-  private async request<T>(
+  /** Drops the cached token so the next request refreshes it. */
+  invalidateToken(): void {
+    this.cachedToken = null;
+  }
+
+  /** Returns the token, sharing one in-flight refresh across concurrent callers. */
+  private async authToken(): Promise<string | null> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return null;
+    }
+    if (this.cachedToken !== null) {
+      return this.cachedToken;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = provider()
+        .then((token) => {
+          if (typeof token !== "string" || token.length === 0 || /[\r\n]/.test(token)) {
+            throw new Error("Token provider returned an invalid token");
+          }
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.pendingToken = null;
+        });
+    }
+    return this.pendingToken;
+  }
+
+  private async send<T>(
     operationId: string,
     method: string,
     path: string,
@@ -902,8 +1073,17 @@ export class BillingConductorClient {
     options?: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
+    const baseHeaders = new Headers(this.defaultHeaders);
+    for (const [key, value] of Object.entries(options?.headers ?? {})) {
+      const safe = sanitizeHeader(key, value);
+      baseHeaders.set(safe.name, safe.value);
+    }
+    const token = await this.authToken();
+    if (token !== null) {
+      baseHeaders.set(this.authHeader, token);
+    }
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -912,13 +1092,9 @@ export class BillingConductorClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
-          headers.set(key, value);
-        }
         const response = await this.fetchImpl(url, {
           method,
-          headers,
+          headers: new Headers(baseHeaders),
           body: payload,
           signal: controller.signal,
         });
@@ -927,12 +1103,15 @@ export class BillingConductorClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401) {
+          this.invalidateToken();
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
         throw new BillingConductorApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          redactSecrets(`HTTP ${response.status} for ${operationId}`),
           response.status,
           parsed
         );
@@ -945,13 +1124,16 @@ export class BillingConductorClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        break;
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
+    if (lastError instanceof Error) {
+      throw new Error(redactSecrets(lastError.message));
+    }
+    throw new Error(redactSecrets(String(lastError)));
   }
 
   /** Connects an array of account IDs to a predefined billing group. */
@@ -959,7 +1141,7 @@ export class BillingConductorClient {
     body: AssociateAccountsRequest,
     options?: RequestOptions
   ): Promise<AssociateAccountsOutput> {
-    return this.request<AssociateAccountsOutput>(
+    return this.send<AssociateAccountsOutput>(
       "AssociateAccounts",
       "POST",
       "/associate-accounts",
@@ -973,7 +1155,7 @@ export class BillingConductorClient {
     body: AssociatePricingRulesRequest,
     options?: RequestOptions
   ): Promise<AssociatePricingRulesOutput> {
-    return this.request<AssociatePricingRulesOutput>(
+    return this.send<AssociatePricingRulesOutput>(
       "AssociatePricingRules",
       "PUT",
       "/associate-pricing-rules",
@@ -987,7 +1169,7 @@ export class BillingConductorClient {
     body: BatchAssociateResourcesToCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<BatchAssociateResourcesToCustomLineItemOutput> {
-    return this.request<BatchAssociateResourcesToCustomLineItemOutput>(
+    return this.send<BatchAssociateResourcesToCustomLineItemOutput>(
       "BatchAssociateResourcesToCustomLineItem",
       "PUT",
       "/batch-associate-resources-to-custom-line-item",
@@ -1001,7 +1183,7 @@ export class BillingConductorClient {
     body: BatchDisassociateResourcesFromCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<BatchDisassociateResourcesFromCustomLineItemOutput> {
-    return this.request<BatchDisassociateResourcesFromCustomLineItemOutput>(
+    return this.send<BatchDisassociateResourcesFromCustomLineItemOutput>(
       "BatchDisassociateResourcesFromCustomLineItem",
       "PUT",
       "/batch-disassociate-resources-from-custom-line-item",
@@ -1015,7 +1197,7 @@ export class BillingConductorClient {
     body: CreateBillingGroupRequest,
     options?: RequestOptions
   ): Promise<BillingGroupArnOutput> {
-    return this.request<BillingGroupArnOutput>(
+    return this.send<BillingGroupArnOutput>(
       "CreateBillingGroup",
       "POST",
       "/create-billing-group",
@@ -1029,7 +1211,7 @@ export class BillingConductorClient {
     body: CreateCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<CustomLineItemArnOutput> {
-    return this.request<CustomLineItemArnOutput>(
+    return this.send<CustomLineItemArnOutput>(
       "CreateCustomLineItem",
       "POST",
       "/create-custom-line-item",
@@ -1043,7 +1225,7 @@ export class BillingConductorClient {
     body: CreatePricingPlanRequest,
     options?: RequestOptions
   ): Promise<PricingPlanArnOutput> {
-    return this.request<PricingPlanArnOutput>(
+    return this.send<PricingPlanArnOutput>(
       "CreatePricingPlan",
       "POST",
       "/create-pricing-plan",
@@ -1057,7 +1239,7 @@ export class BillingConductorClient {
     body: CreatePricingRuleRequest,
     options?: RequestOptions
   ): Promise<PricingRuleArnOutput> {
-    return this.request<PricingRuleArnOutput>(
+    return this.send<PricingRuleArnOutput>(
       "CreatePricingRule",
       "POST",
       "/create-pricing-rule",
@@ -1071,7 +1253,7 @@ export class BillingConductorClient {
     body: DeleteBillingGroupRequest,
     options?: RequestOptions
   ): Promise<BillingGroupArnOutput> {
-    return this.request<BillingGroupArnOutput>(
+    return this.send<BillingGroupArnOutput>(
       "DeleteBillingGroup",
       "POST",
       "/delete-billing-group",
@@ -1085,7 +1267,7 @@ export class BillingConductorClient {
     body: DeleteCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<CustomLineItemArnOutput> {
-    return this.request<CustomLineItemArnOutput>(
+    return this.send<CustomLineItemArnOutput>(
       "DeleteCustomLineItem",
       "POST",
       "/delete-custom-line-item",
@@ -1099,7 +1281,7 @@ export class BillingConductorClient {
     body: DeletePricingPlanRequest,
     options?: RequestOptions
   ): Promise<PricingPlanArnOutput> {
-    return this.request<PricingPlanArnOutput>(
+    return this.send<PricingPlanArnOutput>(
       "DeletePricingPlan",
       "POST",
       "/delete-pricing-plan",
@@ -1113,7 +1295,7 @@ export class BillingConductorClient {
     body: DeletePricingRuleRequest,
     options?: RequestOptions
   ): Promise<PricingRuleArnOutput> {
-    return this.request<PricingRuleArnOutput>(
+    return this.send<PricingRuleArnOutput>(
       "DeletePricingRule",
       "POST",
       "/delete-pricing-rule",
@@ -1127,7 +1309,7 @@ export class BillingConductorClient {
     body: DisassociateAccountsRequest,
     options?: RequestOptions
   ): Promise<AssociateAccountsOutput> {
-    return this.request<AssociateAccountsOutput>(
+    return this.send<AssociateAccountsOutput>(
       "DisassociateAccounts",
       "POST",
       "/disassociate-accounts",
@@ -1141,7 +1323,7 @@ export class BillingConductorClient {
     body: DisassociatePricingRulesRequest,
     options?: RequestOptions
   ): Promise<AssociatePricingRulesOutput> {
-    return this.request<AssociatePricingRulesOutput>(
+    return this.send<AssociatePricingRulesOutput>(
       "DisassociatePricingRules",
       "PUT",
       "/disassociate-pricing-rules",
@@ -1156,7 +1338,7 @@ export class BillingConductorClient {
     query: { NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListAccountAssociationsOutput> {
-    return this.request<ListAccountAssociationsOutput>(
+    return this.send<ListAccountAssociationsOutput>(
       "ListAccountAssociations",
       "POST",
       appendQuery("/list-account-associations", query),
@@ -1171,7 +1353,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListBillingGroupCostReportsOutput> {
-    return this.request<ListBillingGroupCostReportsOutput>(
+    return this.send<ListBillingGroupCostReportsOutput>(
       "ListBillingGroupCostReports",
       "POST",
       appendQuery("/list-billing-group-cost-reports", query),
@@ -1186,7 +1368,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListBillingGroupsOutput> {
-    return this.request<ListBillingGroupsOutput>(
+    return this.send<ListBillingGroupsOutput>(
       "ListBillingGroups",
       "POST",
       appendQuery("/list-billing-groups", query),
@@ -1201,7 +1383,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListCustomLineItemVersionsOutput> {
-    return this.request<ListCustomLineItemVersionsOutput>(
+    return this.send<ListCustomLineItemVersionsOutput>(
       "ListCustomLineItemVersions",
       "POST",
       appendQuery("/list-custom-line-item-versions", query),
@@ -1216,7 +1398,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListCustomLineItemsOutput> {
-    return this.request<ListCustomLineItemsOutput>(
+    return this.send<ListCustomLineItemsOutput>(
       "ListCustomLineItems",
       "POST",
       appendQuery("/list-custom-line-items", query),
@@ -1231,7 +1413,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListPricingPlansOutput> {
-    return this.request<ListPricingPlansOutput>(
+    return this.send<ListPricingPlansOutput>(
       "ListPricingPlans",
       "POST",
       appendQuery("/list-pricing-plans", query),
@@ -1246,7 +1428,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListPricingPlansAssociatedWithPricingRuleOutput> {
-    return this.request<ListPricingPlansAssociatedWithPricingRuleOutput>(
+    return this.send<ListPricingPlansAssociatedWithPricingRuleOutput>(
       "ListPricingPlansAssociatedWithPricingRule",
       "POST",
       appendQuery("/list-pricing-plans-associated-with-pricing-rule", query),
@@ -1261,7 +1443,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListPricingRulesOutput> {
-    return this.request<ListPricingRulesOutput>(
+    return this.send<ListPricingRulesOutput>(
       "ListPricingRules",
       "POST",
       appendQuery("/list-pricing-rules", query),
@@ -1276,7 +1458,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListPricingRulesAssociatedToPricingPlanOutput> {
-    return this.request<ListPricingRulesAssociatedToPricingPlanOutput>(
+    return this.send<ListPricingRulesAssociatedToPricingPlanOutput>(
       "ListPricingRulesAssociatedToPricingPlan",
       "POST",
       appendQuery("/list-pricing-rules-associated-to-pricing-plan", query),
@@ -1291,7 +1473,7 @@ export class BillingConductorClient {
     query: { MaxResults?: QueryValue; NextToken?: QueryValue } = {},
     options?: RequestOptions
   ): Promise<ListResourcesAssociatedToCustomLineItemOutput> {
-    return this.request<ListResourcesAssociatedToCustomLineItemOutput>(
+    return this.send<ListResourcesAssociatedToCustomLineItemOutput>(
       "ListResourcesAssociatedToCustomLineItem",
       "POST",
       appendQuery("/list-resources-associated-to-custom-line-item", query),
@@ -1305,7 +1487,7 @@ export class BillingConductorClient {
     resourceArn: ResourceArn,
     options?: RequestOptions
   ): Promise<ListTagsForResourceResponse> {
-    return this.request<ListTagsForResourceResponse>(
+    return this.send<ListTagsForResourceResponse>(
       "ListTagsForResource",
       "GET",
       fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }),
@@ -1320,7 +1502,7 @@ export class BillingConductorClient {
     body: TagResourceRequest,
     options?: RequestOptions
   ): Promise<EmptyResponse> {
-    return this.request<EmptyResponse>(
+    return this.send<EmptyResponse>(
       "TagResource",
       "POST",
       fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }),
@@ -1338,7 +1520,7 @@ export class BillingConductorClient {
     const path = appendQuery(fillPath("/tags/{ResourceArn}", { ResourceArn: resourceArn }), {
       tagKeys,
     });
-    return this.request<EmptyResponse>("UntagResource", "DELETE", path, undefined, options);
+    return this.send<EmptyResponse>("UntagResource", "DELETE", path, undefined, options);
   }
 
   /** Updates an existing billing group. */
@@ -1346,7 +1528,7 @@ export class BillingConductorClient {
     body: UpdateBillingGroupRequest,
     options?: RequestOptions
   ): Promise<UpdateBillingGroupOutput> {
-    return this.request<UpdateBillingGroupOutput>(
+    return this.send<UpdateBillingGroupOutput>(
       "UpdateBillingGroup",
       "POST",
       "/update-billing-group",
@@ -1360,7 +1542,7 @@ export class BillingConductorClient {
     body: UpdateCustomLineItemRequest,
     options?: RequestOptions
   ): Promise<UpdateCustomLineItemOutput> {
-    return this.request<UpdateCustomLineItemOutput>(
+    return this.send<UpdateCustomLineItemOutput>(
       "UpdateCustomLineItem",
       "POST",
       "/update-custom-line-item",
@@ -1374,7 +1556,7 @@ export class BillingConductorClient {
     body: UpdatePricingPlanRequest,
     options?: RequestOptions
   ): Promise<UpdatePricingPlanOutput> {
-    return this.request<UpdatePricingPlanOutput>(
+    return this.send<UpdatePricingPlanOutput>(
       "UpdatePricingPlan",
       "PUT",
       "/update-pricing-plan",
@@ -1388,7 +1570,7 @@ export class BillingConductorClient {
     body: UpdatePricingRuleRequest,
     options?: RequestOptions
   ): Promise<UpdatePricingRuleOutput> {
-    return this.request<UpdatePricingRuleOutput>(
+    return this.send<UpdatePricingRuleOutput>(
       "UpdatePricingRule",
       "PUT",
       "/update-pricing-rule",
