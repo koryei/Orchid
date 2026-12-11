@@ -4,6 +4,7 @@
 export {
   API_VERSION,
   DEFAULT_BASE_URL,
+  ProtocolError,
   SDK_ENDPOINTS,
   SecurityHubApiError,
   SecurityHubClient,

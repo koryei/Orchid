@@ -12,6 +12,12 @@
  * split, payloads cannot pollute prototypes, and errors are redacted by
  * `./errors` so they never carry authorization material.
  *
+ * Transport edge cases are handled explicitly: a pre-aborted caller signal
+ * fails before the first byte is sent, backoff sleeps are abortable, a
+ * truncated or malformed JSON body on a 2xx response raises a protocol error
+ * instead of silently returning a string, and `Retry-After` accepts both
+ * delta-seconds and HTTP-date forms.
+ *
  * Query shapes are declared as type aliases (not interfaces) so they remain
  * assignable to the index-signature typed query parameter of
  * {@link SecurityHubClient.call}.
@@ -76,7 +82,14 @@ export const API_VERSION = "2018-10-26";
 /** Characters kept literal when expanding path parameters (ARN separators). */
 const PATH_SAFE = ":/";
 
+/** Statuses that are safe to retry: throttling and transient upstream outages. */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+/** Upper bound applied to any single backoff sleep, in milliseconds. */
+const MAX_BACKOFF_MS = 2_000;
+
+/** Base delay used for exponential backoff when no `Retry-After` is present. */
+const BASE_BACKOFF_MS = 50;
 
 /** Generic pagination request body. */
 export interface PaginationBody {
@@ -293,27 +306,89 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
   return resolveSameOriginPath(baseUrl, path);
 }
 
-function parseBody(text: string): unknown {
+/** Raised when a 2xx response carries a body that is not valid JSON. */
+export class ProtocolError extends Error {
+  readonly body: unknown;
+
+  constructor(message: string, body: unknown) {
+    super(message);
+    this.name = "ProtocolError";
+    this.body = body;
+  }
+}
+
+/**
+ * Parses a response body.
+ *
+ * Empty bodies (204, HEAD, or a bodiless 200) resolve to `undefined`. A body
+ * that claims to be JSON but cannot be parsed raises a {@link ProtocolError}
+ * instead of being handed back as a string, so truncated or corrupted
+ * responses never look like a successful payload.
+ */
+function parseBody(text: string, contentType: string): unknown {
   if (text.length === 0) return undefined;
+  const looksJson =
+    contentType.toLowerCase().includes("json") || /^\s*[[{]/.test(text);
+  if (!looksJson) return text;
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    return text;
+    throw new ProtocolError("malformed JSON response body", text.slice(0, 512));
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** True when `signal` exists and has already been aborted. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Returns the error to reject with once `signal` aborts. */
+function abortError(signal: AbortSignal | undefined): Error {
+  const reason: unknown = signal?.reason;
+  if (reason instanceof Error) return reason;
+  const error = new Error("operation aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+/** Sleeps for `ms`, rejecting early if `signal` aborts. */
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (isAborted(signal)) return Promise.reject(abortError(signal));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const owner = signal;
+    function onAbort(): void {
+      clearTimeout(timer);
+      reject(abortError(owner));
+    }
+    const timer = setTimeout(() => {
+      owner?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    owner?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/**
+ * Computes the backoff delay for one attempt.
+ *
+ * `Retry-After` is honoured in both delta-seconds and HTTP-date form, and every
+ * delay is capped at {@link MAX_BACKOFF_MS}. Without a usable header the delay
+ * grows exponentially: base, 2x base, 4x base, ...
+ */
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  if (retryAfter !== null) {
+    const trimmed = retryAfter.trim();
+    const seconds = Number(trimmed);
+    if (trimmed.length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, MAX_BACKOFF_MS);
+    }
+    const date = Date.parse(trimmed);
+    if (Number.isFinite(date)) {
+      return Math.min(Math.max(date - Date.now(), 0), MAX_BACKOFF_MS);
+    }
   }
-  return baseDelayMs * (attempt + 1);
+  return Math.min(BASE_BACKOFF_MS * 2 ** attempt, MAX_BACKOFF_MS);
 }
 
 /**
@@ -337,7 +412,7 @@ export class SecurityHubClient {
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
-    this.maxRetries = config.maxRetries ?? 2;
+    this.maxRetries = Math.max(0, config.maxRetries ?? 2);
     this.signal = config.signal;
   }
 
@@ -376,10 +451,13 @@ export class SecurityHubClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(external)) {
+        throw toSafeError(abortError(external));
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
-      external?.addEventListener("abort", onAbort);
+      external?.addEventListener("abort", onAbort, { once: true });
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) headers.set("Content-Type", "application/json");
@@ -393,12 +471,18 @@ export class SecurityHubClient {
           signal: controller.signal,
         });
         const text = await response.text();
-        const parsed = parseBody(text);
+        const contentType = response.headers.get("Content-Type") ?? "";
         if (response.ok) {
-          return parsed as T;
+          return parseBody(text, contentType) as T;
+        }
+        let parsed: unknown;
+        try {
+          parsed = parseBody(text, contentType);
+        } catch {
+          parsed = text;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new SecurityHubApiError(
@@ -408,9 +492,10 @@ export class SecurityHubClient {
         );
       } catch (error) {
         lastError = error;
-        if (error instanceof SecurityHubApiError) throw error;
+        if (error instanceof SecurityHubApiError || error instanceof ProtocolError) throw error;
+        if (isAborted(external)) throw toSafeError(abortError(external));
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null), external);
           continue;
         }
         throw toSafeError(error);
