@@ -650,6 +650,7 @@ const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_DEPTH = 12;
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_PATH_PARAM_LENGTH = 1024;
+const MAX_RETRY_AFTER_MS = 2_000;
 const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
 const CRLF_OR_CONTROL = /[\r\n\u0000\u000b\u000c\u2028\u2029]/;
@@ -910,6 +911,18 @@ export class BloggerClient {
     return this.pendingToken;
   }
 
+  /**
+   * Resolve the token exactly once per dispatch. A failing provider is a hard
+   * error: retrying it would turn one refresh failure into a refresh storm.
+   */
+  private async acquireToken(): Promise<string | undefined> {
+    try {
+      return await this.resolveToken();
+    } catch (error) {
+      throw redactError(error);
+    }
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(
     path: string,
@@ -985,35 +998,36 @@ export class BloggerClient {
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
     const payload = body === undefined ? undefined : serializeBody(body);
-    let lastError: unknown = null;
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (!HEADER_NAME.test(key)) {
+        throw new Error(`Invalid header name: ${truncate(key, 80)}`);
+      }
+      headers.set(key, sanitizeHeaderValue(value));
+    }
+    if (this.apiKey !== undefined) {
+      headers.set("X-Goog-Api-Key", sanitizeHeaderValue(this.apiKey));
+    }
+    const token = await this.acquireToken();
+    if (token !== undefined) {
+      headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+    }
+    headers.set("Accept", "application/json");
+    if (payload !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
 
+    let lastError: unknown = null;
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          if (!HEADER_NAME.test(key)) {
-            throw new Error(`Invalid header name: ${truncate(key, 80)}`);
-          }
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey !== undefined) {
-          headers.set("X-Goog-Api-Key", sanitizeHeaderValue(this.apiKey));
-        }
-        const token = await this.resolveToken();
-        if (token !== undefined) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
-        }
-        headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
           init.body = payload;
         }
-
         const response = await this.fetchFn(url, init);
         const parsed = parseBody(await response.text(), response.ok);
 
@@ -1053,7 +1067,7 @@ export class BloggerClient {
   private retryDelay(response: Response, attempt: number): number {
     const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+      return Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS);
     }
     return this.baseDelayMs * (attempt + 1);
   }
