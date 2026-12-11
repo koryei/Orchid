@@ -21,6 +21,16 @@
  * - `502`/`503`/`504` and transport failures are retried with exponential backoff.
  * - Every attempt is bounded by an `AbortController` timeout.
  * - Token acquisition is single-flight: concurrent requests share one refresh.
+ *
+ * Hardening model:
+ * - Path parameters are decoded before the traversal check, so `%2e%2e`,
+ *   `%2f` and double-encoded variants cannot escape the route.
+ * - Header names and values reject CR/LF and other control characters.
+ * - The base URL must not carry credentials or an opaque path that could
+ *   redirect the request to another origin.
+ * - Parsed JSON never materialises `__proto__` / `constructor` / `prototype`
+ *   keys, and query keys with those names are dropped.
+ * - Error messages are redacted: no bearer token, userinfo or query string.
  */
 
 /** A single OpenAPI operation exposed by this SDK. */
@@ -433,33 +443,94 @@ export class EdrvParseError extends Error {
 const RETRYABLE = [429, 502, 503, 504];
 const BASE_URL = "https://api.edrv.io";
 
-/** Rejects header values that could smuggle a second header (CRLF injection). */
+/** Object keys that must never be materialised from untrusted input. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** RFC 7230 header field-name token characters. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** Control characters, including CR and LF, that enable header splitting. */
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/**
+ * Validates a header pair before it reaches `Headers`. Names must be RFC 7230
+ * tokens; values must not contain CR, LF or any other control character.
+ * The offending value is never echoed into the error message.
+ */
 function header(name: string, value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error(`Refusing to send ${name} containing CR or LF`);
+  if (!HEADER_NAME.test(name)) {
+    throw new Error("Refusing to send a header whose name contains invalid characters");
+  }
+  if (CONTROL.test(value)) {
+    throw new Error(`Refusing to send ${name} containing CR or LF or another control character`);
   }
   return value;
 }
 
-/** Encodes one path segment, rejecting traversal and separator characters. */
+/** Every decoding of a path parameter, so encoded traversal cannot slip through. */
+function decodedForms(raw: string): string[] {
+  const forms = [raw];
+  let current = raw;
+  for (let i = 0; i < 3; i++) {
+    let next: string;
+    try {
+      next = decodeURIComponent(current);
+    } catch {
+      return forms;
+    }
+    if (next === current) {
+      return forms;
+    }
+    forms.push(next);
+    current = next;
+  }
+  return forms;
+}
+
+/**
+ * Encodes one path segment, rejecting traversal, separators, query/fragment
+ * delimiters and control characters in the raw value or in any decoded form.
+ */
 function segment(raw: string): string {
   if (raw.length === 0) {
     throw new Error("Path parameter must not be empty");
   }
-  if (/[\r\n]/.test(raw) || raw.includes("..") || /[/\\]/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  for (const form of decodedForms(raw)) {
+    if (CONTROL.test(form) || form.includes("..") || /[/\\?#]/.test(form)) {
+      throw new Error("Unsafe path parameter");
+    }
   }
   return encodeURIComponent(raw);
 }
 
+/** Strips userinfo, query string and fragment before a URL reaches a message. */
+function redact(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "<invalid url>";
+  }
+}
+
 /**
  * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the origin (SSRF / path traversal).
+ * input that could escape the origin (SSRF / path traversal), and any base URL
+ * that carries credentials or a query string.
  */
 export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: RequestOptions["pathParams"], query?: Query): string {
   const base = new URL(baseUrl);
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
+  }
+  if (base.username.length > 0 || base.password.length > 0) {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (base.search.length > 0 || base.hash.length > 0) {
+    throw new Error("Base URL must not carry a query string or fragment");
+  }
+  if (!pathTemplate.startsWith("/")) {
+    throw new Error("Path template must be absolute");
   }
   const relative = pathTemplate.replace(/\{(\w+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
@@ -469,16 +540,22 @@ export function buildUrl(baseUrl: string, pathTemplate: string, pathParams?: Req
     return segment(String(value));
   });
   const prefix = base.pathname.replace(/\/+$/, "");
-  const url = new URL(`${base.origin}${prefix}${relative.startsWith("/") ? relative : `/${relative}`}`);
+  const url = new URL(`${base.origin}${prefix}${relative}`);
   if (url.origin !== base.origin) {
     throw new Error("Resolved URL escaped the configured origin");
   }
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined) {
-      url.searchParams.set(key, String(value));
+    if (value === undefined || FORBIDDEN_KEYS.has(key)) {
+      continue;
     }
+    url.searchParams.set(key, String(value));
   }
   return url.toString();
+}
+
+/** JSON parse that drops prototype-mutating keys instead of materialising them. */
+function safeParse(text: string): JsonValue {
+  return JSON.parse(text, (key: string, value: unknown) => (FORBIDDEN_KEYS.has(key) ? undefined : value)) as JsonValue;
 }
 
 /** Parses a JSON body, falling back to raw text for non-JSON content types. */
@@ -487,7 +564,7 @@ function parseBody(text: string, status: number, contentType: string, ok: boolea
     return null;
   }
   try {
-    return JSON.parse(text) as JsonValue;
+    return safeParse(text);
   } catch {
     if (ok && (contentType === "" || contentType.includes("json"))) {
       throw new EdrvParseError(status, text);
@@ -815,7 +892,11 @@ export class EdrvClient {
       if (response.ok) {
         return parseBody(text, response.status, response.headers.get("content-type") ?? "", true) as T;
       }
-      const error = new EdrvApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parseBody(text, response.status, "", false));
+      const error = new EdrvApiError(
+        `HTTP ${response.status} for ${method} ${redact(url)}`,
+        response.status,
+        parseBody(text, response.status, "", false)
+      );
       const hint = parseRetryAfter(response.headers.get("Retry-After"));
       if (RETRYABLE.includes(response.status) && hint !== undefined) {
         error.retryAfterMs = Math.min(hint, this.maxRetryAfterMs);
@@ -834,7 +915,7 @@ export class EdrvClient {
       if (err instanceof Error && err.name === "AbortError") {
         throw new EdrvAbortError("Request aborted by the transport");
       }
-      throw new EdrvNetworkError(`Network request failed: ${method} ${url}`, err);
+      throw new EdrvNetworkError(`Network request failed: ${method} ${redact(url)}`, err);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", forward);
