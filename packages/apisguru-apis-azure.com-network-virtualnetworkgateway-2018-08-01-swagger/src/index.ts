@@ -23,6 +23,7 @@ export {
   type QueryValue,
   type RequestOptions,
   type TagsObject,
+  type TokenProvider,
   type TunnelConnectionHealth,
   type VirtualNetworkGateway,
   type VirtualNetworkGatewayConnection,

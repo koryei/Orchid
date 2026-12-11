@@ -57,14 +57,57 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-network-virtualnetworkgateway-2018-08-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("The Azure subscription ID.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
-const connectionName = z
-  .string()
-  .min(1)
-  .describe("The name of the virtual network gateway connection.");
-const localGatewayName = z.string().min(1).describe("The name of the local network gateway.");
-const gatewayName = z.string().min(1).describe("The name of the virtual network gateway.");
+/** Deepest accepted MCP tool input nesting. */
+const MAX_INPUT_DEPTH = 32;
+/** Largest accepted MCP tool input node count. */
+const MAX_INPUT_NODES = 20_000;
+/** Longest accepted identifier accepted by the shared MCP schemas. */
+const MAX_IDENTIFIER_LENGTH = 1024;
+/** Keys that would let attacker-controlled input reach an object prototype. */
+const FORBIDDEN_INPUT_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+interface InputBudget {
+  nodes: number;
+}
+
+/**
+ * Reject oversized or deeply nested MCP payloads and any prototype-polluting
+ * key before the Zod schema runs, so a hostile client cannot turn schema
+ * validation into a denial-of-service amplifier.
+ */
+function inspectInput(value: unknown, depth: number, budget: InputBudget): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  budget.nodes += 1;
+  if (budget.nodes > MAX_INPUT_NODES) {
+    throw new Error("Input too large");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      inspectInput(entry, depth + 1, budget);
+    }
+    return;
+  }
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_INPUT_KEYS.has(key)) {
+      throw new Error(`Prototype pollution key rejected: ${key}`);
+    }
+    inspectInput(entry, depth + 1, budget);
+  }
+}
+
+const identifier = z.string().min(1).max(MAX_IDENTIFIER_LENGTH);
+
+const subscriptionId = identifier.describe("The Azure subscription ID.");
+const resourceGroupName = identifier.describe("The name of the resource group.");
+const connectionName = identifier.describe("The name of the virtual network gateway connection.");
+const localGatewayName = identifier.describe("The name of the local network gateway.");
+const gatewayName = identifier.describe("The name of the virtual network gateway.");
+const tagValue = z.string().max(MAX_IDENTIFIER_LENGTH);
 
 const emptyInput = z.object({}).strict();
 const rgInput = z.object({ subscriptionId, resourceGroupName }).strict();
@@ -80,7 +123,7 @@ const gatewayInput = z
 
 const resourceIdSchema = z.object({ id: z.string().optional() }).strict();
 
-const tagsSchema = z.object({ tags: z.record(z.string()).optional() }).strict();
+const tagsSchema = z.object({ tags: z.record(tagValue).optional() }).strict();
 
 const bgpSettingsSchema: z.ZodType<BgpSettings> = z
   .object({
@@ -158,7 +201,7 @@ const localGatewaySchema: z.ZodType<LocalNetworkGateway> = z
     id: z.string().optional(),
     location: z.string().optional(),
     name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    tags: z.record(tagValue).optional(),
     type: z.string().optional(),
     etag: z.string().optional(),
     properties: localGatewayPropertiesSchema.optional(),
@@ -250,7 +293,7 @@ const gatewaySchema: z.ZodType<VirtualNetworkGateway> = z
     id: z.string().optional(),
     location: z.string().optional(),
     name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    tags: z.record(tagValue).optional(),
     type: z.string().optional(),
     etag: z.string().optional(),
     properties: gatewayPropertiesSchema.optional(),
@@ -285,7 +328,7 @@ const connectionSchema: z.ZodType<VirtualNetworkGatewayConnection> = z
     id: z.string().optional(),
     location: z.string().optional(),
     name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
+    tags: z.record(tagValue).optional(),
     type: z.string().optional(),
     etag: z.string().optional(),
     properties: connectionPropertiesSchema.optional(),
@@ -325,6 +368,11 @@ export function createMcpTools(client: VirtualNetworkGatewayClient): readonly Mc
       operationId,
       inputSchema,
       handler: async (input: unknown): Promise<McpToolResult> => {
+        try {
+          inspectInput(input, 0, { nodes: 0 });
+        } catch (error) {
+          return errorResult(error);
+        }
         const parsed = inputSchema.safeParse(input);
         if (!parsed.success) {
           return errorResult(
@@ -716,7 +764,9 @@ export function createMcpTools(client: VirtualNetworkGatewayClient): readonly Mc
       "POST",
       "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}/getAdvertisedRoutes",
       "VirtualNetworkGateways_GetAdvertisedRoutes",
-      gatewayInput.merge(z.object({ peer: z.string().min(1).describe("The IP address of the peer.") })),
+      gatewayInput.merge(
+        z.object({ peer: identifier.describe("The IP address of the peer.") })
+      ),
       (input): Promise<ApiResult<GatewayRouteListResult>> =>
         client.getAdvertisedRoutes(
           input.subscriptionId,
@@ -732,7 +782,7 @@ export function createMcpTools(client: VirtualNetworkGatewayClient): readonly Mc
       "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/virtualNetworkGateways/{virtualNetworkGatewayName}/getBgpPeerStatus",
       "VirtualNetworkGateways_GetBgpPeerStatus",
       gatewayInput.merge(
-        z.object({ peer: z.string().min(1).optional().describe("The IP address of the peer.") })
+        z.object({ peer: identifier.optional().describe("The IP address of the peer.") })
       ),
       (input): Promise<ApiResult<BgpPeerStatusListResult>> =>
         client.getBgpPeerStatus(
@@ -792,9 +842,7 @@ export function createMcpTools(client: VirtualNetworkGatewayClient): readonly Mc
       "VirtualNetworkGateways_Reset",
       gatewayInput.merge(
         z.object({
-          gatewayVip: z
-            .string()
-            .min(1)
+          gatewayVip: identifier
             .optional()
             .describe("Virtual network gateway VIP address for active-active gateways."),
         })

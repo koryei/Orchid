@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-network-virtualnetworkgateway-2018-08-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every outbound request is validated against SSRF, path traversal, header
+ * injection, prototype pollution and payload amplification before it is sent.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -324,14 +326,20 @@ export interface VpnDeviceScriptParameters {
   readonly vendor?: string;
 }
 
+/** Supplies a bearer token, synchronously or after an asynchronous refresh. */
+export type TokenProvider = () => string | Promise<string>;
+
 /** Constructor options for {@link VirtualNetworkGatewayClient}. */
 export interface ClientOptions {
   /** API root, defaults to the server of the OpenAPI document. */
   baseUrl?: string;
   /** `api-version` query value, defaults to `2018-08-01`. */
   apiVersion?: string;
-  /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
-  token?: string;
+  /**
+   * OAuth2 bearer token, or a provider invoked at most once per concurrent
+   * refresh (single-flight) and sent as `Authorization: Bearer <token>`.
+   */
+  token?: string | TokenProvider;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -374,6 +382,21 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-08-01";
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
 
+/** Longest accepted single path or query parameter value. */
+const MAX_PARAM_LENGTH = 2048;
+/** Deepest accepted request body nesting. */
+const MAX_PAYLOAD_DEPTH = 32;
+/** Largest accepted serialized request body, in bytes. */
+const MAX_PAYLOAD_BYTES = 262_144;
+/** Longest accepted header value. */
+const MAX_HEADER_LENGTH = 8_192;
+/** Keys that would let attacker-controlled input reach an object prototype. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+/** RFC 7230 token characters allowed in a header name. */
+const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+/** C0 controls and DEL, which enable header and path injection. */
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
+
 interface RawResult {
   readonly status: number;
   readonly headers: Headers;
@@ -381,16 +404,109 @@ interface RawResult {
 }
 
 interface SendOptions {
-  readonly query?: Record<string, QueryValue>;
+  readonly query?: Readonly<Record<string, QueryValue>>;
   readonly body?: unknown;
   readonly signal?: AbortSignal;
 }
 
+function assertSafeKey(key: string): void {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Prototype pollution key rejected: ${key}`);
+  }
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  return name;
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n]/.test(value) || CONTROL_CHARACTER_PATTERN.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (value.length > MAX_HEADER_LENGTH) {
+    throw new Error("Header value too long");
+  }
   return value;
+}
+
+/** Percent-decode at most three times so double/triple encoding cannot hide a separator. */
+function fullyDecode(value: string): string {
+  let current = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return current;
+    }
+    if (decoded === current) {
+      return current;
+    }
+    current = decoded;
+  }
+  return current;
+}
+
+function assertSafePathSegment(key: string, value: string): void {
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${key}`);
+  }
+  const decoded = fullyDecode(value);
+  for (const candidate of [value, decoded]) {
+    if (candidate === "." || candidate === ".." || candidate.includes("..")) {
+      throw new Error("Path traversal segment rejected");
+    }
+    if (candidate.includes("/") || candidate.includes("\\")) {
+      throw new Error(`Path separator rejected in parameter: ${key}`);
+    }
+    if (CONTROL_CHARACTER_PATTERN.test(candidate)) {
+      throw new Error(`Control character rejected in parameter: ${key}`);
+    }
+  }
+}
+
+function assertSafeQueryEntry(key: string, value: string): void {
+  assertSafeKey(key);
+  if (CONTROL_CHARACTER_PATTERN.test(key)) {
+    throw new Error("Control character rejected in query key");
+  }
+  if (value.length > MAX_PARAM_LENGTH) {
+    throw new Error(`Query parameter too long: ${key}`);
+  }
+  if (CONTROL_CHARACTER_PATTERN.test(value)) {
+    throw new Error(`Control character rejected in query parameter: ${key}`);
+  }
+}
+
+function sanitizePayload(value: unknown, depth: number): unknown {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Request payload nesting too deep");
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => sanitizePayload(entry, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    assertSafeKey(key);
+    out[key] = sanitizePayload(entry, depth + 1);
+  }
+  return out;
+}
+
+function redact(message: string, secrets: readonly string[]): string {
+  let out = message;
+  for (const secret of secrets) {
+    if (secret.length >= 4) {
+      out = out.split(secret).join("[REDACTED]");
+    }
+  }
+  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -406,9 +522,7 @@ function fillPath(template: string, params: Readonly<Record<string, string | und
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
+    assertSafePathSegment(key, value);
     return encodeURIComponent(value);
   });
 }
@@ -437,38 +551,91 @@ function parseBody(text: string, ok: boolean): unknown {
 export class VirtualNetworkGatewayClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private readonly tokenSource: string | TokenProvider | undefined;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private cachedToken: string | undefined;
+  private inflightToken: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
-    this.headers = options.headers ?? {};
+    this.tokenSource = options.token;
+    this.headers = { ...(options.headers ?? {}) };
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    for (const [key, value] of Object.entries(this.headers)) {
+      sanitizeHeaderName(key);
+      sanitizeHeaderValue(value);
+    }
+  }
+
+  /**
+   * Resolve the bearer token exactly once per concurrent window: parallel
+   * callers share a single refresh promise, so a token refresh race cannot
+   * issue duplicate refreshes or expose a half-written token.
+   */
+  async resolveToken(): Promise<string | undefined> {
+    const source = this.tokenSource;
+    if (source === undefined) {
+      return undefined;
+    }
+    if (typeof source === "string") {
+      return source;
+    }
+    if (this.cachedToken !== undefined) {
+      return this.cachedToken;
+    }
+    if (this.inflightToken === undefined) {
+      this.inflightToken = Promise.resolve()
+        .then(() => source())
+        .then((token) => {
+          this.cachedToken = token;
+          return token;
+        })
+        .finally(() => {
+          this.inflightToken = undefined;
+        });
+    }
+    return this.inflightToken;
+  }
+
+  /** Drop the cached token so the next call performs a fresh refresh. */
+  invalidateToken(): void {
+    this.cachedToken = undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
+  buildUrl(path: string, query?: Readonly<Record<string, QueryValue>>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const parsedBase = new URL(base);
+    if (parsedBase.username.length > 0 || parsedBase.password.length > 0) {
+      throw new Error("Credentials in base URL rejected");
+    }
     const relative = path.startsWith("/") ? path : `/${path}`;
+    if (CONTROL_CHARACTER_PATTERN.test(relative)) {
+      throw new Error("Control character rejected in request path");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== parsedBase.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("Credentials in request URL rejected");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        assertSafeQueryEntry(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -954,10 +1121,36 @@ export class VirtualNetworkGatewayClient {
     };
   }
 
+  private secrets(token: string | undefined): readonly string[] {
+    const values: string[] = [];
+    if (token !== undefined) {
+      values.push(token);
+    }
+    for (const [key, value] of Object.entries(this.headers)) {
+      if (/authorization|key|secret|token/i.test(key)) {
+        values.push(value);
+      }
+    }
+    return values;
+  }
+
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
-    const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    let bodyText: string | undefined;
+    if (options.body !== undefined) {
+      const sanitized = sanitizePayload(options.body, 0);
+      bodyText = JSON.stringify(sanitized);
+      if (bodyText === undefined) {
+        throw new Error("Request payload is not serializable");
+      }
+      if (bodyText.length > MAX_PAYLOAD_BYTES) {
+        throw new Error("Request payload too large");
+      }
+    }
+    const token = await this.resolveToken();
+    const secrets = this.secrets(token);
     let lastError: unknown = null;
+    let refreshed = token === undefined;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -967,14 +1160,15 @@ export class VirtualNetworkGatewayClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        const activeToken = await this.resolveToken();
+        if (activeToken !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(activeToken)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -989,11 +1183,20 @@ export class VirtualNetworkGatewayClient {
         if (response.ok) {
           return { status: response.status, headers: response.headers, data: parsed };
         }
+        if (response.status === 401 && !refreshed && attempt < this.maxRetries) {
+          refreshed = true;
+          this.invalidateToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, secrets),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -1003,7 +1206,8 @@ export class VirtualNetworkGatewayClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(redact(message, secrets));
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -1013,7 +1217,7 @@ export class VirtualNetworkGatewayClient {
     if (lastError instanceof Error) {
       throw lastError;
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(redact(`Request failed: ${method} ${path}`, secrets));
   }
 
   private retryDelay(response: Response, attempt: number): number {
