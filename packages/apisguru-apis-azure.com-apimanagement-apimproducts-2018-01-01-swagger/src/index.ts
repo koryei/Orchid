@@ -2,12 +2,15 @@ export {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  ValidationError,
   createClient,
+  redactSecrets,
   type ApiCollection,
   type ApiContract,
   type ApiContractProperties,
   type CheckProductApiParams,
   type CheckProductGroupParams,
+  type ClientLimits,
   type ClientOptions,
   type CreateOrUpdateProductParams,
   type CreateOrUpdateProductPolicyParams,
@@ -61,6 +64,9 @@ export {
 } from "./client";
 
 export {
+  MAX_FIELD_LENGTH,
+  MAX_INPUT_BYTES,
+  MAX_INPUT_DEPTH,
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

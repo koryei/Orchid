@@ -3,6 +3,7 @@ import {
   ApiError,
   OrchidClient,
   SDK_ENDPOINTS,
+  redactSecrets,
   type PolicyContract,
   type ProductContract,
   type ProductUpdateParameters,
@@ -43,30 +44,57 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-apimanagement-apimproducts-2018-01-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z
-  .string()
-  .min(1)
-  .describe("Subscription credentials which uniquely identify the Microsoft Azure subscription.");
-const resourceGroupName = z.string().min(1).describe("The name of the resource group.");
-const serviceName = z
-  .string()
-  .min(1)
-  .max(50)
+/** Maximum accepted nesting depth of any tool input. */
+export const MAX_INPUT_DEPTH = 16;
+/** Maximum accepted serialized size of any tool input, in bytes. */
+export const MAX_INPUT_BYTES = 1_048_576;
+/** Maximum accepted length of a single string field. */
+export const MAX_FIELD_LENGTH = 65_536;
+
+const HOSTILE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+function guardInput(input: unknown, depth = 1): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error(`Input nesting exceeds the maximum depth of ${MAX_INPUT_DEPTH}`);
+  }
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      guardInput(item, depth + 1);
+    }
+    return;
+  }
+  if (input !== null && typeof input === "object") {
+    for (const key of Object.keys(input)) {
+      if (HOSTILE_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt rejected: key "${key}" is not allowed`);
+      }
+      guardInput((input as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+}
+
+function boundedText(max: number): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[^\u0000-\u001f\u007f]*$/, "Control characters are not allowed");
+}
+
+const subscriptionId = boundedText(64).describe(
+  "Subscription credentials which uniquely identify the Microsoft Azure subscription."
+);
+const resourceGroupName = boundedText(90).describe("The name of the resource group.");
+const serviceName = boundedText(50)
   .regex(/^[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/)
   .describe("The name of the API Management service.");
-const entityId = z
-  .string()
-  .min(1)
-  .max(80)
-  .regex(/^(?:[\w]+|[\w][\w-]+[\w])$/);
+const entityId = boundedText(80).regex(/^(?:[\w]+|[\w][\w-]+[\w])$/);
 const productId = entityId.describe(
   "Product identifier. Must be unique in the current API Management service instance."
 );
-const apiId = z
-  .string()
-  .min(1)
-  .max(256)
-  .regex(/^[^*#&+:<>?]+$/)
+const apiId = boundedText(256)
+  .regex(/^(?!.*(?:\.\.|%2e|%2E))[^*#&+:<>?/\\]+$/)
   .describe("API revision identifier, unique in the API Management service instance.");
 const groupId = entityId.describe(
   "Group identifier. Must be unique in the current API Management service instance."
@@ -74,24 +102,28 @@ const groupId = entityId.describe(
 const policyId = z
   .literal("policy")
   .describe("The identifier of the Policy. The only supported value is `policy`.");
-const apiVersion = z
-  .string()
-  .min(1)
+const apiVersion = boundedText(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/)
   .optional()
   .describe("Version of the API to be used with the client request (default 2018-01-01).");
-const ifMatch = z
-  .string()
-  .min(1)
-  .describe(
-    "ETag of the entity. Should match the current entity state from the GET response header or be * for unconditional update."
-  );
-const filter = z
-  .string()
-  .min(1)
+const ifMatch = boundedText(256).describe(
+  "ETag of the entity. Should match the current entity state from the GET response header or be * for unconditional update."
+);
+const filter = boundedText(256)
+  .refine(
+    (value) => (value.match(/'/g) ?? []).length % 2 === 0,
+    "OData filter expression has unbalanced quotes"
+  )
   .optional()
   .describe("OData filter expression using ge, le, eq, ne, gt, lt and string functions.");
-const top = z.number().int().min(1).optional().describe("Number of records to return.");
-const skip = z.number().int().min(0).optional().describe("Number of records to skip.");
+const top = z.number().int().min(1).max(1_000).optional().describe("Number of records to return.");
+const skip = z
+  .number()
+  .int()
+  .min(0)
+  .max(1_000_000)
+  .optional()
+  .describe("Number of records to skip.");
 
 const productState = z
   .enum(["notPublished", "published"])
@@ -102,7 +134,7 @@ const productBase = {
     .boolean()
     .optional()
     .describe("Whether subscription approval is required."),
-  description: z.string().min(1).max(1000).optional().describe("Product description."),
+  description: boundedText(1_000).optional().describe("Product description."),
   state: productState.optional(),
   subscriptionRequired: z
     .boolean()
@@ -111,20 +143,21 @@ const productBase = {
   subscriptionsLimit: z
     .number()
     .int()
+    .min(0)
+    .max(1_000_000)
     .optional()
     .describe("Number of subscriptions a user can have to this product at the same time."),
-  terms: z
-    .string()
+  terms: boundedText(1_000)
     .optional()
     .describe("Product terms of use. Developers must accept them before subscribing."),
 };
 
 const productPropertiesSchema = z
-  .object({ ...productBase, displayName: z.string().min(1).max(300).optional() })
+  .object({ ...productBase, displayName: boundedText(300).optional() })
   .strict();
 
 const productUpdatePropertiesSchema = z
-  .object({ ...productBase, displayName: z.string().min(1).max(300).optional() })
+  .object({ ...productBase, displayName: boundedText(300).optional() })
   .strict();
 
 const productBodySchema = z
@@ -140,7 +173,9 @@ const productUpdateBodySchema = z
 const policyPropertiesSchema = z
   .object({
     contentFormat: z.enum(["xml", "xml-link", "rawxml", "rawxml-link"]).optional(),
-    policyContent: z.string().min(1).describe("Json escaped XML encoded contents of the policy."),
+    policyContent: boundedText(MAX_FIELD_LENGTH).describe(
+      "Json escaped XML encoded contents of the policy."
+    ),
   })
   .strict();
 
@@ -192,9 +227,7 @@ const listProductApisSchema = z.object({ ...productShape, filter, top, skip, api
 
 const productApiSchema = z.object({ ...productShape, apiId, apiVersion }).strict();
 
-const listProductGroupsSchema = z
-  .object({ ...productShape, filter, top, skip, apiVersion })
-  .strict();
+const listProductGroupsSchema = z.object({ ...productShape, filter, top, skip, apiVersion }).strict();
 
 const productGroupSchema = z.object({ ...productShape, groupId, apiVersion }).strict();
 
@@ -214,11 +247,12 @@ const listProductSubscriptionsSchema = z
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redactSecrets(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -233,6 +267,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    guardInput(input);
+    const serialized = JSON.stringify(input) ?? "";
+    if (Buffer.byteLength(serialized, "utf8") > MAX_INPUT_BYTES) {
+      return errorResult(new Error(`Input exceeds the maximum size of ${MAX_INPUT_BYTES} bytes`));
+    }
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -687,7 +726,10 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: `Unknown tool: ${redactSecrets(name)}` }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },
