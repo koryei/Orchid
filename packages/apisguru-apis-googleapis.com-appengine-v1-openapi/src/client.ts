@@ -2,287 +2,30 @@
  * Zero-dependency TypeScript SDK for the App Engine Admin API
  * (`apisguru-apis-googleapis.com-appengine-v1-openapi`).
  *
- * Every operation is described once in {@link ROUTES}; the exported
+ * Every operation is described once in `ROUTES` (see `./routes`); the exported
  * `SDK_ENDPOINTS` manifest, the typed client methods and the MCP catalogue are
  * all derived from that single compact table. Only Web Standards are used:
  * `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import { assertHeaderName, assertHeaderSafe, pathSegment, queryValue, serializeBody } from "./guards";
+import { ROUTES, type Route } from "./routes";
 
-/** One compact route-table entry. */
-export interface Route {
-  /** HTTP verb. */
-  readonly m: string;
-  /** URL path template. */
-  readonly p: string;
-  /** camelCase method name installed on {@link OrchidClient}. */
-  readonly c: string;
-  /** Operation id suffix after `appengine.`. */
-  readonly o: string;
-  /** Query parameter names carried by the operation. */
-  readonly q?: readonly string[];
-  /** Whether the operation accepts a JSON request body. */
-  readonly b?: boolean;
-  /** Whether the request body is the first argument (body, global, options). */
-  readonly f?: boolean;
-}
+export { ROUTES, SDK_ENDPOINTS, type EndpointSpec, type Route } from "./routes";
 
-/** Single source of truth for all 40 App Engine Admin API operations. */
-export const ROUTES: readonly Route[] = [
-  { m: "POST", p: "/v1/apps", c: "appsCreate", o: "apps.create", b: true, f: true },
-  { m: "GET", p: "/v1/apps/{appsId}", c: "appsGet", o: "apps.get", q: ["includeExtraData"] },
-  { m: "PATCH", p: "/v1/apps/{appsId}", c: "appsPatch", o: "apps.patch", q: ["updateMask"], b: true },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/authorizedCertificates",
-    c: "authorizedCertificatesList",
-    o: "apps.authorizedCertificates.list",
-    q: ["pageSize", "pageToken", "view"],
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/authorizedCertificates",
-    c: "authorizedCertificatesCreate",
-    o: "apps.authorizedCertificates.create",
-    b: true,
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    c: "authorizedCertificatesDelete",
-    o: "apps.authorizedCertificates.delete",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    c: "authorizedCertificatesGet",
-    o: "apps.authorizedCertificates.get",
-    q: ["view"],
-  },
-  {
-    m: "PATCH",
-    p: "/v1/apps/{appsId}/authorizedCertificates/{authorizedCertificatesId}",
-    c: "authorizedCertificatesPatch",
-    o: "apps.authorizedCertificates.patch",
-    q: ["updateMask"],
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/authorizedDomains",
-    c: "authorizedDomainsList",
-    o: "apps.authorizedDomains.list",
-    q: ["pageSize", "pageToken"],
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/domainMappings",
-    c: "domainMappingsList",
-    o: "apps.domainMappings.list",
-    q: ["pageSize", "pageToken"],
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/domainMappings",
-    c: "domainMappingsCreate",
-    o: "apps.domainMappings.create",
-    q: ["overrideStrategy"],
-    b: true,
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    c: "domainMappingsDelete",
-    o: "apps.domainMappings.delete",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    c: "domainMappingsGet",
-    o: "apps.domainMappings.get",
-  },
-  {
-    m: "PATCH",
-    p: "/v1/apps/{appsId}/domainMappings/{domainMappingsId}",
-    c: "domainMappingsPatch",
-    o: "apps.domainMappings.patch",
-    q: ["updateMask"],
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/firewall/ingressRules",
-    c: "ingressRulesList",
-    o: "apps.firewall.ingressRules.list",
-    q: ["matchingAddress", "pageSize", "pageToken"],
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/firewall/ingressRules",
-    c: "ingressRulesCreate",
-    o: "apps.firewall.ingressRules.create",
-    b: true,
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    c: "ingressRulesDelete",
-    o: "apps.firewall.ingressRules.delete",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    c: "ingressRulesGet",
-    o: "apps.firewall.ingressRules.get",
-  },
-  {
-    m: "PATCH",
-    p: "/v1/apps/{appsId}/firewall/ingressRules/{ingressRulesId}",
-    c: "ingressRulesPatch",
-    o: "apps.firewall.ingressRules.patch",
-    q: ["updateMask"],
-    b: true,
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/firewall/ingressRules:batchUpdate",
-    c: "ingressRulesBatchUpdate",
-    o: "apps.firewall.ingressRules.batchUpdate",
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/locations",
-    c: "locationsList",
-    o: "apps.locations.list",
-    q: ["filter", "pageSize", "pageToken"],
-  },
-  { m: "GET", p: "/v1/apps/{appsId}/locations/{locationsId}", c: "locationsGet", o: "apps.locations.get" },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/operations",
-    c: "operationsList",
-    o: "apps.operations.list",
-    q: ["filter", "pageSize", "pageToken"],
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/operations/{operationsId}",
-    c: "operationsGet",
-    o: "apps.operations.get",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/services",
-    c: "servicesList",
-    o: "apps.services.list",
-    q: ["pageSize", "pageToken"],
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/services/{servicesId}",
-    c: "servicesDelete",
-    o: "apps.services.delete",
-  },
-  { m: "GET", p: "/v1/apps/{appsId}/services/{servicesId}", c: "servicesGet", o: "apps.services.get" },
-  {
-    m: "PATCH",
-    p: "/v1/apps/{appsId}/services/{servicesId}",
-    c: "servicesPatch",
-    o: "apps.services.patch",
-    q: ["migrateTraffic", "updateMask"],
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions",
-    c: "versionsList",
-    o: "apps.services.versions.list",
-    q: ["pageSize", "pageToken", "view"],
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions",
-    c: "versionsCreate",
-    o: "apps.services.versions.create",
-    b: true,
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    c: "versionsDelete",
-    o: "apps.services.versions.delete",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    c: "versionsGet",
-    o: "apps.services.versions.get",
-    q: ["view"],
-  },
-  {
-    m: "PATCH",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}",
-    c: "versionsPatch",
-    o: "apps.services.versions.patch",
-    q: ["updateMask"],
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances",
-    c: "instancesList",
-    o: "apps.services.versions.instances.list",
-    q: ["pageSize", "pageToken"],
-  },
-  {
-    m: "DELETE",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-    c: "instancesDelete",
-    o: "apps.services.versions.instances.delete",
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}",
-    c: "instancesGet",
-    o: "apps.services.versions.instances.get",
-  },
-  {
-    m: "POST",
-    p: "/v1/apps/{appsId}/services/{servicesId}/versions/{versionsId}/instances/{instancesId}:debug",
-    c: "instancesDebug",
-    o: "apps.services.versions.instances.debug",
-    b: true,
-  },
-  {
-    m: "GET",
-    p: "/v1/apps/{appsId}:listRuntimes",
-    c: "appsListRuntimes",
-    o: "apps.listRuntimes",
-    q: ["environment"],
-  },
-  { m: "POST", p: "/v1/apps/{appsId}:repair", c: "appsRepair", o: "apps.repair", b: true },
-  {
-    m: "GET",
-    p: "/v1/projects/{projectsId}/locations/{locationsId}/applications/{applicationsId}/authorizedDomains",
-    c: "projectsLocationsApplicationsAuthorizedDomainsList",
-    o: "projects.locations.applications.authorizedDomains.list",
-    q: ["pageSize", "pageToken"],
-  },
-];
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map((r) => ({
-  method: r.m,
-  path: r.p,
-  operationId: `appengine.${r.o}`,
-}));
+export {
+  MAX_BODY_DEPTH,
+  MAX_BODY_LENGTH,
+  MAX_QUERY_LENGTH,
+  MAX_SEGMENT_LENGTH,
+  assertHeaderName,
+  assertHeaderSafe,
+  assertSafeJson,
+  isDangerousKey,
+  pathSegment,
+  queryValue,
+  serializeBody,
+} from "./guards";
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -299,6 +42,8 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Bearer token sent as `Authorization` (never echoed in errors). */
+  token?: string;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -403,6 +148,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://appengine.googleapis.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const TEMPLATE = /\{(\w+)\}/g;
+const ALLOWED_PROTOCOLS = new Set(["https:", "http:"]);
 
 /** Global query parameters as `[wire name, params field]` pairs. */
 const GLOBAL_QUERY: readonly (readonly [string, string])[] = [
@@ -418,13 +164,6 @@ const GLOBAL_QUERY: readonly (readonly [string, string])[] = [
   ["upload_protocol", "uploadProtocol"],
   ["uploadType", "uploadType"],
 ];
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -444,13 +183,6 @@ function parseBody(text: string, ok: boolean): unknown {
     }
     return text;
   }
-}
-
-function pathSegment(value: string): string {
-  if (value.length === 0 || value === "." || value === ".." || /[/\\]/.test(value)) {
-    throw new Error(`Invalid path segment: ${value}`);
-  }
-  return encodeURIComponent(value);
 }
 
 /** Project global plus operation-specific query parameters onto wire names. */
@@ -487,6 +219,24 @@ function requestArgs(
   };
 }
 
+/** Parse and validate the configured API root (origin pinning). */
+function resolveBase(baseUrl: string): { base: string; origin: string } {
+  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL must not contain credentials");
+  }
+  return { base: trimmed, origin: parsed.origin };
+}
+
 /**
  * Typed client for the App Engine Admin API.
  *
@@ -497,6 +247,7 @@ function requestArgs(
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly token: string | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
@@ -505,6 +256,7 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.headers = options.headers ?? {};
+    this.token = options.token;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -535,8 +287,7 @@ export class OrchidClient {
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(template) || template.startsWith("//")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const origin = new URL(base).origin;
+    const { base, origin } = resolveBase(this.baseUrl);
     const resolved = template.replace(TEMPLATE, (_match, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
@@ -548,7 +299,7 @@ export class OrchidClient {
       throw new Error(`Unresolved path template: ${template}`);
     }
     const url = new URL(`${base}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
+    if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
     if (url.origin !== origin) {
@@ -556,10 +307,27 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, queryValue(value));
       }
     }
     return url;
+  }
+
+  /** Build the request headers, rejecting CRLF/control-character injection. */
+  private buildHeaders(method: string, hasBody: boolean): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(assertHeaderName(key), assertHeaderSafe(value));
+    }
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${assertHeaderSafe(this.token, "auth token")}`);
+    }
+    headers.set("Accept", "application/json");
+    headers.set("X-Orchid-Method", assertHeaderSafe(method, "method"));
+    if (hasBody) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
   }
 
   private async send(
@@ -572,6 +340,8 @@ export class OrchidClient {
   ): Promise<unknown> {
     const url = this.buildUrl(template, pathParams, query);
     const hasBody = body !== undefined;
+    const payload = hasBody ? serializeBody(body) : undefined;
+    const headers = this.buildHeaders(method, hasBody);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -580,15 +350,9 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (hasBody) {
-          headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+        if (payload !== undefined) {
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -636,7 +400,7 @@ export class OrchidClient {
 
 /**
  * Instance surface of {@link OrchidClient}: the constructor installs one typed
- * method per {@link ROUTES} entry, declared here for static type safety.
+ * method per `ROUTES` entry, declared here for static type safety.
  */
 export interface OrchidClient extends Signatures {}
 
