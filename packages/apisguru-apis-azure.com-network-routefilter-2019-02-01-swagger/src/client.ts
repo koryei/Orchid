@@ -14,84 +14,6 @@ export interface EndpointSpec {
   readonly sdkMethod: string;
 }
 
-const SUBSCRIPTION_PATH = "/subscriptions/{subscriptionId}";
-const SUBSCRIPTION_ROUTE_FILTERS_PATH = `${SUBSCRIPTION_PATH}/providers/Microsoft.Network/routeFilters`;
-const RESOURCE_GROUP_PATH = `${SUBSCRIPTION_PATH}/resourceGroups/{resourceGroupName}`;
-const ROUTE_FILTERS_PATH = `${RESOURCE_GROUP_PATH}/providers/Microsoft.Network/routeFilters`;
-const ROUTE_FILTER_PATH = `${ROUTE_FILTERS_PATH}/{routeFilterName}`;
-const ROUTE_FILTER_RULES_PATH = `${ROUTE_FILTER_PATH}/routeFilterRules`;
-const ROUTE_FILTER_RULE_PATH = `${ROUTE_FILTER_RULES_PATH}/{ruleName}`;
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "GET",
-    path: SUBSCRIPTION_ROUTE_FILTERS_PATH,
-    operationId: "RouteFilters_List",
-    sdkMethod: "listRouteFilters",
-  },
-  {
-    method: "GET",
-    path: ROUTE_FILTERS_PATH,
-    operationId: "RouteFilters_ListByResourceGroup",
-    sdkMethod: "listRouteFiltersByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: ROUTE_FILTER_PATH,
-    operationId: "RouteFilters_Delete",
-    sdkMethod: "deleteRouteFilter",
-  },
-  {
-    method: "GET",
-    path: ROUTE_FILTER_PATH,
-    operationId: "RouteFilters_Get",
-    sdkMethod: "getRouteFilter",
-  },
-  {
-    method: "PATCH",
-    path: ROUTE_FILTER_PATH,
-    operationId: "RouteFilters_Update",
-    sdkMethod: "updateRouteFilter",
-  },
-  {
-    method: "PUT",
-    path: ROUTE_FILTER_PATH,
-    operationId: "RouteFilters_CreateOrUpdate",
-    sdkMethod: "createOrUpdateRouteFilter",
-  },
-  {
-    method: "GET",
-    path: ROUTE_FILTER_RULES_PATH,
-    operationId: "RouteFilterRules_ListByRouteFilter",
-    sdkMethod: "listRouteFilterRules",
-  },
-  {
-    method: "DELETE",
-    path: ROUTE_FILTER_RULE_PATH,
-    operationId: "RouteFilterRules_Delete",
-    sdkMethod: "deleteRouteFilterRule",
-  },
-  {
-    method: "GET",
-    path: ROUTE_FILTER_RULE_PATH,
-    operationId: "RouteFilterRules_Get",
-    sdkMethod: "getRouteFilterRule",
-  },
-  {
-    method: "PATCH",
-    path: ROUTE_FILTER_RULE_PATH,
-    operationId: "RouteFilterRules_Update",
-    sdkMethod: "updateRouteFilterRule",
-  },
-  {
-    method: "PUT",
-    path: ROUTE_FILTER_RULE_PATH,
-    operationId: "RouteFilterRules_CreateOrUpdate",
-    sdkMethod: "createOrUpdateRouteFilterRule",
-  },
-];
-
 /** Access mode of a route filter rule. */
 export type Access = "Allow" | "Deny";
 
@@ -238,6 +160,15 @@ export interface CallOptions {
   waitForCompletion?: boolean;
 }
 
+/** Per-call arguments: path placeholders, query values and an optional body. */
+export interface InvokeParams extends CallOptions {
+  resourceGroupName?: string;
+  routeFilterName?: string;
+  ruleName?: string;
+  expand?: string;
+  body?: unknown;
+}
+
 /** Parameters of `RouteFilters_List`. */
 export type RouteFilterListParams = CallOptions;
 
@@ -309,20 +240,39 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2019-02-01";
-const RETRYABLE_STATUS = new Set<number>([408, 429, 500, 502, 503, 504]);
-const IN_PROGRESS_STATUS = new Set<string>([
-  "Accepted",
-  "Creating",
-  "Deleting",
-  "InProgress",
-  "Updating",
-]);
+const SUB = "/subscriptions/{subscriptionId}";
+const NET = "/providers/Microsoft.Network/routeFilters";
+const RG = "/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeFilters";
+const RF = SUB + RG;
+const RFN = RF + "/{routeFilterName}";
+const RFR = RFN + "/routeFilterRules";
+const RRN = RFR + "/{ruleName}";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+type Route = readonly [method: string, path: string, operationId: string, sdkMethod: string];
+
+const ROUTES: readonly Route[] = [
+  ["GET", SUB + NET, "RouteFilters_List", "listRouteFilters"],
+  ["GET", RF, "RouteFilters_ListByResourceGroup", "listRouteFiltersByResourceGroup"],
+  ["DELETE", RFN, "RouteFilters_Delete", "deleteRouteFilter"],
+  ["GET", RFN, "RouteFilters_Get", "getRouteFilter"],
+  ["PATCH", RFN, "RouteFilters_Update", "updateRouteFilter"],
+  ["PUT", RFN, "RouteFilters_CreateOrUpdate", "createOrUpdateRouteFilter"],
+  ["GET", RFR, "RouteFilterRules_ListByRouteFilter", "listRouteFilterRules"],
+  ["DELETE", RRN, "RouteFilterRules_Delete", "deleteRouteFilterRule"],
+  ["GET", RRN, "RouteFilterRules_Get", "getRouteFilterRule"],
+  ["PATCH", RRN, "RouteFilterRules_Update", "updateRouteFilterRule"],
+  ["PUT", RRN, "RouteFilterRules_CreateOrUpdate", "createOrUpdateRouteFilterRule"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(
+  ([method, path, operationId, sdkMethod]) => ({ method, path, operationId, sdkMethod })
+);
+
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2019-02-01";
+const RETRYABLE = new Set<number>([408, 429, 500, 502, 503, 504]);
+const PENDING = new Set<string>(["Accepted", "Creating", "Deleting", "InProgress", "Updating"]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -330,94 +280,51 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function assertHeaderValue(value: string, header: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error(`Invalid CRLF sequence in header ${header}`);
-  }
-  return value;
+function isRec(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function encodeSegment(value: string, name: string): string {
-  if (value.length === 0) {
+function safe(v: string, name: string): string {
+  if (/[\r\n]/.test(v)) {
+    throw new Error(`Invalid CRLF sequence in header ${name}`);
+  }
+  return v;
+}
+
+function segment(v: string, name: string): string {
+  if (v.length === 0) {
     throw new Error(`Missing required path parameter: ${name}`);
   }
-  if (value === "." || value === "..") {
-    throw new Error(`Invalid path parameter ${name}: ${value}`);
+  if (v === "." || v === "..") {
+    throw new Error(`Invalid path parameter ${name}: ${v}`);
   }
-  return encodeURIComponent(value);
+  return encodeURIComponent(v);
 }
 
-/** Bounded concurrency gate handing out release callbacks. */
-class Semaphore {
-  private available: number;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(limit: number) {
-    this.available = Math.max(1, Math.floor(limit));
+function sameOrigin(target: URL, base: string): URL {
+  if (target.protocol !== "https:" && target.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${target.protocol}`);
   }
+  if (target.origin !== new URL(base).origin) {
+    throw new Error("URL origin mismatch (SSRF blocked)");
+  }
+  return target;
+}
 
-  async acquire(): Promise<() => void> {
-    if (this.available > 0) {
-      this.available -= 1;
-    } else {
-      await new Promise<void>((resolve) => {
-        this.waiters.push(resolve);
-      });
-    }
-    let released = false;
-    return () => {
-      if (released) {
-        return;
-      }
-      released = true;
-      const next = this.waiters.shift();
-      if (next === undefined) {
-        this.available += 1;
-      } else {
-        next();
-      }
-    };
+async function readJson(res: Response): Promise<unknown> {
+  const text = await res.text();
+  if (text.trim().length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new ApiError("Malformed JSON response", res.status, text);
   }
 }
 
-/** Sliding-window request limiter. */
-class RateLimiter {
-  private readonly stamps: number[] = [];
-  private readonly limit: number;
-  private readonly now: () => number;
-  private readonly sleepFn: (ms: number) => Promise<void>;
-
-  constructor(limit: number, now: () => number, sleepFn: (ms: number) => Promise<void>) {
-    this.limit = Math.max(1, Math.floor(limit));
-    this.now = now;
-    this.sleepFn = sleepFn;
-  }
-
-  async acquire(): Promise<void> {
-    for (;;) {
-      const current = this.now();
-      while (this.stamps.length > 0 && current - (this.stamps[0] ?? current) >= 1000) {
-        this.stamps.shift();
-      }
-      if (this.stamps.length < this.limit) {
-        this.stamps.push(current);
-        return;
-      }
-      const oldest = this.stamps[0] ?? current;
-      await this.sleepFn(Math.max(1, 1000 - (current - oldest)));
-    }
-  }
-}
-
-interface RequestSpec {
-  method: string;
-  path: string;
-  pathParams: Record<string, string>;
-  query: Record<string, QueryValue>;
-  body?: unknown;
-  signal?: AbortSignal;
-  waitForCompletion?: boolean;
-}
+type Params = Record<string, string | undefined>;
+type Op = (params: InvokeParams) => Promise<unknown>;
 
 /**
  * Typed client for the Azure Network Route Filters API.
@@ -431,60 +338,57 @@ export class OrchidClient {
   readonly apiVersion: string;
   readonly subscriptionId: string | undefined;
 
-  private readonly accessToken: string | (() => string | Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly fetchFn: FetchLike;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxDelayMs: number;
-  private readonly pollIntervalMs: number;
-  private readonly pollTimeoutMs: number;
-  private readonly now: () => number;
-  private readonly sleepFn: (ms: number) => Promise<void>;
-  private readonly limiter: RateLimiter;
-  private readonly semaphore: Semaphore;
+  private readonly tk: string | (() => string | Promise<string>) | undefined;
+  private readonly hd: Readonly<Record<string, string>>;
+  private readonly fx: FetchLike;
+  private readonly tm: number;
+  private readonly mr: number;
+  private readonly bd: number;
+  private readonly md: number;
+  private readonly pm: number;
+  private readonly pt: number;
+  private readonly nw: () => number;
+  private readonly sl: (ms: number) => Promise<void>;
+  private readonly ps: number;
+  private readonly cap: number;
+  private readonly q: Array<() => void> = [];
+  private readonly st: number[] = [];
+  private live = 0;
 
-  constructor(options: ClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.subscriptionId = options.subscriptionId;
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.timeoutMs = options.timeoutMs ?? 30_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 100;
-    this.maxDelayMs = options.maxDelayMs ?? 2_000;
-    this.pollIntervalMs = options.pollIntervalMs ?? 500;
-    this.pollTimeoutMs = options.pollTimeoutMs ?? 60_000;
-    this.now = options.now ?? (() => Date.now());
-    this.sleepFn = options.sleep ?? sleep;
-    this.limiter = new RateLimiter(options.maxRequestsPerSecond ?? 50, this.now, this.sleepFn);
-    this.semaphore = new Semaphore(options.maxConcurrentRequests ?? 8);
+  constructor(o: ClientOptions = {}) {
+    this.baseUrl = (o.baseUrl ?? BASE_URL).replace(/\/+$/, "");
+    this.apiVersion = o.apiVersion ?? API_VERSION;
+    this.subscriptionId = o.subscriptionId;
+    this.tk = o.accessToken;
+    this.hd = o.headers ?? {};
+    this.fx = o.fetch ?? globalThis.fetch;
+    this.tm = o.timeoutMs ?? 30_000;
+    this.mr = o.maxRetries ?? 2;
+    this.bd = o.baseDelayMs ?? 100;
+    this.md = o.maxDelayMs ?? 2_000;
+    this.pm = o.pollIntervalMs ?? 500;
+    this.pt = o.pollTimeoutMs ?? 60_000;
+    this.nw = o.now ?? Date.now;
+    this.sl = o.sleep ?? sleep;
+    this.ps = Math.max(1, Math.floor(o.maxRequestsPerSecond ?? 50));
+    this.cap = Math.max(1, Math.floor(o.maxConcurrentRequests ?? 8));
+    const ops = this as unknown as Record<string, Op>;
+    for (const [method, path, , name] of ROUTES) {
+      ops[name] = (p: InvokeParams = {}) => this.invoke(method, path, p);
+    }
   }
 
   /** Builds a same-origin URL for a known endpoint path. */
-  buildUrl(
-    path: string,
-    pathParams: Record<string, string> = {},
-    query: Record<string, QueryValue> = {}
-  ): URL {
+  buildUrl(path: string, pathParams: Params = {}, query: Record<string, QueryValue> = {}): URL {
     const base = new URL(this.baseUrl);
-    const expanded = path.replace(/\{([^}]+)\}/g, (_match: string, name: string) => {
+    const expanded = path.replace(/\{([^}]+)\}/g, (_m: string, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return encodeSegment(value, name);
+      return segment(value, name);
     });
-    const url = new URL(expanded, base);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
+    const url = sameOrigin(new URL(expanded, base), this.baseUrl);
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
@@ -493,216 +397,108 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/routeFilters`. */
-  async listRouteFilters(params: RouteFilterListParams = {}): Promise<RouteFilterListResult> {
-    return this.request<RouteFilterListResult>({
-      method: "GET",
-      path: SUBSCRIPTION_ROUTE_FILTERS_PATH,
-      pathParams: { subscriptionId: this.subscription(params.subscriptionId) },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/routeFilters`. */
-  async listRouteFiltersByResourceGroup(
-    params: RouteFilterListByResourceGroupParams
-  ): Promise<RouteFilterListResult> {
-    return this.request<RouteFilterListResult>({
-      method: "GET",
-      path: ROUTE_FILTERS_PATH,
-      pathParams: {
-        subscriptionId: this.subscription(params.subscriptionId),
-        resourceGroupName: params.resourceGroupName,
+  private invoke(method: string, path: string, a: InvokeParams): Promise<unknown> {
+    return this.send(
+      method,
+      path,
+      {
+        subscriptionId: a.subscriptionId ?? this.subscriptionId ?? "",
+        resourceGroupName: a.resourceGroupName,
+        routeFilterName: a.routeFilterName,
+        ruleName: a.ruleName,
       },
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-    });
+      { "api-version": a.apiVersion ?? this.apiVersion, $expand: a.expand },
+      a
+    );
   }
 
-  /** `GET .../routeFilters/{routeFilterName}`. */
-  async getRouteFilter(params: RouteFilterGetParams): Promise<RouteFilter> {
-    return this.request<RouteFilter>({
-      method: "GET",
-      path: ROUTE_FILTER_PATH,
-      pathParams: this.filterParams(params),
-      query: {
-        "api-version": params.apiVersion ?? this.apiVersion,
-        $expand: params.expand,
-      },
-      signal: params.signal,
-    });
-  }
-
-  /** `PUT .../routeFilters/{routeFilterName}`. */
-  async createOrUpdateRouteFilter(params: RouteFilterCreateOrUpdateParams): Promise<RouteFilter> {
-    return this.request<RouteFilter>({
-      method: "PUT",
-      path: ROUTE_FILTER_PATH,
-      pathParams: this.filterParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  /** `PATCH .../routeFilters/{routeFilterName}`. */
-  async updateRouteFilter(params: RouteFilterUpdateParams): Promise<RouteFilter> {
-    return this.request<RouteFilter>({
-      method: "PATCH",
-      path: ROUTE_FILTER_PATH,
-      pathParams: this.filterParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  /** `DELETE .../routeFilters/{routeFilterName}`. */
-  async deleteRouteFilter(params: RouteFilterScopedParams): Promise<void> {
-    return this.request<void>({
-      method: "DELETE",
-      path: ROUTE_FILTER_PATH,
-      pathParams: this.filterParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  /** `GET .../routeFilters/{routeFilterName}/routeFilterRules`. */
-  async listRouteFilterRules(
-    params: RouteFilterRuleListParams
-  ): Promise<RouteFilterRuleListResult> {
-    return this.request<RouteFilterRuleListResult>({
-      method: "GET",
-      path: ROUTE_FILTER_RULES_PATH,
-      pathParams: this.filterParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-    });
-  }
-
-  /** `GET .../routeFilterRules/{ruleName}`. */
-  async getRouteFilterRule(params: RouteFilterRuleScopedParams): Promise<RouteFilterRule> {
-    return this.request<RouteFilterRule>({
-      method: "GET",
-      path: ROUTE_FILTER_RULE_PATH,
-      pathParams: this.ruleParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-    });
-  }
-
-  /** `PUT .../routeFilterRules/{ruleName}`. */
-  async createOrUpdateRouteFilterRule(
-    params: RouteFilterRuleCreateOrUpdateParams
-  ): Promise<RouteFilterRule> {
-    return this.request<RouteFilterRule>({
-      method: "PUT",
-      path: ROUTE_FILTER_RULE_PATH,
-      pathParams: this.ruleParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  /** `PATCH .../routeFilterRules/{ruleName}`. */
-  async updateRouteFilterRule(params: RouteFilterRuleUpdateParams): Promise<RouteFilterRule> {
-    return this.request<RouteFilterRule>({
-      method: "PATCH",
-      path: ROUTE_FILTER_RULE_PATH,
-      pathParams: this.ruleParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      body: params.body,
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  /** `DELETE .../routeFilterRules/{ruleName}`. */
-  async deleteRouteFilterRule(params: RouteFilterRuleScopedParams): Promise<void> {
-    return this.request<void>({
-      method: "DELETE",
-      path: ROUTE_FILTER_RULE_PATH,
-      pathParams: this.ruleParams(params),
-      query: { "api-version": params.apiVersion ?? this.apiVersion },
-      signal: params.signal,
-      waitForCompletion: params.waitForCompletion,
-    });
-  }
-
-  private subscription(override: string | undefined): string {
-    const value = override ?? this.subscriptionId;
-    if (value === undefined || value.length === 0) {
-      throw new Error("Missing required path parameter: subscriptionId");
-    }
-    return value;
-  }
-
-  private filterParams(params: RouteFilterScopedParams): Record<string, string> {
-    return {
-      subscriptionId: this.subscription(params.subscriptionId),
-      resourceGroupName: params.resourceGroupName,
-      routeFilterName: params.routeFilterName,
-    };
-  }
-
-  private ruleParams(params: RouteFilterRuleScopedParams): Record<string, string> {
-    return { ...this.filterParams(params), ruleName: params.ruleName };
-  }
-
-  private async createHeaders(
-    extra: Record<string, string | undefined> = {}
-  ): Promise<Headers> {
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, assertHeaderValue(value, key));
+  private async headers(extra: Record<string, string | undefined> = {}): Promise<Headers> {
+    const out = new Headers();
+    for (const [key, value] of Object.entries(this.hd)) {
+      out.set(key, safe(value, key));
     }
     for (const [key, value] of Object.entries(extra)) {
       if (value !== undefined && value !== "") {
-        headers.set(key, assertHeaderValue(value, key));
+        out.set(key, safe(value, key));
       }
     }
-    headers.set("Accept", "application/json");
-    const token =
-      typeof this.accessToken === "function" ? await this.accessToken() : this.accessToken;
+    out.set("Accept", "application/json");
+    const token = typeof this.tk === "function" ? await this.tk() : this.tk;
     if (token !== undefined && token.length > 0) {
-      headers.set("Authorization", `Bearer ${assertHeaderValue(token, "accessToken")}`);
+      out.set("Authorization", `Bearer ${safe(token, "accessToken")}`);
     }
-    return headers;
+    return out;
   }
 
-  private async request<T>(spec: RequestSpec): Promise<T> {
-    const url = this.buildUrl(spec.path, spec.pathParams, spec.query);
-    const headers = await this.createHeaders();
-    const payload = spec.body === undefined ? undefined : JSON.stringify(spec.body);
-    if (payload !== undefined) {
+  private async send<T>(
+    method: string,
+    path: string,
+    pp: Params,
+    query: Record<string, QueryValue>,
+    a: InvokeParams
+  ): Promise<T> {
+    const url = this.buildUrl(path, pp, query);
+    const headers = await this.headers();
+    const body = a.body === undefined ? undefined : JSON.stringify(a.body);
+    if (body !== undefined) {
       headers.set("Content-Type", "application/json");
     }
-    let response = await this.execute(spec.method, url, headers, payload, spec.signal);
-    if (!response.ok) {
-      throw await this.toApiError(response, spec.method, url.pathname);
+    let res = await this.execute(method, url, headers, body, a.signal);
+    if (!res.ok) {
+      throw await this.failure(res, method, url.pathname);
     }
-    if (response.status === 202 && spec.waitForCompletion === true) {
-      await this.awaitAsyncOperation(response, headers, spec.signal);
-      if (spec.method === "DELETE") {
+    if (res.status === 202 && a.waitForCompletion === true) {
+      await this.awaitOperation(res, headers, a.signal);
+      if (method === "DELETE") {
         return undefined as T;
       }
-      response = await this.execute("GET", url, headers, undefined, spec.signal);
-      if (!response.ok) {
-        throw await this.toApiError(response, "GET", url.pathname);
+      res = await this.execute("GET", url, headers, undefined, a.signal);
+      if (!res.ok) {
+        throw await this.failure(res, "GET", url.pathname);
       }
     }
-    if (spec.method === "DELETE" || response.status === 204) {
-      await response.body?.cancel();
+    if (method === "DELETE" || res.status === 204) {
+      await res.body?.cancel();
       return undefined as T;
     }
-    return (await readJson(response)) as T;
+    return (await readJson(res)) as T;
+  }
+
+  private async acquire(): Promise<() => void> {
+    if (this.live < this.cap) {
+      this.live += 1;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.q.push(resolve);
+      });
+    }
+    let done = false;
+    return () => {
+      if (done) {
+        return;
+      }
+      done = true;
+      const next = this.q.shift();
+      if (next === undefined) {
+        this.live -= 1;
+      } else {
+        next();
+      }
+    };
+  }
+
+  private async throttle(): Promise<void> {
+    for (;;) {
+      const now = this.nw();
+      while (this.st.length > 0 && now - (this.st[0] ?? now) >= 1000) {
+        this.st.shift();
+      }
+      if (this.st.length < this.ps) {
+        this.st.push(now);
+        return;
+      }
+      await this.sl(Math.max(1, 1000 - (now - (this.st[0] ?? now))));
+    }
   }
 
   private async execute(
@@ -713,17 +509,17 @@ export class OrchidClient {
     signal: AbortSignal | undefined
   ): Promise<Response> {
     for (let attempt = 0; ; attempt += 1) {
-      await this.limiter.acquire();
-      const release = await this.semaphore.acquire();
+      await this.throttle();
+      const release = await this.acquire();
       try {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-        const forwardAbort = (): void => controller.abort();
+        const timer = setTimeout(() => controller.abort(), this.tm);
+        const forward = (): void => controller.abort();
         if (signal !== undefined) {
           if (signal.aborted) {
             controller.abort();
           } else {
-            signal.addEventListener("abort", forwardAbort, { once: true });
+            signal.addEventListener("abort", forward, { once: true });
           }
         }
         try {
@@ -731,22 +527,22 @@ export class OrchidClient {
           if (body !== undefined) {
             init.body = body;
           }
-          const response = await this.fetchFn(url, init);
-          if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-            const delay = this.retryDelay(response, attempt);
-            await response.body?.cancel();
-            await this.sleepFn(delay);
+          const res = await this.fx(url, init);
+          if (RETRYABLE.has(res.status) && attempt < this.mr) {
+            const delay = this.retryDelay(res, attempt);
+            await res.body?.cancel();
+            await this.sl(delay);
             continue;
           }
-          return response;
+          return res;
         } catch (error) {
-          if (signal?.aborted === true || controller.signal.aborted || attempt >= this.maxRetries) {
+          if (signal?.aborted === true || controller.signal.aborted || attempt >= this.mr) {
             throw error;
           }
-          await this.sleepFn(this.backoff(attempt));
+          await this.sl(this.backoff(attempt));
         } finally {
           clearTimeout(timer);
-          signal?.removeEventListener("abort", forwardAbort);
+          signal?.removeEventListener("abort", forward);
         }
       } finally {
         release();
@@ -755,57 +551,54 @@ export class OrchidClient {
   }
 
   private backoff(attempt: number): number {
-    const exponential = Math.min(this.maxDelayMs, this.baseDelayMs * 2 ** attempt);
-    return Math.max(1, Math.round(exponential * (0.5 + Math.random() / 2)));
+    const ms = Math.min(this.md, this.bd * 2 ** attempt);
+    return Math.max(1, Math.round(ms * (0.5 + Math.random() / 2)));
   }
 
-  private retryDelay(response: Response, attempt: number): number {
-    const header = response.headers.get("Retry-After");
-    if (header !== null) {
-      const seconds = Number(header);
+  private retryDelay(res: Response, attempt: number): number {
+    const value = res.headers.get("Retry-After");
+    if (value !== null) {
+      const seconds = Number(value);
       if (Number.isFinite(seconds) && seconds >= 0) {
-        return Math.min(this.maxDelayMs, Math.round(seconds * 1000));
+        return Math.min(this.md, Math.round(seconds * 1000));
       }
-      const date = Date.parse(header);
+      const date = Date.parse(value);
       if (!Number.isNaN(date)) {
-        return Math.min(this.maxDelayMs, Math.max(0, date - this.now()));
+        return Math.min(this.md, Math.max(0, date - this.nw()));
       }
     }
     return this.backoff(attempt);
   }
 
-  private async awaitAsyncOperation(
-    response: Response,
+  private async awaitOperation(
+    res: Response,
     headers: Headers,
     signal: AbortSignal | undefined
   ): Promise<void> {
-    const location =
-      response.headers.get("Azure-AsyncOperation") ?? response.headers.get("Location");
-    await response.body?.cancel();
+    const location = res.headers.get("Azure-AsyncOperation") ?? res.headers.get("Location");
+    await res.body?.cancel();
     if (location === null) {
       return;
     }
-    const url = this.secureUrl(location);
-    const deadline = this.now() + this.pollTimeoutMs;
+    const url = sameOrigin(new URL(location, this.baseUrl), this.baseUrl);
+    const deadline = this.nw() + this.pt;
     for (;;) {
-      if (this.now() >= deadline) {
+      if (this.nw() >= deadline) {
         throw new ApiError("Timed out waiting for the long-running operation", 408, undefined);
       }
-      await this.sleepFn(this.pollIntervalMs);
+      await this.sl(this.pm);
       const poll = await this.execute("GET", url, headers, undefined, signal);
       if (poll.status === 202) {
         await poll.body?.cancel();
         continue;
       }
       if (!poll.ok) {
-        throw await this.toApiError(poll, "GET", url.pathname);
+        throw await this.failure(poll, "GET", url.pathname);
       }
       const payload = await readJson(poll);
       const status =
-        isRecord(payload) && typeof payload["status"] === "string"
-          ? payload["status"]
-          : "Succeeded";
-      if (IN_PROGRESS_STATUS.has(status)) {
+        isRec(payload) && typeof payload["status"] === "string" ? payload["status"] : "Succeeded";
+      if (PENDING.has(status)) {
         continue;
       }
       if (status === "Failed" || status === "Canceled") {
@@ -815,19 +608,8 @@ export class OrchidClient {
     }
   }
 
-  private secureUrl(location: string): URL {
-    const url = new URL(location, this.baseUrl);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.origin !== new URL(this.baseUrl).origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
-    }
-    return url;
-  }
-
-  private async toApiError(response: Response, method: string, path: string): Promise<ApiError> {
-    const text = await response.text();
+  private async failure(res: Response, method: string, path: string): Promise<ApiError> {
+    const text = await res.text();
     let payload: unknown = text;
     if (text.length > 0) {
       try {
@@ -837,26 +619,31 @@ export class OrchidClient {
       }
     }
     const message =
-      isRecord(payload) && typeof payload["message"] === "string"
+      isRec(payload) && typeof payload["message"] === "string"
         ? payload["message"]
-        : `HTTP ${response.status} for ${method} ${path}`;
-    const code =
-      isRecord(payload) && typeof payload["code"] === "string" ? payload["code"] : undefined;
-    const requestId = response.headers.get("x-ms-request-id") ?? undefined;
-    return new ApiError(message, response.status, payload, code, requestId);
+        : `HTTP ${res.status} for ${method} ${path}`;
+    const code = isRec(payload) && typeof payload["code"] === "string" ? payload["code"] : undefined;
+    return new ApiError(message, res.status, payload, code, res.headers.get("x-ms-request-id") ?? undefined);
   }
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (text.trim().length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    throw new ApiError("Malformed JSON response", response.status, text);
-  }
+/** Typed operation surface generated from the route table at construction time. */
+export interface OrchidClient {
+  listRouteFilters(params?: RouteFilterListParams): Promise<RouteFilterListResult>;
+  listRouteFiltersByResourceGroup(
+    params: RouteFilterListByResourceGroupParams
+  ): Promise<RouteFilterListResult>;
+  deleteRouteFilter(params: RouteFilterScopedParams): Promise<void>;
+  getRouteFilter(params: RouteFilterGetParams): Promise<RouteFilter>;
+  updateRouteFilter(params: RouteFilterUpdateParams): Promise<RouteFilter>;
+  createOrUpdateRouteFilter(params: RouteFilterCreateOrUpdateParams): Promise<RouteFilter>;
+  listRouteFilterRules(params: RouteFilterRuleListParams): Promise<RouteFilterRuleListResult>;
+  deleteRouteFilterRule(params: RouteFilterRuleScopedParams): Promise<void>;
+  getRouteFilterRule(params: RouteFilterRuleScopedParams): Promise<RouteFilterRule>;
+  updateRouteFilterRule(params: RouteFilterRuleUpdateParams): Promise<RouteFilterRule>;
+  createOrUpdateRouteFilterRule(
+    params: RouteFilterRuleCreateOrUpdateParams
+  ): Promise<RouteFilterRule>;
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
