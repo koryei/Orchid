@@ -3,6 +3,8 @@
  * (`apisguru-apis-azure.com-iothub-2018-04-01-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every OpenAPI operation is one compact row of `ROWS`, so the whole surface
+ * is table-driven and the minified bundle stays tiny.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -12,160 +14,69 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/providers/Microsoft.Devices/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs",
-    operationId: "IotHubResource_ListBySubscription",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability",
-    operationId: "IotHubResource_CheckNameAvailability",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages",
-    operationId: "ResourceProviderCommon_GetSubscriptionQuota",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs",
-    operationId: "IotHubResource_ListByResourceGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testall",
-    operationId: "IotHubResource_TestAllRoutes",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testnew",
-    operationId: "IotHubResource_TestRoute",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routingEndpointsHealth",
-    operationId: "IotHubResource_GetEndpointHealth",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-    operationId: "IotHubResource_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys",
-    operationId: "IotHubResource_GetKeysForKeyName",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubStats",
-    operationId: "IotHubResource_GetStats",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates",
-    operationId: "Certificates_ListByIotHub",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-    operationId: "Certificates_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-    operationId: "Certificates_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-    operationId: "Certificates_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/generateVerificationCode",
-    operationId: "Certificates_GenerateVerificationCode",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/verify",
-    operationId: "Certificates_Verify",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups",
-    operationId: "IotHubResource_ListEventHubConsumerGroups",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_DeleteEventHubConsumerGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_GetEventHubConsumerGroup",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-    operationId: "IotHubResource_CreateEventHubConsumerGroup",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/exportDevices",
-    operationId: "IotHubResource_ExportDevices",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/importDevices",
-    operationId: "IotHubResource_ImportDevices",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs",
-    operationId: "IotHubResource_ListJobs",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs/{jobId}",
-    operationId: "IotHubResource_GetJob",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/listkeys",
-    operationId: "IotHubResource_ListKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/quotaMetrics",
-    operationId: "IotHubResource_GetQuotaMetrics",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/skus",
-    operationId: "IotHubResource_GetValidSkus",
-  },
+/** One row per operation: `<METHOD> <path> <operationId>`. */
+const ROWS: readonly string[] = [
+  "GET /providers/Microsoft.Devices/operations Operations_List",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs IotHubResource_ListBySubscription",
+  "POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability IotHubResource_CheckNameAvailability",
+  "GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages ResourceProviderCommon_GetSubscriptionQuota",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs IotHubResource_ListByResourceGroup",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testall IotHubResource_TestAllRoutes",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testnew IotHubResource_TestRoute",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routingEndpointsHealth IotHubResource_GetEndpointHealth",
+  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName} IotHubResource_Delete",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName} IotHubResource_Get",
+  "PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName} IotHubResource_Update",
+  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName} IotHubResource_CreateOrUpdate",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys IotHubResource_GetKeysForKeyName",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubStats IotHubResource_GetStats",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates Certificates_ListByIotHub",
+  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName} Certificates_Delete",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName} Certificates_Get",
+  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName} Certificates_CreateOrUpdate",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/generateVerificationCode Certificates_GenerateVerificationCode",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/verify Certificates_Verify",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups IotHubResource_ListEventHubConsumerGroups",
+  "DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name} IotHubResource_DeleteEventHubConsumerGroup",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name} IotHubResource_GetEventHubConsumerGroup",
+  "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name} IotHubResource_CreateEventHubConsumerGroup",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/exportDevices IotHubResource_ExportDevices",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/importDevices IotHubResource_ImportDevices",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs IotHubResource_ListJobs",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs/{jobId} IotHubResource_GetJob",
+  "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/listkeys IotHubResource_ListKeys",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/quotaMetrics IotHubResource_GetQuotaMetrics",
+  "GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/skus IotHubResource_GetValidSkus",
 ];
+
+function toSpec(row: string): EndpointSpec {
+  const first = row.indexOf(" ");
+  const second = row.indexOf(" ", first + 1);
+  return {
+    method: row.slice(0, first),
+    path: row.slice(first + 1, second),
+    operationId: row.slice(second + 1),
+  };
+}
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(toSpec);
+
+const BY_ID: ReadonlyMap<string, EndpointSpec> = new Map(
+  SDK_ENDPOINTS.map((entry) => [entry.operationId, entry] as const)
+);
+
+/** Names of the `{param}` placeholders of an OpenAPI path template. */
+export function pathParams(template: string): string[] {
+  const names: string[] = [];
+  for (const match of template.matchAll(/\{([^{}]+)\}/g)) {
+    const name = match[1];
+    if (name !== undefined) {
+      names.push(name);
+    }
+  }
+  return names;
+}
 
 /** Recursive JSON value returned by the Azure IoT Hub REST API. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
@@ -206,7 +117,7 @@ export interface RequestOptions {
   ifMatch?: string;
 }
 
-/** Low-level request parameters used by every generated method. */
+/** Low-level request parameters used by every operation. */
 export interface CallParams extends RequestOptions {
   path?: Record<string, string>;
   query?: Record<string, QueryValue>;
@@ -262,7 +173,7 @@ function parseBody(text: string, ok: boolean): JsonValue | undefined {
  *
  * @example
  * const client = new OrchidClient();
- * const hubs = await client.iotHubResourceListBySubscription("sub-id");
+ * const hubs = await client.call("IotHubResource_ListBySubscription", { path: { subscriptionId: "sub-id" } });
  */
 export class OrchidClient {
   readonly baseUrl: string;
@@ -281,6 +192,21 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+  }
+
+  /** Look up one operation of the manifest by its OpenAPI operation id. */
+  endpoint(operationId: string): EndpointSpec {
+    const found = BY_ID.get(operationId);
+    if (found === undefined) {
+      throw new Error(`Unknown operation: ${operationId}`);
+    }
+    return found;
+  }
+
+  /** Execute one OpenAPI operation by its operation id. */
+  call<T = JsonValue>(operationId: string, params: CallParams = {}): Promise<T> {
+    const spec = this.endpoint(operationId);
+    return this.request<T>(spec.method, spec.path, params);
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -344,12 +270,7 @@ export class OrchidClient {
           body = JSON.stringify(params.body);
         }
 
-        const response = await this.fetchFn(url, {
-          method,
-          headers,
-          body,
-          signal: controller.signal,
-        });
+        const response = await this.fetchFn(url, { method, headers, body, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
 
@@ -389,439 +310,6 @@ export class OrchidClient {
       return Math.min(retryAfter * 1000, 2_000);
     }
     return this.baseDelayMs * (attempt + 1);
-  }
-
-  /** `GET /providers/Microsoft.Devices/operations` */
-  operationsList(options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", "/providers/Microsoft.Devices/operations", options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs` */
-  iotHubResourceListBySubscription(subscriptionId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/IotHubs", {
-      ...options,
-      path: { subscriptionId },
-    });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability` */
-  iotHubResourceCheckNameAvailability(
-    subscriptionId: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request("POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/checkNameAvailability", {
-      ...options,
-      path: { subscriptionId },
-      body,
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages` */
-  resourceProviderCommonGetSubscriptionQuota(subscriptionId: string, options: RequestOptions = {}): Promise<JsonValue> {
-    return this.request("GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Devices/usages", {
-      ...options,
-      path: { subscriptionId },
-    });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs` */
-  iotHubResourceListByResourceGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs",
-      { ...options, path: { subscriptionId, resourceGroupName } }
-    );
-  }
-
-  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testall` */
-  iotHubResourceTestAllRoutes(
-    subscriptionId: string,
-    resourceGroupName: string,
-    iotHubName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testall",
-      { ...options, path: { subscriptionId, resourceGroupName, iotHubName }, body }
-    );
-  }
-
-  /** `POST .../IotHubs/{iotHubName}/routing/routes/$testnew` */
-  iotHubResourceTestRoute(
-    subscriptionId: string,
-    resourceGroupName: string,
-    iotHubName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routing/routes/$testnew",
-      { ...options, path: { subscriptionId, resourceGroupName, iotHubName }, body }
-    );
-  }
-
-  /** `GET .../IotHubs/{iotHubName}/routingEndpointsHealth` */
-  iotHubResourceGetEndpointHealth(
-    subscriptionId: string,
-    resourceGroupName: string,
-    iotHubName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{iotHubName}/routingEndpointsHealth",
-      { ...options, path: { subscriptionId, resourceGroupName, iotHubName } }
-    );
-  }
-
-  /** `DELETE .../IotHubs/{resourceName}` */
-  iotHubResourceDelete(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.request(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}` */
-  iotHubResourceGet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `PATCH .../IotHubs/{resourceName}` */
-  iotHubResourceUpdate(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "PATCH",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName }, body }
-    );
-  }
-
-  /** `PUT .../IotHubs/{resourceName}` */
-  iotHubResourceCreateOrUpdate(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName }, body }
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys` */
-  iotHubResourceGetKeysForKeyName(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    keyName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubKeys/{keyName}/listkeys",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, keyName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/IotHubStats` */
-  iotHubResourceGetStats(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/IotHubStats",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/certificates` */
-  certificatesListByIotHub(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `DELETE .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  certificatesDelete(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    certificateName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.request(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, certificateName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  certificatesGet(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    certificateName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, certificateName } }
-    );
-  }
-
-  /** `PUT .../IotHubs/{resourceName}/certificates/{certificateName}` */
-  certificatesCreateOrUpdate(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    certificateName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, certificateName }, body }
-    );
-  }
-
-  /** `POST .../certificates/{certificateName}/generateVerificationCode` */
-  certificatesGenerateVerificationCode(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    certificateName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/generateVerificationCode",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, certificateName } }
-    );
-  }
-
-  /** `POST .../certificates/{certificateName}/verify` */
-  certificatesVerify(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    certificateName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}/verify",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, certificateName }, body }
-    );
-  }
-
-  /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups` */
-  iotHubResourceListEventHubConsumerGroups(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    eventHubEndpointName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, eventHubEndpointName } }
-    );
-  }
-
-  /** `DELETE .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}` */
-  iotHubResourceDeleteEventHubConsumerGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    eventHubEndpointName: string,
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue | undefined> {
-    return this.request(
-      "DELETE",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, eventHubEndpointName, name } }
-    );
-  }
-
-  /** `GET .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}` */
-  iotHubResourceGetEventHubConsumerGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    eventHubEndpointName: string,
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, eventHubEndpointName, name } }
-    );
-  }
-
-  /** `PUT .../eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}` */
-  iotHubResourceCreateEventHubConsumerGroup(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    eventHubEndpointName: string,
-    name: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "PUT",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/eventHubEndpoints/{eventHubEndpointName}/ConsumerGroups/{name}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, eventHubEndpointName, name } }
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/exportDevices` */
-  iotHubResourceExportDevices(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/exportDevices",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName }, body }
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/importDevices` */
-  iotHubResourceImportDevices(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    body: JsonObject,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/importDevices",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName }, body }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/jobs` */
-  iotHubResourceListJobs(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/jobs/{jobId}` */
-  iotHubResourceGetJob(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    jobId: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/jobs/{jobId}",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName, jobId } }
-    );
-  }
-
-  /** `POST .../IotHubs/{resourceName}/listkeys` */
-  iotHubResourceListKeys(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "POST",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/listkeys",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/quotaMetrics` */
-  iotHubResourceGetQuotaMetrics(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/quotaMetrics",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
-  }
-
-  /** `GET .../IotHubs/{resourceName}/skus` */
-  iotHubResourceGetValidSkus(
-    subscriptionId: string,
-    resourceGroupName: string,
-    resourceName: string,
-    options: RequestOptions = {}
-  ): Promise<JsonValue> {
-    return this.request(
-      "GET",
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/skus",
-      { ...options, path: { subscriptionId, resourceGroupName, resourceName } }
-    );
   }
 }
 

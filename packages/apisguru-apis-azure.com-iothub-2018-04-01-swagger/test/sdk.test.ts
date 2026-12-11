@@ -4,6 +4,7 @@ import {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  pathParams,
   type FetchLike,
 } from "../src/client";
 import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
@@ -36,26 +37,39 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
+const HUB = "IotHubResource_Get";
+const CERT_PATH =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}";
+
 describe("SDK endpoint manifest", () => {
   test("covers every OpenAPI operation with a unique operation id", () => {
     expect(SDK_ENDPOINTS).toHaveLength(31);
     expect(SDK_ENDPOINTS.every((entry) => entry.operationId.length > 0)).toBe(true);
     const keys = new Set(SDK_ENDPOINTS.map((entry) => `${entry.method} ${entry.path}`));
     expect(keys.size).toBe(31);
+    const ids = new Set(SDK_ENDPOINTS.map((entry) => entry.operationId));
+    expect(ids.size).toBe(31);
     expect(keys.has("GET /providers/Microsoft.Devices/operations")).toBe(true);
-    expect(
-      keys.has(
-        "PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Devices/IotHubs/{resourceName}/certificates/{certificateName}"
-      )
-    ).toBe(true);
+    expect(keys.has(`PUT ${CERT_PATH}`)).toBe(true);
+  });
+
+  test("pathParams extracts placeholder names in order", () => {
+    expect(pathParams("/providers/Microsoft.Devices/operations")).toEqual([]);
+    expect(pathParams(CERT_PATH)).toEqual(["subscriptionId", "resourceGroupName", "resourceName", "certificateName"]);
+  });
+
+  test("endpoint lookup rejects unknown operation ids", () => {
+    const client = new OrchidClient({ fetch: mockFetch(() => json({})).fetch });
+    expect(client.endpoint(HUB).path.endsWith("/IotHubs/{resourceName}")).toBe(true);
+    expect(() => client.endpoint("Nope_Missing")).toThrow("Unknown operation: Nope_Missing");
   });
 });
 
 describe("OrchidClient", () => {
-  test("operationsList hits the operations path with the default api-version", async () => {
+  test("Operations_List hits the operations path with the default api-version", async () => {
     const { fetch, calls } = mockFetch(() => json({ value: [{ name: "Microsoft.Devices/operations/Read" }] }));
     const client = new OrchidClient({ fetch });
-    const result = await client.operationsList();
+    const result = await client.call("Operations_List");
     expect(result).toEqual({ value: [{ name: "Microsoft.Devices/operations/Read" }] });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe("GET");
@@ -65,10 +79,12 @@ describe("OrchidClient", () => {
     expect(calls[0]?.headers.get("Accept")).toBe("application/json");
   });
 
-  test("iotHubResourceGet expands and encodes path parameters", async () => {
+  test("path parameters are expanded and encoded", async () => {
     const { fetch, calls } = mockFetch(() => json({ name: "testHub" }));
     const client = createClient({ fetch, baseUrl: "https://example.test/" });
-    const result = await client.iotHubResourceGet("sub id", "my-group", "testHub");
+    const result = await client.call(HUB, {
+      path: { subscriptionId: "sub id", resourceGroupName: "my-group", resourceName: "testHub" },
+    });
     expect(result).toEqual({ name: "testHub" });
     expect(calls[0]?.url.pathname).toBe(
       "/subscriptions/sub%20id/resourceGroups/my-group/providers/Microsoft.Devices/IotHubs/testHub"
@@ -79,14 +95,19 @@ describe("OrchidClient", () => {
   test("missing path parameters are rejected before any request", async () => {
     const { fetch, calls } = mockFetch(() => json({}));
     const client = new OrchidClient({ fetch });
-    await expect(client.iotHubResourceGet("", "rg", "hub")).rejects.toThrow("Missing path parameter: subscriptionId");
+    await expect(client.call(HUB, { path: { subscriptionId: "", resourceGroupName: "rg" } })).rejects.toThrow(
+      "Missing path parameter: subscriptionId"
+    );
     expect(calls).toHaveLength(0);
   });
 
   test("POST operations send a JSON body and content type", async () => {
     const { fetch, calls } = mockFetch(() => json({ nameAvailable: true }));
     const client = new OrchidClient({ fetch });
-    const result = await client.iotHubResourceCheckNameAvailability("sub-1", { name: "hub" });
+    const result = await client.call("IotHubResource_CheckNameAvailability", {
+      path: { subscriptionId: "sub-1" },
+      body: { name: "hub" },
+    });
     expect(result).toEqual({ nameAvailable: true });
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.headers.get("Content-Type")).toBe("application/json");
@@ -96,10 +117,25 @@ describe("OrchidClient", () => {
   test("DELETE with an If-Match header forwards the ETag", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch });
-    const result = await client.certificatesDelete("sub-1", "rg", "hub", "cert", { ifMatch: "AAAAAAAADGk=" });
+    const result = await client.call("Certificates_Delete", {
+      path: { subscriptionId: "sub-1", resourceGroupName: "rg", resourceName: "hub", certificateName: "cert" },
+      ifMatch: "AAAAAAAADGk=",
+    });
     expect(result).toBeUndefined();
     expect(calls[0]?.method).toBe("DELETE");
     expect(calls[0]?.headers.get("If-Match")).toBe("AAAAAAAADGk=");
+  });
+
+  test("query parameters are forwarded and empty ones dropped", async () => {
+    const { fetch, calls } = mockFetch(() => json({ value: [] }));
+    const client = new OrchidClient({ fetch });
+    await client.call("IotHubResource_ListJobs", {
+      path: { subscriptionId: "sub-1", resourceGroupName: "rg", resourceName: "hub" },
+      query: { $top: 5, skipped: "", dropped: undefined },
+    });
+    expect(calls[0]?.url.searchParams.get("$top")).toBe("5");
+    expect(calls[0]?.url.searchParams.has("skipped")).toBe(false);
+    expect(calls[0]?.url.searchParams.has("dropped")).toBe(false);
   });
 
   test("retries 429 honouring Retry-After then succeeds", async () => {
@@ -107,14 +143,18 @@ describe("OrchidClient", () => {
       call === 1 ? json({ message: "slow down" }, 429, { "Retry-After": "0" }) : json({ value: [] })
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
-    await expect(client.iotHubResourceListJobs("sub-1", "rg", "hub")).resolves.toEqual({ value: [] });
+    await expect(
+      client.call("IotHubResource_ListJobs", { path: { subscriptionId: "s", resourceGroupName: "rg", resourceName: "h" } })
+    ).resolves.toEqual({ value: [] });
     expect(calls).toHaveLength(2);
   });
 
   test("surfaces ApiError after exhausting retries on 503", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "down" }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.iotHubResourceListKeys("sub-1", "rg", "hub").catch((err: unknown) => err);
+    const error = await client
+      .call("IotHubResource_ListKeys", { path: { subscriptionId: "s", resourceGroupName: "rg", resourceName: "h" } })
+      .catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -126,19 +166,47 @@ describe("OrchidClient", () => {
   test("does not retry 4xx client errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ message: "denied" }, 401));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.iotHubResourceGetQuotaMetrics("sub-1", "rg", "hub")).rejects.toThrow("HTTP 401");
+    await expect(
+      client.call("IotHubResource_GetQuotaMetrics", {
+        path: { subscriptionId: "s", resourceGroupName: "rg", resourceName: "h" },
+      })
+    ).rejects.toThrow("HTTP 401");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.iotHubResourceGetValidSkus("sub-1", "rg", "hub")).rejects.toThrow("Malformed JSON response");
+    await expect(
+      client.call("IotHubResource_GetValidSkus", {
+        path: { subscriptionId: "s", resourceGroupName: "rg", resourceName: "h" },
+      })
+    ).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects unsupported base URL protocols", () => {
     const client = new OrchidClient({ baseUrl: "ftp://example.test" });
     expect(() => client.buildUrl("/providers/Microsoft.Devices/operations")).toThrow("Unsupported protocol");
+  });
+
+  test("keeps requests on the configured origin and encodes traversal", () => {
+    const client = new OrchidClient({ baseUrl: "https://management.azure.com" });
+    const path = client.expandPath(client.endpoint(HUB).path, {
+      subscriptionId: "../../evil.test/collect",
+      resourceGroupName: "rg",
+      resourceName: "hub",
+    });
+    const url = client.buildUrl(path);
+    expect(url.origin).toBe("https://management.azure.com");
+    expect(url.pathname).not.toContain("evil.test/collect");
+    expect(url.pathname).toContain("..%2F..%2Fevil.test%2Fcollect");
+  });
+
+  test("rejects CRLF injection in headers", async () => {
+    const { fetch, calls } = mockFetch(() => json({}));
+    const client = new OrchidClient({ fetch, headers: { "X-Trace": "a\r\nInjected: 1" } });
+    await expect(client.call("Operations_List")).rejects.toThrow("Invalid CRLF sequence");
+    expect(calls).toHaveLength(0);
   });
 
   test("aborts via the caller signal", async () => {
@@ -149,7 +217,7 @@ describe("OrchidClient", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.operationsList({ signal: controller.signal })).rejects.toThrow("aborted");
+    await expect(client.call("Operations_List", { signal: controller.signal })).rejects.toThrow("aborted");
   });
 });
 
@@ -163,6 +231,23 @@ describe("MCP server", () => {
     }
     const keys = new Set(MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`));
     expect(keys.size).toBe(31);
+    const names = new Set(MCP_TOOLS.map((tool) => tool.name));
+    expect(names.size).toBe(31);
+  });
+
+  test("generated schemas require every path parameter of the template", () => {
+    const tool = MCP_TOOLS.find((entry) => entry.path === CERT_PATH && entry.method === "PUT");
+    if (!tool) {
+      throw new Error("certificate tool missing");
+    }
+    expect(tool.inputSchema.safeParse({ subscriptionId: "s" }).success).toBe(false);
+    const ok = tool.inputSchema.safeParse({
+      subscriptionId: "s",
+      resourceGroupName: "rg",
+      resourceName: "h",
+      certificateName: "c",
+    });
+    expect(ok.success).toBe(true);
   });
 
   test("operations_list handler executes the SDK call", async () => {
@@ -190,10 +275,12 @@ describe("MCP server", () => {
       resourceName: "hub",
       certificateName: "cert",
       ifMatch: "etag",
+      body: { certificate: "leaf" },
     });
     expect(failure.isError).toBe(true);
     expect(failure.content[0]?.text.startsWith("401:")).toBe(true);
     expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.body).toBe(JSON.stringify({ certificate: "leaf" }));
   });
 
   test("unknown tools return an error result and listTools mirrors the catalogue", async () => {
@@ -202,5 +289,6 @@ describe("MCP server", () => {
     const result = await server.callTool("does_not_exist", {});
     expect(result.isError).toBe(true);
     expect(server.listTools()).toHaveLength(31);
+    expect(server.name).toBe("apisguru-apis-azure.com-iothub-2018-04-01-swagger");
   });
 });

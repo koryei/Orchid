@@ -3,6 +3,7 @@ export {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
+  pathParams,
   type ClientOptions,
   type CallParams,
   type EndpointSpec,
@@ -23,4 +24,5 @@ export {
   type McpTextContent,
   type McpTool,
   type McpToolResult,
+  type ToolInput,
 } from "./mcp";
