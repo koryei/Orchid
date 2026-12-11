@@ -5,6 +5,17 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  assertSafeJson,
+  parseGuardedJson,
+  redact,
+  RefreshMutex,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizePathParam,
+  SecurityError,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -488,8 +499,6 @@ export interface TBAClientMethods {
 const DEFAULT_BASE_URL = "https://www.thebluealliance.com/api/v3";
 const RETRYABLE = [429, 502, 503, 504];
 const PATH_PARAM = /\{([^}]+)\}/g;
-const UNSAFE_SEGMENT = /(?:\.\.|\/|\\|%2e|%2f)/i;
-const CRLF = /[\r\n]/;
 
 /** Path parameter names of an OpenAPI path template, in template order. */
 function paramNames(path: string): string[] {
@@ -526,41 +535,24 @@ function operationMethods(): Record<string, OperationMethod> {
   return methods;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (CRLF.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (UNSAFE_SEGMENT.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function parseBody(text: string, ok: boolean): unknown {
+function parseBody(text: string, ok: boolean, secret: string | undefined): unknown {
   if (text.length === 0) {
     return undefined;
   }
   try {
-    return JSON.parse(text);
-  } catch {
+    return parseGuardedJson(text);
+  } catch (error) {
+    const message = redact(error instanceof Error ? error.message : "Invalid JSON", secret);
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError(`Malformed JSON response: ${message}`, 200, "[unparsed body]");
     }
-    return text;
+    return "[unparsed body]";
   }
 }
 
@@ -579,6 +571,7 @@ export class TBAClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshMutex = new RefreshMutex();
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -591,24 +584,37 @@ export class TBAClient {
     Object.assign(this, operationMethods());
   }
 
+  /** Number of token refreshes that actually executed (concurrent callers share one). */
+  get refreshCount(): number {
+    return this.refreshMutex.runs;
+  }
+
+  /** Rotate the auth key exactly once even when called concurrently. */
+  refreshApiKey(next: () => Promise<string>): Promise<string> {
+    return this.refreshMutex.run(next);
+  }
+
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, pathParams: Record<string, PathValue> = {}): URL {
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
+      throw new SecurityError(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username !== "" || base.password !== "") {
+      throw new SecurityError("Credentials in base URL (SSRF blocked)");
     }
     const resolved = path.replace(PATH_PARAM, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) {
-        throw new Error(`Missing required path parameter: ${key}`);
+        throw new SecurityError(`Missing required path parameter: ${key}`);
       }
       return sanitizePathParam(value);
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
+      throw new SecurityError("URL origin mismatch (SSRF blocked)");
     }
     return url;
   }
@@ -626,9 +632,29 @@ export class TBAClient {
   ): Promise<T> {
     const endpoint = TBAClient.endpoint(operationId);
     if (!endpoint) {
-      throw new Error(`Unknown operation: ${operationId}`);
+      throw new SecurityError(`Unknown operation: ${operationId}`);
     }
     return this.request<T>(endpoint.method, endpoint.path, pathParams, options);
+  }
+
+  /** Validate an untrusted JSON payload (depth + prototype-pollution guards). */
+  static assertSafePayload(value: unknown): void {
+    assertSafeJson(value);
+  }
+
+  private buildHeaders(options: RequestOptions): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    if (this.apiKey) {
+      headers.set("X-TBA-Auth-Key", sanitizeHeaderValue(this.apiKey));
+    }
+    if (options.ifNoneMatch) {
+      headers.set("If-None-Match", sanitizeHeaderValue(options.ifNoneMatch));
+    }
+    headers.set("Accept", "application/json");
+    return headers;
   }
 
   private async request<T>(
@@ -638,6 +664,7 @@ export class TBAClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams);
+    const headers = this.buildHeaders(options);
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -645,20 +672,8 @@ export class TBAClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey) {
-          headers.set("X-TBA-Auth-Key", sanitizeHeaderValue(this.apiKey));
-        }
-        if (options.ifNoneMatch) {
-          headers.set("If-None-Match", sanitizeHeaderValue(options.ifNoneMatch));
-        }
-        headers.set("Accept", "application/json");
-
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
-        const parsed = parseBody(await response.text(), response.ok);
+        const parsed = parseBody(await response.text(), response.ok, this.apiKey);
         if (response.ok) {
           return parsed as T;
         }
@@ -666,7 +681,11 @@ export class TBAClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${path}`, this.apiKey),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError || attempt >= this.maxRetries) {
           throw error;

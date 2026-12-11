@@ -1,5 +1,14 @@
 import { z } from "zod";
 import { ApiError, TBAClient, type ClientOptions, type PathValue } from "./client";
+import {
+  MAX_ETAG_LENGTH,
+  MAX_INPUT_DEPTH,
+  MAX_KEY_LENGTH,
+  hasControlChars,
+  isTbaKey,
+  isWithinDepth,
+} from "./guards";
+import { assertSafeJson } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -105,8 +114,6 @@ const OPERATIONS: readonly (readonly [string, string, string])[] = [
   ["getTeamsByYearSimple", "/teams/{year}/{page_num}/simple", "Gets a list of short form Team_Simple objects that competed in the given year, paginated in groups of 500."],
 ];
 
-const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
-
 function pathParamNames(path: string): string[] {
   const names: string[] = [];
   for (const match of path.matchAll(/\{([^}]+)\}/g)) {
@@ -123,13 +130,12 @@ function paramSchema(name: string): z.ZodTypeAny {
     return z.number().int().min(1992).max(2100).describe("Competition Year (or Season). Must be 4 digits.");
   }
   if (name === "page_num") {
-    return z.number().int().min(0).describe("Page number of results to return, zero-indexed.");
+    return z.number().int().min(0).max(10_000).describe("Page number of results to return, zero-indexed.");
   }
   return z
     .string()
-    .min(1)
-    .max(128)
-    .regex(KEY_PATTERN, `${name} must be a TBA key such as frc254 or 2016nytr`)
+    .max(MAX_KEY_LENGTH)
+    .refine(isTbaKey, `${name} must be a TBA key such as frc254 or 2016nytr`)
     .describe(`TBA ${name.replace(/_/g, " ")}`);
 }
 
@@ -141,7 +147,8 @@ function inputSchemaFor(path: string): z.ZodObject<Record<string, z.ZodTypeAny>>
   shape["ifNoneMatch"] = z
     .string()
     .min(1)
-    .max(256)
+    .max(MAX_ETAG_LENGTH)
+    .refine((value) => !hasControlChars(value), "ifNoneMatch must not contain control characters")
     .optional()
     .describe("Value of the ETag header in the most recently cached response by the client.");
   return z.object(shape).strict();
@@ -185,6 +192,9 @@ function buildTool(
     operationId,
     inputSchema: schema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      if (!isWithinDepth(input, MAX_INPUT_DEPTH)) {
+        return errorResult(new Error("Input nesting too deep"));
+      }
       const parsed = schema.safeParse(input);
       if (!parsed.success) {
         return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
@@ -199,6 +209,7 @@ function buildTool(
       }
       const etag = data["ifNoneMatch"];
       try {
+        assertSafeJson(pathParams);
         const result = await client.call(operationId, pathParams, {
           ifNoneMatch: typeof etag === "string" ? etag : undefined,
         });
