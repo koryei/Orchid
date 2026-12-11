@@ -69,93 +69,76 @@ export class CodeGuruProfilerApiError extends Error {
 }
 
 export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://codeguru-profiler.${DEFAULT_REGION}.amazonaws.com`;
+
+/** Service endpoint host for one AWS region. */
+function serviceHost(region: string): string {
+  return `https://codeguru-profiler.${region}.amazonaws.com`;
+}
+
+export const DEFAULT_BASE_URL = serviceHost(DEFAULT_REGION);
 
 /* ------------------------------------------------------------------ */
 /* Scalar and enum types                                               */
 /* ------------------------------------------------------------------ */
 
-/** Profiling group name. */
 export type ProfilingGroupName = string;
-/** ISO-8601 timestamp. */
 export type Timestamp = string;
-/** Aggregation period, one of `PT5M`, `PT1H` or `P1D`. */
 export type AggregationPeriod = "PT5M" | "PT1H" | "P1D";
-/** Duration or period expression such as `PT24H`. */
 export type Period = string;
-/** Opaque pagination token. */
 export type PaginationToken = string;
-/** Maximum page size, 1 to 1000. */
 export type MaxResults = number;
-/** Maximum stack depth, 1 to 10000. */
 export type MaxDepth = number;
-/** Revision identifier of a resource-based policy. */
 export type RevisionId = string;
-/** Action group of a resource-based policy. */
 export type ActionGroup = "agentPermissions";
-/** Metric aggregation type. */
 export type MetricType = "AggregatedRelativeTotalTime";
-/** Compute platform of a profiling group. */
 export type ComputePlatform = "Default" | "AWSLambda";
-/** Ordering of listed profile times. */
 export type OrderBy = "TimestampDescending" | "TimestampAscending";
-/** Event publisher supported by notification channels. */
 export type EventPublisher = "AnomalyDetection";
-/** Feedback polarity for an anomaly instance. */
 export type FeedbackType = "Positive" | "Negative";
 
 /* ------------------------------------------------------------------ */
 /* Structured types                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Key-value tag map. */
 export interface TagsMap {
   [key: string]: string;
 }
 
-/** Parameters used by the profiler agent. */
 export interface AgentParameters {
   [key: string]: string;
 }
 
-/** The response of `ConfigureAgent`. */
 export interface AgentConfiguration {
   agentParameters?: AgentParameters;
   periodInSeconds: number;
   shouldProfile: boolean;
 }
 
-/** Specifies whether profiling is enabled for a profiling group. */
 export interface AgentOrchestrationConfig {
   profilingEnabled: boolean;
 }
 
-/** Notification channel backed by an SNS topic. */
 export interface Channel {
   eventPublishers: EventPublisher[];
   id?: string;
   uri: string;
 }
 
-/** Notification configuration of a profiling group. */
 export interface NotificationConfiguration {
   channels?: Channel[];
 }
 
-/** Aggregation period and start time of an aggregated profile. */
 export interface AggregatedProfileTime {
   period?: AggregationPeriod;
   start?: Timestamp;
 }
 
-/** Profiling status of a profiling group. */
 export interface ProfilingStatus {
   latestAgentOrchestratedAt?: Timestamp;
   latestAgentProfileReportedAt?: Timestamp;
   latestAggregatedProfile?: AggregatedProfileTime;
 }
 
-/** Contains information about a profiling group. */
 export interface ProfilingGroupDescription {
   agentOrchestrationConfig?: AgentOrchestrationConfig;
   arn?: string;
@@ -167,42 +150,35 @@ export interface ProfilingGroupDescription {
   updatedAt?: Timestamp;
 }
 
-/** The frame name, metric type and thread states used to derive a metric. */
 export interface FrameMetric {
   frameName: string;
   threadStates: string[];
   type: MetricType;
 }
 
-/** Information about a frame metric and its values. */
 export interface FrameMetricDatum {
   frameMetric: FrameMetric;
   values: number[];
 }
 
-/** A timestamp wrapper used in time series responses. */
 export interface TimestampStructure {
   value: Timestamp;
 }
 
-/** Start time of an available profile. */
 export interface ProfileTime {
   start?: Timestamp;
 }
 
-/** Details about a metric that triggered a recommendation. */
 export interface Metric {
   frameName: string;
   threadStates: string[];
   type: MetricType;
 }
 
-/** Feedback submitted by a user for an anomaly instance. */
 export interface UserFeedback {
   type: FeedbackType;
 }
 
-/** The specific duration in which a metric is flagged as anomalous. */
 export interface AnomalyInstance {
   endTime?: Timestamp;
   id: string;
@@ -210,21 +186,18 @@ export interface AnomalyInstance {
   userFeedback?: UserFeedback;
 }
 
-/** Details about an anomaly in a specific metric of an application profile. */
 export interface Anomaly {
   instances: AnomalyInstance[];
   metric: Metric;
   reason: string;
 }
 
-/** The part of a profile that contains a recommendation found during analysis. */
 export interface Match {
   frameAddress?: string;
   targetFramesIndex?: number;
   thresholdBreachValue?: number;
 }
 
-/** A set of rules used to make a recommendation during an analysis. */
 export interface Pattern {
   countersToAggregate?: string[];
   description?: string;
@@ -235,7 +208,6 @@ export interface Pattern {
   thresholdPercent?: number;
 }
 
-/** A potential improvement found from analysing the profiling data. */
 export interface Recommendation {
   allMatchesCount: number;
   allMatchesSum: number;
@@ -245,7 +217,6 @@ export interface Recommendation {
   topMatches: Match[];
 }
 
-/** Information about potential recommendations from analysis of profiling data. */
 export interface FindingsReportSummary {
   id?: string;
   profileEndTime?: Timestamp;
@@ -463,9 +434,18 @@ export interface UntagResourceResponse extends JsonObject {}
 
 /** Shared path prefix of the profiling group resources. */
 const PG = "/profilingGroups/{profilingGroupName}";
+/** Shared path prefix of the account-level analysis resources. */
+const INTERNAL = "/internal/profilingGroups/{profilingGroupName}";
 
-/** One compact route row: method, spec path, operation id. */
-type Row = readonly [method: string, path: string, operationId: string];
+/**
+ * One compact route row: HTTP method, spec path, operation id, the trailing
+ * argument slots of the generated method, and an optional header override.
+ *
+ * Slots: `b` JSON body, `q` query object, `t` client token query parameter,
+ * `k` repeated tag-key query parameter. Header overrides: `a` moves an
+ * `accept` query value into the Accept header, `c` forces a JSON content type.
+ */
+type Row = readonly [m: string, path: string, id: string, slots?: string, header?: string];
 
 /**
  * Every operation of the specification, in spec order. The typed client
@@ -473,41 +453,29 @@ type Row = readonly [method: string, path: string, operationId: string];
  * single table.
  */
 const ROWS: readonly Row[] = [
-  ["POST", `${PG}/notificationConfiguration`, "AddNotificationChannels"],
+  ["POST", `${PG}/notificationConfiguration`, "AddNotificationChannels", "b"],
   ["GET", `${PG}/notificationConfiguration`, "GetNotificationConfiguration"],
-  ["POST", `${PG}/frames/-/metrics`, "BatchGetFrameMetricData"],
-  ["POST", `${PG}/configureAgent`, "ConfigureAgent"],
-  ["POST", "/profilingGroups#clientToken", "CreateProfilingGroup"],
+  ["POST", `${PG}/frames/-/metrics`, "BatchGetFrameMetricData", "bq"],
+  ["POST", `${PG}/configureAgent`, "ConfigureAgent", "b"],
+  ["POST", "/profilingGroups#clientToken", "CreateProfilingGroup", "tb"],
   ["DELETE", PG, "DeleteProfilingGroup"],
   ["GET", PG, "DescribeProfilingGroup"],
-  ["PUT", PG, "UpdateProfilingGroup"],
-  ["GET", "/internal/findingsReports", "GetFindingsReportAccountSummary"],
+  ["PUT", PG, "UpdateProfilingGroup", "b"],
+  ["GET", "/internal/findingsReports", "GetFindingsReportAccountSummary", "q"],
   ["GET", `${PG}/policy`, "GetPolicy"],
-  ["GET", `${PG}/profile`, "GetProfile"],
-  [
-    "GET",
-    "/internal/profilingGroups/{profilingGroupName}/recommendations#endTime&startTime",
-    "GetRecommendations",
-  ],
-  [
-    "GET",
-    "/internal/profilingGroups/{profilingGroupName}/findingsReports#endTime&startTime",
-    "ListFindingsReports",
-  ],
-  ["GET", `${PG}/profileTimes#endTime&period&startTime`, "ListProfileTimes"],
-  ["GET", "/profilingGroups", "ListProfilingGroups"],
+  ["GET", `${PG}/profile`, "GetProfile", "q", "a"],
+  ["GET", `${INTERNAL}/recommendations#endTime&startTime`, "GetRecommendations", "q"],
+  ["GET", `${INTERNAL}/findingsReports#endTime&startTime`, "ListFindingsReports", "q"],
+  ["GET", `${PG}/profileTimes#endTime&period&startTime`, "ListProfileTimes", "q"],
+  ["GET", "/profilingGroups", "ListProfilingGroups", "q"],
   ["GET", "/tags/{resourceArn}", "ListTagsForResource"],
-  ["POST", "/tags/{resourceArn}", "TagResource"],
-  ["POST", `${PG}/agentProfile#Content-Type`, "PostAgentProfile"],
-  ["PUT", `${PG}/policy/{actionGroup}`, "PutPermission"],
+  ["POST", "/tags/{resourceArn}", "TagResource", "b"],
+  ["POST", `${PG}/agentProfile#Content-Type`, "PostAgentProfile", "bq", "c"],
+  ["PUT", `${PG}/policy/{actionGroup}`, "PutPermission", "b"],
   ["DELETE", `${PG}/notificationConfiguration/{channelId}`, "RemoveNotificationChannel"],
-  ["DELETE", `${PG}/policy/{actionGroup}#revisionId`, "RemovePermission"],
-  [
-    "POST",
-    "/internal/profilingGroups/{profilingGroupName}/anomalies/{anomalyInstanceId}/feedback",
-    "SubmitFeedback",
-  ],
-  ["DELETE", "/tags/{resourceArn}#tagKeys", "UntagResource"],
+  ["DELETE", `${PG}/policy/{actionGroup}#revisionId`, "RemovePermission", "q"],
+  ["POST", `${INTERNAL}/anomalies/{anomalyInstanceId}/feedback`, "SubmitFeedback", "b"],
+  ["DELETE", "/tags/{resourceArn}#tagKeys", "UntagResource", "k"],
 ];
 
 /** Every (method, path) pair exposed by this SDK, in spec order. */
@@ -520,22 +488,15 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, o
 /** One entry of {@link SDK_ENDPOINTS}. */
 export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
 
-/** Route lookup used by the dispatch to resolve a path from an operation id. */
-const BY_ID = new Map<string, Row>(ROWS.map((row) => [row[2], row]));
-
 /* ------------------------------------------------------------------ */
 /* Transport                                                           */
 /* ------------------------------------------------------------------ */
 
 /** Arguments of one dispatched request. */
 interface CallInit {
-  /** Path placeholders of the route template. */
   p?: Record<string, string | number | boolean>;
-  /** Query parameters, empty values are dropped. */
   q?: QueryParams;
-  /** JSON request payload. */
   b?: unknown;
-  /** Per-call overrides. */
   o?: RequestOptions;
 }
 
@@ -565,8 +526,7 @@ function parseBody(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    const clipped = text.length > MAX_ERROR_BODY_CHARS ? text.slice(0, MAX_ERROR_BODY_CHARS) : text;
-    return redactSecrets(clipped);
+    return redactSecrets(text.slice(0, MAX_ERROR_BODY_CHARS));
   }
 }
 
@@ -582,13 +542,6 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
     return Math.min(seconds * 1000, 2000);
   }
   return baseDelayMs * (attempt + 1);
-}
-
-function regionOf(region: string): string {
-  if (!REGION_PATTERN.test(region)) {
-    throw new Error("Invalid AWS region");
-  }
-  return region;
 }
 
 /**
@@ -613,10 +566,11 @@ export class CodeGuruProfilerClient {
   private pendingAuth: Promise<string | undefined> | null = null;
 
   constructor(config: CodeGuruProfilerClientConfig = {}) {
-    const region = regionOf(config.region ?? DEFAULT_REGION);
-    this.baseUrl = normalizeBaseUrl(
-      config.baseUrl ?? `https://codeguru-profiler.${region}.amazonaws.com`
-    );
+    const region = config.region ?? DEFAULT_REGION;
+    if (!REGION_PATTERN.test(region)) {
+      throw new Error("Invalid AWS region");
+    }
+    this.baseUrl = normalizeBaseUrl(config.baseUrl ?? serviceHost(region));
     this.defaultHeaders = { Accept: "application/json", ...config.headers };
     assertSafeHeaders(this.defaultHeaders);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
@@ -625,11 +579,6 @@ export class CodeGuruProfilerClient {
     this.baseDelayMs = config.baseDelayMs ?? 50;
     this.signal = config.signal;
     this.getAuthHeader = config.getAuthHeader;
-  }
-
-  /** The single origin every request from this client is locked to. */
-  get origin(): string {
-    return new URL(this.baseUrl).origin;
   }
 
   /**
@@ -644,11 +593,9 @@ export class CodeGuruProfilerClient {
     pathParams: Record<string, string | number | boolean> = {},
     query: QueryParams = {}
   ): string {
-    const filled = fillPath(path, pathParams);
-    const withQuery = appendQuery(filled, query);
+    const withQuery = appendQuery(fillPath(path, pathParams), query);
     const hashAt = withQuery.indexOf("#");
-    const withoutFragment = hashAt < 0 ? withQuery : withQuery.slice(0, hashAt);
-    return resolveSameOrigin(this.baseUrl, withoutFragment);
+    return resolveSameOrigin(this.baseUrl, hashAt < 0 ? withQuery : withQuery.slice(0, hashAt));
   }
 
   /**
@@ -671,38 +618,35 @@ export class CodeGuruProfilerClient {
     return this.pendingAuth;
   }
 
-  /** Dispatches one route-table row by operation id. */
-  private call<T>(operationId: string, init: CallInit = {}): Promise<T> {
-    const row = BY_ID.get(operationId);
-    if (row === undefined) {
-      return Promise.reject(new Error(`Unknown operation: ${operationId}`));
-    }
-    return this.send<T>(operationId, row[0], row[1], init);
+  /**
+   * Dispatches one route-table row by operation id. `params` carries the path
+   * placeholders of the row, `init` the body, query and per-call overrides.
+   */
+  call<T>(
+    operationId: string,
+    params: Record<string, string | number | boolean> = {},
+    init: CallInit = {}
+  ): Promise<T> {
+    const row = ROWS.find((candidate) => candidate[2] === operationId);
+    return row === undefined
+      ? Promise.reject(new Error(`Unknown operation: ${operationId}`))
+      : this.send<T>(operationId, row, { ...init, p: params });
   }
 
-  private async send<T>(
-    operationId: string,
-    method: string,
-    path: string,
-    init: CallInit
-  ): Promise<T> {
-    const url = this.buildUrl(path, init.p, init.q);
+  private async send<T>(operationId: string, row: Row, init: CallInit): Promise<T> {
+    const url = this.buildUrl(row[1], init.p, init.q);
     const payload = init.b === undefined ? undefined : JSON.stringify(init.b);
     const extraHeaders = init.o?.headers ?? {};
     assertSafeHeaders(extraHeaders);
     const external = init.o?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.defaultHeaders)) {
-          headers.set(key, value);
-        }
+        const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
@@ -715,7 +659,7 @@ export class CodeGuruProfilerClient {
           headers.set("Authorization", auth);
         }
         const response = await this.fetchImpl(url, {
-          method,
+          method: row[0],
           headers,
           body: payload,
           signal: controller.signal,
@@ -734,272 +678,194 @@ export class CodeGuruProfilerClient {
           parsed
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof CodeGuruProfilerApiError) {
+        if (error instanceof CodeGuruProfilerApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, this.baseDelayMs, null));
-          continue;
-        }
-        throw error;
+        await sleep(backoffMs(attempt, this.baseDelayMs, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
-  }
-
-  /* ---------------------------- endpoints ---------------------------- */
-
-  /** Adds up to two anomaly notification channels to a profiling group. */
-  addNotificationChannels(
-    profilingGroupName: ProfilingGroupName,
-    body: AddNotificationChannelsRequest,
-    options?: RequestOptions
-  ): Promise<AddNotificationChannelsResponse> {
-    return this.call("AddNotificationChannels", {
-      p: { profilingGroupName },
-      b: body,
-      o: options,
-    });
-  }
-
-  /** Returns the anomaly notification configuration of a profiling group. */
-  getNotificationConfiguration(
-    profilingGroupName: ProfilingGroupName,
-    options?: RequestOptions
-  ): Promise<GetNotificationConfigurationResponse> {
-    return this.call("GetNotificationConfiguration", {
-      p: { profilingGroupName },
-      o: options,
-    });
-  }
-
-  /** Returns a time series of values for a list of frame metrics. */
-  batchGetFrameMetricData(
-    profilingGroupName: ProfilingGroupName,
-    body: BatchGetFrameMetricDataRequest = {},
-    query: BatchGetFrameMetricDataQuery = {},
-    options?: RequestOptions
-  ): Promise<BatchGetFrameMetricDataResponse> {
-    return this.call("BatchGetFrameMetricData", {
-      p: { profilingGroupName },
-      q: query,
-      b: body,
-      o: options,
-    });
-  }
-
-  /** Reports agent state and receives remote configuration updates. */
-  configureAgent(
-    profilingGroupName: ProfilingGroupName,
-    body: ConfigureAgentRequest = {},
-    options?: RequestOptions
-  ): Promise<ConfigureAgentResponse> {
-    return this.call("ConfigureAgent", { p: { profilingGroupName }, b: body, o: options });
-  }
-
-  /** Creates a profiling group. */
-  createProfilingGroup(
-    clientToken: string,
-    body: CreateProfilingGroupRequest,
-    options?: RequestOptions
-  ): Promise<CreateProfilingGroupResponse> {
-    return this.call("CreateProfilingGroup", { q: { clientToken }, b: body, o: options });
-  }
-
-  /** Deletes a profiling group. */
-  deleteProfilingGroup(
-    profilingGroupName: ProfilingGroupName,
-    options?: RequestOptions
-  ): Promise<DeleteProfilingGroupResponse> {
-    return this.call("DeleteProfilingGroup", { p: { profilingGroupName }, o: options });
-  }
-
-  /** Returns information about a profiling group. */
-  describeProfilingGroup(
-    profilingGroupName: ProfilingGroupName,
-    options?: RequestOptions
-  ): Promise<DescribeProfilingGroupResponse> {
-    return this.call("DescribeProfilingGroup", { p: { profilingGroupName }, o: options });
-  }
-
-  /** Updates a profiling group. */
-  updateProfilingGroup(
-    profilingGroupName: ProfilingGroupName,
-    body: UpdateProfilingGroupRequest,
-    options?: RequestOptions
-  ): Promise<UpdateProfilingGroupResponse> {
-    return this.call("UpdateProfilingGroup", { p: { profilingGroupName }, b: body, o: options });
-  }
-
-  /** Returns analysis result summaries for all profiling groups in the account. */
-  getFindingsReportAccountSummary(
-    query: GetFindingsReportAccountSummaryQuery = {},
-    options?: RequestOptions
-  ): Promise<GetFindingsReportAccountSummaryResponse> {
-    return this.call("GetFindingsReportAccountSummary", { q: query, o: options });
-  }
-
-  /** Returns the JSON-formatted resource-based policy on a profiling group. */
-  getPolicy(
-    profilingGroupName: ProfilingGroupName,
-    options?: RequestOptions
-  ): Promise<GetPolicyResponse> {
-    return this.call("GetPolicy", { p: { profilingGroupName }, o: options });
-  }
-
-  /** Gets the aggregated profile of a profiling group for a time range. */
-  getProfile(
-    profilingGroupName: ProfilingGroupName,
-    query: GetProfileQuery = {},
-    options?: RequestOptions
-  ): Promise<GetProfileResponse> {
-    const { accept, ...rest } = query;
-    return this.call("GetProfile", {
-      p: { profilingGroupName },
-      q: rest,
-      o:
-        accept === undefined
-          ? options
-          : { ...options, headers: { Accept: accept, ...options?.headers } },
-    });
-  }
-
-  /** Returns recommendations and anomalies for a profiling group time period. */
-  getRecommendations(
-    profilingGroupName: ProfilingGroupName,
-    query: GetRecommendationsQuery,
-    options?: RequestOptions
-  ): Promise<GetRecommendationsResponse> {
-    return this.call("GetRecommendations", { p: { profilingGroupName }, q: query, o: options });
-  }
-
-  /** Lists the available findings reports for a profiling group and time range. */
-  listFindingsReports(
-    profilingGroupName: ProfilingGroupName,
-    query: ListFindingsReportsQuery,
-    options?: RequestOptions
-  ): Promise<ListFindingsReportsResponse> {
-    return this.call("ListFindingsReports", { p: { profilingGroupName }, q: query, o: options });
-  }
-
-  /** Lists the start times of available aggregated profiles for a period. */
-  listProfileTimes(
-    profilingGroupName: ProfilingGroupName,
-    query: ListProfileTimesQuery,
-    options?: RequestOptions
-  ): Promise<ListProfileTimesResponse> {
-    return this.call("ListProfileTimes", { p: { profilingGroupName }, q: query, o: options });
-  }
-
-  /** Returns a list of profiling groups. */
-  listProfilingGroups(
-    query: ListProfilingGroupsQuery = {},
-    options?: RequestOptions
-  ): Promise<ListProfilingGroupsResponse> {
-    return this.call("ListProfilingGroups", { q: query, o: options });
-  }
-
-  /** Returns the tags assigned to a resource. */
-  listTagsForResource(
-    resourceArn: string,
-    options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    return this.call("ListTagsForResource", { p: { resourceArn }, o: options });
-  }
-
-  /** Assigns one or more tags to a resource. */
-  tagResource(
-    resourceArn: string,
-    body: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<TagResourceResponse> {
-    return this.call("TagResource", { p: { resourceArn }, b: body, o: options });
-  }
-
-  /** Submits profiling data to the aggregated profile of a profiling group. */
-  postAgentProfile(
-    profilingGroupName: ProfilingGroupName,
-    body: PostAgentProfileRequest,
-    query: PostAgentProfileQuery = {},
-    options?: RequestOptions
-  ): Promise<PostAgentProfileResponse> {
-    return this.call("PostAgentProfile", {
-      p: { profilingGroupName },
-      q: query,
-      b: body,
-      o: { ...options, headers: { "Content-Type": "application/json", ...options?.headers } },
-    });
-  }
-
-  /** Adds permissions to a profiling group resource-based policy. */
-  putPermission(
-    profilingGroupName: ProfilingGroupName,
-    actionGroup: ActionGroup,
-    body: PutPermissionRequest,
-    options?: RequestOptions
-  ): Promise<PutPermissionResponse> {
-    return this.call("PutPermission", {
-      p: { profilingGroupName, actionGroup },
-      b: body,
-      o: options,
-    });
-  }
-
-  /** Removes one anomaly notification channel from a profiling group. */
-  removeNotificationChannel(
-    profilingGroupName: ProfilingGroupName,
-    channelId: string,
-    options?: RequestOptions
-  ): Promise<RemoveNotificationChannelResponse> {
-    return this.call("RemoveNotificationChannel", {
-      p: { profilingGroupName, channelId },
-      o: options,
-    });
-  }
-
-  /** Removes permissions from a profiling group resource-based policy. */
-  removePermission(
-    profilingGroupName: ProfilingGroupName,
-    actionGroup: ActionGroup,
-    query: RemovePermissionQuery,
-    options?: RequestOptions
-  ): Promise<RemovePermissionResponse> {
-    return this.call("RemovePermission", {
-      p: { profilingGroupName, actionGroup },
-      q: query,
-      o: options,
-    });
-  }
-
-  /** Sends feedback about whether a detected anomaly is useful. */
-  submitFeedback(
-    profilingGroupName: ProfilingGroupName,
-    anomalyInstanceId: string,
-    body: SubmitFeedbackRequest,
-    options?: RequestOptions
-  ): Promise<SubmitFeedbackResponse> {
-    return this.call("SubmitFeedback", {
-      p: { profilingGroupName, anomalyInstanceId },
-      b: body,
-      o: options,
-    });
-  }
-
-  /** Removes one or more tags from a resource. */
-  untagResource(
-    resourceArn: string,
-    tagKeys: string[],
-    options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.call("UntagResource", { p: { resourceArn }, q: { tagKeys }, o: options });
   }
 }
 
 /** Creates a client with the given configuration. */
 export function createClient(config: CodeGuruProfilerClientConfig = {}): CodeGuruProfilerClient {
   return new CodeGuruProfilerClient(config);
+}
+
+/* ------------------------------------------------------------------ */
+/* Typed endpoint surface                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The typed endpoint surface of {@link CodeGuruProfilerClient}. Every method
+ * is a thin wrapper around one route-table row; the implementation is attached
+ * to the class prototype from {@link ROWS} below.
+ */
+export interface CodeGuruProfilerEndpoints {
+  addNotificationChannels(
+    profilingGroupName: ProfilingGroupName,
+    body: AddNotificationChannelsRequest,
+    options?: RequestOptions
+  ): Promise<AddNotificationChannelsResponse>;
+  getNotificationConfiguration(
+    profilingGroupName: ProfilingGroupName,
+    options?: RequestOptions
+  ): Promise<GetNotificationConfigurationResponse>;
+  batchGetFrameMetricData(
+    profilingGroupName: ProfilingGroupName,
+    body?: BatchGetFrameMetricDataRequest,
+    query?: BatchGetFrameMetricDataQuery,
+    options?: RequestOptions
+  ): Promise<BatchGetFrameMetricDataResponse>;
+  configureAgent(
+    profilingGroupName: ProfilingGroupName,
+    body?: ConfigureAgentRequest,
+    options?: RequestOptions
+  ): Promise<ConfigureAgentResponse>;
+  createProfilingGroup(
+    clientToken: string,
+    body: CreateProfilingGroupRequest,
+    options?: RequestOptions
+  ): Promise<CreateProfilingGroupResponse>;
+  deleteProfilingGroup(
+    profilingGroupName: ProfilingGroupName,
+    options?: RequestOptions
+  ): Promise<DeleteProfilingGroupResponse>;
+  describeProfilingGroup(
+    profilingGroupName: ProfilingGroupName,
+    options?: RequestOptions
+  ): Promise<DescribeProfilingGroupResponse>;
+  updateProfilingGroup(
+    profilingGroupName: ProfilingGroupName,
+    body: UpdateProfilingGroupRequest,
+    options?: RequestOptions
+  ): Promise<UpdateProfilingGroupResponse>;
+  getFindingsReportAccountSummary(
+    query?: GetFindingsReportAccountSummaryQuery,
+    options?: RequestOptions
+  ): Promise<GetFindingsReportAccountSummaryResponse>;
+  getPolicy(
+    profilingGroupName: ProfilingGroupName,
+    options?: RequestOptions
+  ): Promise<GetPolicyResponse>;
+  getProfile(
+    profilingGroupName: ProfilingGroupName,
+    query?: GetProfileQuery,
+    options?: RequestOptions
+  ): Promise<GetProfileResponse>;
+  getRecommendations(
+    profilingGroupName: ProfilingGroupName,
+    query: GetRecommendationsQuery,
+    options?: RequestOptions
+  ): Promise<GetRecommendationsResponse>;
+  listFindingsReports(
+    profilingGroupName: ProfilingGroupName,
+    query: ListFindingsReportsQuery,
+    options?: RequestOptions
+  ): Promise<ListFindingsReportsResponse>;
+  listProfileTimes(
+    profilingGroupName: ProfilingGroupName,
+    query: ListProfileTimesQuery,
+    options?: RequestOptions
+  ): Promise<ListProfileTimesResponse>;
+  listProfilingGroups(
+    query?: ListProfilingGroupsQuery,
+    options?: RequestOptions
+  ): Promise<ListProfilingGroupsResponse>;
+  listTagsForResource(
+    resourceArn: string,
+    options?: RequestOptions
+  ): Promise<ListTagsForResourceResponse>;
+  tagResource(
+    resourceArn: string,
+    body: TagResourceRequest,
+    options?: RequestOptions
+  ): Promise<TagResourceResponse>;
+  postAgentProfile(
+    profilingGroupName: ProfilingGroupName,
+    body: PostAgentProfileRequest,
+    query?: PostAgentProfileQuery,
+    options?: RequestOptions
+  ): Promise<PostAgentProfileResponse>;
+  putPermission(
+    profilingGroupName: ProfilingGroupName,
+    actionGroup: ActionGroup,
+    body: PutPermissionRequest,
+    options?: RequestOptions
+  ): Promise<PutPermissionResponse>;
+  removeNotificationChannel(
+    profilingGroupName: ProfilingGroupName,
+    channelId: string,
+    options?: RequestOptions
+  ): Promise<RemoveNotificationChannelResponse>;
+  removePermission(
+    profilingGroupName: ProfilingGroupName,
+    actionGroup: ActionGroup,
+    query: RemovePermissionQuery,
+    options?: RequestOptions
+  ): Promise<RemovePermissionResponse>;
+  submitFeedback(
+    profilingGroupName: ProfilingGroupName,
+    anomalyInstanceId: string,
+    body: SubmitFeedbackRequest,
+    options?: RequestOptions
+  ): Promise<SubmitFeedbackResponse>;
+  untagResource(
+    resourceArn: string,
+    tagKeys: string[],
+    options?: RequestOptions
+  ): Promise<UntagResourceResponse>;
+}
+
+/** The client also exposes every typed endpoint method. */
+export interface CodeGuruProfilerClient extends CodeGuruProfilerEndpoints {}
+
+type EndpointMethod = (this: CodeGuruProfilerClient, ...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Attaches one typed method per route-table row, so the whole endpoint surface
+ * is generated from {@link ROWS} instead of being written out by hand.
+ *
+ * Every method accepts, in order: the path placeholders of its row, then the
+ * client token / tag keys / JSON body / query object enabled by the row's
+ * slots, and finally the per-call {@link RequestOptions}.
+ */
+const prototype = CodeGuruProfilerClient.prototype as unknown as Record<string, EndpointMethod>;
+
+for (const [method, path, id, slots = "", header] of ROWS) {
+  const names = Array.from(path.matchAll(/\{([^}]+)\}/g), (match) => match[1] as string);
+  prototype[id.charAt(0).toLowerCase() + id.slice(1)] = function (
+    this: CodeGuruProfilerClient,
+    ...args: unknown[]
+  ): Promise<unknown> {
+    let index = 0;
+    const params: Record<string, string | number | boolean> = {};
+    for (const name of names) {
+      params[name] = args[index++] as string;
+    }
+    const init: CallInit = {};
+    if (slots.includes("t")) init.q = { clientToken: args[index++] as string };
+    if (slots.includes("k")) init.q = { tagKeys: args[index++] as string[] };
+    if (slots.includes("b")) init.b = args[index++];
+    if (slots.includes("q")) init.q = args[index++] as QueryParams;
+    let overrides = args[index] as RequestOptions | undefined;
+    if (header === "a") {
+      const { accept, ...rest } = (init.q ?? {}) as Record<string, unknown>;
+      init.q = rest;
+      if (accept !== undefined) {
+        overrides = { ...overrides, headers: { Accept: accept as string, ...overrides?.headers } };
+      }
+    }
+    if (header === "c") {
+      overrides = {
+        ...overrides,
+        headers: { "Content-Type": "application/json", ...overrides?.headers },
+      };
+    }
+    init.o = overrides;
+    return this.call(id, params, init);
+  };
 }
