@@ -7,6 +7,8 @@
  * is table-driven and the minified bundle stays tiny.
  */
 
+import { isSafePathValue, redact, redactValue, sanitizeHeaderName, sanitizeHeaderValue } from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -133,20 +135,13 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.body = body;
+    this.body = redactValue(body);
   }
 }
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-04-01";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -166,6 +161,22 @@ function parseBody(text: string, ok: boolean): JsonValue | undefined {
     }
     return text;
   }
+}
+
+/** Normalise a configured base URL, rejecting credentials and non-HTTP schemes. */
+function normalizeBase(baseUrl: string): string {
+  if (sanitizeHeaderValue(baseUrl) !== baseUrl) {
+    throw new Error("Invalid base URL");
+  }
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  const trimmed = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  return trimmed;
 }
 
 /**
@@ -211,19 +222,24 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    const base = normalizeBase(this.baseUrl);
+    if (!path.startsWith("/")) {
+      throw new Error("Endpoint path must be absolute");
     }
+    if (path.startsWith("//") || path.includes("\\")) {
+      throw new Error("Invalid endpoint path");
+    }
+    const url = new URL(`${base}${path}`);
     const origin = new URL(base).origin;
     if (url.origin !== origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
+    if (url.username !== "" || url.password !== "") {
+      throw new Error("URL must not embed credentials");
+    }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(sanitizeHeaderName(key), String(value));
       }
     }
     return url;
@@ -232,9 +248,12 @@ export class OrchidClient {
   /** Expand `{param}` placeholders of an OpenAPI path template. */
   expandPath(template: string, params: Record<string, string> = {}): string {
     return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-      const value = params[name];
+      const value = Object.prototype.hasOwnProperty.call(params, name) ? params[name] : undefined;
       if (value === undefined || value === "") {
         throw new Error(`Missing path parameter: ${name}`);
+      }
+      if (!isSafePathValue(value)) {
+        throw new Error(`Unsafe path parameter: ${name}`);
       }
       return encodeURIComponent(value);
     });
@@ -258,7 +277,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (params.ifMatch !== undefined) {
@@ -281,7 +300,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${pathTemplate}`, response.status, parsed);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${pathTemplate}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -291,6 +314,9 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          throw new Error(redact(error.message));
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -299,7 +325,7 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(redact(lastError.message));
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }

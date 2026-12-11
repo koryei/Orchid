@@ -8,6 +8,17 @@ import {
   type JsonObject,
   type JsonValue,
 } from "./client";
+import {
+  DEFAULT_BOUNDS,
+  MAX_PATH_PARAM,
+  TokenProvider,
+  UNSAFE_KEYS,
+  containsUnsafeKey,
+  isBoundedJson,
+  isSafePathValue,
+  redact,
+  redactValue,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -58,7 +69,7 @@ export function toJson(value: unknown): JsonValue {
   if (typeof value === "object") {
     const out: JsonObject = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (entry !== undefined) {
+      if (entry !== undefined && !UNSAFE_KEYS.has(key)) {
         out[key] = toJson(entry);
       }
     }
@@ -69,11 +80,12 @@ export function toJson(value: unknown): JsonValue {
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data ?? null);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: redact(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -96,15 +108,56 @@ function descriptionOf(spec: EndpointSpec): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)} (${spec.method} ${spec.path}).`;
 }
 
-const apiVersion = z.string().min(1).optional().describe("Azure API version, defaults to 2018-04-01");
-const ifMatch = z.string().min(1).optional().describe("ETag of the resource for optimistic concurrency");
-const body = z.record(z.string(), z.unknown()).optional().describe("JSON request body");
+const apiVersion = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/, "Expected an Azure api-version date")
+  .optional()
+  .describe("Azure API version, defaults to 2018-04-01");
+const ifMatch = z
+  .string()
+  .min(1)
+  .max(MAX_PATH_PARAM)
+  .refine((value) => !/[\r\n]/.test(value), "CRLF is not allowed")
+  .optional()
+  .describe("ETag of the resource for optimistic concurrency");
+
+/**
+ * JSON body validated on the raw value (no `record()` copy), so a hostile
+ * `__proto__` key is still visible when the checks run and is refused.
+ */
+const body = z
+  .unknown()
+  .superRefine((value, ctx) => {
+    if (value === undefined) {
+      return;
+    }
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Body must be a JSON object" });
+      return;
+    }
+    if (containsUnsafeKey(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Body contains a prototype-polluting key" });
+      return;
+    }
+    if (!isBoundedJson(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Body exceeds the allowed size, depth or keys" });
+    }
+  })
+  .optional()
+  .describe("JSON request body");
 
 /** Build the strict Zod schema of one operation from its path template. */
 function schemaFor(spec: EndpointSpec): z.ZodType<ToolInput> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const name of pathParams(spec.path)) {
-    shape[name] = z.string().min(1).describe(`Path parameter {${name}}`);
+    shape[name] = z
+      .string()
+      .min(1)
+      .max(MAX_PATH_PARAM)
+      .refine(isSafePathValue, "Unsafe path parameter (traversal or control characters)")
+      .describe(`Path parameter {${name}}`);
   }
   shape.apiVersion = apiVersion;
   shape.ifMatch = ifMatch;
@@ -141,9 +194,20 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       operationId: spec.operationId,
       inputSchema: schema,
       handler: async (input) => {
+        if (containsUnsafeKey(input)) {
+          return {
+            content: [{ type: "text", text: `Invalid input for ${spec.operationId}: unsafe key` }],
+            isError: true,
+          };
+        }
         const parsed = schema.safeParse(input);
         if (!parsed.success) {
-          return errorResult(parsed.error);
+          return {
+            content: [
+              { type: "text", text: `Invalid input for ${spec.operationId} (${parsed.error.issues.length} issue(s))` },
+            ],
+            isError: true,
+          };
         }
         try {
           return textResult(await invoke(client, spec, parsed.data));
@@ -168,7 +232,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = byName.get(name);
       if (tool === undefined) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -180,5 +244,7 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
+
+export { DEFAULT_BOUNDS, TokenProvider, isBoundedJson, redact, redactValue, UNSAFE_KEYS };
 
 export type { JsonObject, JsonValue };
