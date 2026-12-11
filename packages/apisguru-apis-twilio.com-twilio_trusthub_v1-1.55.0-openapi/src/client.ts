@@ -3,6 +3,10 @@
  *
  * Built exclusively on Web Standards (`fetch`, `URL`, `URLSearchParams`, `Headers`,
  * `AbortController`), so it runs unchanged in browsers, Bun, Deno and Node 18+.
+ *
+ * Every OpenAPI operation is one row of {@link ENDPOINT_ROWS}: a single generic
+ * request pipeline and a generic parameter mapper turn each row into a client
+ * method, so the runtime stays one shared code path.
  */
 
 /** JSON document values used for free-form resource attributes. */
@@ -36,6 +40,12 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 /** A Trusthub resource returned by the API. */
 export type Resource = { readonly [key: string]: JsonValue };
+
+/** Decoded payload returned by an API call. */
+export interface ResourceResult {
+  readonly [key: string]: unknown;
+  readonly results?: readonly ResourceResult[];
+}
 
 /** A single page of a Trusthub list resource. */
 export interface Page<T = Resource> {
@@ -454,6 +464,84 @@ export interface ListTrustProductParams extends PageOptions {
   readonly policySid?: string;
 }
 
+/** How a table row maps the trailing method argument onto the request. */
+export type ParamKind = "list" | "body";
+
+/**
+ * Every OpenAPI operation of the Trusthub v1 API as one row:
+ * `[method, path template, operationId, parameter kind]`.
+ *
+ * The whole SDK is generated from this table: `SDK_ENDPOINTS`, the client
+ * methods and the MCP tool registry all iterate the same rows.
+ */
+export const ENDPOINT_ROWS = [
+  ["POST", "/v1/ComplianceInquiries/Customers/Initialize", "CreateComplianceInquiry", "body"],
+  ["POST", "/v1/ComplianceInquiries/Customers/{CustomerId}/Initialize", "UpdateComplianceInquiry", "body"],
+  ["POST", "/v1/ComplianceInquiries/Registration/RegulatoryCompliance/GB/Initialize", "CreateComplianceRegistration", "body"],
+  ["POST", "/v1/ComplianceInquiries/Tollfree/Initialize", "CreateComplianceTollfreeInquiry", "body"],
+  ["GET", "/v1/CustomerProfiles", "ListCustomerProfile", "list"],
+  ["POST", "/v1/CustomerProfiles", "CreateCustomerProfile", "body"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments", "ListCustomerProfileChannelEndpointAssignment", "list"],
+  ["POST", "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments", "CreateCustomerProfileChannelEndpointAssignment", "body"],
+  ["DELETE", "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}", "DeleteCustomerProfileChannelEndpointAssignment"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}", "FetchCustomerProfileChannelEndpointAssignment"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments", "ListCustomerProfileEntityAssignment", "list"],
+  ["POST", "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments", "CreateCustomerProfileEntityAssignment", "body"],
+  ["DELETE", "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}", "DeleteCustomerProfileEntityAssignment"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}", "FetchCustomerProfileEntityAssignment"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations", "ListCustomerProfileEvaluation", "list"],
+  ["POST", "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations", "CreateCustomerProfileEvaluation", "body"],
+  ["GET", "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations/{Sid}", "FetchCustomerProfileEvaluation"],
+  ["DELETE", "/v1/CustomerProfiles/{Sid}", "DeleteCustomerProfile"],
+  ["GET", "/v1/CustomerProfiles/{Sid}", "FetchCustomerProfile"],
+  ["POST", "/v1/CustomerProfiles/{Sid}", "UpdateCustomerProfile", "body"],
+  ["GET", "/v1/EndUserTypes", "ListEndUserType", "list"],
+  ["GET", "/v1/EndUserTypes/{Sid}", "FetchEndUserType"],
+  ["GET", "/v1/EndUsers", "ListEndUser", "list"],
+  ["POST", "/v1/EndUsers", "CreateEndUser", "body"],
+  ["DELETE", "/v1/EndUsers/{Sid}", "DeleteEndUser"],
+  ["GET", "/v1/EndUsers/{Sid}", "FetchEndUser"],
+  ["POST", "/v1/EndUsers/{Sid}", "UpdateEndUser", "body"],
+  ["GET", "/v1/Policies", "ListPolicies", "list"],
+  ["GET", "/v1/Policies/{Sid}", "FetchPolicies"],
+  ["GET", "/v1/SupportingDocumentTypes", "ListSupportingDocumentType", "list"],
+  ["GET", "/v1/SupportingDocumentTypes/{Sid}", "FetchSupportingDocumentType"],
+  ["GET", "/v1/SupportingDocuments", "ListSupportingDocument", "list"],
+  ["POST", "/v1/SupportingDocuments", "CreateSupportingDocument", "body"],
+  ["DELETE", "/v1/SupportingDocuments/{Sid}", "DeleteSupportingDocument"],
+  ["GET", "/v1/SupportingDocuments/{Sid}", "FetchSupportingDocument"],
+  ["POST", "/v1/SupportingDocuments/{Sid}", "UpdateSupportingDocument", "body"],
+  ["GET", "/v1/TrustProducts", "ListTrustProduct", "list"],
+  ["POST", "/v1/TrustProducts", "CreateTrustProduct", "body"],
+  ["DELETE", "/v1/TrustProducts/{Sid}", "DeleteTrustProduct"],
+  ["GET", "/v1/TrustProducts/{Sid}", "FetchTrustProduct"],
+  ["POST", "/v1/TrustProducts/{Sid}", "UpdateTrustProduct", "body"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments", "ListTrustProductChannelEndpointAssignment", "list"],
+  ["POST", "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments", "CreateTrustProductChannelEndpointAssignment", "body"],
+  ["DELETE", "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}", "DeleteTrustProductChannelEndpointAssignment"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}", "FetchTrustProductChannelEndpointAssignment"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/EntityAssignments", "ListTrustProductEntityAssignment", "list"],
+  ["POST", "/v1/TrustProducts/{TrustProductSid}/EntityAssignments", "CreateTrustProductEntityAssignment", "body"],
+  ["DELETE", "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}", "DeleteTrustProductEntityAssignment"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}", "FetchTrustProductEntityAssignment"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/Evaluations", "ListTrustProductEvaluation", "list"],
+  ["POST", "/v1/TrustProducts/{TrustProductSid}/Evaluations", "CreateTrustProductEvaluation", "body"],
+  ["GET", "/v1/TrustProducts/{TrustProductSid}/Evaluations/{Sid}", "FetchTrustProductEvaluation"],
+] as const;
+
+/** One row of {@link ENDPOINT_ROWS}. */
+export type EndpointRow = (typeof ENDPOINT_ROWS)[number];
+
+/** Operation ids declared by {@link ENDPOINT_ROWS}. */
+export type OperationId = EndpointRow[2];
+
+/** Every OpenAPI operation implemented by this SDK. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 const DEFAULT_BASE_URL = "https://trusthub.twilio.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_CHARS = /[\r\n\0]/;
@@ -541,70 +629,68 @@ export function encodeForm(form: FormBody): string {
   return params.toString();
 }
 
-/** Every OpenAPI operation implemented by this SDK. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/v1/ComplianceInquiries/Customers/Initialize", operationId: "CreateComplianceInquiry" },
-  { method: "POST", path: "/v1/ComplianceInquiries/Customers/{CustomerId}/Initialize", operationId: "UpdateComplianceInquiry" },
-  { method: "POST", path: "/v1/ComplianceInquiries/Registration/RegulatoryCompliance/GB/Initialize", operationId: "CreateComplianceRegistration" },
-  { method: "POST", path: "/v1/ComplianceInquiries/Tollfree/Initialize", operationId: "CreateComplianceTollfreeInquiry" },
-  { method: "GET", path: "/v1/CustomerProfiles", operationId: "ListCustomerProfile" },
-  { method: "POST", path: "/v1/CustomerProfiles", operationId: "CreateCustomerProfile" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments", operationId: "ListCustomerProfileChannelEndpointAssignment" },
-  { method: "POST", path: "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments", operationId: "CreateCustomerProfileChannelEndpointAssignment" },
-  { method: "DELETE", path: "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}", operationId: "DeleteCustomerProfileChannelEndpointAssignment" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}", operationId: "FetchCustomerProfileChannelEndpointAssignment" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments", operationId: "ListCustomerProfileEntityAssignment" },
-  { method: "POST", path: "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments", operationId: "CreateCustomerProfileEntityAssignment" },
-  { method: "DELETE", path: "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}", operationId: "DeleteCustomerProfileEntityAssignment" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}", operationId: "FetchCustomerProfileEntityAssignment" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations", operationId: "ListCustomerProfileEvaluation" },
-  { method: "POST", path: "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations", operationId: "CreateCustomerProfileEvaluation" },
-  { method: "GET", path: "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations/{Sid}", operationId: "FetchCustomerProfileEvaluation" },
-  { method: "DELETE", path: "/v1/CustomerProfiles/{Sid}", operationId: "DeleteCustomerProfile" },
-  { method: "GET", path: "/v1/CustomerProfiles/{Sid}", operationId: "FetchCustomerProfile" },
-  { method: "POST", path: "/v1/CustomerProfiles/{Sid}", operationId: "UpdateCustomerProfile" },
-  { method: "GET", path: "/v1/EndUserTypes", operationId: "ListEndUserType" },
-  { method: "GET", path: "/v1/EndUserTypes/{Sid}", operationId: "FetchEndUserType" },
-  { method: "GET", path: "/v1/EndUsers", operationId: "ListEndUser" },
-  { method: "POST", path: "/v1/EndUsers", operationId: "CreateEndUser" },
-  { method: "DELETE", path: "/v1/EndUsers/{Sid}", operationId: "DeleteEndUser" },
-  { method: "GET", path: "/v1/EndUsers/{Sid}", operationId: "FetchEndUser" },
-  { method: "POST", path: "/v1/EndUsers/{Sid}", operationId: "UpdateEndUser" },
-  { method: "GET", path: "/v1/Policies", operationId: "ListPolicies" },
-  { method: "GET", path: "/v1/Policies/{Sid}", operationId: "FetchPolicies" },
-  { method: "GET", path: "/v1/SupportingDocumentTypes", operationId: "ListSupportingDocumentType" },
-  { method: "GET", path: "/v1/SupportingDocumentTypes/{Sid}", operationId: "FetchSupportingDocumentType" },
-  { method: "GET", path: "/v1/SupportingDocuments", operationId: "ListSupportingDocument" },
-  { method: "POST", path: "/v1/SupportingDocuments", operationId: "CreateSupportingDocument" },
-  { method: "DELETE", path: "/v1/SupportingDocuments/{Sid}", operationId: "DeleteSupportingDocument" },
-  { method: "GET", path: "/v1/SupportingDocuments/{Sid}", operationId: "FetchSupportingDocument" },
-  { method: "POST", path: "/v1/SupportingDocuments/{Sid}", operationId: "UpdateSupportingDocument" },
-  { method: "GET", path: "/v1/TrustProducts", operationId: "ListTrustProduct" },
-  { method: "POST", path: "/v1/TrustProducts", operationId: "CreateTrustProduct" },
-  { method: "DELETE", path: "/v1/TrustProducts/{Sid}", operationId: "DeleteTrustProduct" },
-  { method: "GET", path: "/v1/TrustProducts/{Sid}", operationId: "FetchTrustProduct" },
-  { method: "POST", path: "/v1/TrustProducts/{Sid}", operationId: "UpdateTrustProduct" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments", operationId: "ListTrustProductChannelEndpointAssignment" },
-  { method: "POST", path: "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments", operationId: "CreateTrustProductChannelEndpointAssignment" },
-  { method: "DELETE", path: "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}", operationId: "DeleteTrustProductChannelEndpointAssignment" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}", operationId: "FetchTrustProductChannelEndpointAssignment" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/EntityAssignments", operationId: "ListTrustProductEntityAssignment" },
-  { method: "POST", path: "/v1/TrustProducts/{TrustProductSid}/EntityAssignments", operationId: "CreateTrustProductEntityAssignment" },
-  { method: "DELETE", path: "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}", operationId: "DeleteTrustProductEntityAssignment" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}", operationId: "FetchTrustProductEntityAssignment" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/Evaluations", operationId: "ListTrustProductEvaluation" },
-  { method: "POST", path: "/v1/TrustProducts/{TrustProductSid}/Evaluations", operationId: "CreateTrustProductEvaluation" },
-  { method: "GET", path: "/v1/TrustProducts/{TrustProductSid}/Evaluations/{Sid}", operationId: "FetchTrustProductEvaluation" },
-];
-
-type PathParams = { readonly [key: string]: string };
-
-function pageQuery(options: PageOptions | undefined): QueryParams {
-  return { PageSize: options?.pageSize, Page: options?.page, PageToken: options?.pageToken };
+/** Camel case SDK parameter name to the wire name used by the API. */
+function wireName(key: string): string {
+  return key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-/** Client for the Twilio Trusthub v1 REST API. */
-export class TrusthubClient {
+/** OpenAPI operation id to its camel case SDK method name. */
+function methodName(operationId: string): string {
+  return operationId.charAt(0).toLowerCase() + operationId.slice(1);
+}
+
+/** Path parameter names, in template order. */
+export function pathParamNames(path: string): string[] {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+}
+
+/** Build the request options of one table row from its trailing argument. */
+function optionsFor(
+  kind: ParamKind | undefined,
+  params: Record<string, FormValue> | undefined
+): RequestOptions | undefined {
+  if (!params || !kind) return undefined;
+  if (kind === "body") return { form: params };
+  const query: Record<string, string> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) query[wireName(key)] = String(value);
+  }
+  return { query };
+}
+
+/** One generated client method: path parameters first, then the request payload. */
+export type ClientMethod = (...args: readonly unknown[]) => Promise<ResourceResult>;
+
+/** Base request pipeline shared by every generated client method. */
+export interface ClientCore {
+  readonly baseUrl: string;
+  request<T>(
+    method: HttpMethod,
+    pathTemplate: string,
+    pathParams?: { readonly [key: string]: string },
+    options?: RequestOptions
+  ): Promise<T>;
+}
+
+/** Camel case SDK method name of an operation id. */
+export type MethodName<K extends string> = K extends `${infer Head}${infer Rest}` ? `${Lowercase<Head>}${Rest}` : K;
+
+/** The Trusthub client: the request pipeline plus one method per operation. */
+export type TrusthubClient = ClientCore & { readonly [K in OperationId as MethodName<K>]: ClientMethod };
+
+/** The Trusthub client class: a constructor and the full generated surface. */
+export interface TrusthubClientClass {
+  new (config?: ClientConfig): TrusthubClient;
+}
+
+/**
+ * Client for the Twilio Trusthub v1 REST API.
+ *
+ * Instances expose one method per {@link ENDPOINT_ROWS} entry, named after the
+ * camel case of the OpenAPI `operationId`, all backed by the single
+ * {@link TrusthubClientBase.request} request pipeline.
+ */
+export class TrusthubClientBase {
   readonly baseUrl: string;
   private readonly fetchImpl: FetchLike;
   private readonly defaultHeaders: { readonly [key: string]: string };
@@ -629,14 +715,29 @@ export class TrusthubClient {
       headers.Authorization = `Basic ${encodeBase64(`${config.accountSid}:${config.authToken}`)}`;
     }
     this.defaultHeaders = headers;
+
+    const self = this as unknown as Record<string, ClientMethod>;
+    for (const [method, path, operationId, kind] of ENDPOINT_ROWS) {
+      const names = pathParamNames(path);
+      self[methodName(operationId)] = async (...args: readonly unknown[]): Promise<ResourceResult> => {
+        const pathParams: Record<string, string> = {};
+        for (const [index, name] of names.entries()) pathParams[name] = String(args[index]);
+        const params = args[names.length] as Record<string, FormValue> | undefined;
+        return this.request<ResourceResult>(method, path, pathParams, optionsFor(kind, params));
+      };
+    }
   }
 
-  private async send(
+  /**
+   * Perform one API request, retrying 429/502/503/504 with `Retry-After`
+   * aware exponential backoff and decoding a JSON payload.
+   */
+  async request<T>(
     method: HttpMethod,
     pathTemplate: string,
-    pathParams?: PathParams,
+    pathParams?: { readonly [key: string]: string },
     options?: RequestOptions
-  ): Promise<unknown> {
+  ): Promise<T> {
     const url = buildUrl(this.baseUrl, pathTemplate, pathParams, options?.query);
     let attempt = 0;
     for (;;) {
@@ -658,7 +759,7 @@ export class TrusthubClient {
       try {
         const response = await this.fetchImpl(url.toString(), { method, headers, body, signal: controller.signal });
         const text = await response.text();
-        if (response.ok) return parseBody(text);
+        if (response.ok) return parseBody(text) as T;
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("retry-after") ?? "0");
           const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
@@ -677,510 +778,10 @@ export class TrusthubClient {
       }
     }
   }
-
-  private async request<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: PathParams,
-    options?: RequestOptions
-  ): Promise<T> {
-    return (await this.send(method, pathTemplate, pathParams, options)) as T;
-  }
-
-  /** Create a new Compliance Inquiry for the authenticated account. */
-  createComplianceInquiry(params: CreateComplianceInquiryParams): Promise<ComplianceInquiry> {
-    return this.request<ComplianceInquiry>("POST", "/v1/ComplianceInquiries/Customers/Initialize", undefined, {
-      form: { PrimaryProfileSid: params.PrimaryProfileSid, NotificationEmail: params.NotificationEmail },
-    });
-  }
-
-  /** Resume an expired or rejected Compliance Inquiry. */
-  updateComplianceInquiry(
-    customerId: string,
-    params: UpdateComplianceInquiryParams = {}
-  ): Promise<ComplianceInquiry> {
-    return this.request<ComplianceInquiry>(
-      "POST",
-      "/v1/ComplianceInquiries/Customers/{CustomerId}/Initialize",
-      { CustomerId: customerId },
-      { form: { PrimaryProfileSid: params.PrimaryProfileSid } }
-    );
-  }
-
-  /** Create a new GB Compliance Registration Inquiry. */
-  createComplianceRegistration(params: CreateComplianceRegistrationParams): Promise<ComplianceRegistration> {
-    return this.request<ComplianceRegistration>(
-      "POST",
-      "/v1/ComplianceInquiries/Registration/RegulatoryCompliance/GB/Initialize",
-      undefined,
-      { form: { ...params } }
-    );
-  }
-
-  /** Create a new Compliance Tollfree Verification Inquiry. */
-  createComplianceTollfreeInquiry(
-    params: CreateComplianceTollfreeInquiryParams
-  ): Promise<ComplianceTollfreeInquiry> {
-    return this.request<ComplianceTollfreeInquiry>(
-      "POST",
-      "/v1/ComplianceInquiries/Tollfree/Initialize",
-      undefined,
-      { form: { ...params } }
-    );
-  }
-
-  /** Retrieve a list of Customer Profiles for an account. */
-  listCustomerProfile(params: ListCustomerProfileParams = {}): Promise<Page<CustomerProfile>> {
-    return this.request<Page<CustomerProfile>>("GET", "/v1/CustomerProfiles", undefined, {
-      query: {
-        Status: params.status,
-        FriendlyName: params.friendlyName,
-        PolicySid: params.policySid,
-        ...pageQuery(params),
-      },
-    });
-  }
-
-  /** Create a new Customer Profile. */
-  createCustomerProfile(params: CreateCustomerProfileParams): Promise<CustomerProfile> {
-    return this.request<CustomerProfile>("POST", "/v1/CustomerProfiles", undefined, {
-      form: {
-        FriendlyName: params.FriendlyName,
-        Email: params.Email,
-        PolicySid: params.PolicySid,
-        StatusCallback: params.StatusCallback,
-      },
-    });
-  }
-
-  /** List all channel endpoint assignments of a Customer Profile. */
-  listCustomerProfileChannelEndpointAssignment(
-    customerProfileSid: string,
-    params: ListChannelEndpointAssignmentParams = {}
-  ): Promise<Page<CustomerProfileChannelEndpointAssignment>> {
-    return this.request<Page<CustomerProfileChannelEndpointAssignment>>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments",
-      { CustomerProfileSid: customerProfileSid },
-      {
-        query: {
-          ChannelEndpointSid: params.channelEndpointSid,
-          ChannelEndpointSids: params.channelEndpointSids,
-          ...pageQuery(params),
-        },
-      }
-    );
-  }
-
-  /** Create a new channel endpoint assignment. */
-  createCustomerProfileChannelEndpointAssignment(
-    customerProfileSid: string,
-    params: CreateChannelEndpointAssignmentParams
-  ): Promise<CustomerProfileChannelEndpointAssignment> {
-    return this.request<CustomerProfileChannelEndpointAssignment>(
-      "POST",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments",
-      { CustomerProfileSid: customerProfileSid },
-      { form: { ChannelEndpointType: params.ChannelEndpointType, ChannelEndpointSid: params.ChannelEndpointSid } }
-    );
-  }
-
-  /** Remove a channel endpoint assignment. */
-  deleteCustomerProfileChannelEndpointAssignment(customerProfileSid: string, sid: string): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}",
-      { CustomerProfileSid: customerProfileSid, Sid: sid }
-    );
-  }
-
-  /** Fetch a specific channel endpoint assignment. */
-  fetchCustomerProfileChannelEndpointAssignment(
-    customerProfileSid: string,
-    sid: string
-  ): Promise<CustomerProfileChannelEndpointAssignment> {
-    return this.request<CustomerProfileChannelEndpointAssignment>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/ChannelEndpointAssignments/{Sid}",
-      { CustomerProfileSid: customerProfileSid, Sid: sid }
-    );
-  }
-
-  /** List all entity assignments of a Customer Profile. */
-  listCustomerProfileEntityAssignment(
-    customerProfileSid: string,
-    params: PageOptions = {}
-  ): Promise<Page<CustomerProfileEntityAssignment>> {
-    return this.request<Page<CustomerProfileEntityAssignment>>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments",
-      { CustomerProfileSid: customerProfileSid },
-      { query: pageQuery(params) }
-    );
-  }
-
-  /** Create a new entity assignment. */
-  createCustomerProfileEntityAssignment(
-    customerProfileSid: string,
-    params: CreateEntityAssignmentParams
-  ): Promise<CustomerProfileEntityAssignment> {
-    return this.request<CustomerProfileEntityAssignment>(
-      "POST",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments",
-      { CustomerProfileSid: customerProfileSid },
-      { form: { ObjectSid: params.ObjectSid } }
-    );
-  }
-
-  /** Remove an entity assignment. */
-  deleteCustomerProfileEntityAssignment(customerProfileSid: string, sid: string): Promise<void> {
-    return this.request<void>(
-      "DELETE",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}",
-      { CustomerProfileSid: customerProfileSid, Sid: sid }
-    );
-  }
-
-  /** Fetch a specific entity assignment. */
-  fetchCustomerProfileEntityAssignment(
-    customerProfileSid: string,
-    sid: string
-  ): Promise<CustomerProfileEntityAssignment> {
-    return this.request<CustomerProfileEntityAssignment>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/EntityAssignments/{Sid}",
-      { CustomerProfileSid: customerProfileSid, Sid: sid }
-    );
-  }
-
-  /** List Evaluations associated with a Customer Profile. */
-  listCustomerProfileEvaluation(
-    customerProfileSid: string,
-    params: PageOptions = {}
-  ): Promise<Page<CustomerProfileEvaluation>> {
-    return this.request<Page<CustomerProfileEvaluation>>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations",
-      { CustomerProfileSid: customerProfileSid },
-      { query: pageQuery(params) }
-    );
-  }
-
-  /** Create a new Evaluation for a Customer Profile. */
-  createCustomerProfileEvaluation(
-    customerProfileSid: string,
-    params: CreateEvaluationParams
-  ): Promise<CustomerProfileEvaluation> {
-    return this.request<CustomerProfileEvaluation>(
-      "POST",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations",
-      { CustomerProfileSid: customerProfileSid },
-      { form: { PolicySid: params.PolicySid } }
-    );
-  }
-
-  /** Fetch a specific Evaluation. */
-  fetchCustomerProfileEvaluation(customerProfileSid: string, sid: string): Promise<CustomerProfileEvaluation> {
-    return this.request<CustomerProfileEvaluation>(
-      "GET",
-      "/v1/CustomerProfiles/{CustomerProfileSid}/Evaluations/{Sid}",
-      { CustomerProfileSid: customerProfileSid, Sid: sid }
-    );
-  }
-
-  /** Delete a specific Customer Profile. */
-  deleteCustomerProfile(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/CustomerProfiles/{Sid}", { Sid: sid });
-  }
-
-  /** Fetch a specific Customer Profile. */
-  fetchCustomerProfile(sid: string): Promise<CustomerProfile> {
-    return this.request<CustomerProfile>("GET", "/v1/CustomerProfiles/{Sid}", { Sid: sid });
-  }
-
-  /** Update a Customer Profile. */
-  updateCustomerProfile(sid: string, params: UpdateCustomerProfileParams = {}): Promise<CustomerProfile> {
-    return this.request<CustomerProfile>("POST", "/v1/CustomerProfiles/{Sid}", { Sid: sid }, {
-      form: {
-        Email: params.Email,
-        FriendlyName: params.FriendlyName,
-        Status: params.Status,
-        StatusCallback: params.StatusCallback,
-      },
-    });
-  }
-
-  /** Retrieve a list of all End User Types. */
-  listEndUserType(params: PageOptions = {}): Promise<Page<EndUserType>> {
-    return this.request<Page<EndUserType>>("GET", "/v1/EndUserTypes", undefined, { query: pageQuery(params) });
-  }
-
-  /** Fetch a specific End User Type. */
-  fetchEndUserType(sid: string): Promise<EndUserType> {
-    return this.request<EndUserType>("GET", "/v1/EndUserTypes/{Sid}", { Sid: sid });
-  }
-
-  /** Retrieve a list of all End Users for an account. */
-  listEndUser(params: PageOptions = {}): Promise<Page<EndUser>> {
-    return this.request<Page<EndUser>>("GET", "/v1/EndUsers", undefined, { query: pageQuery(params) });
-  }
-
-  /** Create a new End User. */
-  createEndUser(params: CreateEndUserParams): Promise<EndUser> {
-    return this.request<EndUser>("POST", "/v1/EndUsers", undefined, {
-      form: { FriendlyName: params.FriendlyName, Type: params.Type, Attributes: params.Attributes },
-    });
-  }
-
-  /** Delete a specific End User. */
-  deleteEndUser(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/EndUsers/{Sid}", { Sid: sid });
-  }
-
-  /** Fetch a specific End User. */
-  fetchEndUser(sid: string): Promise<EndUser> {
-    return this.request<EndUser>("GET", "/v1/EndUsers/{Sid}", { Sid: sid });
-  }
-
-  /** Update an existing End User. */
-  updateEndUser(sid: string, params: UpdateEndUserParams = {}): Promise<EndUser> {
-    return this.request<EndUser>("POST", "/v1/EndUsers/{Sid}", { Sid: sid }, {
-      form: { FriendlyName: params.FriendlyName, Attributes: params.Attributes },
-    });
-  }
-
-  /** Retrieve a list of all Policies. */
-  listPolicies(params: PageOptions = {}): Promise<Page<Policy>> {
-    return this.request<Page<Policy>>("GET", "/v1/Policies", undefined, { query: pageQuery(params) });
-  }
-
-  /** Fetch a specific Policy. */
-  fetchPolicies(sid: string): Promise<Policy> {
-    return this.request<Policy>("GET", "/v1/Policies/{Sid}", { Sid: sid });
-  }
-
-  /** Retrieve a list of all Supporting Document Types. */
-  listSupportingDocumentType(params: PageOptions = {}): Promise<Page<SupportingDocumentType>> {
-    return this.request<Page<SupportingDocumentType>>("GET", "/v1/SupportingDocumentTypes", undefined, {
-      query: pageQuery(params),
-    });
-  }
-
-  /** Fetch a specific Supporting Document Type. */
-  fetchSupportingDocumentType(sid: string): Promise<SupportingDocumentType> {
-    return this.request<SupportingDocumentType>("GET", "/v1/SupportingDocumentTypes/{Sid}", { Sid: sid });
-  }
-
-  /** Retrieve a list of all Supporting Documents for an account. */
-  listSupportingDocument(params: PageOptions = {}): Promise<Page<SupportingDocument>> {
-    return this.request<Page<SupportingDocument>>("GET", "/v1/SupportingDocuments", undefined, {
-      query: pageQuery(params),
-    });
-  }
-
-  /** Create a new Supporting Document. */
-  createSupportingDocument(params: CreateSupportingDocumentParams): Promise<SupportingDocument> {
-    return this.request<SupportingDocument>("POST", "/v1/SupportingDocuments", undefined, {
-      form: { FriendlyName: params.FriendlyName, Type: params.Type, Attributes: params.Attributes },
-    });
-  }
-
-  /** Delete a specific Supporting Document. */
-  deleteSupportingDocument(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/SupportingDocuments/{Sid}", { Sid: sid });
-  }
-
-  /** Fetch a specific Supporting Document. */
-  fetchSupportingDocument(sid: string): Promise<SupportingDocument> {
-    return this.request<SupportingDocument>("GET", "/v1/SupportingDocuments/{Sid}", { Sid: sid });
-  }
-
-  /** Update an existing Supporting Document. */
-  updateSupportingDocument(sid: string, params: UpdateSupportingDocumentParams = {}): Promise<SupportingDocument> {
-    return this.request<SupportingDocument>("POST", "/v1/SupportingDocuments/{Sid}", { Sid: sid }, {
-      form: { FriendlyName: params.FriendlyName, Attributes: params.Attributes },
-    });
-  }
-
-  /** Retrieve a list of Trust Products for an account. */
-  listTrustProduct(params: ListTrustProductParams = {}): Promise<Page<TrustProduct>> {
-    return this.request<Page<TrustProduct>>("GET", "/v1/TrustProducts", undefined, {
-      query: {
-        Status: params.status,
-        FriendlyName: params.friendlyName,
-        PolicySid: params.policySid,
-        ...pageQuery(params),
-      },
-    });
-  }
-
-  /** Create a new Trust Product. */
-  createTrustProduct(params: CreateTrustProductParams): Promise<TrustProduct> {
-    return this.request<TrustProduct>("POST", "/v1/TrustProducts", undefined, {
-      form: {
-        FriendlyName: params.FriendlyName,
-        Email: params.Email,
-        PolicySid: params.PolicySid,
-        StatusCallback: params.StatusCallback,
-      },
-    });
-  }
-
-  /** Delete a specific Trust Product. */
-  deleteTrustProduct(sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/TrustProducts/{Sid}", { Sid: sid });
-  }
-
-  /** Fetch a specific Trust Product. */
-  fetchTrustProduct(sid: string): Promise<TrustProduct> {
-    return this.request<TrustProduct>("GET", "/v1/TrustProducts/{Sid}", { Sid: sid });
-  }
-
-  /** Update a Trust Product. */
-  updateTrustProduct(sid: string, params: UpdateTrustProductParams = {}): Promise<TrustProduct> {
-    return this.request<TrustProduct>("POST", "/v1/TrustProducts/{Sid}", { Sid: sid }, {
-      form: {
-        Email: params.Email,
-        FriendlyName: params.FriendlyName,
-        Status: params.Status,
-        StatusCallback: params.StatusCallback,
-      },
-    });
-  }
-
-  /** List all channel endpoint assignments of a Trust Product. */
-  listTrustProductChannelEndpointAssignment(
-    trustProductSid: string,
-    params: ListChannelEndpointAssignmentParams = {}
-  ): Promise<Page<TrustProductChannelEndpointAssignment>> {
-    return this.request<Page<TrustProductChannelEndpointAssignment>>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments",
-      { TrustProductSid: trustProductSid },
-      {
-        query: {
-          ChannelEndpointSid: params.channelEndpointSid,
-          ChannelEndpointSids: params.channelEndpointSids,
-          ...pageQuery(params),
-        },
-      }
-    );
-  }
-
-  /** Create a new Trust Product channel endpoint assignment. */
-  createTrustProductChannelEndpointAssignment(
-    trustProductSid: string,
-    params: CreateChannelEndpointAssignmentParams
-  ): Promise<TrustProductChannelEndpointAssignment> {
-    return this.request<TrustProductChannelEndpointAssignment>(
-      "POST",
-      "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments",
-      { TrustProductSid: trustProductSid },
-      { form: { ChannelEndpointType: params.ChannelEndpointType, ChannelEndpointSid: params.ChannelEndpointSid } }
-    );
-  }
-
-  /** Remove a Trust Product channel endpoint assignment. */
-  deleteTrustProductChannelEndpointAssignment(trustProductSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}", {
-      TrustProductSid: trustProductSid,
-      Sid: sid,
-    });
-  }
-
-  /** Fetch a specific Trust Product channel endpoint assignment. */
-  fetchTrustProductChannelEndpointAssignment(
-    trustProductSid: string,
-    sid: string
-  ): Promise<TrustProductChannelEndpointAssignment> {
-    return this.request<TrustProductChannelEndpointAssignment>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/ChannelEndpointAssignments/{Sid}",
-      { TrustProductSid: trustProductSid, Sid: sid }
-    );
-  }
-
-  /** List all entity assignments of a Trust Product. */
-  listTrustProductEntityAssignment(
-    trustProductSid: string,
-    params: PageOptions = {}
-  ): Promise<Page<TrustProductEntityAssignment>> {
-    return this.request<Page<TrustProductEntityAssignment>>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/EntityAssignments",
-      { TrustProductSid: trustProductSid },
-      { query: pageQuery(params) }
-    );
-  }
-
-  /** Create a new Trust Product entity assignment. */
-  createTrustProductEntityAssignment(
-    trustProductSid: string,
-    params: CreateEntityAssignmentParams
-  ): Promise<TrustProductEntityAssignment> {
-    return this.request<TrustProductEntityAssignment>(
-      "POST",
-      "/v1/TrustProducts/{TrustProductSid}/EntityAssignments",
-      { TrustProductSid: trustProductSid },
-      { form: { ObjectSid: params.ObjectSid } }
-    );
-  }
-
-  /** Remove a Trust Product entity assignment. */
-  deleteTrustProductEntityAssignment(trustProductSid: string, sid: string): Promise<void> {
-    return this.request<void>("DELETE", "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}", {
-      TrustProductSid: trustProductSid,
-      Sid: sid,
-    });
-  }
-
-  /** Fetch a specific Trust Product entity assignment. */
-  fetchTrustProductEntityAssignment(
-    trustProductSid: string,
-    sid: string
-  ): Promise<TrustProductEntityAssignment> {
-    return this.request<TrustProductEntityAssignment>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/EntityAssignments/{Sid}",
-      { TrustProductSid: trustProductSid, Sid: sid }
-    );
-  }
-
-  /** List Evaluations associated with a Trust Product. */
-  listTrustProductEvaluation(
-    trustProductSid: string,
-    params: PageOptions = {}
-  ): Promise<Page<TrustProductEvaluation>> {
-    return this.request<Page<TrustProductEvaluation>>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/Evaluations",
-      { TrustProductSid: trustProductSid },
-      { query: pageQuery(params) }
-    );
-  }
-
-  /** Create a new Evaluation for a Trust Product. */
-  createTrustProductEvaluation(
-    trustProductSid: string,
-    params: CreateEvaluationParams
-  ): Promise<TrustProductEvaluation> {
-    return this.request<TrustProductEvaluation>(
-      "POST",
-      "/v1/TrustProducts/{TrustProductSid}/Evaluations",
-      { TrustProductSid: trustProductSid },
-      { form: { PolicySid: params.PolicySid } }
-    );
-  }
-
-  /** Fetch a specific Trust Product Evaluation. */
-  fetchTrustProductEvaluation(trustProductSid: string, sid: string): Promise<TrustProductEvaluation> {
-    return this.request<TrustProductEvaluation>(
-      "GET",
-      "/v1/TrustProducts/{TrustProductSid}/Evaluations/{Sid}",
-      { TrustProductSid: trustProductSid, Sid: sid }
-    );
-  }
 }
+
+/** Constructor of {@link TrusthubClient}. */
+export const TrusthubClient: TrusthubClientClass = TrusthubClientBase as unknown as TrusthubClientClass;
 
 /** Create a {@link TrusthubClient}. */
 export function createClient(config: ClientConfig = {}): TrusthubClient {
