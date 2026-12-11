@@ -19,6 +19,7 @@ import {
   sanitizeJson,
 } from "./security";
 import { appendQuery, fillPath, resolveSameOrigin, splitTemplate, type QueryParams } from "./url";
+import type { TokenSource } from "./auth";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -47,6 +48,12 @@ export interface Inspector2ClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Credential source refreshed at most once for concurrent requests. */
+  tokenSource?: TokenSource;
+  /** Base delay for exponential backoff when no Retry-After is present. */
+  retryBaseMs?: number;
+  /** Upper bound for any single retry delay. */
+  maxRetryDelayMs?: number;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -806,6 +813,8 @@ export interface Inspector2Client {
 }
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const DEFAULT_RETRY_BASE_MS = 50;
+const DEFAULT_MAX_RETRY_DELAY_MS = 2_000;
 
 function parseBody(text: string): unknown {
   if (text.length === 0) {
@@ -818,26 +827,65 @@ function parseBody(text: string): unknown {
   }
 }
 
+/**
+ * Parses a successful response body.
+ *
+ * An empty body (204 No Content, or any empty payload) resolves to
+ * `undefined`; a non-empty body that is not JSON is a hard error rather than a
+ * silently mistyped string, because every Inspector2 success response is
+ * JSON.
+ */
+function parseSuccess<T>(text: string, operationId: string): T {
+  if (text.length === 0) {
+    return undefined as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`${operationId} returned a malformed JSON response`);
+  }
+}
+
 function sleep(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+/**
+ * Converts a `Retry-After` header (delta-seconds or HTTP-date) plus the
+ * exponential backoff for `attempt` into a bounded delay in milliseconds.
+ */
+function backoffMs(
+  attempt: number,
+  baseDelayMs: number,
+  maxDelayMs: number,
+  retryAfter: string | null
+): number {
+  if (retryAfter !== null) {
+    const trimmed = retryAfter.trim();
+    const seconds = Number(trimmed);
+    if (trimmed.length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+      return Math.min(seconds * 1000, maxDelayMs);
+    }
+    const at = Date.parse(trimmed);
+    if (Number.isFinite(at)) {
+      return Math.min(Math.max(at - Date.now(), 0), maxDelayMs);
+    }
   }
-  return baseDelayMs * (attempt + 1);
+  return Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
 }
 
 /**
  * Client for the AWS Inspector2 API.
  *
  * Transport concerns (origin locking, header validation, payload
- * sanitisation, timeouts, abort signals, retry with backoff) live in one place
- * so each endpoint method stays a thin, typed wrapper.
+ * sanitisation, timeouts, abort signals, retry with backoff, single-flight
+ * credential refresh) live in one place so each endpoint method stays a thin,
+ * typed wrapper.
  */
 export class Inspector2Client {
   private readonly baseUrl: string;
@@ -845,7 +893,10 @@ export class Inspector2Client {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly retryBaseMs: number;
+  private readonly maxRetryDelayMs: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenSource: TokenSource | null;
 
   static {
     const proto = Inspector2Client.prototype as unknown as Record<
@@ -876,7 +927,10 @@ export class Inspector2Client {
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
+    this.retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
+    this.maxRetryDelayMs = config.maxRetryDelayMs ?? DEFAULT_MAX_RETRY_DELAY_MS;
     this.signal = config.signal;
+    this.tokenSource = config.tokenSource ?? null;
   }
 
   /** Resolves a concrete request path against the configured base URL. */
@@ -946,58 +1000,80 @@ export class Inspector2Client {
     }
     const payload = safeBody === undefined ? undefined : JSON.stringify(safeBody);
     const external = options.signal ?? this.signal;
-    let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (external !== undefined && external.aborted) {
+        throw new Error(redactSecrets(`${operationId} request aborted by the caller`));
+      }
+      const headers = new Headers(this.defaultHeaders);
+      if (payload !== undefined) {
+        headers.set("Content-Type", "application/json");
+      }
+      for (const [key, value] of Object.entries(options.headers ?? {})) {
+        assertSafeHeader(key, value);
+        headers.set(key, value);
+      }
+      if (this.tokenSource !== null) {
+        const token = await this.tokenSource.getToken();
+        headers.set("Authorization", `Bearer ${token}`);
+      }
+
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+
+      let response: Response;
       try {
-        const headers = new Headers(this.defaultHeaders);
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          assertSafeHeader(key, value);
-          headers.set(key, value);
-        }
-        const response = await this.fetchImpl(url, {
+        response = await this.fetchImpl(url, {
           method,
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text());
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
-          continue;
-        }
-        throw new Inspector2ApiError(
-          `HTTP ${response.status} for ${operationId}`,
-          response.status,
-          parsed
-        );
       } catch (error) {
-        lastError = error;
-        if (error instanceof Inspector2ApiError) {
-          throw error;
+        if (external !== undefined && external.aborted) {
+          throw new Error(redactSecrets(`${operationId} request aborted by the caller`));
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, null));
           continue;
         }
         const detail = error instanceof Error ? error.message : String(error);
-        throw new Error(redactSecrets(`${operationId} request failed: ${detail}`));
+        const reason = timedOut ? `timed out after ${this.timeoutMs}ms (${detail})` : detail;
+        throw new Error(redactSecrets(`${operationId} request failed: ${reason}`));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
+
+      const text = await response.text();
+
+      if (response.status === 401 && this.tokenSource !== null && attempt < this.maxRetries) {
+        this.tokenSource.invalidate();
+        await sleep(backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, null));
+        continue;
+      }
+      if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        await sleep(
+          backoffMs(attempt, this.retryBaseMs, this.maxRetryDelayMs, response.headers.get("Retry-After"))
+        );
+        continue;
+      }
+      if (!response.ok) {
+        throw new Inspector2ApiError(
+          `HTTP ${response.status} for ${operationId}`,
+          response.status,
+          parseBody(text)
+        );
+      }
+      return parseSuccess<T>(text, operationId);
     }
-    throw lastError;
+    throw new Error(redactSecrets(`${operationId} exhausted all retry attempts`));
   }
 }
 
@@ -1005,4 +1081,3 @@ export class Inspector2Client {
 export function createClient(config: Inspector2ClientConfig = {}): Inspector2Client {
   return new Inspector2Client(config);
 }
-

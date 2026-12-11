@@ -7,6 +7,10 @@ export {
   createClient,
 } from "./client";
 
+export { REFRESH_ATTEMPT_LIMIT, SingleFlightTokenSource } from "./auth";
+
+export type { RefreshedToken, TokenSource } from "./auth";
+
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./url";
 
 export type { QueryParams, QueryValue, TemplateParts } from "./url";
