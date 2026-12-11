@@ -6,6 +6,16 @@
  * `https://cloudfront.amazonaws.com`, signed with AWS Signature V4 (the
  * `Authorization` header is supplied by the caller).
  */
+import {
+  SingleFlight,
+  assertSafeHeader,
+  assertSafeJson,
+  assertSafePathValue,
+  assertSafePayload,
+  assertSafeQueryKey,
+  collectSecrets,
+  redactSecrets,
+} from "./guards";
 
 /** Loose JSON object shape used for free-form payloads. */
 export interface JsonObject {
@@ -33,6 +43,8 @@ export interface CloudFrontClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /** Refreshes the authorization credential; concurrent calls are coalesced. */
+  tokenProvider?: () => Promise<string> | string;
 }
 
 /** A single query-string value; arrays are repeated as `key=v1&key=v2`. */
@@ -139,7 +151,11 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
     path: "/2018-06-18/origin-access-identity/cloudfront/{Id}",
     operationId: "GetCloudFrontOriginAccessIdentity2018_06_18",
   },
-  { method: "DELETE", path: "/2018-06-18/distribution/{Id}", operationId: "DeleteDistribution2018_06_18" },
+  {
+    method: "DELETE",
+    path: "/2018-06-18/distribution/{Id}",
+    operationId: "DeleteDistribution2018_06_18",
+  },
   { method: "GET", path: "/2018-06-18/distribution/{Id}", operationId: "GetDistribution2018_06_18" },
   {
     method: "DELETE",
@@ -161,7 +177,11 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
     path: "/2018-06-18/field-level-encryption-profile/{Id}",
     operationId: "GetFieldLevelEncryptionProfile2018_06_18",
   },
-  { method: "DELETE", path: "/2018-06-18/public-key/{Id}", operationId: "DeletePublicKey2018_06_18" },
+  {
+    method: "DELETE",
+    path: "/2018-06-18/public-key/{Id}",
+    operationId: "DeletePublicKey2018_06_18",
+  },
   { method: "GET", path: "/2018-06-18/public-key/{Id}", operationId: "GetPublicKey2018_06_18" },
   {
     method: "DELETE",
@@ -268,7 +288,10 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
  *
- * @throws Error when a placeholder has no matching value.
+ * Values are validated first: dot segments, encoded traversal, backslashes and
+ * control characters are refused.
+ *
+ * @throws Error when a placeholder has no matching value or the value is hostile.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
@@ -276,25 +299,34 @@ export function fillPath(template: string, params: Record<string, string>): stri
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    return encodeURIComponent(value);
+    return assertSafePathValue(key, value);
   });
 }
 
 /**
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
  * empty values are dropped, arrays are repeated, and booleans are stringified.
+ *
+ * @throws Error on prototype-pollution keys, nested objects or malformed names.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const entries: Array<[string, string]> = [];
   for (const [key, value] of Object.entries(params)) {
+    assertSafeQueryKey(key);
     if (value === undefined || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
+        if (typeof item !== "string") {
+          throw new Error(`Invalid query parameter value: ${key}`);
+        }
         entries.push([key, item]);
       }
       continue;
+    }
+    if (typeof value === "object") {
+      throw new Error(`Invalid query parameter value: ${key}`);
     }
     entries.push([key, String(value)]);
   }
@@ -310,15 +342,16 @@ export function appendQuery(path: string, params: QueryParams): string {
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin (SSRF guard).
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * userinfo or backslash-smuggled paths that would escape the base origin
+ * (SSRF guard).
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
+  if (relative.startsWith("//") || relative.includes("\\") || relative.includes("@")) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   const url = new URL(`${base.origin}${relative}`);
@@ -332,6 +365,7 @@ function withIfMatch(ifMatch: string | undefined, options?: RequestOptions): Req
   if (ifMatch === undefined) {
     return options;
   }
+  assertSafeHeader("If-Match", ifMatch);
   return { ...options, headers: { ...options?.headers, "If-Match": ifMatch } };
 }
 
@@ -354,8 +388,9 @@ function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | nu
 /**
  * Client for the Amazon CloudFront API.
  *
- * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * Transport concerns (timeouts, abort signals, retry with backoff, credential
+ * refresh and redaction) live in one place so each endpoint method stays a
+ * thin, typed wrapper.
  */
 export class CloudFrontClient {
   private readonly baseUrl: string;
@@ -364,19 +399,35 @@ export class CloudFrontClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly tokenProvider: (() => Promise<string> | string) | undefined;
+  private readonly refreshFlight = new SingleFlight();
 
   constructor(config: CloudFrontClientConfig = {}) {
     this.baseUrl = (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
     this.defaultHeaders = { Accept: "text/xml", ...config.headers };
+    for (const [name, value] of Object.entries(this.defaultHeaders)) {
+      assertSafeHeader(name, value);
+    }
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.tokenProvider = config.tokenProvider;
   }
 
   /** Resolves a relative endpoint path against the configured base URL. */
   buildUrl(path: string): string {
     return resolveSameOrigin(this.baseUrl, path);
+  }
+
+  private async authHeader(): Promise<Record<string, string>> {
+    const provider = this.tokenProvider;
+    if (provider === undefined) {
+      return {};
+    }
+    const token = await this.refreshFlight.run(async () => String(await provider()));
+    assertSafeHeader("Authorization", `Bearer ${token}`);
+    return { Authorization: `Bearer ${token}` };
   }
 
   private async request(
@@ -386,24 +437,41 @@ export class CloudFrontClient {
     options?: RequestOptions
   ): Promise<string> {
     const url = this.buildUrl(path);
-    const payload =
-      body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      if (typeof body === "string") {
+        assertSafePayload(body);
+        payload = body;
+      } else {
+        assertSafeJson(body);
+        payload = JSON.stringify(body);
+        assertSafePayload(payload);
+      }
+    }
     const contentType = typeof body === "string" ? "text/xml" : "application/json";
     const external = options?.signal ?? this.signal;
+    const auth = await this.authHeader();
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      let secrets: string[] = [];
       try {
         const headers = new Headers(this.defaultHeaders);
         if (payload !== undefined) {
           headers.set("Content-Type", contentType);
         }
-        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+        for (const [key, value] of Object.entries(auth)) {
+          assertSafeHeader(key, value);
           headers.set(key, value);
         }
+        for (const [key, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(key, value);
+          headers.set(key, value);
+        }
+        secrets = collectSecrets(headers);
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (payload !== undefined) {
           init.body = payload;
@@ -418,9 +486,9 @@ export class CloudFrontClient {
           continue;
         }
         throw new CloudFrontApiError(
-          `HTTP ${response.status} for ${method} ${path}`,
+          redactSecrets(`HTTP ${response.status} for ${method} ${path}`, secrets),
           response.status,
-          text
+          redactSecrets(text, secrets)
         );
       } catch (error) {
         if (error instanceof CloudFrontApiError) {
@@ -430,16 +498,22 @@ export class CloudFrontClient {
           await sleep(backoffMs(attempt, 50, null));
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "request failed";
+        throw new Error(redactSecrets(`${method} ${path} failed: ${message}`, secrets));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw new Error(`Request to ${method} ${path} exhausted retries`);
+    throw new Error(redactSecrets(`Request to ${method} ${path} exhausted retries`, []));
   }
 
-  private send(
+  /**
+   * Builds the request path and dispatches it. Path and query validation run
+   * inside this async function, so hostile input always surfaces as a
+   * rejection instead of a synchronous throw.
+   */
+  private async send(
     method: string,
     template: string,
     params: Record<string, string>,
@@ -447,7 +521,8 @@ export class CloudFrontClient {
     query: QueryParams = {},
     options?: RequestOptions
   ): Promise<string> {
-    return this.request(method, appendQuery(fillPath(template, params), query), body, options);
+    const path = appendQuery(fillPath(template, params), query);
+    return this.request(method, path, body, options);
   }
 
   /** Creates a new origin access identity. */

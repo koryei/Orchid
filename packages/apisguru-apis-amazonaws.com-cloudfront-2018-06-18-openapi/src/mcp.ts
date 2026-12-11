@@ -3,6 +3,9 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Schemas are bounded (length, depth, node count) so hostile input cannot
+ * exhaust the process, payloads are checked for prototype-pollution keys
+ * before they are coerced, and handler errors are scrubbed of credentials.
  */
 import { z } from "zod";
 import {
@@ -12,17 +15,23 @@ import {
   type RequestBody,
   type RequestOptions,
 } from "./client";
+import { CLOUDFRONT_ARN, assertSafeJson, redactSecrets } from "./guards";
+
+const CONTROL_OR_BACKSLASH = /[\u0000-\u001F\u007F\\]/;
+const CONTROL_ONLY = /[\u0000-\u001F\u007F]/;
 
 const idSchema = z
   .string()
   .min(1)
   .max(255)
+  .refine((value) => !CONTROL_OR_BACKSLASH.test(value), "control characters are not allowed")
   .describe("Resource identifier, for example a distribution ID like EDFDVBD632BHDS5.");
 
 const distributionIdSchema = z
   .string()
   .min(1)
   .max(255)
+  .refine((value) => !CONTROL_OR_BACKSLASH.test(value), "control characters are not allowed")
   .describe("The distribution's ID, for example EDFDVBD632BHDS5.");
 
 const webACLIdSchema = z
@@ -33,7 +42,9 @@ const webACLIdSchema = z
 
 const resourceArnSchema = z
   .string()
-  .regex(/^arn:aws:cloudfront::[0-9]+:.*/)
+  .min(1)
+  .max(1100)
+  .regex(CLOUDFRONT_ARN)
   .describe(
     "ARN of a CloudFront resource, for example arn:aws:cloudfront::123456789012:distribution/EDFDVBD632BHDS5."
   );
@@ -41,21 +52,44 @@ const resourceArnSchema = z
 const ifMatchSchema = z
   .string()
   .min(1)
+  .max(255)
+  .refine((value) => !CONTROL_ONLY.test(value), "header injection is not allowed")
   .optional()
   .describe("Value of the ETag header returned by a previous GET or PUT request.");
 
 const markerSchema = z
   .string()
+  .max(1024)
   .optional()
   .describe("Pagination cursor: return items that occur after this marker.");
 
 const maxItemsSchema = z
   .string()
+  .max(16)
   .optional()
   .describe("Maximum number of items to return in the response body.");
 
+/**
+ * Validates the raw (pre-parse) body so `__proto__` keys are seen before Zod
+ * copies them onto a fresh object, and so depth/size limits apply to input.
+ */
+const jsonBodySchema = z.unknown().transform((raw, ctx): Record<string, unknown> => {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "body must be a JSON object" });
+    return z.NEVER;
+  }
+  try {
+    assertSafeJson(raw);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unsafe payload";
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    return z.NEVER;
+  }
+  return raw as Record<string, unknown>;
+});
+
 const bodySchema = z
-  .union([z.string().min(1), z.record(z.unknown())])
+  .union([z.string().min(1).max(1_000_000), jsonBodySchema])
   .describe("Request document: an XML string or a JSON object serialized as the request body.");
 
 /** Context handed to every MCP tool handler. */
@@ -92,6 +126,14 @@ export function getSharedClient(): CloudFrontClient {
   return sharedClient;
 }
 
+/** Zod issues rendered without echoing the offending input (which may be a secret). */
+function validationMessage(error: z.ZodError): string {
+  const details = error.issues
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+    .join("; ");
+  return redactSecrets(`Invalid MCP tool input: ${details}`, []);
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -99,16 +141,31 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     method: spec.method,
     path: spec.path,
     inputSchema: spec.inputSchema,
-    handler: (input: unknown, client?: CloudFrontClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+    handler: async (input: unknown, client?: CloudFrontClient): Promise<unknown> => {
+      const parsed = spec.inputSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new Error(validationMessage(parsed.error));
+      }
       const active = client ?? getSharedClient();
-      return spec.handler(parsed, active);
+      try {
+        return await spec.handler(parsed.data, active);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "tool execution failed";
+        throw new Error(redactSecrets(message, []));
+      }
     },
   };
 }
 
 function pageParams(input: { Marker?: string; MaxItems?: string }): QueryParams {
-  return { Marker: input.Marker, MaxItems: input.MaxItems };
+  const out: QueryParams = {};
+  if (input.Marker !== undefined) {
+    out.Marker = input.Marker;
+  }
+  if (input.MaxItems !== undefined) {
+    out.MaxItems = input.MaxItems;
+  }
+  return out;
 }
 
 function pageSchema(): { Marker: z.ZodOptional<z.ZodString>; MaxItems: z.ZodOptional<z.ZodString> } {
@@ -127,7 +184,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/2018-06-18/origin-access-identity/cloudfront",
     inputSchema: z.object({ body: bodySchema }),
-    handler: (input, client) => client.createCloudFrontOriginAccessIdentity(input.body as RequestBody),
+    handler: (input, client) =>
+      client.createCloudFrontOriginAccessIdentity(input.body as RequestBody),
   }),
   defineTool({
     name: "ListCloudFrontOriginAccessIdentities2018_06_18",
@@ -160,7 +218,10 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/2018-06-18/distribution#WithTags",
     inputSchema: z.object({
       body: bodySchema,
-      WithTags: z.literal(true).optional().describe("Required by the API; always sent as true when omitted."),
+      WithTags: z
+        .literal(true)
+        .optional()
+        .describe("Required by the API; always sent as true when omitted."),
     }),
     handler: (input, client) => client.createDistributionWithTags(input.body as RequestBody),
   }),
@@ -202,7 +263,8 @@ export const MCP_TOOLS: McpTool[] = [
     method: "POST",
     path: "/2018-06-18/distribution/{DistributionId}/invalidation",
     inputSchema: z.object({ DistributionId: distributionIdSchema, body: bodySchema }),
-    handler: (input, client) => client.createInvalidation(input.DistributionId, input.body as RequestBody),
+    handler: (input, client) =>
+      client.createInvalidation(input.DistributionId, input.body as RequestBody),
   }),
   defineTool({
     name: "ListInvalidations2018_06_18",
@@ -251,7 +313,10 @@ export const MCP_TOOLS: McpTool[] = [
     path: "/2018-06-18/streaming-distribution#WithTags",
     inputSchema: z.object({
       body: bodySchema,
-      WithTags: z.literal(true).optional().describe("Required by the API; always sent as true when omitted."),
+      WithTags: z
+        .literal(true)
+        .optional()
+        .describe("Required by the API; always sent as true when omitted."),
     }),
     handler: (input, client) => client.createStreamingDistributionWithTags(input.body as RequestBody),
   }),
@@ -568,7 +633,7 @@ export async function callTool(
 ): Promise<unknown> {
   const tool = findTool(name);
   if (tool === undefined) {
-    throw new Error(`Unknown MCP tool: ${name}`);
+    throw new Error("Unknown MCP tool");
   }
   return tool.handler(input, client);
 }
