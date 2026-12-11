@@ -5,6 +5,18 @@
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
 
+import {
+  UnsafeInputError,
+  assertSafeBaseUrl,
+  assertSafePathParam,
+  assertSafePathTemplate,
+  assertSafeToken,
+  parseJsonSafely,
+  redactError,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./security";
+
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
   readonly method: string;
@@ -610,30 +622,6 @@ const MULTI_ROLE_BASE = `${ENVIRONMENT_BASE}/multiRolePools/default`;
 const WORKER_POOL_BASE = `${ENVIRONMENT_BASE}/workerPools/{workerPoolName}`;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 425, 429, 500, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  const lower = raw.toLowerCase();
-  if (
-    raw.includes("..") ||
-    raw.includes("/") ||
-    raw.includes("\\") ||
-    raw.includes("\u0000") ||
-    lower.includes("%2e") ||
-    lower.includes("%2f") ||
-    lower.includes("%5c")
-  ) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
-  }
-  return encodeURIComponent(raw);
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -644,14 +632,14 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
   if (text.length === 0) {
     return undefined;
   }
-  try {
-    return JSON.parse(text);
-  } catch {
-    if (ok) {
-      throw new ApiError("Malformed JSON response", status, text);
-    }
-    return text;
+  const parsed = parseJsonSafely(text);
+  if (parsed.ok) {
+    return parsed.value;
   }
+  if (ok) {
+    throw new ApiError("Malformed JSON response", status, text);
+  }
+  return text;
 }
 
 /** Parse `Retry-After` (delta seconds or HTTP date) into milliseconds. */
@@ -672,10 +660,6 @@ function parseRetryAfter(header: string | null): number | null {
     return null;
   }
   return Math.max(0, date - Date.now());
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
 }
 
 /**
@@ -711,33 +695,36 @@ export class OrchidClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  /** Build a same-origin URL for a known endpoint path template. */
+  /**
+   * Build a same-origin URL for a known endpoint path template.
+   *
+   * Rejects protocol smuggling, origin overrides, traversal payloads and
+   * CRLF injection in both path parameters and query values.
+   */
   buildUrl(
     pathTemplate: string,
     pathParams: Record<string, PathValue> = {},
     query: Record<string, QueryValue> = {}
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
-    const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const base = assertSafeBaseUrl(new URL(this.baseUrl));
+    const template = assertSafePathTemplate(pathTemplate);
+    const resolved = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const provided = pathParams[key];
       const value = provided === undefined && key === "subscriptionId" ? this.subscriptionId : provided;
       if (value === undefined || value === "") {
         throw new Error(`Missing required path parameter: ${key}`);
       }
-      return sanitizePathParam(value);
+      return assertSafePathParam(String(value));
     });
     const basePath = base.pathname.replace(/\/+$/, "");
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
-    if (url.origin !== base.origin) {
-      throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.origin !== base.origin || url.host !== base.host) {
+      throw new UnsafeInputError("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeHeaderValue(String(value)));
       }
     }
     return url;
@@ -1398,6 +1385,7 @@ export class OrchidClient {
     const url = this.buildUrl(pathTemplate, pathParams, query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const token = await this.resolveToken();
+    const secret = token === undefined ? undefined : assertSafeToken(token);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1415,14 +1403,14 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (token) {
-          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
+        if (secret !== undefined) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${secret}`));
         }
 
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
@@ -1445,12 +1433,12 @@ export class OrchidClient {
         if (!timedOut && options.signal?.aborted) {
           throw new Error(`Request aborted: ${method} ${pathTemplate}`);
         }
-        lastError = error;
+        lastError = redactError(error, secret);
         if (attempt < this.maxRetries) {
           await sleep(this.delayFor(attempt));
           continue;
         }
-        throw error;
+        throw lastError;
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);

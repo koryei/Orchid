@@ -21,6 +21,7 @@ import {
   type WorkerPoolCollection,
   type WorkerPoolResource,
 } from "./client";
+import { inspectToolInput, sanitizeErrorMessage } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -62,6 +63,9 @@ const ENV_BASE =
 const MULTI_ROLE_BASE = `${ENV_BASE}/multiRolePools/default`;
 const WORKER_POOL_BASE = `${ENV_BASE}/workerPools/{workerPoolName}`;
 
+const NAME_MAX = 90;
+const TEXT_MAX = 1_024;
+
 const subscriptionIdSchema = z
   .string()
   .min(1)
@@ -72,27 +76,47 @@ const subscriptionIdSchema = z
 const resourceGroupNameSchema = z
   .string()
   .min(1)
-  .max(90)
+  .max(NAME_MAX)
   .regex(/^[-\w.()]+$/)
   .describe("Name of the resource group to which the resource belongs");
 
-const environmentNameSchema = z.string().min(1).max(90).describe("Name of the App Service Environment");
+const environmentNameSchema = z.string().min(1).max(NAME_MAX).describe("Name of the App Service Environment");
 
-const workerPoolNameSchema = z.string().min(1).describe("Name of the worker pool");
+const workerPoolNameSchema = z.string().min(1).max(NAME_MAX).describe("Name of the worker pool");
 
-const instanceNameSchema = z.string().min(1).describe("Name of the instance in the worker pool");
+const instanceNameSchema = z.string().min(1).max(NAME_MAX).describe("Name of the instance in the worker pool");
 
-const diagnosticsNameSchema = z.string().min(1).describe("Name of the diagnostics item");
+const diagnosticsNameSchema = z.string().min(1).max(NAME_MAX).describe("Name of the diagnostics item");
 
-const apiVersionSchema = z.string().min(1).optional().describe("API version override (defaults to 2018-02-01)");
+const apiVersionSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-preview)?$/)
+  .optional()
+  .describe("API version override (defaults to 2018-02-01)");
 
 const detailsSchema = z.boolean().optional().describe("Specify true to include instance details");
 
 const filterSchema = z
   .string()
   .min(1)
+  .max(TEXT_MAX)
   .optional()
   .describe("OData filter, e.g. (name.value eq 'Metric1') and startTime eq 2014-01-01T00:00:00Z");
+
+const propertiesToIncludeSchema = z
+  .string()
+  .min(1)
+  .max(TEXT_MAX)
+  .optional()
+  .describe("Comma separated list of app properties to include");
+
+const timestampSchema = z.string().min(1).max(64).optional().describe("Metrics query timestamp");
+
+const timeGrainSchema = z.string().min(1).max(64).optional().describe("Time granularity of the metrics query");
+
+const shortTextSchema = z.string().max(TEXT_MAX);
 
 const subscriptionScopeSchema = z
   .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
@@ -125,23 +149,23 @@ const deleteEnvironmentSchema = environmentSchema
   })
   .strict();
 
-const nameValuePairSchema = z.object({ name: z.string().optional(), value: z.string().optional() }).strict();
+const nameValuePairSchema = z.object({ name: shortTextSchema.optional(), value: shortTextSchema.optional() }).strict();
 
 const virtualNetworkSchema = z
   .object({
-    id: z.string().optional().describe("Resource id of the Virtual Network"),
-    name: z.string().optional(),
-    subnet: z.string().optional(),
-    type: z.string().optional(),
+    id: shortTextSchema.optional().describe("Resource id of the Virtual Network"),
+    name: shortTextSchema.optional(),
+    subnet: shortTextSchema.optional(),
+    type: shortTextSchema.optional(),
   })
   .strict();
 
 const workerPoolSchema = z
   .object({
     computeMode: z.enum(["Shared", "Dedicated", "Dynamic"]).optional(),
-    instanceNames: z.array(z.string()).optional(),
+    instanceNames: z.array(z.string().max(NAME_MAX)).max(1_000).optional(),
     workerCount: z.number().int().optional().describe("Number of instances in the worker pool"),
-    workerSize: z.string().optional().describe("VM size of the worker pool instances"),
+    workerSize: shortTextSchema.optional().describe("VM size of the worker pool instances"),
     workerSizeId: z.number().int().optional(),
   })
   .strict();
@@ -149,20 +173,20 @@ const workerPoolSchema = z
 const skuSchema = z
   .object({
     capacity: z.number().int().optional(),
-    family: z.string().optional(),
-    locations: z.array(z.string()).optional(),
-    name: z.string().optional(),
-    size: z.string().optional(),
-    tier: z.string().optional(),
+    family: shortTextSchema.optional(),
+    locations: z.array(z.string().max(NAME_MAX)).max(1_000).optional(),
+    name: shortTextSchema.optional(),
+    size: shortTextSchema.optional(),
+    tier: shortTextSchema.optional(),
   })
   .strict();
 
 const workerPoolResourceSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: shortTextSchema.optional(),
+    kind: shortTextSchema.optional(),
+    name: shortTextSchema.optional(),
+    type: shortTextSchema.optional(),
     properties: workerPoolSchema.optional(),
     sku: skuSchema.optional(),
   })
@@ -170,47 +194,47 @@ const workerPoolResourceSchema = z
 
 const environmentPropertiesSchema = z
   .object({
-    apiManagementAccountId: z.string().optional(),
-    clusterSettings: z.array(nameValuePairSchema).optional(),
-    dnsSuffix: z.string().optional(),
+    apiManagementAccountId: shortTextSchema.optional(),
+    clusterSettings: z.array(nameValuePairSchema).max(1_000).optional(),
+    dnsSuffix: shortTextSchema.optional(),
     dynamicCacheEnabled: z.boolean().optional(),
     frontEndScaleFactor: z.number().int().optional(),
     hasLinuxWorkers: z.boolean().optional(),
     internalLoadBalancingMode: z.enum(["None", "Web", "Publishing"]).optional(),
     ipsslAddressCount: z.number().int().optional(),
     multiRoleCount: z.number().int().optional(),
-    multiSize: z.string().optional(),
-    name: z.string().optional(),
-    sslCertKeyVaultId: z.string().optional(),
-    sslCertKeyVaultSecretName: z.string().optional(),
+    multiSize: shortTextSchema.optional(),
+    name: shortTextSchema.optional(),
+    sslCertKeyVaultId: shortTextSchema.optional(),
+    sslCertKeyVaultSecretName: shortTextSchema.optional(),
     suspended: z.boolean().optional(),
-    userWhitelistedIpRanges: z.array(z.string()).optional(),
+    userWhitelistedIpRanges: z.array(z.string().max(NAME_MAX)).max(1_000).optional(),
     virtualNetwork: virtualNetworkSchema.optional(),
-    vnetName: z.string().optional(),
-    vnetResourceGroupName: z.string().optional(),
-    vnetSubnetName: z.string().optional(),
-    workerPools: z.array(workerPoolSchema).optional(),
+    vnetName: shortTextSchema.optional(),
+    vnetResourceGroupName: shortTextSchema.optional(),
+    vnetSubnetName: shortTextSchema.optional(),
+    workerPools: z.array(workerPoolSchema).max(100).optional(),
   })
   .strict();
 
 const environmentResourceSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    location: z.string().min(1).describe("Resource Location"),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    id: shortTextSchema.optional(),
+    kind: shortTextSchema.optional(),
+    location: z.string().min(1).max(NAME_MAX).describe("Resource Location"),
+    name: shortTextSchema.optional(),
+    tags: z.record(z.string().max(TEXT_MAX)).optional(),
+    type: shortTextSchema.optional(),
     properties: environmentPropertiesSchema.optional(),
   })
   .strict();
 
 const environmentPatchSchema = z
   .object({
-    id: z.string().optional(),
-    kind: z.string().optional(),
-    name: z.string().optional(),
-    type: z.string().optional(),
+    id: shortTextSchema.optional(),
+    kind: shortTextSchema.optional(),
+    name: shortTextSchema.optional(),
+    type: shortTextSchema.optional(),
     properties: environmentPropertiesSchema.optional(),
   })
   .strict();
@@ -221,33 +245,62 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = sanitizeErrorMessage(error);
   const status = error instanceof ApiError ? error.status : 0;
   return { content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }], isError: true };
 }
 
+/**
+ * Validate hostile tool input before Zod ever sees it.
+ *
+ * Rejects prototype-polluting keys, pathological nesting depth and oversized
+ * payloads so a single call cannot exhaust the process, then applies the strict
+ * Zod schema and finally runs the handler.
+ */
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    inspectToolInput(input);
   } catch (error) {
     return errorResult(error);
   }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    return errorResult(new Error(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")));
+  }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data as z.infer<Schema>));
   } catch (error) {
     return errorResult(error);
   }
 }
 
+const workerPoolScopeSchema = environmentSchema.extend({ workerPoolName: workerPoolNameSchema }).strict();
+
+const updateEnvironmentSchema = environmentSchema.extend({ parameters: environmentPatchSchema }).strict();
+const createEnvironmentSchema = environmentSchema.extend({ parameters: environmentResourceSchema }).strict();
+const changeVnetSchema = environmentSchema.extend({ parameters: virtualNetworkSchema }).strict();
+const diagnosticsItemSchema = environmentSchema.extend({ diagnosticsName: diagnosticsNameSchema }).strict();
+const updateMultiRolePoolSchema = environmentSchema.extend({ parameters: workerPoolResourceSchema }).strict();
+const multiRoleInstanceSchema = environmentSchema.extend({ instance: instanceNameSchema }).strict();
+const multiRoleInstanceMetricsSchema = multiRoleInstanceSchema.extend({ details: detailsSchema }).strict();
+const multiRoleMetricsSchema = environmentDetailsSchema
+  .extend({ startTime: timestampSchema, endTime: timestampSchema, timeGrain: timeGrainSchema })
+  .strict();
+const webAppsSchema = environmentSchema.extend({ propertiesToInclude: propertiesToIncludeSchema }).strict();
+const usagesSchema = environmentSchema.extend({ filter: filterSchema }).strict();
+const updateWorkerPoolSchema = workerPoolScopeSchema.extend({ parameters: workerPoolResourceSchema }).strict();
+const workerPoolInstanceSchema = workerPoolScopeSchema.extend({ instance: instanceNameSchema }).strict();
+const workerPoolInstanceMetricsSchema = workerPoolInstanceSchema
+  .extend({ details: detailsSchema, filter: filterSchema })
+  .strict();
+const workerPoolMetricsSchema = workerPoolScopeSchema.extend({ details: detailsSchema, filter: filterSchema }).strict();
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  const workerPoolThing = environmentSchema.extend({ workerPoolName: workerPoolNameSchema }).strict();
-
   return [
     {
       name: "app_service_environments_list",
@@ -320,11 +373,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: ENV_BASE,
       operationId: "AppServiceEnvironments_Update",
-      inputSchema: environmentSchema.extend({ parameters: environmentPatchSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ parameters: environmentPatchSchema }).strict();
-        return run(
-          schema,
+      inputSchema: updateEnvironmentSchema,
+      handler: (input) =>
+        run(
+          updateEnvironmentSchema,
           input,
           async (parsed): Promise<AppServiceEnvironmentResource> =>
             client.updateEnvironment(
@@ -332,8 +384,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_create_or_update",
@@ -341,11 +392,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: ENV_BASE,
       operationId: "AppServiceEnvironments_CreateOrUpdate",
-      inputSchema: environmentSchema.extend({ parameters: environmentResourceSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ parameters: environmentResourceSchema }).strict();
-        return run(
-          schema,
+      inputSchema: createEnvironmentSchema,
+      handler: (input) =>
+        run(
+          createEnvironmentSchema,
           input,
           async (parsed): Promise<AppServiceEnvironmentResource> =>
             client.createOrUpdateEnvironment(
@@ -353,8 +403,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_capacities",
@@ -398,11 +447,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "POST",
       path: `${ENV_BASE}/changeVirtualNetwork`,
       operationId: "AppServiceEnvironments_ChangeVnet",
-      inputSchema: environmentSchema.extend({ parameters: virtualNetworkSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ parameters: virtualNetworkSchema }).strict();
-        return run(
-          schema,
+      inputSchema: changeVnetSchema,
+      handler: (input) =>
+        run(
+          changeVnetSchema,
           input,
           async (parsed): Promise<ResourceCollection<Resource>> =>
             client.changeVnet(
@@ -410,8 +458,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_diagnostics",
@@ -437,11 +484,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${ENV_BASE}/diagnostics/{diagnosticsName}`,
       operationId: "AppServiceEnvironments_GetDiagnosticsItem",
-      inputSchema: environmentSchema.extend({ diagnosticsName: diagnosticsNameSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ diagnosticsName: diagnosticsNameSchema }).strict();
-        return run(
-          schema,
+      inputSchema: diagnosticsItemSchema,
+      handler: (input) =>
+        run(
+          diagnosticsItemSchema,
           input,
           async (parsed): Promise<HostingEnvironmentDiagnostics> =>
             client.getDiagnosticsItem(
@@ -452,8 +498,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_get_inbound_network_dependencies_endpoints",
@@ -552,11 +597,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: MULTI_ROLE_BASE,
       operationId: "AppServiceEnvironments_UpdateMultiRolePool",
-      inputSchema: environmentSchema.extend({ parameters: workerPoolResourceSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ parameters: workerPoolResourceSchema }).strict();
-        return run(
-          schema,
+      inputSchema: updateMultiRolePoolSchema,
+      handler: (input) =>
+        run(
+          updateMultiRolePoolSchema,
           input,
           async (parsed): Promise<WorkerPoolResource> =>
             client.updateMultiRolePool(
@@ -564,8 +608,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_create_or_update_multi_role_pool",
@@ -573,11 +616,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: MULTI_ROLE_BASE,
       operationId: "AppServiceEnvironments_CreateOrUpdateMultiRolePool",
-      inputSchema: environmentSchema.extend({ parameters: workerPoolResourceSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ parameters: workerPoolResourceSchema }).strict();
-        return run(
-          schema,
+      inputSchema: updateMultiRolePoolSchema,
+      handler: (input) =>
+        run(
+          updateMultiRolePoolSchema,
           input,
           async (parsed): Promise<WorkerPoolResource> =>
             client.createOrUpdateMultiRolePool(
@@ -585,8 +627,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_multi_role_pool_instance_metric_definitions",
@@ -595,11 +636,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${MULTI_ROLE_BASE}/instances/{instance}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListMultiRolePoolInstanceMetricDefinitions",
-      inputSchema: environmentSchema.extend({ instance: instanceNameSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ instance: instanceNameSchema }).strict();
-        return run(
-          schema,
+      inputSchema: multiRoleInstanceSchema,
+      handler: (input) =>
+        run(
+          multiRoleInstanceSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listMultiRolePoolInstanceMetricDefinitions(
@@ -610,8 +650,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_multi_role_pool_instance_metrics",
@@ -619,11 +658,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${MULTI_ROLE_BASE}/instances/{instance}/metrics`,
       operationId: "AppServiceEnvironments_ListMultiRolePoolInstanceMetrics",
-      inputSchema: environmentSchema.extend({ instance: instanceNameSchema, details: detailsSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ instance: instanceNameSchema, details: detailsSchema }).strict();
-        return run(
-          schema,
+      inputSchema: multiRoleInstanceMetricsSchema,
+      handler: (input) =>
+        run(
+          multiRoleInstanceMetricsSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listMultiRolePoolInstanceMetrics(
@@ -635,8 +673,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               { details: parsed.details },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_multi_role_metric_definitions",
@@ -662,23 +699,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${MULTI_ROLE_BASE}/metrics`,
       operationId: "AppServiceEnvironments_ListMultiRoleMetrics",
-      inputSchema: environmentDetailsSchema
-        .extend({
-          startTime: z.string().optional().describe("Beginning time of the metrics query"),
-          endTime: z.string().optional().describe("End time of the metrics query"),
-          timeGrain: z.string().optional().describe("Time granularity of the metrics query"),
-        })
-        .strict(),
-      handler: (input) => {
-        const schema = environmentDetailsSchema
-          .extend({
-            startTime: z.string().optional(),
-            endTime: z.string().optional(),
-            timeGrain: z.string().optional(),
-          })
-          .strict();
-        return run(
-          schema,
+      inputSchema: multiRoleMetricsSchema,
+      handler: (input) =>
+        run(
+          multiRoleMetricsSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listMultiRoleMetrics(
@@ -692,8 +716,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_multi_role_pool_skus",
@@ -825,17 +848,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${ENV_BASE}/sites`,
       operationId: "AppServiceEnvironments_ListWebApps",
-      inputSchema: environmentSchema
-        .extend({
-          propertiesToInclude: z.string().optional().describe("Comma separated list of app properties to include"),
-        })
-        .strict(),
-      handler: (input) => {
-        const schema = environmentSchema
-          .extend({ propertiesToInclude: z.string().optional() })
-          .strict();
-        return run(
-          schema,
+      inputSchema: webAppsSchema,
+      handler: (input) =>
+        run(
+          webAppsSchema,
           input,
           async (parsed): Promise<ResourceCollection<Resource>> =>
             client.listWebApps(
@@ -843,8 +859,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.propertiesToInclude,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_suspend",
@@ -870,11 +885,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${ENV_BASE}/usages`,
       operationId: "AppServiceEnvironments_ListUsages",
-      inputSchema: environmentSchema.extend({ filter: filterSchema }).strict(),
-      handler: (input) => {
-        const schema = environmentSchema.extend({ filter: filterSchema }).strict();
-        return run(
-          schema,
+      inputSchema: usagesSchema,
+      handler: (input) =>
+        run(
+          usagesSchema,
           input,
           async (parsed): Promise<ResourceCollection<Usage>> =>
             client.listUsages(
@@ -882,8 +896,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.filter,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_worker_pools",
@@ -909,9 +922,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: WORKER_POOL_BASE,
       operationId: "AppServiceEnvironments_GetWorkerPool",
-      inputSchema: workerPoolThing,
+      inputSchema: workerPoolScopeSchema,
       handler: (input) =>
-        run(workerPoolThing, input, async (parsed): Promise<WorkerPoolResource> =>
+        run(workerPoolScopeSchema, input, async (parsed): Promise<WorkerPoolResource> =>
           client.getWorkerPool(
             {
               resourceGroupName: parsed.resourceGroupName,
@@ -928,11 +941,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PATCH",
       path: WORKER_POOL_BASE,
       operationId: "AppServiceEnvironments_UpdateWorkerPool",
-      inputSchema: workerPoolThing.extend({ parameters: workerPoolResourceSchema }).strict(),
-      handler: (input) => {
-        const schema = workerPoolThing.extend({ parameters: workerPoolResourceSchema }).strict();
-        return run(
-          schema,
+      inputSchema: updateWorkerPoolSchema,
+      handler: (input) =>
+        run(
+          updateWorkerPoolSchema,
           input,
           async (parsed): Promise<WorkerPoolResource> =>
             client.updateWorkerPool(
@@ -944,8 +956,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_create_or_update_worker_pool",
@@ -953,11 +964,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "PUT",
       path: WORKER_POOL_BASE,
       operationId: "AppServiceEnvironments_CreateOrUpdateWorkerPool",
-      inputSchema: workerPoolThing.extend({ parameters: workerPoolResourceSchema }).strict(),
-      handler: (input) => {
-        const schema = workerPoolThing.extend({ parameters: workerPoolResourceSchema }).strict();
-        return run(
-          schema,
+      inputSchema: updateWorkerPoolSchema,
+      handler: (input) =>
+        run(
+          updateWorkerPoolSchema,
           input,
           async (parsed): Promise<WorkerPoolResource> =>
             client.createOrUpdateWorkerPool(
@@ -969,8 +979,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               parsed.parameters,
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_worker_pool_instance_metric_definitions",
@@ -978,11 +987,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/instances/{instance}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListWorkerPoolInstanceMetricDefinitions",
-      inputSchema: workerPoolThing.extend({ instance: instanceNameSchema }).strict(),
-      handler: (input) => {
-        const schema = workerPoolThing.extend({ instance: instanceNameSchema }).strict();
-        return run(
-          schema,
+      inputSchema: workerPoolInstanceSchema,
+      handler: (input) =>
+        run(
+          workerPoolInstanceSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listWorkerPoolInstanceMetricDefinitions(
@@ -994,8 +1002,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_worker_pool_instance_metrics",
@@ -1003,15 +1010,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/instances/{instance}/metrics`,
       operationId: "AppServiceEnvironments_ListWorkerPoolInstanceMetrics",
-      inputSchema: workerPoolThing
-        .extend({ instance: instanceNameSchema, details: detailsSchema, filter: filterSchema })
-        .strict(),
-      handler: (input) => {
-        const schema = workerPoolThing
-          .extend({ instance: instanceNameSchema, details: detailsSchema, filter: filterSchema })
-          .strict();
-        return run(
-          schema,
+      inputSchema: workerPoolInstanceMetricsSchema,
+      handler: (input) =>
+        run(
+          workerPoolInstanceMetricsSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listWorkerPoolInstanceMetrics(
@@ -1024,8 +1026,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               { details: parsed.details, filter: parsed.filter },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_web_worker_metric_definitions",
@@ -1033,9 +1034,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/metricdefinitions`,
       operationId: "AppServiceEnvironments_ListWebWorkerMetricDefinitions",
-      inputSchema: workerPoolThing,
+      inputSchema: workerPoolScopeSchema,
       handler: (input) =>
-        run(workerPoolThing, input, async (parsed): Promise<ResourceMetricCollection> =>
+        run(workerPoolScopeSchema, input, async (parsed): Promise<ResourceMetricCollection> =>
           client.listWebWorkerMetricDefinitions(
             {
               resourceGroupName: parsed.resourceGroupName,
@@ -1052,11 +1053,10 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/metrics`,
       operationId: "AppServiceEnvironments_ListWebWorkerMetrics",
-      inputSchema: workerPoolThing.extend({ details: detailsSchema, filter: filterSchema }).strict(),
-      handler: (input) => {
-        const schema = workerPoolThing.extend({ details: detailsSchema, filter: filterSchema }).strict();
-        return run(
-          schema,
+      inputSchema: workerPoolMetricsSchema,
+      handler: (input) =>
+        run(
+          workerPoolMetricsSchema,
           input,
           async (parsed): Promise<ResourceMetricCollection> =>
             client.listWebWorkerMetrics(
@@ -1068,8 +1068,7 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
               { details: parsed.details, filter: parsed.filter },
               { apiVersion: parsed.apiVersion }
             )
-        );
-      },
+        ),
     },
     {
       name: "app_service_environments_list_worker_pool_skus",
@@ -1077,9 +1076,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/skus`,
       operationId: "AppServiceEnvironments_ListWorkerPoolSkus",
-      inputSchema: workerPoolThing,
+      inputSchema: workerPoolScopeSchema,
       handler: (input) =>
-        run(workerPoolThing, input, async (parsed): Promise<SkuInfoCollection> =>
+        run(workerPoolScopeSchema, input, async (parsed): Promise<SkuInfoCollection> =>
           client.listWorkerPoolSkus(
             {
               resourceGroupName: parsed.resourceGroupName,
@@ -1096,9 +1095,9 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       method: "GET",
       path: `${WORKER_POOL_BASE}/usages`,
       operationId: "AppServiceEnvironments_ListWebWorkerUsages",
-      inputSchema: workerPoolThing,
+      inputSchema: workerPoolScopeSchema,
       handler: (input) =>
-        run(workerPoolThing, input, async (parsed): Promise<UsageCollection> =>
+        run(workerPoolScopeSchema, input, async (parsed): Promise<UsageCollection> =>
           client.listWebWorkerUsages(
             {
               resourceGroupName: parsed.resourceGroupName,
