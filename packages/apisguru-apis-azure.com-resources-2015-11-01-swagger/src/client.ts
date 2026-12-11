@@ -14,221 +14,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the Resource Management OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/providers/Microsoft.Resources/calculateTemplateHash",
-    operationId: "Deployments_CalculateTemplateHash",
-  },
-  {
-    method: "GET",
-    path: "/providers/{resourceProviderNamespace}/operations",
-    operationId: "ResourceProviderOperationDetails_List",
-  },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/providers", operationId: "Providers_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policyAssignments",
-    operationId: "PolicyAssignments_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-    operationId: "PolicyDefinitions_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-    operationId: "PolicyDefinitions_Get",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-    operationId: "PolicyDefinitions_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}",
-    operationId: "Providers_Get",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register",
-    operationId: "Providers_Register",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister",
-    operationId: "Providers_Unregister",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/policyAssignments",
-    operationId: "PolicyAssignments_ListForResourceGroup",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources",
-    operationId: "ResourceGroups_ListResources",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources",
-    operationId: "Resources_MoveResources",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups",
-    operationId: "ResourceGroups_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-    operationId: "ResourceGroups_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-    operationId: "ResourceGroups_Get",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-    operationId: "ResourceGroups_CheckExistence",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-    operationId: "ResourceGroups_Patch",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}",
-    operationId: "ResourceGroups_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations",
-    operationId: "DeploymentOperations_List",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}",
-    operationId: "DeploymentOperations_Get",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/",
-    operationId: "Deployments_List",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-    operationId: "Deployments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-    operationId: "Deployments_Get",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-    operationId: "Deployments_CheckExistence",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-    operationId: "Deployments_CreateOrUpdate",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel",
-    operationId: "Deployments_Cancel",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate",
-    operationId: "Deployments_Validate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-    operationId: "Resources_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-    operationId: "Resources_Get",
-  },
-  {
-    method: "HEAD",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-    operationId: "Resources_CheckExistence",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-    operationId: "Resources_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-    operationId: "Resources_CreateOrUpdate",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}providers/Microsoft.Authorization/policyAssignments",
-    operationId: "PolicyAssignments_ListForResource",
-  },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/resources", operationId: "Resources_List" },
-  { method: "GET", path: "/subscriptions/{subscriptionId}/tagNames", operationId: "Tags_List" },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/tagNames/{tagName}",
-    operationId: "Tags_Delete",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/tagNames/{tagName}",
-    operationId: "Tags_CreateOrUpdate",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}",
-    operationId: "Tags_DeleteValue",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}",
-    operationId: "Tags_CreateOrUpdateValue",
-  },
-  { method: "DELETE", path: "/{policyAssignmentId}", operationId: "PolicyAssignments_DeleteById" },
-  { method: "GET", path: "/{policyAssignmentId}", operationId: "PolicyAssignments_GetById" },
-  { method: "PUT", path: "/{policyAssignmentId}", operationId: "PolicyAssignments_CreateById" },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Authorization/policyAssignments",
-    operationId: "PolicyAssignments_ListForScope",
-  },
-  {
-    method: "DELETE",
-    path: "/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}",
-    operationId: "PolicyAssignments_Delete",
-  },
-  {
-    method: "GET",
-    path: "/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}",
-    operationId: "PolicyAssignments_Get",
-  },
-  {
-    method: "PUT",
-    path: "/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}",
-    operationId: "PolicyAssignments_Create",
-  },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -580,10 +365,78 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
-const DEFAULT_API_VERSION = "2015-11-01";
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set([
+/** Groups a method, path and operation id into an endpoint descriptor. */
+const ep = (method: string, path: string, operationId: string): EndpointSpec => ({ method, path, operationId });
+
+const SUB = "/subscriptions/{subscriptionId}";
+const RG = `${SUB}/resourcegroups/{resourceGroupName}`;
+const RG_CASED = `${SUB}/resourceGroups/{resourceGroupName}`;
+const DEP = `${RG}/providers/Microsoft.Resources/deployments`;
+const RES = `${RG}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`;
+const PA = "/providers/Microsoft.Authorization/policyAssignments";
+const SUB_PA = `${SUB}${PA}`;
+const PDEF = `${SUB}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}`;
+const TAG = `${SUB}/tagNames/{tagName}`;
+const TAG_VALUE = `${TAG}/tagValues/{tagValue}`;
+const PA_ID = "/{policyAssignmentId}";
+const SCOPE_PA = "/{scope}/providers/Microsoft.Authorization/policyAssignments";
+const SCOPE_PA_NAME = `${SCOPE_PA}/{policyAssignmentName}`;
+
+/** 100% of the operations defined in the Resource Management OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
+  ep("POST", "/providers/Microsoft.Resources/calculateTemplateHash", "Deployments_CalculateTemplateHash"),
+  ep("GET", "/providers/{resourceProviderNamespace}/operations", "ResourceProviderOperationDetails_List"),
+  ep("GET", `${SUB}/providers`, "Providers_List"),
+  ep("GET", SUB_PA, "PolicyAssignments_List"),
+  ep("DELETE", PDEF, "PolicyDefinitions_Delete"),
+  ep("GET", PDEF, "PolicyDefinitions_Get"),
+  ep("PUT", PDEF, "PolicyDefinitions_CreateOrUpdate"),
+  ep("GET", `${SUB}/providers/{resourceProviderNamespace}`, "Providers_Get"),
+  ep("POST", `${SUB}/providers/{resourceProviderNamespace}/register`, "Providers_Register"),
+  ep("POST", `${SUB}/providers/{resourceProviderNamespace}/unregister`, "Providers_Unregister"),
+  ep("GET", `${RG_CASED}${PA}`, "PolicyAssignments_ListForResourceGroup"),
+  ep("GET", `${RG_CASED}/resources`, "ResourceGroups_ListResources"),
+  ep("POST", `${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources`, "Resources_MoveResources"),
+  ep("GET", `${SUB}/resourcegroups`, "ResourceGroups_List"),
+  ep("DELETE", RG, "ResourceGroups_Delete"),
+  ep("GET", RG, "ResourceGroups_Get"),
+  ep("HEAD", RG, "ResourceGroups_CheckExistence"),
+  ep("PATCH", RG, "ResourceGroups_Patch"),
+  ep("PUT", RG, "ResourceGroups_CreateOrUpdate"),
+  ep("GET", `${RG}/deployments/{deploymentName}/operations`, "DeploymentOperations_List"),
+  ep("GET", `${RG}/deployments/{deploymentName}/operations/{operationId}`, "DeploymentOperations_Get"),
+  ep("GET", `${DEP}/`, "Deployments_List"),
+  ep("DELETE", `${DEP}/{deploymentName}`, "Deployments_Delete"),
+  ep("GET", `${DEP}/{deploymentName}`, "Deployments_Get"),
+  ep("HEAD", `${DEP}/{deploymentName}`, "Deployments_CheckExistence"),
+  ep("PUT", `${DEP}/{deploymentName}`, "Deployments_CreateOrUpdate"),
+  ep("POST", `${DEP}/{deploymentName}/cancel`, "Deployments_Cancel"),
+  ep("POST", `${DEP}/{deploymentName}/validate`, "Deployments_Validate"),
+  ep("DELETE", RES, "Resources_Delete"),
+  ep("GET", RES, "Resources_Get"),
+  ep("HEAD", RES, "Resources_CheckExistence"),
+  ep("PATCH", RES, "Resources_Update"),
+  ep("PUT", RES, "Resources_CreateOrUpdate"),
+  ep("GET", `${RES}providers/Microsoft.Authorization/policyAssignments`, "PolicyAssignments_ListForResource"),
+  ep("GET", `${SUB}/resources`, "Resources_List"),
+  ep("GET", `${SUB}/tagNames`, "Tags_List"),
+  ep("DELETE", TAG, "Tags_Delete"),
+  ep("PUT", TAG, "Tags_CreateOrUpdate"),
+  ep("DELETE", TAG_VALUE, "Tags_DeleteValue"),
+  ep("PUT", TAG_VALUE, "Tags_CreateOrUpdateValue"),
+  ep("DELETE", PA_ID, "PolicyAssignments_DeleteById"),
+  ep("GET", PA_ID, "PolicyAssignments_GetById"),
+  ep("PUT", PA_ID, "PolicyAssignments_CreateById"),
+  ep("GET", SCOPE_PA, "PolicyAssignments_ListForScope"),
+  ep("DELETE", SCOPE_PA_NAME, "PolicyAssignments_Delete"),
+  ep("GET", SCOPE_PA_NAME, "PolicyAssignments_Get"),
+  ep("PUT", SCOPE_PA_NAME, "PolicyAssignments_Create"),
+];
+
+const BASE_URL = "https://management.azure.com";
+const API_VERSION = "2015-11-01";
+const RETRYABLE: ReadonlySet<number> = new Set([429, 502, 503, 504]);
+const RESOURCE_PATH_PARAMS: ReadonlySet<string> = new Set([
   "parentResourcePath",
   "resourceType",
   "policyAssignmentId",
@@ -593,7 +446,6 @@ const PATH_LIKE_PARAMS: ReadonlySet<string> = new Set([
 /** Raw response returned by the internal transport. */
 interface RawResult {
   readonly status: number;
-  readonly headers: Headers;
   readonly data: unknown;
 }
 
@@ -604,7 +456,7 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
+function header(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
@@ -618,43 +470,38 @@ function sleep(ms: number): Promise<void> {
 }
 
 function encodeResourcePath(value: string): string {
-  const segments: string[] = [];
-  for (const part of value.split("/")) {
-    if (part.length === 0) {
-      continue;
-    }
-    if (part === "." || part === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
-    segments.push(encodeURIComponent(part));
-  }
-  if (segments.length === 0) {
+  const parts = value.split("/").filter((part) => part.length > 0);
+  if (parts.length === 0) {
     throw new Error("Missing path parameter");
   }
-  return `/${segments.join("/")}`;
+  return `/${parts
+    .map((part) => {
+      if (part === "." || part === "..") {
+        throw new Error("Path traversal segment rejected");
+      }
+      return encodeURIComponent(part);
+    })
+    .join("/")}`;
 }
 
-function encodeSegment(key: string, value: string): string {
-  if (value === "." || value === "..") {
-    throw new Error("Path traversal segment rejected");
-  }
-  const encoded = encodeURIComponent(value);
-  if (encoded.length === 0) {
-    throw new Error(`Missing path parameter: ${key}`);
-  }
-  return encoded;
-}
-
-function fillPath(template: string, params: Readonly<Record<string, string | undefined>>): string {
-  const filled = template.replace(/\{([^}]+)\}/g, (_match, rawKey: string) => {
-    const key = rawKey.trim();
-    const value = params[key];
-    if (value === undefined || value.length === 0) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
-    return PATH_LIKE_PARAMS.has(key) ? encodeResourcePath(value) : encodeSegment(key, value);
-  });
-  return filled.replace(/\/{2,}/g, "/");
+/** Fill `{placeholders}` of a path template from positional parameter values. */
+function fillPath(template: string, values: readonly string[]): string {
+  let index = 0;
+  return template
+    .replace(/\{([^}]+)\}/g, (_match, key: string) => {
+      const value = values[index++];
+      if (value === undefined || value.length === 0) {
+        throw new Error(`Missing path parameter: ${key}`);
+      }
+      if (RESOURCE_PATH_PARAMS.has(key)) {
+        return encodeResourcePath(value);
+      }
+      if (value === "." || value === "..") {
+        throw new Error("Path traversal segment rejected");
+      }
+      return encodeURIComponent(value);
+    })
+    .replace(/\/{2,}/g, "/");
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -689,8 +536,8 @@ export class ResourcesClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
+    this.apiVersion = options.apiVersion ?? API_VERSION;
     this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
@@ -702,8 +549,7 @@ export class ResourcesClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -723,10 +569,14 @@ export class ResourcesClient {
     template: Readonly<Record<string, unknown>>,
     options: RequestOptions = {}
   ): Promise<TemplateHashResult> {
-    return this.send<TemplateHashResult>("POST", "/providers/Microsoft.Resources/calculateTemplateHash", {
-      body: template,
-      signal: options.signal,
-    });
+    return this.call<TemplateHashResult>(
+      "POST",
+      "/providers/Microsoft.Resources/calculateTemplateHash",
+      [],
+      options.signal,
+      undefined,
+      template
+    );
   }
 
   /** `GET /providers/{resourceProviderNamespace}/operations` - lists resource provider operations. */
@@ -734,8 +584,12 @@ export class ResourcesClient {
     resourceProviderNamespace: string,
     options: RequestOptions = {}
   ): Promise<ResourceProviderOperationDetailListResult> {
-    const path = fillPath("/providers/{resourceProviderNamespace}/operations", { resourceProviderNamespace });
-    return this.send<ResourceProviderOperationDetailListResult>("GET", path, { signal: options.signal });
+    return this.call<ResourceProviderOperationDetailListResult>(
+      "GET",
+      "/providers/{resourceProviderNamespace}/operations",
+      [resourceProviderNamespace],
+      options.signal
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers` - lists resource providers of a subscription. */
@@ -744,10 +598,8 @@ export class ResourcesClient {
     params: { top?: number } = {},
     options: RequestOptions = {}
   ): Promise<ProviderListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers", { subscriptionId });
-    return this.send<ProviderListResult>("GET", path, {
-      query: { "$top": params.top },
-      signal: options.signal,
+    return this.call<ProviderListResult>("GET", `${SUB}/providers`, [subscriptionId], options.signal, {
+      "$top": params.top,
     });
   }
 
@@ -757,12 +609,8 @@ export class ResourcesClient {
     params: { filter?: string } = {},
     options: RequestOptions = {}
   ): Promise<PolicyAssignmentListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policyAssignments", {
-      subscriptionId,
-    });
-    return this.send<PolicyAssignmentListResult>("GET", path, {
-      query: { "$filter": params.filter },
-      signal: options.signal,
+    return this.call<PolicyAssignmentListResult>("GET", SUB_PA, [subscriptionId], options.signal, {
+      "$filter": params.filter,
     });
   }
 
@@ -772,11 +620,7 @@ export class ResourcesClient {
     policyDefinitionName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      { subscriptionId, policyDefinitionName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call("DELETE", PDEF, [subscriptionId, policyDefinitionName], options.signal);
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}`. */
@@ -785,11 +629,7 @@ export class ResourcesClient {
     policyDefinitionName: string,
     options: RequestOptions = {}
   ): Promise<PolicyDefinition> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      { subscriptionId, policyDefinitionName }
-    );
-    return this.send<PolicyDefinition>("GET", path, { signal: options.signal });
+    return this.call<PolicyDefinition>("GET", PDEF, [subscriptionId, policyDefinitionName], options.signal);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}`. */
@@ -799,11 +639,14 @@ export class ResourcesClient {
     body: PolicyDefinition,
     options: RequestOptions = {}
   ): Promise<PolicyDefinition> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/providers/Microsoft.Authorization/policydefinitions/{policyDefinitionName}",
-      { subscriptionId, policyDefinitionName }
+    return this.call<PolicyDefinition>(
+      "PUT",
+      PDEF,
+      [subscriptionId, policyDefinitionName],
+      options.signal,
+      undefined,
+      body
     );
-    return this.send<PolicyDefinition>("PUT", path, { body, signal: options.signal });
   }
 
   /** `GET /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}` - gets a resource provider. */
@@ -812,11 +655,12 @@ export class ResourcesClient {
     resourceProviderNamespace: string,
     options: RequestOptions = {}
   ): Promise<Provider> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}", {
-      subscriptionId,
-      resourceProviderNamespace,
-    });
-    return this.send<Provider>("GET", path, { signal: options.signal });
+    return this.call<Provider>(
+      "GET",
+      `${SUB}/providers/{resourceProviderNamespace}`,
+      [subscriptionId, resourceProviderNamespace],
+      options.signal
+    );
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register`. */
@@ -825,11 +669,12 @@ export class ResourcesClient {
     resourceProviderNamespace: string,
     options: RequestOptions = {}
   ): Promise<Provider> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/register", {
-      subscriptionId,
-      resourceProviderNamespace,
-    });
-    return this.send<Provider>("POST", path, { signal: options.signal });
+    return this.call<Provider>(
+      "POST",
+      `${SUB}/providers/{resourceProviderNamespace}/register`,
+      [subscriptionId, resourceProviderNamespace],
+      options.signal
+    );
   }
 
   /** `POST /subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister`. */
@@ -838,11 +683,12 @@ export class ResourcesClient {
     resourceProviderNamespace: string,
     options: RequestOptions = {}
   ): Promise<Provider> {
-    const path = fillPath("/subscriptions/{subscriptionId}/providers/{resourceProviderNamespace}/unregister", {
-      subscriptionId,
-      resourceProviderNamespace,
-    });
-    return this.send<Provider>("POST", path, { signal: options.signal });
+    return this.call<Provider>(
+      "POST",
+      `${SUB}/providers/{resourceProviderNamespace}/unregister`,
+      [subscriptionId, resourceProviderNamespace],
+      options.signal
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/policyAssignments`. */
@@ -852,14 +698,13 @@ export class ResourcesClient {
     params: { filter?: string } = {},
     options: RequestOptions = {}
   ): Promise<PolicyAssignmentListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Authorization/policyAssignments",
-      { subscriptionId, resourceGroupName }
+    return this.call<PolicyAssignmentListResult>(
+      "GET",
+      `${RG_CASED}${PA}`,
+      [subscriptionId, resourceGroupName],
+      options.signal,
+      { "$filter": params.filter }
     );
-    return this.send<PolicyAssignmentListResult>("GET", path, {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources`. */
@@ -869,14 +714,13 @@ export class ResourcesClient {
     params: { filter?: string; top?: number } = {},
     options: RequestOptions = {}
   ): Promise<ResourceListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/resources", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    return this.send<ResourceListResult>("GET", path, {
-      query: { "$filter": params.filter, "$top": params.top },
-      signal: options.signal,
-    });
+    return this.call<ResourceListResult>(
+      "GET",
+      `${RG_CASED}/resources`,
+      [subscriptionId, resourceGroupName],
+      options.signal,
+      { "$filter": params.filter, "$top": params.top }
+    );
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources`. */
@@ -886,11 +730,14 @@ export class ResourcesClient {
     body: ResourcesMoveInfo,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourceGroups/{sourceResourceGroupName}/moveResources", {
-      subscriptionId,
-      sourceResourceGroupName,
-    });
-    await this.sendRaw("POST", path, { body, signal: options.signal });
+    await this.call(
+      "POST",
+      `${SUB}/resourceGroups/{sourceResourceGroupName}/moveResources`,
+      [subscriptionId, sourceResourceGroupName],
+      options.signal,
+      undefined,
+      body
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups` - gets a collection of resource groups. */
@@ -899,11 +746,13 @@ export class ResourcesClient {
     params: { filter?: string; top?: number } = {},
     options: RequestOptions = {}
   ): Promise<ResourceGroupListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups", { subscriptionId });
-    return this.send<ResourceGroupListResult>("GET", path, {
-      query: { "$filter": params.filter, "$top": params.top },
-      signal: options.signal,
-    });
+    return this.call<ResourceGroupListResult>(
+      "GET",
+      `${SUB}/resourcegroups`,
+      [subscriptionId],
+      options.signal,
+      { "$filter": params.filter, "$top": params.top }
+    );
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
@@ -912,11 +761,7 @@ export class ResourcesClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call("DELETE", RG, [subscriptionId, resourceGroupName], options.signal);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
@@ -925,11 +770,7 @@ export class ResourcesClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<ResourceGroup> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    return this.send<ResourceGroup>("GET", path, { signal: options.signal });
+    return this.call<ResourceGroup>("GET", RG, [subscriptionId, resourceGroupName], options.signal);
   }
 
   /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}` - checks existence. */
@@ -938,12 +779,7 @@ export class ResourcesClient {
     resourceGroupName: string,
     options: RequestOptions = {}
   ): Promise<boolean> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    const result = await this.sendRaw("HEAD", path, { signal: options.signal });
-    return result.status === 204;
+    return this.exists(RG, [subscriptionId, resourceGroupName], options.signal);
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
@@ -953,11 +789,14 @@ export class ResourcesClient {
     body: ResourceGroup,
     options: RequestOptions = {}
   ): Promise<ResourceGroup> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    return this.send<ResourceGroup>("PATCH", path, { body, signal: options.signal });
+    return this.call<ResourceGroup>(
+      "PATCH",
+      RG,
+      [subscriptionId, resourceGroupName],
+      options.signal,
+      undefined,
+      body
+    );
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}`. */
@@ -967,11 +806,14 @@ export class ResourcesClient {
     body: ResourceGroup,
     options: RequestOptions = {}
   ): Promise<ResourceGroup> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}", {
-      subscriptionId,
-      resourceGroupName,
-    });
-    return this.send<ResourceGroup>("PUT", path, { body, signal: options.signal });
+    return this.call<ResourceGroup>(
+      "PUT",
+      RG,
+      [subscriptionId, resourceGroupName],
+      options.signal,
+      undefined,
+      body
+    );
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations`. */
@@ -982,14 +824,13 @@ export class ResourcesClient {
     params: { top?: number } = {},
     options: RequestOptions = {}
   ): Promise<DeploymentOperationsListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations",
-      { subscriptionId, resourceGroupName, deploymentName }
+    return this.call<DeploymentOperationsListResult>(
+      "GET",
+      `${RG}/deployments/{deploymentName}/operations`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal,
+      { "$top": params.top }
     );
-    return this.send<DeploymentOperationsListResult>("GET", path, {
-      query: { "$top": params.top },
-      signal: options.signal,
-    });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}`. */
@@ -1000,11 +841,12 @@ export class ResourcesClient {
     operationId: string,
     options: RequestOptions = {}
   ): Promise<DeploymentOperation> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/deployments/{deploymentName}/operations/{operationId}",
-      { subscriptionId, resourceGroupName, deploymentName, operationId }
+    return this.call<DeploymentOperation>(
+      "GET",
+      `${RG}/deployments/{deploymentName}/operations/{operationId}`,
+      [subscriptionId, resourceGroupName, deploymentName, operationId],
+      options.signal
     );
-    return this.send<DeploymentOperation>("GET", path, { signal: options.signal });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/`. */
@@ -1014,14 +856,13 @@ export class ResourcesClient {
     params: { filter?: string; top?: number } = {},
     options: RequestOptions = {}
   ): Promise<DeploymentListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/",
-      { subscriptionId, resourceGroupName }
+    return this.call<DeploymentListResult>(
+      "GET",
+      `${DEP}/`,
+      [subscriptionId, resourceGroupName],
+      options.signal,
+      { "$filter": params.filter, "$top": params.top }
     );
-    return this.send<DeploymentListResult>("GET", path, {
-      query: { "$filter": params.filter, "$top": params.top },
-      signal: options.signal,
-    });
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -1031,11 +872,7 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-      { subscriptionId, resourceGroupName, deploymentName }
-    );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call("DELETE", `${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -1045,11 +882,12 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<DeploymentExtended> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-      { subscriptionId, resourceGroupName, deploymentName }
+    return this.call<DeploymentExtended>(
+      "GET",
+      `${DEP}/{deploymentName}`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal
     );
-    return this.send<DeploymentExtended>("GET", path, { signal: options.signal });
   }
 
   /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -1059,12 +897,7 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<boolean> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-      { subscriptionId, resourceGroupName, deploymentName }
-    );
-    const result = await this.sendRaw("HEAD", path, { signal: options.signal });
-    return result.status === 204;
+    return this.exists(`${DEP}/{deploymentName}`, [subscriptionId, resourceGroupName, deploymentName], options.signal);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}`. */
@@ -1075,11 +908,14 @@ export class ResourcesClient {
     body: Deployment,
     options: RequestOptions = {}
   ): Promise<DeploymentExtended> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}",
-      { subscriptionId, resourceGroupName, deploymentName }
+    return this.call<DeploymentExtended>(
+      "PUT",
+      `${DEP}/{deploymentName}`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal,
+      undefined,
+      body
     );
-    return this.send<DeploymentExtended>("PUT", path, { body, signal: options.signal });
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel`. */
@@ -1089,11 +925,12 @@ export class ResourcesClient {
     deploymentName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/cancel",
-      { subscriptionId, resourceGroupName, deploymentName }
+    await this.call(
+      "POST",
+      `${DEP}/{deploymentName}/cancel`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal
     );
-    await this.sendRaw("POST", path, { signal: options.signal });
   }
 
   /** `POST /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate`. */
@@ -1104,11 +941,14 @@ export class ResourcesClient {
     body: Deployment,
     options: RequestOptions = {}
   ): Promise<DeploymentValidateResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/Microsoft.Resources/deployments/{deploymentName}/validate",
-      { subscriptionId, resourceGroupName, deploymentName }
+    return this.call<DeploymentValidateResult>(
+      "POST",
+      `${DEP}/{deploymentName}/validate`,
+      [subscriptionId, resourceGroupName, deploymentName],
+      options.signal,
+      undefined,
+      body
     );
-    return this.send<DeploymentValidateResult>("POST", path, { body, signal: options.signal });
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
@@ -1121,11 +961,12 @@ export class ResourcesClient {
     resourceName: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    await this.call(
+      "DELETE",
+      RES,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal
     );
-    await this.sendRaw("DELETE", path, { signal: options.signal });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
@@ -1138,11 +979,12 @@ export class ResourcesClient {
     resourceName: string,
     options: RequestOptions = {}
   ): Promise<GenericResource> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    return this.call<GenericResource>(
+      "GET",
+      RES,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal
     );
-    return this.send<GenericResource>("GET", path, { signal: options.signal });
   }
 
   /** `HEAD /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
@@ -1155,12 +997,11 @@ export class ResourcesClient {
     resourceName: string,
     options: RequestOptions = {}
   ): Promise<boolean> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    return this.exists(
+      RES,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal
     );
-    const result = await this.sendRaw("HEAD", path, { signal: options.signal });
-    return result.status === 204;
   }
 
   /** `PATCH /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
@@ -1174,11 +1015,14 @@ export class ResourcesClient {
     body: GenericResource,
     options: RequestOptions = {}
   ): Promise<GenericResource> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    return this.call<GenericResource>(
+      "PATCH",
+      RES,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal,
+      undefined,
+      body
     );
-    return this.send<GenericResource>("PATCH", path, { body, signal: options.signal });
   }
 
   /** `PUT /subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}`. */
@@ -1192,11 +1036,14 @@ export class ResourcesClient {
     body: GenericResource,
     options: RequestOptions = {}
   ): Promise<GenericResource> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    return this.call<GenericResource>(
+      "PUT",
+      RES,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal,
+      undefined,
+      body
     );
-    return this.send<GenericResource>("PUT", path, { body, signal: options.signal });
   }
 
   /** `GET .../{resourceName}providers/Microsoft.Authorization/policyAssignments` - policy assignments of a resource. */
@@ -1210,14 +1057,13 @@ export class ResourcesClient {
     params: { filter?: string } = {},
     options: RequestOptions = {}
   ): Promise<PolicyAssignmentListResult> {
-    const path = fillPath(
-      "/subscriptions/{subscriptionId}/resourcegroups/{resourceGroupName}/providers/{resourceProviderNamespace}/{parentResourcePath}/{resourceType}/{resourceName}providers/Microsoft.Authorization/policyAssignments",
-      { subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName }
+    return this.call<PolicyAssignmentListResult>(
+      "GET",
+      `${RES}providers/Microsoft.Authorization/policyAssignments`,
+      [subscriptionId, resourceGroupName, resourceProviderNamespace, parentResourcePath, resourceType, resourceName],
+      options.signal,
+      { "$filter": params.filter }
     );
-    return this.send<PolicyAssignmentListResult>("GET", path, {
-      query: { "$filter": params.filter },
-      signal: options.signal,
-    });
   }
 
   /** `GET /subscriptions/{subscriptionId}/resources` - gets all resources of a subscription. */
@@ -1226,27 +1072,20 @@ export class ResourcesClient {
     params: { filter?: string; top?: number } = {},
     options: RequestOptions = {}
   ): Promise<ResourceListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/resources", { subscriptionId });
-    return this.send<ResourceListResult>("GET", path, {
-      query: { "$filter": params.filter, "$top": params.top },
-      signal: options.signal,
+    return this.call<ResourceListResult>("GET", `${SUB}/resources`, [subscriptionId], options.signal, {
+      "$filter": params.filter,
+      "$top": params.top,
     });
   }
 
   /** `GET /subscriptions/{subscriptionId}/tagNames` - gets subscription resource tags. */
   async listTags(subscriptionId: string, options: RequestOptions = {}): Promise<TagsListResult> {
-    const path = fillPath("/subscriptions/{subscriptionId}/tagNames", { subscriptionId });
-    return this.send<TagsListResult>("GET", path, { signal: options.signal });
+    return this.call<TagsListResult>("GET", `${SUB}/tagNames`, [subscriptionId], options.signal);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}`. */
-  async deleteTag(
-    subscriptionId: string,
-    tagName: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    const path = fillPath("/subscriptions/{subscriptionId}/tagNames/{tagName}", { subscriptionId, tagName });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+  async deleteTag(subscriptionId: string, tagName: string, options: RequestOptions = {}): Promise<void> {
+    await this.call("DELETE", TAG, [subscriptionId, tagName], options.signal);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}`. */
@@ -1255,8 +1094,7 @@ export class ResourcesClient {
     tagName: string,
     options: RequestOptions = {}
   ): Promise<TagDetails> {
-    const path = fillPath("/subscriptions/{subscriptionId}/tagNames/{tagName}", { subscriptionId, tagName });
-    return this.send<TagDetails>("PUT", path, { signal: options.signal });
+    return this.call<TagDetails>("PUT", TAG, [subscriptionId, tagName], options.signal);
   }
 
   /** `DELETE /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}`. */
@@ -1266,12 +1104,7 @@ export class ResourcesClient {
     tagValue: string,
     options: RequestOptions = {}
   ): Promise<void> {
-    const path = fillPath("/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", {
-      subscriptionId,
-      tagName,
-      tagValue,
-    });
-    await this.sendRaw("DELETE", path, { signal: options.signal });
+    await this.call("DELETE", TAG_VALUE, [subscriptionId, tagName, tagValue], options.signal);
   }
 
   /** `PUT /subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}`. */
@@ -1281,24 +1114,17 @@ export class ResourcesClient {
     tagValue: string,
     options: RequestOptions = {}
   ): Promise<TagValue> {
-    const path = fillPath("/subscriptions/{subscriptionId}/tagNames/{tagName}/tagValues/{tagValue}", {
-      subscriptionId,
-      tagName,
-      tagValue,
-    });
-    return this.send<TagValue>("PUT", path, { signal: options.signal });
+    return this.call<TagValue>("PUT", TAG_VALUE, [subscriptionId, tagName, tagValue], options.signal);
   }
 
   /** `DELETE /{policyAssignmentId}` - deletes a policy assignment by ID. */
   async deletePolicyAssignmentById(policyAssignmentId: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    const path = fillPath("/{policyAssignmentId}", { policyAssignmentId });
-    return this.send<PolicyAssignment>("DELETE", path, { signal: options.signal });
+    return this.call<PolicyAssignment>("DELETE", PA_ID, [policyAssignmentId], options.signal);
   }
 
   /** `GET /{policyAssignmentId}` - gets a policy assignment by ID. */
   async getPolicyAssignmentById(policyAssignmentId: string, options: RequestOptions = {}): Promise<PolicyAssignment> {
-    const path = fillPath("/{policyAssignmentId}", { policyAssignmentId });
-    return this.send<PolicyAssignment>("GET", path, { signal: options.signal });
+    return this.call<PolicyAssignment>("GET", PA_ID, [policyAssignmentId], options.signal);
   }
 
   /** `PUT /{policyAssignmentId}` - creates a policy assignment by ID. */
@@ -1307,8 +1133,7 @@ export class ResourcesClient {
     body: PolicyAssignment,
     options: RequestOptions = {}
   ): Promise<PolicyAssignment> {
-    const path = fillPath("/{policyAssignmentId}", { policyAssignmentId });
-    return this.send<PolicyAssignment>("PUT", path, { body, signal: options.signal });
+    return this.call<PolicyAssignment>("PUT", PA_ID, [policyAssignmentId], options.signal, undefined, body);
   }
 
   /** `GET /{scope}/providers/Microsoft.Authorization/policyAssignments`. */
@@ -1317,10 +1142,8 @@ export class ResourcesClient {
     params: { filter?: string } = {},
     options: RequestOptions = {}
   ): Promise<PolicyAssignmentListResult> {
-    const path = fillPath("/{scope}/providers/Microsoft.Authorization/policyAssignments", { scope });
-    return this.send<PolicyAssignmentListResult>("GET", path, {
-      query: { "$filter": params.filter },
-      signal: options.signal,
+    return this.call<PolicyAssignmentListResult>("GET", SCOPE_PA, [scope], options.signal, {
+      "$filter": params.filter,
     });
   }
 
@@ -1330,11 +1153,7 @@ export class ResourcesClient {
     policyAssignmentName: string,
     options: RequestOptions = {}
   ): Promise<PolicyAssignment> {
-    const path = fillPath("/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}", {
-      scope,
-      policyAssignmentName,
-    });
-    return this.send<PolicyAssignment>("DELETE", path, { signal: options.signal });
+    return this.call<PolicyAssignment>("DELETE", SCOPE_PA_NAME, [scope, policyAssignmentName], options.signal);
   }
 
   /** `GET /{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}`. */
@@ -1343,11 +1162,7 @@ export class ResourcesClient {
     policyAssignmentName: string,
     options: RequestOptions = {}
   ): Promise<PolicyAssignment> {
-    const path = fillPath("/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}", {
-      scope,
-      policyAssignmentName,
-    });
-    return this.send<PolicyAssignment>("GET", path, { signal: options.signal });
+    return this.call<PolicyAssignment>("GET", SCOPE_PA_NAME, [scope, policyAssignmentName], options.signal);
   }
 
   /** `PUT /{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}`. */
@@ -1357,16 +1172,33 @@ export class ResourcesClient {
     body: PolicyAssignment,
     options: RequestOptions = {}
   ): Promise<PolicyAssignment> {
-    const path = fillPath("/{scope}/providers/Microsoft.Authorization/policyAssignments/{policyAssignmentName}", {
-      scope,
-      policyAssignmentName,
-    });
-    return this.send<PolicyAssignment>("PUT", path, { body, signal: options.signal });
+    return this.call<PolicyAssignment>(
+      "PUT",
+      SCOPE_PA_NAME,
+      [scope, policyAssignmentName],
+      options.signal,
+      undefined,
+      body
+    );
   }
 
-  private async send<T>(method: string, path: string, options: SendOptions): Promise<T> {
-    const result = await this.sendRaw(method, path, options);
+  /** Issue an operation returning the decoded JSON payload. */
+  private async call<T>(
+    method: string,
+    template: string,
+    values: readonly string[],
+    signal?: AbortSignal,
+    query?: Record<string, QueryValue>,
+    body?: unknown
+  ): Promise<T> {
+    const result = await this.sendRaw(method, fillPath(template, values), { query, body, signal });
     return result.data as T;
+  }
+
+  /** Issue a HEAD probe and report whether the resource exists (HTTP 204). */
+  private async exists(template: string, values: readonly string[], signal?: AbortSignal): Promise<boolean> {
+    const result = await this.sendRaw("HEAD", fillPath(template, values), { signal });
+    return result.status === 204;
   }
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
@@ -1382,14 +1214,14 @@ export class ResourcesClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(key, header(value));
         }
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${header(this.token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -1398,13 +1230,12 @@ export class ResourcesClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, headers: response.headers, data: parsed };
+          return { status: response.status, data: parsed };
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
