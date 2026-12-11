@@ -284,6 +284,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Optional bearer token provider. Concurrent requests share a single in-flight refresh. */
+  tokenProvider?: () => Promise<string>;
 }
 
 /** Per-call options. */
@@ -308,20 +310,50 @@ const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-07-01-preview";
 const POLICY_STATES = "Microsoft.PolicyInsights/policyStates";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const QUERY_KEY_PATTERN = /^[A-Za-z0-9$_.-]+$/;
+const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
 
+/** Reject keys that can pollute object prototypes. */
+function assertSafeKey(key: string): void {
+  if (FORBIDDEN_KEYS.has(key)) {
+    throw new Error(`Unsafe object key: ${key}`);
+  }
+}
+
+/** Remove bearer credentials from any text that may reach a log or error message. */
+function redactSecrets(text: string): string {
+  return text.replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[REDACTED]");
+}
+
+/** Validate a header name against the RFC 7230 token grammar. */
+function sanitizeHeaderName(name: string): string {
+  assertSafeKey(name);
+  if (!HEADER_NAME_PATTERN.test(name)) {
+    throw new Error("Invalid header name");
+  }
+  return name;
+}
+
+/** Reject CRLF and NUL sequences that enable header injection. */
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
+  if (/[\r\n\0]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+/** Encode a single path segment, rejecting traversal and control characters. */
 function encodeSegment(value: string | number | boolean): string {
   const raw = String(value);
   if (/[\r\n]/.test(raw)) {
     throw new Error("Invalid CRLF sequence in path parameter");
   }
-  if (raw.includes("..") || raw.includes("\\")) {
+  if (CONTROL_CHAR_PATTERN.test(raw)) {
+    throw new Error("Invalid control character in path parameter");
+  }
+  if (raw === "." || raw === ".." || raw.includes("..") || raw.includes("\\")) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -331,6 +363,9 @@ function encodeSegment(value: string | number | boolean): string {
 function encodeScope(value: string): string {
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in path parameter");
+  }
+  if (CONTROL_CHAR_PATTERN.test(value)) {
+    throw new Error("Invalid control character in path parameter");
   }
   if (value.includes("..") || value.includes("\\")) {
     throw new Error(`Unsafe path parameter: ${value}`);
@@ -392,6 +427,8 @@ export class OrchidClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private pendingToken: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
@@ -402,22 +439,37 @@ export class OrchidClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.tokenProvider = options.tokenProvider;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.replace(/\/+$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
+    let baseOrigin: string;
+    try {
+      baseOrigin = new URL(base).origin;
+    } catch {
+      throw new Error("Invalid base URL");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.origin !== baseOrigin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
+      if (!QUERY_KEY_PATTERN.test(key)) {
+        throw new Error(`Invalid query parameter name: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (/[\r\n\0]/.test(text)) {
+          throw new Error(`Invalid CRLF sequence in query parameter: ${key}`);
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -441,6 +493,21 @@ export class OrchidClient {
 
   private static summarizePath(prefix: string, resource: PolicyStatesSummaryResource): string {
     return `${prefix}/providers/${POLICY_STATES}/${encodeSegment(resource)}/summarize`;
+  }
+
+  /** Shared single-flight token acquisition: concurrent callers reuse one refresh. */
+  private async authToken(): Promise<string | undefined> {
+    if (!this.tokenProvider) {
+      return undefined;
+    }
+    if (this.pendingToken === null) {
+      this.pendingToken = this.tokenProvider();
+    }
+    try {
+      return await this.pendingToken;
+    } finally {
+      this.pendingToken = null;
+    }
   }
 
   /** `GET /providers/Microsoft.PolicyInsights/operations` — list available operations. */
@@ -793,6 +860,7 @@ export class OrchidClient {
   ): Promise<T> {
     const url = this.buildUrl(path, { ...query, "api-version": this.apiVersion });
     let lastError: unknown = null;
+    const token = await this.authToken();
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -802,7 +870,10 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        if (token) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
         headers.set("Accept", parse === "text" ? "application/xml, text/xml" : "application/json");
 
@@ -821,7 +892,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, body);
+        throw new ApiError(redactSecrets(`HTTP ${response.status} for ${method} ${path}`), response.status, body);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;

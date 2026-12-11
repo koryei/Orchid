@@ -45,39 +45,99 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-policyinsights-policystates-2018-07-01-preview-swagger";
 const SERVER_VERSION = "2018-07-01-preview";
 
-const subscriptionId = z.string().min(1).optional().describe("Azure subscription id (defaults to the client one)");
+/** Maximum accepted length for any free-form string field (DoS guard). */
+const MAX_STRING_LENGTH = 2048;
+/** Maximum accepted length for OData expressions (ReDoS / oversized payload guard). */
+const MAX_EXPRESSION_LENGTH = 1024;
+/** Maximum accepted nesting depth for MCP tool input objects. */
+export const MAX_INPUT_DEPTH = 8;
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const CRLF = /[\r\n]/;
+
+/** Bounded string that rejects control characters, CRLF and absurd payloads. */
+const boundedText = z
+  .string()
+  .min(1)
+  .max(MAX_STRING_LENGTH)
+  .refine((value) => !CONTROL_CHARS.test(value), "Control characters are not allowed")
+  .refine((value) => !CRLF.test(value), "CRLF sequences are not allowed");
+
+/** Bounded identifier that additionally rejects path traversal sequences. */
+const safeIdentifier = boundedText.refine(
+  (value) => !value.includes("..") && !value.includes("\\") && !value.includes("/"),
+  "Unsafe path parameter"
+);
+
+/** Bounded ARM scope / resource id: slashes allowed, traversal is not. */
+const safeScope = boundedText.refine(
+  (value) => !value.includes("..") && !value.includes("\\"),
+  "Unsafe path parameter"
+);
+
+/** Bounded OData expression (ReDoS and oversized payload guard). */
+const odataExpression = z.string().max(MAX_EXPRESSION_LENGTH);
+
+const subscriptionId = safeIdentifier.optional().describe("Azure subscription id (defaults to the client one)");
 const managementGroupsNamespace = z
   .literal("Microsoft.Management")
   .describe("Namespace of the management resource provider; only Microsoft.Management is allowed");
 const authorizationNamespace = z
   .literal("Microsoft.Authorization")
   .describe("Namespace of the authorization resource provider; only Microsoft.Authorization is allowed");
-const managementGroupName = z.string().min(1).describe("Management group name");
-const policyAssignmentName = z.string().min(1).describe("Policy assignment name");
-const policyDefinitionName = z.string().min(1).describe("Policy definition name");
-const policySetDefinitionName = z.string().min(1).describe("Policy set definition name");
-const resourceGroupName = z.string().min(1).describe("Resource group name");
-const resourceId = z
-  .string()
-  .min(1)
-  .describe("Fully qualified ARM resource id, e.g. subscriptions/{id}/resourceGroups/{rg}/providers/{ns}/{type}/{name}");
-const scope = z
-  .string()
-  .min(1)
-  .describe("A valid scope: management group, subscription, resource group or resource id");
+const managementGroupName = safeIdentifier.describe("Management group name");
+const policyAssignmentName = safeIdentifier.describe("Policy assignment name");
+const policyDefinitionName = safeIdentifier.describe("Policy definition name");
+const policySetDefinitionName = safeIdentifier.describe("Policy set definition name");
+const resourceGroupName = safeIdentifier.describe("Resource group name");
+const resourceId = safeScope.describe(
+  "Fully qualified ARM resource id, e.g. subscriptions/{id}/resourceGroups/{rg}/providers/{ns}/{type}/{name}"
+);
+const scope = safeScope.describe("A valid scope: management group, subscription, resource group or resource id");
 const policyStatesResource = z
   .enum(["default", "latest"])
   .describe("'latest' returns the latest policy states, 'default' returns every policy state in the time range");
 const policyStatesSummaryResource = z.literal("latest").describe("The only allowed summarize resource");
 
-const top = z.number().int().min(0).optional().describe("Maximum number of records to return ($top)");
-const orderBy = z.string().optional().describe("OData ordering expression ($orderby)");
-const select = z.string().optional().describe("OData column projection ($select)");
-const from = z.string().optional().describe("ISO 8601 start of the queried interval ($from)");
-const to = z.string().optional().describe("ISO 8601 end of the queried interval ($to)");
-const filter = z.string().optional().describe("OData filter expression ($filter)");
-const apply = z.string().optional().describe("OData aggregation expression ($apply)");
-const expand = z.string().optional().describe("OData expand expression ($expand)");
+const top = z
+  .number()
+  .int()
+  .min(0)
+  .max(1000)
+  .optional()
+  .describe("Maximum number of records to return ($top)");
+const orderBy = odataExpression.optional().describe("OData ordering expression ($orderby)");
+const select = odataExpression.optional().describe("OData column projection ($select)");
+const from = odataExpression.optional().describe("ISO 8601 start of the queried interval ($from)");
+const to = odataExpression.optional().describe("ISO 8601 end of the queried interval ($to)");
+const filter = odataExpression.optional().describe("OData filter expression ($filter)");
+const apply = odataExpression.optional().describe("OData aggregation expression ($apply)");
+const expand = odataExpression.optional().describe("OData expand expression ($expand)");
+
+/** Reject prototype-polluting keys and over-deep payloads before Zod sees them. */
+function hardened<T extends z.ZodTypeAny>(schema: T): z.ZodType<z.output<T>, z.ZodTypeDef, unknown> {
+  return z.preprocess((value) => {
+    let depth = 0;
+    let current: unknown = value;
+    while (current !== null && typeof current === "object" && depth <= MAX_INPUT_DEPTH) {
+      if (Array.isArray(current)) {
+        return value;
+      }
+      for (const key of Object.keys(current as Record<string, unknown>)) {
+        if (FORBIDDEN_KEYS.has(key)) {
+          return null;
+        }
+      }
+      current = (current as Record<string, unknown>)[Object.keys(current as Record<string, unknown>)[0] ?? ""];
+      depth += 1;
+    }
+    if (depth > MAX_INPUT_DEPTH) {
+      return null;
+    }
+    return value;
+  }, schema);
+}
 
 /** All OData query options supported by the `queryResults` operations. */
 const queryObject = z
@@ -87,54 +147,70 @@ const queryObject = z
 /** The OData query options supported by the `summarize` operations. */
 const summarizeObject = z.object({ top, from, to, filter }).strict();
 
-const operationsListSchema = z.object({}).strict();
-const metadataSchema = z.object({ scope }).strict();
-const managementGroupQuerySchema = queryObject
-  .extend({ managementGroupsNamespace, managementGroupName, policyStatesResource })
-  .strict();
-const managementGroupSummarizeSchema = summarizeObject
-  .extend({ managementGroupsNamespace, managementGroupName, policyStatesSummaryResource })
-  .strict();
-const subscriptionQuerySchema = queryObject.extend({ subscriptionId, policyStatesResource }).strict();
-const subscriptionSummarizeSchema = summarizeObject.extend({ subscriptionId, policyStatesSummaryResource }).strict();
-const subscriptionAssignmentQuerySchema = queryObject
-  .extend({ subscriptionId, authorizationNamespace, policyAssignmentName, policyStatesResource })
-  .strict();
-const subscriptionAssignmentSummarizeSchema = summarizeObject
-  .extend({ subscriptionId, authorizationNamespace, policyAssignmentName, policyStatesSummaryResource })
-  .strict();
-const policyDefinitionQuerySchema = queryObject
-  .extend({ subscriptionId, authorizationNamespace, policyDefinitionName, policyStatesResource })
-  .strict();
-const policyDefinitionSummarizeSchema = summarizeObject
-  .extend({ subscriptionId, authorizationNamespace, policyDefinitionName, policyStatesSummaryResource })
-  .strict();
-const policySetDefinitionQuerySchema = queryObject
-  .extend({ subscriptionId, authorizationNamespace, policySetDefinitionName, policyStatesResource })
-  .strict();
-const policySetDefinitionSummarizeSchema = summarizeObject
-  .extend({ subscriptionId, authorizationNamespace, policySetDefinitionName, policyStatesSummaryResource })
-  .strict();
-const resourceGroupQuerySchema = queryObject
-  .extend({ subscriptionId, resourceGroupName, policyStatesResource })
-  .strict();
-const resourceGroupSummarizeSchema = summarizeObject
-  .extend({ subscriptionId, resourceGroupName, policyStatesSummaryResource })
-  .strict();
-const resourceGroupAssignmentQuerySchema = queryObject
-  .extend({ subscriptionId, resourceGroupName, authorizationNamespace, policyAssignmentName, policyStatesResource })
-  .strict();
-const resourceGroupAssignmentSummarizeSchema = summarizeObject
-  .extend({
-    subscriptionId,
-    resourceGroupName,
-    authorizationNamespace,
-    policyAssignmentName,
-    policyStatesSummaryResource,
-  })
-  .strict();
-const resourceQuerySchema = queryObject.extend({ resourceId, policyStatesResource }).strict();
-const resourceSummarizeSchema = summarizeObject.extend({ resourceId, policyStatesSummaryResource }).strict();
+const operationsListSchema = hardened(z.object({}).strict());
+const metadataSchema = hardened(z.object({ scope }).strict());
+const managementGroupQuerySchema = hardened(
+  queryObject.extend({ managementGroupsNamespace, managementGroupName, policyStatesResource }).strict()
+);
+const managementGroupSummarizeSchema = hardened(
+  summarizeObject.extend({ managementGroupsNamespace, managementGroupName, policyStatesSummaryResource }).strict()
+);
+const subscriptionQuerySchema = hardened(queryObject.extend({ subscriptionId, policyStatesResource }).strict());
+const subscriptionSummarizeSchema = hardened(
+  summarizeObject.extend({ subscriptionId, policyStatesSummaryResource }).strict()
+);
+const subscriptionAssignmentQuerySchema = hardened(
+  queryObject.extend({ subscriptionId, authorizationNamespace, policyAssignmentName, policyStatesResource }).strict()
+);
+const subscriptionAssignmentSummarizeSchema = hardened(
+  summarizeObject
+    .extend({ subscriptionId, authorizationNamespace, policyAssignmentName, policyStatesSummaryResource })
+    .strict()
+);
+const policyDefinitionQuerySchema = hardened(
+  queryObject.extend({ subscriptionId, authorizationNamespace, policyDefinitionName, policyStatesResource }).strict()
+);
+const policyDefinitionSummarizeSchema = hardened(
+  summarizeObject
+    .extend({ subscriptionId, authorizationNamespace, policyDefinitionName, policyStatesSummaryResource })
+    .strict()
+);
+const policySetDefinitionQuerySchema = hardened(
+  queryObject
+    .extend({ subscriptionId, authorizationNamespace, policySetDefinitionName, policyStatesResource })
+    .strict()
+);
+const policySetDefinitionSummarizeSchema = hardened(
+  summarizeObject
+    .extend({ subscriptionId, authorizationNamespace, policySetDefinitionName, policyStatesSummaryResource })
+    .strict()
+);
+const resourceGroupQuerySchema = hardened(
+  queryObject.extend({ subscriptionId, resourceGroupName, policyStatesResource }).strict()
+);
+const resourceGroupSummarizeSchema = hardened(
+  summarizeObject.extend({ subscriptionId, resourceGroupName, policyStatesSummaryResource }).strict()
+);
+const resourceGroupAssignmentQuerySchema = hardened(
+  queryObject
+    .extend({ subscriptionId, resourceGroupName, authorizationNamespace, policyAssignmentName, policyStatesResource })
+    .strict()
+);
+const resourceGroupAssignmentSummarizeSchema = hardened(
+  summarizeObject
+    .extend({
+      subscriptionId,
+      resourceGroupName,
+      authorizationNamespace,
+      policyAssignmentName,
+      policyStatesSummaryResource,
+    })
+    .strict()
+);
+const resourceQuerySchema = hardened(queryObject.extend({ resourceId, policyStatesResource }).strict());
+const resourceSummarizeSchema = hardened(
+  summarizeObject.extend({ resourceId, policyStatesSummaryResource }).strict()
+);
 
 /** Structural view of a parsed tool input that may carry OData query options. */
 interface QueryLike {
@@ -148,6 +224,11 @@ interface QueryLike {
   expand?: string;
 }
 
+/** Strip bearer credentials from text that leaves the process. */
+function redact(text: string): string {
+  return text.replace(/(Bearer\s+)[^\s"',;]+/gi, "$1[REDACTED]");
+}
+
 function textResult(data: unknown): McpToolResult {
   if (data === undefined) {
     return { content: [{ type: "text", text: "ok" }] };
@@ -157,7 +238,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = error instanceof Error ? redact(error.message) : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -545,7 +626,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${redact(String(name))}` }], isError: true };
       }
       return tool.handler(input);
     },
