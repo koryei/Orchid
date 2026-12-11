@@ -25,6 +25,14 @@ export interface EndpointSpec {
 /** A tuple describing one operation: HTTP method, path template, operation id. */
 export type OpDef = readonly [method: string, path: string, operationId: string];
 
+/* Shared path prefixes: every template is composed from these segments. */
+const S = "/subscriptions/{subscriptionId}";
+const G = `${S}/resourceGroups/{resourceGroupName}`;
+const P = `${G}/providers/Microsoft.Cdn/profiles/{profileName}`;
+const E = `${P}/endpoints/{endpointName}`;
+const C = `${E}/customDomains/{customDomainName}`;
+const O = `${E}/origins/{originName}`;
+
 /** Operation table backing {@link SDK_ENDPOINTS} and every typed SDK method. */
 export const API_OPS = {
   checkNameAvailability: ["POST", "/providers/Microsoft.Cdn/checkNameAvailability", "CheckNameAvailability"],
@@ -32,165 +40,50 @@ export const API_OPS = {
   listOperations: ["GET", "/providers/Microsoft.Cdn/operations", "Operations_List"],
   checkNameAvailabilityWithSubscription: [
     "POST",
-    "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability",
+    `${S}/providers/Microsoft.Cdn/checkNameAvailability`,
     "CheckNameAvailabilityWithSubscription",
   ],
-  listSubscriptionResourceUsage: [
-    "POST",
-    "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage",
-    "ResourceUsage_List",
-  ],
-  listProfiles: ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles", "Profiles_List"],
-  validateProbe: ["POST", "/subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe", "ValidateProbe"],
-  listProfilesByResourceGroup: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles",
-    "Profiles_ListByResourceGroup",
-  ],
-  deleteProfile: [
-    "DELETE",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    "Profiles_Delete",
-  ],
-  getProfile: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    "Profiles_Get",
-  ],
-  updateProfile: [
-    "PATCH",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    "Profiles_Update",
-  ],
-  createProfile: [
-    "PUT",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}",
-    "Profiles_Create",
-  ],
-  listProfileResourceUsage: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/checkResourceUsage",
-    "Profiles_ListResourceUsage",
-  ],
-  listEndpoints: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints",
-    "Endpoints_ListByProfile",
-  ],
-  deleteEndpoint: [
-    "DELETE",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    "Endpoints_Delete",
-  ],
-  getEndpoint: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    "Endpoints_Get",
-  ],
-  updateEndpoint: [
-    "PATCH",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    "Endpoints_Update",
-  ],
-  createEndpoint: [
-    "PUT",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}",
-    "Endpoints_Create",
-  ],
-  listEndpointResourceUsage: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/checkResourceUsage",
-    "Endpoints_ListResourceUsage",
-  ],
-  listCustomDomains: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains",
-    "CustomDomains_ListByEndpoint",
-  ],
-  deleteCustomDomain: [
-    "DELETE",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    "CustomDomains_Delete",
-  ],
-  getCustomDomain: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    "CustomDomains_Get",
-  ],
-  createCustomDomain: [
-    "PUT",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}",
-    "CustomDomains_Create",
-  ],
-  disableCustomHttps: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/disableCustomHttps",
-    "CustomDomains_DisableCustomHttps",
-  ],
-  enableCustomHttps: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/enableCustomHttps",
-    "CustomDomains_EnableCustomHttps",
-  ],
-  loadContent: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/load",
-    "Endpoints_LoadContent",
-  ],
-  listOrigins: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins",
-    "Origins_ListByEndpoint",
-  ],
-  getOrigin: [
-    "GET",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    "Origins_Get",
-  ],
-  updateOrigin: [
-    "PATCH",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}",
-    "Origins_Update",
-  ],
-  purgeContent: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/purge",
-    "Endpoints_PurgeContent",
-  ],
-  startEndpoint: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/start",
-    "Endpoints_Start",
-  ],
-  stopEndpoint: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/stop",
-    "Endpoints_Stop",
-  ],
-  validateCustomDomain: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/validateCustomDomain",
-    "Endpoints_ValidateCustomDomain",
-  ],
-  generateSsoUri: [
-    "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/generateSsoUri",
-    "Profiles_GenerateSsoUri",
-  ],
+  listSubscriptionResourceUsage: ["POST", `${S}/providers/Microsoft.Cdn/checkResourceUsage`, "ResourceUsage_List"],
+  listProfiles: ["GET", `${S}/providers/Microsoft.Cdn/profiles`, "Profiles_List"],
+  validateProbe: ["POST", `${S}/providers/Microsoft.Cdn/validateProbe`, "ValidateProbe"],
+  listProfilesByResourceGroup: ["GET", `${G}/providers/Microsoft.Cdn/profiles`, "Profiles_ListByResourceGroup"],
+  deleteProfile: ["DELETE", P, "Profiles_Delete"],
+  getProfile: ["GET", P, "Profiles_Get"],
+  updateProfile: ["PATCH", P, "Profiles_Update"],
+  createProfile: ["PUT", P, "Profiles_Create"],
+  listProfileResourceUsage: ["POST", `${P}/checkResourceUsage`, "Profiles_ListResourceUsage"],
+  listEndpoints: ["GET", `${P}/endpoints`, "Endpoints_ListByProfile"],
+  deleteEndpoint: ["DELETE", E, "Endpoints_Delete"],
+  getEndpoint: ["GET", E, "Endpoints_Get"],
+  updateEndpoint: ["PATCH", E, "Endpoints_Update"],
+  createEndpoint: ["PUT", E, "Endpoints_Create"],
+  listEndpointResourceUsage: ["POST", `${E}/checkResourceUsage`, "Endpoints_ListResourceUsage"],
+  listCustomDomains: ["GET", `${E}/customDomains`, "CustomDomains_ListByEndpoint"],
+  deleteCustomDomain: ["DELETE", C, "CustomDomains_Delete"],
+  getCustomDomain: ["GET", C, "CustomDomains_Get"],
+  createCustomDomain: ["PUT", C, "CustomDomains_Create"],
+  disableCustomHttps: ["POST", `${C}/disableCustomHttps`, "CustomDomains_DisableCustomHttps"],
+  enableCustomHttps: ["POST", `${C}/enableCustomHttps`, "CustomDomains_EnableCustomHttps"],
+  loadContent: ["POST", `${E}/load`, "Endpoints_LoadContent"],
+  listOrigins: ["GET", `${E}/origins`, "Origins_ListByEndpoint"],
+  getOrigin: ["GET", O, "Origins_Get"],
+  updateOrigin: ["PATCH", O, "Origins_Update"],
+  purgeContent: ["POST", `${E}/purge`, "Endpoints_PurgeContent"],
+  startEndpoint: ["POST", `${E}/start`, "Endpoints_Start"],
+  stopEndpoint: ["POST", `${E}/stop`, "Endpoints_Stop"],
+  validateCustomDomain: ["POST", `${E}/validateCustomDomain`, "Endpoints_ValidateCustomDomain"],
+  generateSsoUri: ["POST", `${P}/generateSsoUri`, "Profiles_GenerateSsoUri"],
   listSupportedOptimizationTypes: [
     "POST",
-    "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/getSupportedOptimizationTypes",
+    `${P}/getSupportedOptimizationTypes`,
     "Profiles_ListSupportedOptimizationTypes",
   ],
 } as const satisfies Record<string, OpDef>;
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = (
-  Object.keys(API_OPS) as (keyof typeof API_OPS)[]
-).map((key) => {
-  const [method, path, operationId] = API_OPS[key];
-  return { method, path, operationId };
-});
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.values(API_OPS).map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -253,9 +146,7 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-15-preview";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const ALLOWED_PROTOCOLS = new Set<string>(["https:", "http:"]);
-const ABSOLUTE_URL = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const RETRYABLE = [429, 502, 503, 504];
 
 /** CDN error payload. */
 export interface ErrorResponse {
@@ -423,6 +314,84 @@ export interface OriginPath extends EndpointPath {
   originName: string;
 }
 
+/**
+ * Typed surface of every generated operation method.
+ *
+ * Declared as a type-only interface and merged into {@link CdnClient}: the
+ * methods themselves are bound at construction time from {@link API_OPS}, so
+ * the runtime cost of the whole API surface is the operation table alone.
+ */
+export interface CdnApi {
+  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability` */
+  checkNameAvailabilityWithSubscription(
+    subscriptionId: string,
+    body: CheckNameAvailabilityInput,
+    o?: RequestOptions
+  ): Promise<CheckNameAvailabilityOutput>;
+  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage` */
+  listSubscriptionResourceUsage(subscriptionId: string, o?: RequestOptions): Promise<Page<ResourceUsage>>;
+  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles` */
+  listProfiles(subscriptionId: string, o?: RequestOptions): Promise<Page<Profile>>;
+  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe` */
+  validateProbe(subscriptionId: string, body: ValidateProbeInput, o?: RequestOptions): Promise<ValidateProbeOutput>;
+  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles` */
+  listProfilesByResourceGroup(p: Omit<ProfilePath, "profileName">, o?: RequestOptions): Promise<Page<Profile>>;
+  deleteProfile(p: ProfilePath, o?: RequestOptions): Promise<void>;
+  getProfile(p: ProfilePath, o?: RequestOptions): Promise<Profile>;
+  updateProfile(p: ProfilePath, body: ProfileUpdateParameters, o?: RequestOptions): Promise<Profile>;
+  createProfile(p: ProfilePath, body: Profile, o?: RequestOptions): Promise<Profile>;
+  listProfileResourceUsage(p: ProfilePath, o?: RequestOptions): Promise<Page<ResourceUsage>>;
+  listEndpoints(p: ProfilePath, o?: RequestOptions): Promise<Page<Endpoint>>;
+  deleteEndpoint(p: EndpointPath, o?: RequestOptions): Promise<void>;
+  getEndpoint(p: EndpointPath, o?: RequestOptions): Promise<Endpoint>;
+  updateEndpoint(p: EndpointPath, body: EndpointUpdateParameters, o?: RequestOptions): Promise<Endpoint>;
+  createEndpoint(p: EndpointPath, body: Endpoint, o?: RequestOptions): Promise<Endpoint>;
+  listEndpointResourceUsage(p: EndpointPath, o?: RequestOptions): Promise<Page<ResourceUsage>>;
+  listCustomDomains(p: EndpointPath, o?: RequestOptions): Promise<Page<CustomDomain>>;
+  deleteCustomDomain(p: CustomDomainPath, o?: RequestOptions): Promise<CustomDomain | void>;
+  getCustomDomain(p: CustomDomainPath, o?: RequestOptions): Promise<CustomDomain>;
+  createCustomDomain(p: CustomDomainPath, body: CustomDomainParameters, o?: RequestOptions): Promise<CustomDomain>;
+  disableCustomHttps(p: CustomDomainPath, o?: RequestOptions): Promise<CustomDomain | void>;
+  enableCustomHttps(
+    p: CustomDomainPath,
+    body: CustomDomainHttpsParameters,
+    o?: RequestOptions
+  ): Promise<CustomDomain | void>;
+  loadContent(p: EndpointPath, body: LoadParameters, o?: RequestOptions): Promise<void>;
+  listOrigins(p: EndpointPath, o?: RequestOptions): Promise<Page<Origin>>;
+  getOrigin(p: OriginPath, o?: RequestOptions): Promise<Origin>;
+  updateOrigin(p: OriginPath, body: OriginUpdateParameters, o?: RequestOptions): Promise<Origin>;
+  purgeContent(p: EndpointPath, body: PurgeParameters, o?: RequestOptions): Promise<void>;
+  startEndpoint(p: EndpointPath, o?: RequestOptions): Promise<Endpoint>;
+  stopEndpoint(p: EndpointPath, o?: RequestOptions): Promise<Endpoint>;
+  validateCustomDomain(
+    p: EndpointPath,
+    body: ValidateCustomDomainInput,
+    o?: RequestOptions
+  ): Promise<ValidateCustomDomainOutput>;
+  generateSsoUri(p: ProfilePath, o?: RequestOptions): Promise<SsoUri>;
+  listSupportedOptimizationTypes(p: ProfilePath, o?: RequestOptions): Promise<SupportedOptimizationTypesListResult>;
+}
+
+type Generated = (...args: [unknown, unknown?, unknown?]) => Promise<unknown>;
+
+/* Argument shapes of the generated methods: `subscriptionId`-first and/or body. */
+const SUB_KEYS = ["listSubscriptionResourceUsage", "listProfiles"];
+const SUB_BODY_KEYS = ["checkNameAvailabilityWithSubscription", "validateProbe"];
+const BODY_KEYS = [
+  "updateProfile",
+  "createProfile",
+  "updateEndpoint",
+  "createEndpoint",
+  "createCustomDomain",
+  "enableCustomHttps",
+  "loadContent",
+  "updateOrigin",
+  "purgeContent",
+  "validateCustomDomain",
+];
+const EXPLICIT = ["checkNameAvailability", "listEdgeNodes", "listOperations"];
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -446,11 +415,8 @@ function parseBody(text: string, ok: boolean): unknown {
 function fillPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = params[key];
-    if (value === undefined) {
-      throw new Error(`Missing path parameter: ${key}`);
-    }
     if (typeof value !== "string") {
-      throw new Error(`Invalid path parameter ${key}: expected a string`);
+      throw new Error(`Missing path parameter: ${key}`);
     }
     return encodePathParam(key, value);
   });
@@ -470,11 +436,8 @@ function serializeBody(body: unknown): string | undefined {
   return text;
 }
 
-function assertSafeUrl(url: URL, expectedOrigin: string): void {
-  if (url.origin !== expectedOrigin) {
-    throw new Error("URL origin mismatch (SSRF blocked)");
-  }
-  if (!ALLOWED_PROTOCOLS.has(url.protocol)) {
+function assertSafeUrl(url: URL): void {
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${url.protocol}`);
   }
   if (url.username.length > 0 || url.password.length > 0) {
@@ -489,6 +452,8 @@ function assertSafeUrl(url: URL, expectedOrigin: string): void {
  * const client = new CdnClient({ token: process.env.AZURE_TOKEN });
  * const profiles = await client.listProfiles("subid");
  */
+export interface CdnClient extends CdnApi {}
+
 export class CdnClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
@@ -502,7 +467,6 @@ export class CdnClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -512,8 +476,23 @@ export class CdnClient {
       sanitizeHeaderName(name);
       sanitizeHeaderValue(value);
     }
-    if (this.token !== undefined) {
-      sanitizeHeaderValue(this.token);
+    if (options.token !== undefined) {
+      sanitizeHeaderValue(options.token);
+    }
+    this.token = options.token;
+
+    const api = this as unknown as Record<string, Generated>;
+    for (const key of Object.keys(API_OPS) as (keyof typeof API_OPS)[]) {
+      if (EXPLICIT.includes(key)) {
+        continue;
+      }
+      const sub = SUB_KEYS.includes(key) || SUB_BODY_KEYS.includes(key);
+      const body = SUB_BODY_KEYS.includes(key) || BODY_KEYS.includes(key);
+      api[key] = (a, b, c) =>
+        this.request(API_OPS[key], sub ? { subscriptionId: a as string } : (a as Record<string, string>), {
+          ...((body ? c : b) as RequestOptions | undefined),
+          body: body ? b : undefined,
+        });
     }
   }
 
@@ -527,15 +506,16 @@ export class CdnClient {
   buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
     const trimmed = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const baseUrl = new URL(trimmed);
-    assertSafeUrl(baseUrl, baseUrl.origin);
+    assertSafeUrl(baseUrl);
     const relative = path.startsWith("/") ? path.slice(1) : path;
-    if (ABSOLUTE_URL.test(relative) || relative.startsWith("/") || relative.includes("\\")) {
+    if (relative.startsWith("/") || relative.includes("\\") || relative.includes("://")) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     const url = new URL(relative, `${baseUrl.origin}${baseUrl.pathname.replace(/\/$/, "")}/`);
-    assertSafeUrl(url, baseUrl.origin);
-    const safeQuery = sanitizeQuery(query as Record<string, unknown>);
-    for (const [key, value] of Object.entries(safeQuery)) {
+    if (url.origin !== baseUrl.origin) {
+      throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    for (const [key, value] of Object.entries(sanitizeQuery(query))) {
       url.searchParams.set(key, String(value));
     }
     return url;
@@ -549,10 +529,8 @@ export class CdnClient {
   ): Promise<T> {
     const [method, template] = op;
     const path = fillPath(template, pathParams);
-    const query: Record<string, QueryValue> = { "api-version": this.apiVersion, ...options.query };
-    const url = this.buildUrl(path, query);
+    const url = this.buildUrl(path, { "api-version": this.apiVersion, ...options.query });
     const bodyText = serializeBody(options.body);
-    let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -560,16 +538,13 @@ export class CdnClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
+        const headers = new Headers(this.headers);
         headers.set("Accept", "application/json");
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+          headers.set("Authorization", `Bearer ${this.token}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -578,13 +553,12 @@ export class CdnClient {
           body: bodyText,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
@@ -597,7 +571,6 @@ export class CdnClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
@@ -607,10 +580,6 @@ export class CdnClient {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
-    }
-
-    if (lastError instanceof Error) {
-      throw lastError;
     }
     throw new Error(redact(`Request failed: ${method} ${path}`, this.token));
   }
@@ -623,220 +592,19 @@ export class CdnClient {
     return this.baseDelayMs * (attempt + 1);
   }
 
-  /** `POST /providers/Microsoft.Cdn/checkNameAvailability` */
   checkNameAvailability(
     body: CheckNameAvailabilityInput,
-    options: RequestOptions = {}
+    o?: RequestOptions
   ): Promise<CheckNameAvailabilityOutput> {
-    return this.request(API_OPS.checkNameAvailability, {}, { ...options, body });
+    return this.request(API_OPS.checkNameAvailability, {}, { ...o, body });
   }
 
-  /** `GET /providers/Microsoft.Cdn/edgenodes` */
-  listEdgeNodes(options: RequestOptions = {}): Promise<Page<EdgeNode>> {
-    return this.request(API_OPS.listEdgeNodes, {}, options);
+  listEdgeNodes(o?: RequestOptions): Promise<Page<EdgeNode>> {
+    return this.request(API_OPS.listEdgeNodes, {}, o);
   }
 
-  /** `GET /providers/Microsoft.Cdn/operations` */
-  listOperations(options: RequestOptions = {}): Promise<Page<JsonObject>> {
-    return this.request(API_OPS.listOperations, {}, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkNameAvailability` */
-  checkNameAvailabilityWithSubscription(
-    subscriptionId: string,
-    body: CheckNameAvailabilityInput,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityOutput> {
-    return this.request(API_OPS.checkNameAvailabilityWithSubscription, { subscriptionId }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/checkResourceUsage` */
-  listSubscriptionResourceUsage(subscriptionId: string, options: RequestOptions = {}): Promise<Page<ResourceUsage>> {
-    return this.request(API_OPS.listSubscriptionResourceUsage, { subscriptionId }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/profiles` */
-  listProfiles(subscriptionId: string, options: RequestOptions = {}): Promise<Page<Profile>> {
-    return this.request(API_OPS.listProfiles, { subscriptionId }, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.Cdn/validateProbe` */
-  validateProbe(
-    subscriptionId: string,
-    body: ValidateProbeInput,
-    options: RequestOptions = {}
-  ): Promise<ValidateProbeOutput> {
-    return this.request(API_OPS.validateProbe, { subscriptionId }, { ...options, body });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles` */
-  listProfilesByResourceGroup(
-    params: Omit<ProfilePath, "profileName">,
-    options: RequestOptions = {}
-  ): Promise<Page<Profile>> {
-    return this.request(API_OPS.listProfilesByResourceGroup, { ...params }, options);
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
-  deleteProfile(params: ProfilePath, options: RequestOptions = {}): Promise<void> {
-    return this.request(API_OPS.deleteProfile, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
-  getProfile(params: ProfilePath, options: RequestOptions = {}): Promise<Profile> {
-    return this.request(API_OPS.getProfile, { ...params }, options);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
-  updateProfile(
-    params: ProfilePath,
-    body: ProfileUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Profile> {
-    return this.request(API_OPS.updateProfile, { ...params }, { ...options, body });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
-  createProfile(params: ProfilePath, body: Profile, options: RequestOptions = {}): Promise<Profile> {
-    return this.request(API_OPS.createProfile, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/checkResourceUsage` */
-  listProfileResourceUsage(params: ProfilePath, options: RequestOptions = {}): Promise<Page<ResourceUsage>> {
-    return this.request(API_OPS.listProfileResourceUsage, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints` */
-  listEndpoints(params: ProfilePath, options: RequestOptions = {}): Promise<Page<Endpoint>> {
-    return this.request(API_OPS.listEndpoints, { ...params }, options);
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}` */
-  deleteEndpoint(params: EndpointPath, options: RequestOptions = {}): Promise<void> {
-    return this.request(API_OPS.deleteEndpoint, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}` */
-  getEndpoint(params: EndpointPath, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request(API_OPS.getEndpoint, { ...params }, options);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}` */
-  updateEndpoint(
-    params: EndpointPath,
-    body: EndpointUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Endpoint> {
-    return this.request(API_OPS.updateEndpoint, { ...params }, { ...options, body });
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}` */
-  createEndpoint(params: EndpointPath, body: Endpoint, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request(API_OPS.createEndpoint, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/checkResourceUsage` */
-  listEndpointResourceUsage(params: EndpointPath, options: RequestOptions = {}): Promise<Page<ResourceUsage>> {
-    return this.request(API_OPS.listEndpointResourceUsage, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains` */
-  listCustomDomains(params: EndpointPath, options: RequestOptions = {}): Promise<Page<CustomDomain>> {
-    return this.request(API_OPS.listCustomDomains, { ...params }, options);
-  }
-
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}` */
-  deleteCustomDomain(params: CustomDomainPath, options: RequestOptions = {}): Promise<CustomDomain | void> {
-    return this.request(API_OPS.deleteCustomDomain, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}` */
-  getCustomDomain(params: CustomDomainPath, options: RequestOptions = {}): Promise<CustomDomain> {
-    return this.request(API_OPS.getCustomDomain, { ...params }, options);
-  }
-
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}` */
-  createCustomDomain(
-    params: CustomDomainPath,
-    body: CustomDomainParameters,
-    options: RequestOptions = {}
-  ): Promise<CustomDomain> {
-    return this.request(API_OPS.createCustomDomain, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/disableCustomHttps` */
-  disableCustomHttps(params: CustomDomainPath, options: RequestOptions = {}): Promise<CustomDomain | void> {
-    return this.request(API_OPS.disableCustomHttps, { ...params }, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/customDomains/{customDomainName}/enableCustomHttps` */
-  enableCustomHttps(
-    params: CustomDomainPath,
-    body: CustomDomainHttpsParameters,
-    options: RequestOptions = {}
-  ): Promise<CustomDomain | void> {
-    return this.request(API_OPS.enableCustomHttps, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/load` */
-  loadContent(params: EndpointPath, body: LoadParameters, options: RequestOptions = {}): Promise<void> {
-    return this.request(API_OPS.loadContent, { ...params }, { ...options, body });
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins` */
-  listOrigins(params: EndpointPath, options: RequestOptions = {}): Promise<Page<Origin>> {
-    return this.request(API_OPS.listOrigins, { ...params }, options);
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}` */
-  getOrigin(params: OriginPath, options: RequestOptions = {}): Promise<Origin> {
-    return this.request(API_OPS.getOrigin, { ...params }, options);
-  }
-
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/origins/{originName}` */
-  updateOrigin(
-    params: OriginPath,
-    body: OriginUpdateParameters,
-    options: RequestOptions = {}
-  ): Promise<Origin> {
-    return this.request(API_OPS.updateOrigin, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/purge` */
-  purgeContent(params: EndpointPath, body: PurgeParameters, options: RequestOptions = {}): Promise<void> {
-    return this.request(API_OPS.purgeContent, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/start` */
-  startEndpoint(params: EndpointPath, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request(API_OPS.startEndpoint, { ...params }, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/stop` */
-  stopEndpoint(params: EndpointPath, options: RequestOptions = {}): Promise<Endpoint> {
-    return this.request(API_OPS.stopEndpoint, { ...params }, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/endpoints/{endpointName}/validateCustomDomain` */
-  validateCustomDomain(
-    params: EndpointPath,
-    body: ValidateCustomDomainInput,
-    options: RequestOptions = {}
-  ): Promise<ValidateCustomDomainOutput> {
-    return this.request(API_OPS.validateCustomDomain, { ...params }, { ...options, body });
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/generateSsoUri` */
-  generateSsoUri(params: ProfilePath, options: RequestOptions = {}): Promise<SsoUri> {
-    return this.request(API_OPS.generateSsoUri, { ...params }, options);
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}/getSupportedOptimizationTypes` */
-  listSupportedOptimizationTypes(
-    params: ProfilePath,
-    options: RequestOptions = {}
-  ): Promise<SupportedOptimizationTypesListResult> {
-    return this.request(API_OPS.listSupportedOptimizationTypes, { ...params }, options);
+  listOperations(o?: RequestOptions): Promise<Page<JsonObject>> {
+    return this.request(API_OPS.listOperations, {}, o);
   }
 }
 
