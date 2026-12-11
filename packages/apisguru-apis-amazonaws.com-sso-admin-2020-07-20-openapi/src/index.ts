@@ -9,9 +9,28 @@ export {
   endpointPath,
 } from "./client";
 
-export { appendQuery, encodePathParam, fillPath, resolveSameOrigin, splitTemplate } from "./client";
+export {
+  appendQuery,
+  assertSafeHeader,
+  assertSafeHeaders,
+  assertSafeKey,
+  assertSafePayload,
+  encodePathParam,
+  fillPath,
+  isForbiddenKey,
+  resolveSameOrigin,
+  sanitizeValue,
+  scrubSecret,
+  serializePayload,
+  splitTemplate,
+  startAuthRefresh,
+  MAX_PAYLOAD_BYTES,
+  MAX_PAYLOAD_DEPTH,
+  MAX_PAYLOAD_NODES,
+} from "./client";
 
 export type {
+  AuthRefreshState,
   EndpointSpec,
   JsonObject,
   OperationId,
@@ -150,6 +169,6 @@ export type {
   UUId,
 } from "./client";
 
-export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools } from "./mcp";
+export { MCP_TOOLS, callTool, findTool, getSharedClient, listTools, assertSafeToolInput } from "./mcp";
 
 export type { McpTool, SsoAdminInstanceArn, SsoAdminPermissionSetArn } from "./mcp";

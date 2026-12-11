@@ -5,10 +5,16 @@
  * Every OpenAPI operation is exposed as exactly one MCP tool with a strict
  * Zod input schema and an executable handler wired to the zero-dependency SDK
  * client.
+ *
+ * Hardening: every schema regex is anchored, linear-time and length-bounded
+ * (no nested quantifiers, so a hostile string cannot trigger catastrophic
+ * backtracking), and every handler refuses oversized, deeply nested or
+ * prototype-polluting payloads before Zod validation runs.
  */
 import { z } from "zod";
 import {
   SsoAdminClient,
+  assertSafePayload,
   endpointPath,
   type InstanceArn,
   type JsonObject,
@@ -36,7 +42,7 @@ const managedPolicyArnSchema = z
   .string()
   .min(20)
   .max(2048)
-  .regex(/^arn:(aws|aws-us-gov|aws-cn|aws-iso|aws-iso-b):iam::aws:policy\/[\p{L}\p{M}\p{Z}\p{S}\p{N}\p{P}]+$/u)
+  .regex(/^arn:(aws|aws-us-gov|aws-cn|aws-iso|aws-iso-b):iam::aws:policy\/[\w+=,.@/-]+$/)
   .describe("ARN of an AWS managed IAM policy.");
 
 const taggableResourceArnSchema = permissionSetArnSchema
@@ -240,6 +246,19 @@ export function getSharedClient(): SsoAdminClient {
   return sharedClient;
 }
 
+/**
+ * Refuses hostile raw input before Zod sees it: prototype-polluting keys,
+ * deeply nested objects and oversized strings all throw.
+ *
+ * @throws Error when the input is unsafe.
+ */
+export function assertSafeToolInput(input: unknown): void {
+  if (input === null || typeof input !== "object") {
+    return;
+  }
+  assertSafePayload(input);
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -248,6 +267,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: endpointPath(spec.name),
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: SsoAdminClient): Promise<unknown> => {
+      assertSafeToolInput(input);
       const parsed = spec.inputSchema.parse(input) as z.infer<S>;
       return spec.handler(parsed, client ?? getSharedClient());
     },

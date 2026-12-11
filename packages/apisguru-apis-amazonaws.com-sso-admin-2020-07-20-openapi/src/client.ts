@@ -7,6 +7,13 @@
  * `specs/valid/apisguru-apis-amazonaws.com-sso-admin-2020-07-20-openapi.json`.
  * Only Web Standards are used: `fetch`, `URL`, `URLSearchParams`, `Headers`
  * and `AbortController`.
+ *
+ * Hardening: outgoing URLs are pinned to the configured origin, path
+ * parameters refuse traversal and control characters, header bags refuse CRLF
+ * injection and origin-override names, payloads refuse prototype-pollution
+ * keys plus oversized or deeply nested values, and error messages are scrubbed
+ * of credential material. Concurrent 401/403 responses share a single
+ * in-flight auth refresh so a token is never refreshed twice at once.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -36,6 +43,7 @@ export interface SsoAdminClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  refreshAuth?: () => Promise<Record<string, string>>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -156,16 +164,75 @@ export function splitTemplate(template: string): TemplateParts {
   return { path: template.slice(0, hashAt), queryKeys, headers };
 }
 
+const TRAVERSAL = /(^|[/\\])\.\.?([/\\]|$)/;
+const CONTROL_CHARS = /[\r\n\t\\\0]/;
+const FOREIGN_ORIGIN = "Refusing to send a request to a foreign origin";
+
+/** Keys that would pollute object prototypes when merged into a target. */
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Header names a caller may never override: they select the peer or framing. */
+const FORBIDDEN_HEADERS = new Set([
+  "host",
+  "origin",
+  "referer",
+  "forwarded",
+  "x-forwarded-host",
+  "x-forwarded-for",
+  "x-real-ip",
+  "x-host",
+  "x-original-url",
+  "x-rewrite-url",
+  "content-length",
+  "transfer-encoding",
+]);
+
+/** Maximum nesting depth accepted in a request payload. */
+export const MAX_PAYLOAD_DEPTH = 20;
+/** Maximum number of nodes accepted in a request payload. */
+export const MAX_PAYLOAD_NODES = 20_000;
+/** Maximum serialized size in bytes accepted in a request payload. */
+export const MAX_PAYLOAD_BYTES = 1_048_576;
+
+/** Returns true for keys that can be used for prototype pollution. */
+export function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key.toLowerCase());
+}
+
+/**
+ * Rejects keys that would pollute `Object.prototype` when merged.
+ *
+ * @throws Error for `__proto__`, `constructor` and `prototype` keys.
+ */
+export function assertSafeKey(key: string): void {
+  if (isForbiddenKey(key)) {
+    throw new Error(`Refusing unsafe key: ${key}`);
+  }
+}
+
+function hasTraversal(raw: string): boolean {
+  if (TRAVERSAL.test(raw)) {
+    return true;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return true;
+  }
+  return decoded !== raw && (TRAVERSAL.test(decoded) || CONTROL_CHARS.test(decoded));
+}
+
 /**
  * Percent-encodes one path parameter, rejecting traversal and
- * control-character payloads.
+ * control-character payloads (including percent-encoded ones).
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
   if (raw.length === 0) {
     throw new Error("Empty path parameter");
   }
-  if (/[\r\n\t\\]/.test(raw) || /(^|[/\\])\.\.?([/\\]|$)/.test(raw)) {
+  if (CONTROL_CHARS.test(raw) || hasTraversal(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -190,20 +257,42 @@ export function fillPath(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
- * backslash-smuggled paths that would escape the base origin.
+ * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute,
+ * backslash-smuggled or credentialed paths that would escape the base origin.
  *
- * @throws Error when the resolved URL is not on the base origin.
+ * @throws Error when the path is not a plain same-origin path.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
+  if (base.protocol !== "http:" && base.protocol !== "https:") {
+    throw new Error(FOREIGN_ORIGIN);
+  }
   const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(relative);
+  } catch {
+    throw new Error(FOREIGN_ORIGIN);
+  }
+  if (
+    relative.startsWith("//") ||
+    decoded.startsWith("//") ||
+    relative.includes("\\") ||
+    decoded.includes("\\") ||
+    relative.includes("://") ||
+    /[\r\n\0]/.test(relative)
+  ) {
+    throw new Error(FOREIGN_ORIGIN);
   }
   const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
-    throw new Error("Refusing to send a request to a foreign origin");
+  if (
+    url.origin !== base.origin ||
+    url.protocol !== base.protocol ||
+    url.host !== base.host ||
+    url.username !== "" ||
+    url.password !== ""
+  ) {
+    throw new Error(FOREIGN_ORIGIN);
   }
   return url.toString();
 }
@@ -212,20 +301,27 @@ export function resolveSameOrigin(baseUrl: string, path: string): string {
  * Appends query parameters to `path`, preserving any existing query and
  * fragment. `undefined`, `null` and empty string values are dropped; array
  * values are appended once per element.
+ *
+ * @throws Error for prototype-polluting keys or CRLF-bearing values.
  */
 export function appendQuery(path: string, params: QueryParams): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    assertSafeKey(key);
+    if (/[\r\n\0]/.test(key)) {
+      throw new Error(`Unsafe query parameter name: ${key}`);
+    }
     if (value === undefined || value === null || value === "") {
       continue;
     }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        search.append(key, String(item));
+    const items = Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      const text = String(item);
+      if (/[\r\n\0]/.test(text)) {
+        throw new Error(`Unsafe query parameter value for ${key}`);
       }
-      continue;
+      search.append(key, text);
     }
-    search.append(key, String(value));
   }
   const qs = search.toString();
   if (qs.length === 0) {
@@ -236,6 +332,158 @@ export function appendQuery(path: string, params: QueryParams): string {
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
   const separator = head.includes("?") ? "&" : "?";
   return `${head}${separator}${qs}${tail}`;
+}
+
+/**
+ * Validates one header pair before it reaches `Headers`.
+ *
+ * @throws Error for CRLF/NUL injection, invalid names or origin-override names.
+ */
+export function assertSafeHeader(name: string, value: string): void {
+  if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) {
+    throw new Error(`Unsafe header name: ${name}`);
+  }
+  if (/[\r\n\0]/.test(name) || /[\r\n\0]/.test(value)) {
+    throw new Error(`Unsafe header value for ${name}`);
+  }
+  if (FORBIDDEN_HEADERS.has(name.toLowerCase())) {
+    throw new Error(`Refusing to override protected header: ${name}`);
+  }
+}
+
+/** Validates a whole header bag. */
+export function assertSafeHeaders(headers: Record<string, string>): void {
+  for (const [name, value] of Object.entries(headers)) {
+    assertSafeHeader(name, String(value));
+  }
+}
+
+const SECRET_KEY =
+  "(?:session[_-]?token|access[_-]?token|refresh[_-]?token|id[_-]?token|security[_-]?token|secret[_-]?access[_-]?key|client[_-]?secret|api[_-]?key|authorization|password|token)";
+
+const SECRET_TEXT_PATTERNS: readonly RegExp[] = [
+  new RegExp(`("?${SECRET_KEY}"?\\s*[:=]\\s*)("[^"]*"|[^\\s"',;}]+)`, "gi"),
+  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{12,}\b/g,
+  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g,
+];
+
+/**
+ * Removes credential material from free text so it can never reach a log or
+ * an error message. Known secrets are redacted literally first, then any
+ * key/value, bearer, access-key or JWT shaped fragment is redacted.
+ */
+export function scrubSecret(text: string, literals: readonly string[] = []): string {
+  let out = text;
+  for (const literal of literals) {
+    if (literal.length >= 6) {
+      out = out.split(literal).join("[REDACTED]");
+    }
+  }
+  for (const pattern of SECRET_TEXT_PATTERNS) {
+    out = out.replace(pattern, (match: string, prefix: unknown) =>
+      typeof prefix === "string" && match.startsWith(prefix) ? `${prefix}[REDACTED]` : "[REDACTED]"
+    );
+  }
+  return out;
+}
+
+function sanitizeInner(value: unknown, literals: readonly string[], depth: number): unknown {
+  if (depth > 12) {
+    return "[TRUNCATED]";
+  }
+  if (typeof value === "string") {
+    return scrubSecret(value, literals);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeInner(item, literals, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (isForbiddenKey(key)) {
+        continue;
+      }
+      out[scrubSecret(key, literals)] = sanitizeInner(item, literals, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Deep-copies `value`, redacting secrets and dropping polluting keys. */
+export function sanitizeValue(value: unknown, literals: readonly string[] = []): unknown {
+  return sanitizeInner(value, literals, 0);
+}
+
+/**
+ * Validates a payload before serialization: no polluting keys, bounded depth
+ * and a bounded node count, so a hostile body cannot exhaust the stack.
+ *
+ * @throws Error when the payload is unsafe or too large.
+ */
+export function assertSafePayload(
+  value: unknown,
+  depth = 0,
+  budget: { nodes: number } = { nodes: MAX_PAYLOAD_NODES }
+): void {
+  if (depth > MAX_PAYLOAD_DEPTH) {
+    throw new Error("Payload exceeds the maximum nesting depth");
+  }
+  budget.nodes -= 1;
+  if (budget.nodes < 0) {
+    throw new Error("Payload exceeds the maximum node budget");
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertSafePayload(item, depth + 1, budget);
+    }
+    return;
+  }
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    assertSafeKey(key);
+    assertSafePayload(item, depth + 1, budget);
+  }
+}
+
+/** Serializes a payload after validating it, enforcing the byte ceiling. */
+export function serializePayload(value: unknown): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  assertSafePayload(value);
+  const text = JSON.stringify(value);
+  if (text === undefined) {
+    return undefined;
+  }
+  if (new TextEncoder().encode(text).length > MAX_PAYLOAD_BYTES) {
+    throw new Error("Payload exceeds the maximum serialized size");
+  }
+  return text;
+}
+
+/** In-flight state that collapses concurrent auth refreshes into one. */
+export interface AuthRefreshState {
+  current: Promise<Record<string, string>> | null;
+}
+
+/**
+ * Starts (or joins) the single in-flight auth refresh. Concurrent callers get
+ * the same promise, so a rotating token is never refreshed twice at once.
+ */
+export function startAuthRefresh(
+  state: AuthRefreshState,
+  refresh: () => Promise<Record<string, string>>
+): Promise<Record<string, string>> {
+  if (state.current === null) {
+    state.current = refresh().finally(() => {
+      state.current = null;
+    });
+  }
+  return state.current;
 }
 
 /** ARN of an IAM Identity Center instance. */
@@ -416,10 +664,6 @@ export type PermissionSetProvisioningStatusList = PermissionSetProvisioningStatu
 export interface OperationStatusFilter {
   Status?: StatusValues;
 }
-
-// ---------------------------------------------------------------------------
-// Request and response payloads, one pair per OpenAPI operation.
-// ---------------------------------------------------------------------------
 
 export interface AttachCustomerManagedPolicyReferenceToPermissionSetRequest {
   InstanceArn: InstanceArn;
@@ -744,10 +988,6 @@ export interface UpdatePermissionSetRequest {
 }
 export type UpdatePermissionSetResponse = EmptyResponse;
 
-// ---------------------------------------------------------------------------
-// Operation table: request/response pair per operation (types only, erased).
-// ---------------------------------------------------------------------------
-
 /** Request/response pair for every operation, keyed by operation id. */
 export interface OperationTypes {
   AttachCustomerManagedPolicyReferenceToPermissionSet: [
@@ -910,9 +1150,10 @@ export interface SsoAdminClient extends SsoAdminMethods {}
 /**
  * Client for the AWS IAM Identity Center (SSO Admin) API.
  *
- * Transport concerns (origin locking, timeouts, abort signals and retry with
- * backoff) live in one place; every endpoint method is a thin typed wrapper
- * installed from {@link OPERATION_IDS}.
+ * Transport concerns (origin locking, header sanitising, payload validation,
+ * timeouts, abort signals, single-flight auth refresh and retry with backoff)
+ * live in one place; every endpoint method is a thin typed wrapper installed
+ * from {@link OPERATION_IDS}.
  */
 export class SsoAdminClient {
   private readonly baseUrl: string;
@@ -921,15 +1162,27 @@ export class SsoAdminClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly signal: AbortSignal | undefined;
+  private readonly refreshAuth: (() => Promise<Record<string, string>>) | undefined;
+  private readonly authState: AuthRefreshState = { current: null };
+  private readonly secrets: string[];
+  private authHeaders: Record<string, string> = {};
 
   constructor(config: SsoAdminClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
-    this.baseUrl = (config.baseUrl ?? `https://sso.${region}.amazonaws.com`).replace(/\/+$/, "");
-    this.defaultHeaders = { Accept: "application/json", ...config.headers };
+    const baseUrl = config.baseUrl ?? `https://sso.${region}.amazonaws.com`;
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    const configured: Record<string, string> = { Accept: "application/json", ...config.headers };
+    assertSafeHeaders(configured);
+    this.defaultHeaders = configured;
+    this.secrets = Object.entries(configured)
+      .filter(([name]) => /token|key|secret|authorization|password/i.test(name))
+      .map(([, value]) => value)
+      .filter((value) => value.length >= 6);
     this.fetchImpl = config.fetch ?? globalThis.fetch;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.signal = config.signal;
+    this.refreshAuth = config.refreshAuth;
     for (const operationId of OPERATION_IDS) {
       Object.defineProperty(this, methodName(operationId), {
         value: (input: JsonObject = {}, options?: RequestOptions): Promise<unknown> =>
@@ -941,6 +1194,11 @@ export class SsoAdminClient {
   /** Resolves a concrete request path against the configured base URL. */
   buildUrl(path: string, query?: QueryParams): string {
     return resolveSameOrigin(this.baseUrl, appendQuery(path, query ?? {}));
+  }
+
+  /** Returns the base URL this client is pinned to. */
+  getBaseUrl(): string {
+    return this.baseUrl;
   }
 
   private invoke(
@@ -957,6 +1215,31 @@ export class SsoAdminClient {
     );
   }
 
+  private buildHeaders(parts: TemplateParts, hasPayload: boolean, options: RequestOptions): Headers {
+    const merged: Record<string, string> = {
+      ...this.defaultHeaders,
+      ...this.authHeaders,
+      ...parts.headers,
+      ...(options.headers ?? {}),
+    };
+    assertSafeHeaders(merged);
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(merged)) {
+      headers.set(name, value);
+    }
+    if (hasPayload) {
+      headers.set("Content-Type", "application/json");
+    }
+    return headers;
+  }
+
+  private async refreshOnce(): Promise<void> {
+    if (this.refreshAuth === undefined) {
+      return;
+    }
+    this.authHeaders = await startAuthRefresh(this.authState, this.refreshAuth);
+  }
+
   private async call(
     operationId: OperationId,
     body: unknown,
@@ -965,7 +1248,7 @@ export class SsoAdminClient {
   ): Promise<unknown> {
     const parts = splitTemplate(endpointPath(operationId));
     const url = this.buildUrl(parts.path, query);
-    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const payload = serializePayload(body);
     const external = options.signal ?? this.signal;
     let lastError: unknown;
 
@@ -975,19 +1258,9 @@ export class SsoAdminClient {
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
       try {
-        const headers = new Headers(this.defaultHeaders);
-        for (const [key, value] of Object.entries(parts.headers)) {
-          headers.set(key, value);
-        }
-        if (payload !== undefined) {
-          headers.set("Content-Type", "application/json");
-        }
-        for (const [key, value] of Object.entries(options.headers ?? {})) {
-          headers.set(key, value);
-        }
         const response = await this.fetchImpl(url, {
           method: "POST",
-          headers,
+          headers: this.buildHeaders(parts, payload !== undefined, options),
           body: payload,
           signal: controller.signal,
         });
@@ -995,14 +1268,18 @@ export class SsoAdminClient {
         if (response.ok) {
           return parsed;
         }
+        if ((response.status === 401 || response.status === 403) && this.refreshAuth !== undefined) {
+          await this.refreshOnce();
+          throw new Error(scrubSecret(`Auth refresh after HTTP ${response.status}`, this.secrets));
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
           continue;
         }
         throw new SsoAdminApiError(
-          `HTTP ${response.status} for ${operationId}`,
+          scrubSecret(`HTTP ${response.status} for ${operationId}`, this.secrets),
           response.status,
-          parsed
+          sanitizeValue(parsed, this.secrets)
         );
       } catch (error) {
         lastError = error;
