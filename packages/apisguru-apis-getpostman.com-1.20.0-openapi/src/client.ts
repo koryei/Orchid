@@ -23,51 +23,19 @@ export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
   { method: "DELETE", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "deleteAnApiVersion" },
   { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "getAnApiVersion" },
   { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}", operationId: "updateAnApiVersion" },
-  {
-    method: "GET",
-    path: "/apis/{apiId}/versions/{apiVersionId}/contracttest",
-    operationId: "getContractTestRelations",
-  },
-  {
-    method: "GET",
-    path: "/apis/{apiId}/versions/{apiVersionId}/documentation",
-    operationId: "getDocumentationRelations",
-  },
-  {
-    method: "GET",
-    path: "/apis/{apiId}/versions/{apiVersionId}/environment",
-    operationId: "getEnvironmentRelations",
-  },
-  {
-    method: "GET",
-    path: "/apis/{apiId}/versions/{apiVersionId}/integrationtest",
-    operationId: "getIntegrationTestRelations",
-  },
+  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/contracttest", operationId: "getContractTestRelations" },
+  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/documentation", operationId: "getDocumentationRelations" },
+  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/environment", operationId: "getEnvironmentRelations" },
+  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/integrationtest", operationId: "getIntegrationTestRelations" },
   { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/monitor", operationId: "getMonitorRelations" },
   { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/relations", operationId: "getLinkedRelations" },
   { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/relations", operationId: "createRelations" },
   { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/schemas", operationId: "createSchema" },
-  {
-    method: "GET",
-    path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}",
-    operationId: "getSchema",
-  },
-  {
-    method: "PUT",
-    path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}",
-    operationId: "updateSchema",
-  },
-  {
-    method: "POST",
-    path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}/collections",
-    operationId: "createCollectionFromSchema",
-  },
+  { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", operationId: "getSchema" },
+  { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}", operationId: "updateSchema" },
+  { method: "POST", path: "/apis/{apiId}/versions/{apiVersionId}/schemas/{schemaId}/collections", operationId: "createCollectionFromSchema" },
   { method: "GET", path: "/apis/{apiId}/versions/{apiVersionId}/testsuite", operationId: "getTestSuiteRelations" },
-  {
-    method: "PUT",
-    path: "/apis/{apiId}/versions/{apiVersionId}/{entityType}/{entityId}/syncWithSchema",
-    operationId: "syncRelationsWithSchema",
-  },
+  { method: "PUT", path: "/apis/{apiId}/versions/{apiVersionId}/{entityType}/{entityId}/syncWithSchema", operationId: "syncRelationsWithSchema" },
   { method: "GET", path: "/collections", operationId: "allCollections" },
   { method: "POST", path: "/collections", operationId: "createCollection" },
   { method: "POST", path: "/collections/fork/{collection_uid}", operationId: "createAFork" },
@@ -182,6 +150,19 @@ export type PostmanOperation = {
 /** Payload of `GET /me`. */
 export type MeResponse = { user?: PostmanUser; operations?: PostmanOperation[] };
 
+/** Bearer-token hooks, used when the API is reached with an OAuth access token. */
+export interface AuthOptions {
+  /** Returns the current bearer token; read before every attempt. */
+  token?: () => string | undefined;
+  /**
+   * Obtains a fresh bearer token after a 401.
+   *
+   * Concurrent requests that hit a 401 at the same time share exactly one
+   * invocation (single-flight), so a token is never refreshed twice.
+   */
+  refresh?: () => Promise<string>;
+}
+
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
   /** API root, defaults to the first server of the OpenAPI document. */
@@ -190,6 +171,8 @@ export interface ClientOptions {
   apiKey?: string;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
+  /** Bearer-token hooks (OAuth access token and single-flight refresh). */
+  auth?: AuthOptions;
   /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504 and network failures (default 2). */
@@ -235,6 +218,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.getpostman.com";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_SEGMENT = /[\\/]/;
+const MAX_RETRY_DELAY_MS = 2_000;
 
 function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -298,6 +282,21 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /**
+ * Parse a `Retry-After` header into a capped delay in milliseconds.
+ *
+ * Accepts both forms allowed by RFC 9110: delay-seconds and an HTTP-date.
+ * Returns `null` when the header is absent, unparsable or already elapsed.
+ */
+export function parseRetryAfter(value: string | null): number | null {
+  if (value === null) return null;
+  const text = value.trim();
+  if (text.length === 0) return null;
+  const seconds = /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : (Date.parse(text) - Date.now()) / 1000;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+}
+
+/**
  * Typed client for the Postman API.
  *
  * @example
@@ -308,15 +307,18 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly auth: AuthOptions | undefined;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private pendingRefresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiKey = options.apiKey;
     this.headers = options.headers ?? {};
+    this.auth = options.auth;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
@@ -345,13 +347,22 @@ export class OrchidClient {
     const contentType = args.contentType ?? "application/json";
     const payload = hasBody ? this.encodeBody(args.body, contentType) : undefined;
     const label = `${method} ${template}`;
-    let lastError: unknown = null;
+    const external = args.options?.signal;
+    let attempt = 0;
+    let refreshed = false;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (;;) {
+      if (external?.aborted) {
+        throw new Error(`Request aborted: ${label}`);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      args.options?.signal?.addEventListener("abort", forwardAbort, { once: true });
+      external?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -359,6 +370,10 @@ export class OrchidClient {
         }
         if (this.apiKey !== undefined) {
           headers.set("X-Api-Key", sanitizeHeaderValue(this.apiKey));
+        }
+        const token = this.auth?.token?.();
+        if (token !== undefined && token.length > 0) {
+          headers.set("Authorization", sanitizeHeaderValue(`Bearer ${token}`));
         }
         headers.set("Accept", "application/json");
         if (hasBody) {
@@ -376,8 +391,14 @@ export class OrchidClient {
         if (response.ok) {
           return parsed as T;
         }
+        if (response.status === 401 && this.auth?.refresh && !refreshed) {
+          refreshed = true;
+          await this.refreshToken();
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          attempt += 1;
+          await sleep(this.retryDelay(response, attempt - 1));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${label}`, response.status, parsed);
@@ -385,31 +406,43 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
+        if (external?.aborted) {
+          throw error;
+        }
+        const failure = timedOut ? new Error(`Request timed out after ${this.timeoutMs}ms: ${label}`) : error;
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          attempt += 1;
+          await sleep(this.baseDelayMs * attempt);
           continue;
         }
-        throw error;
+        throw failure;
       } finally {
         clearTimeout(timer);
-        args.options?.signal?.removeEventListener("abort", forwardAbort);
+        external?.removeEventListener("abort", forwardAbort);
       }
     }
+  }
 
-    if (lastError instanceof Error) {
-      throw lastError;
+  /**
+   * Start (or join) the single in-flight token refresh.
+   *
+   * Every caller that observes the same expired token waits on the same
+   * promise, so the refresh endpoint is hit exactly once per expiry.
+   */
+  private async refreshToken(): Promise<void> {
+    const refresh = this.auth?.refresh;
+    if (!refresh) return;
+    if (this.pendingRefresh === null) {
+      this.pendingRefresh = refresh().finally(() => {
+        this.pendingRefresh = null;
+      });
     }
-    throw new Error(`Request failed: ${label}`);
+    await this.pendingRefresh;
   }
 
   private encodeBody(body: unknown, contentType: string): BodyInit {
     if (typeof body === "string") return body;
-    if (body instanceof Uint8Array) {
-      const copy = new Uint8Array(body.length);
-      copy.set(body);
-      return new Blob([copy.buffer]);
-    }
+    if (body instanceof Uint8Array) return new Blob([new Uint8Array(body).buffer]);
     if (body instanceof ArrayBuffer) return body;
     if (body instanceof Blob) return body;
     if (body instanceof FormData) return body;
@@ -419,9 +452,9 @@ export class OrchidClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
+    if (retryAfter !== null) {
+      return retryAfter;
     }
     return this.baseDelayMs * (attempt + 1);
   }
@@ -558,12 +591,12 @@ export class OrchidClient {
     });
   }
 
-  /** `GET /collections` — list accessible collections. */
+  /** `GET /collections` — list every collection. */
   allCollections(options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/collections", { options });
   }
 
-  /** `POST /collections` — create a collection. */
+  /** `POST /collections` — create a collection from a v2 body. */
   createCollection(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/collections", { body, options });
   }
@@ -578,7 +611,7 @@ export class OrchidClient {
     return this.call("POST", "/collections/fork/{collection_uid}", { path: params, query, body, options });
   }
 
-  /** `POST /collections/merge` — merge a forked collection. */
+  /** `POST /collections/merge` — merge a forked collection back. */
   mergeAFork(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/collections/merge", { body, options });
   }
@@ -598,7 +631,7 @@ export class OrchidClient {
     return this.call("PUT", "/collections/{collection_uid}", { path: params, body, options });
   }
 
-  /** `GET /environments` — list environments. */
+  /** `GET /environments` — list every environment. */
   allEnvironments(options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/environments", { options });
   }
@@ -623,61 +656,57 @@ export class OrchidClient {
     return this.call("PUT", "/environments/{environment_uid}", { path: params, body, options });
   }
 
-  /** `POST /import/exported` — import an exported Postman archive. */
-  importExportedData(
-    body: string | Uint8Array,
-    contentType = "application/octet-stream",
-    options: RequestOptions = {}
-  ): Promise<ApiResponse> {
-    return this.call("POST", "/import/exported", { body, contentType, options });
+  /** `POST /import/exported` — import an exported archive. */
+  importExportedData(payload: string, options: RequestOptions = {}): Promise<ApiResponse> {
+    return this.call("POST", "/import/exported", { body: { payload }, options });
   }
 
-  /** `POST /import/openapi` — import an external OpenAPI specification. */
+  /** `POST /import/openapi` — import an external specification. */
   importExternalApiSpecification(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/import/openapi", { body, options });
   }
 
-  /** `GET /me` — information about the API key holder. */
+  /** `GET /me` — owner of the API key. */
   apiKeyOwner(options: RequestOptions = {}): Promise<MeResponse> {
     return this.call<MeResponse>("GET", "/me", { options });
   }
 
-  /** `GET /mocks` — list mocks. */
+  /** `GET /mocks` — list every mock server. */
   allMocks(options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/mocks", { options });
   }
 
-  /** `POST /mocks` — create a mock on a collection. */
+  /** `POST /mocks` — create a mock server. */
   createMock(body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/mocks", { body, options });
   }
 
-  /** `DELETE /mocks/{mock_uid}` — delete a mock. */
+  /** `DELETE /mocks/{mock_uid}` — delete a mock server. */
   deleteMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("DELETE", "/mocks/{mock_uid}", { path: params, options });
   }
 
-  /** `GET /mocks/{mock_uid}` — fetch a mock. */
+  /** `GET /mocks/{mock_uid}` — fetch a mock server. */
   singleMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/mocks/{mock_uid}", { path: params, options });
   }
 
-  /** `PUT /mocks/{mock_uid}` — update a mock. */
+  /** `PUT /mocks/{mock_uid}` — update a mock server. */
   updateMock(params: MockUid, body: JsonObject, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("PUT", "/mocks/{mock_uid}", { path: params, body, options });
   }
 
-  /** `POST /mocks/{mock_uid}/publish` — publish a mock. */
+  /** `POST /mocks/{mock_uid}/publish` — publish a mock server. */
   publishMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/mocks/{mock_uid}/publish", { path: params, options });
   }
 
-  /** `DELETE /mocks/{mock_uid}/unpublish` — unpublish a mock. */
+  /** `DELETE /mocks/{mock_uid}/unpublish` — unpublish a mock server. */
   unpublishMock(params: MockUid, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("DELETE", "/mocks/{mock_uid}/unpublish", { path: params, options });
   }
 
-  /** `GET /monitors` — list monitors. */
+  /** `GET /monitors` — list every monitor. */
   allMonitors(options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/monitors", { options });
   }
@@ -702,17 +731,17 @@ export class OrchidClient {
     return this.call("PUT", "/monitors/{monitor_uid}", { path: params, body, options });
   }
 
-  /** `POST /monitors/{monitor_uid}/run` — run a monitor once and wait for results. */
+  /** `POST /monitors/{monitor_uid}/run` — run a monitor now. */
   runAMonitor(params: MonitorUid, options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("POST", "/monitors/{monitor_uid}/run", { path: params, options });
   }
 
-  /** `POST /webhooks` — create a webhook triggering a collection. */
-  createWebhook(body: JsonObject, params: WorkspaceQuery = {}, options: RequestOptions = {}): Promise<ApiResponse> {
-    return this.call("POST", "/webhooks", { query: params, body, options });
+  /** `POST /webhooks` — create a webhook. */
+  createWebhook(body: JsonObject, query: WorkspaceQuery = {}, options: RequestOptions = {}): Promise<ApiResponse> {
+    return this.call("POST", "/webhooks", { query, body, options });
   }
 
-  /** `GET /workspaces` — list workspaces. */
+  /** `GET /workspaces` — list every workspace. */
   allWorkspaces(options: RequestOptions = {}): Promise<ApiResponse> {
     return this.call("GET", "/workspaces", { options });
   }
@@ -738,7 +767,7 @@ export class OrchidClient {
   }
 }
 
-/** Convenience factory mirroring `new OrchidClient(options)`. */
+/** Create a client with the given options. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
