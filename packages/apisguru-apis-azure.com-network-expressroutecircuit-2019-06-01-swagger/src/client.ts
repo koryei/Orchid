@@ -12,54 +12,6 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const CIRCUITS_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits";
-const PROVIDERS_PATH = "/subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders";
-const RG_CIRCUITS_PATH =
-  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits";
-const CIRCUIT_PATH = `${RG_CIRCUITS_PATH}/{circuitName}`;
-const AUTHORIZATIONS_PATH = `${CIRCUIT_PATH}/authorizations`;
-const AUTHORIZATION_PATH = `${AUTHORIZATIONS_PATH}/{authorizationName}`;
-const PEERINGS_PATH = `${CIRCUIT_PATH}/peerings`;
-const PEERING_PATH = `${PEERINGS_PATH}/{peeringName}`;
-const CONNECTIONS_PATH = `${PEERING_PATH}/connections`;
-const CONNECTION_PATH = `${CONNECTIONS_PATH}/{connectionName}`;
-const PEER_CONNECTIONS_PATH = `${PEERING_PATH}/peerConnections`;
-const PEER_CONNECTION_PATH = `${PEER_CONNECTIONS_PATH}/{connectionName}`;
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: CIRCUITS_PATH, operationId: "ExpressRouteCircuits_ListAll" },
-  { method: "GET", path: PROVIDERS_PATH, operationId: "ExpressRouteServiceProviders_List" },
-  { method: "GET", path: RG_CIRCUITS_PATH, operationId: "ExpressRouteCircuits_List" },
-  { method: "DELETE", path: CIRCUIT_PATH, operationId: "ExpressRouteCircuits_Delete" },
-  { method: "GET", path: CIRCUIT_PATH, operationId: "ExpressRouteCircuits_Get" },
-  { method: "PATCH", path: CIRCUIT_PATH, operationId: "ExpressRouteCircuits_UpdateTags" },
-  { method: "PUT", path: CIRCUIT_PATH, operationId: "ExpressRouteCircuits_CreateOrUpdate" },
-  { method: "GET", path: AUTHORIZATIONS_PATH, operationId: "ExpressRouteCircuitAuthorizations_List" },
-  { method: "DELETE", path: AUTHORIZATION_PATH, operationId: "ExpressRouteCircuitAuthorizations_Delete" },
-  { method: "GET", path: AUTHORIZATION_PATH, operationId: "ExpressRouteCircuitAuthorizations_Get" },
-  { method: "PUT", path: AUTHORIZATION_PATH, operationId: "ExpressRouteCircuitAuthorizations_CreateOrUpdate" },
-  { method: "GET", path: PEERINGS_PATH, operationId: "ExpressRouteCircuitPeerings_List" },
-  { method: "DELETE", path: PEERING_PATH, operationId: "ExpressRouteCircuitPeerings_Delete" },
-  { method: "GET", path: PEERING_PATH, operationId: "ExpressRouteCircuitPeerings_Get" },
-  { method: "PUT", path: PEERING_PATH, operationId: "ExpressRouteCircuitPeerings_CreateOrUpdate" },
-  { method: "POST", path: `${PEERING_PATH}/arpTables/{devicePath}`, operationId: "ExpressRouteCircuits_ListArpTable" },
-  { method: "GET", path: CONNECTIONS_PATH, operationId: "ExpressRouteCircuitConnections_List" },
-  { method: "DELETE", path: CONNECTION_PATH, operationId: "ExpressRouteCircuitConnections_Delete" },
-  { method: "GET", path: CONNECTION_PATH, operationId: "ExpressRouteCircuitConnections_Get" },
-  { method: "PUT", path: CONNECTION_PATH, operationId: "ExpressRouteCircuitConnections_CreateOrUpdate" },
-  { method: "GET", path: PEER_CONNECTIONS_PATH, operationId: "PeerExpressRouteCircuitConnections_List" },
-  { method: "GET", path: PEER_CONNECTION_PATH, operationId: "PeerExpressRouteCircuitConnections_Get" },
-  { method: "POST", path: `${PEERING_PATH}/routeTables/{devicePath}`, operationId: "ExpressRouteCircuits_ListRoutesTable" },
-  {
-    method: "POST",
-    path: `${PEERING_PATH}/routeTablesSummary/{devicePath}`,
-    operationId: "ExpressRouteCircuits_ListRoutesTableSummary",
-  },
-  { method: "GET", path: `${PEERING_PATH}/stats`, operationId: "ExpressRouteCircuits_GetPeeringStats" },
-  { method: "GET", path: `${CIRCUIT_PATH}/stats`, operationId: "ExpressRouteCircuits_GetStats" },
-];
-
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
@@ -369,42 +321,26 @@ export interface ExpressRouteCircuitsRoutesTableSummaryListResult {
 
 /** Supplies and refreshes bearer tokens for {@link OrchidClient}. */
 export interface TokenProvider {
-  /** Returns the cached token, fetching one when nothing is cached yet. */
   getToken(): Promise<string>;
-  /**
-   * Refreshes the token that produced a 401. Concurrent callers holding the
-   * same stale token share one in-flight refresh (single-flight mutex).
-   */
   refresh(staleToken: string | undefined): Promise<string>;
 }
 
 /** Constructor options for {@link createTokenProvider}. */
 export interface TokenProviderOptions {
-  /** Token cached before any refresh happens. */
   initialToken?: string;
-  /** Fetches a brand new token (for example from an OAuth token endpoint). */
   fetchToken: () => Promise<string>;
 }
 
 /** Constructor options for {@link OrchidClient}. */
 export interface ClientOptions {
-  /** API root, defaults to the first server of the OpenAPI document. */
   baseUrl?: string;
-  /** Default `api-version` query parameter (defaults to the spec version). */
   apiVersion?: string;
-  /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
-  /** Token provider that refreshes once on a 401 (takes precedence over `accessToken`). */
   tokenProvider?: TokenProvider;
-  /** Extra headers merged into every request. */
   headers?: Record<string, string>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
   timeoutMs?: number;
-  /** Retries for 429/502/503/504 and network failures (default 2). */
   maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
 
@@ -470,8 +406,56 @@ export class TimeoutError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://management.azure.com";
+const BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2019-06-01";
+const NETWORK = "/subscriptions/{subscriptionId}/providers/Microsoft.Network";
+const CIRCUITS = `${NETWORK}/expressRouteCircuits`;
+const PROVIDERS = `${NETWORK}/expressRouteServiceProviders`;
+const RG_CIRCUITS = `/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits`;
+const CIRCUIT = `${RG_CIRCUITS}/{circuitName}`;
+const AUTHORIZATIONS = `${CIRCUIT}/authorizations`;
+const PEERINGS = `${CIRCUIT}/peerings`;
+const PEERING = `${PEERINGS}/{peeringName}`;
+const CONNECTIONS = `${PEERING}/connections`;
+const PEER_CONNECTIONS = `${PEERING}/peerConnections`;
+
+/** Compact route table: `[HTTP method, path template, OpenAPI operationId]`. */
+const OPS: readonly (readonly [string, string, string])[] = [
+  ["GET", CIRCUITS, "ExpressRouteCircuits_ListAll"],
+  ["GET", PROVIDERS, "ExpressRouteServiceProviders_List"],
+  ["GET", RG_CIRCUITS, "ExpressRouteCircuits_List"],
+  ["DELETE", CIRCUIT, "ExpressRouteCircuits_Delete"],
+  ["GET", CIRCUIT, "ExpressRouteCircuits_Get"],
+  ["PATCH", CIRCUIT, "ExpressRouteCircuits_UpdateTags"],
+  ["PUT", CIRCUIT, "ExpressRouteCircuits_CreateOrUpdate"],
+  ["GET", AUTHORIZATIONS, "ExpressRouteCircuitAuthorizations_List"],
+  ["DELETE", `${AUTHORIZATIONS}/{authorizationName}`, "ExpressRouteCircuitAuthorizations_Delete"],
+  ["GET", `${AUTHORIZATIONS}/{authorizationName}`, "ExpressRouteCircuitAuthorizations_Get"],
+  ["PUT", `${AUTHORIZATIONS}/{authorizationName}`, "ExpressRouteCircuitAuthorizations_CreateOrUpdate"],
+  ["GET", PEERINGS, "ExpressRouteCircuitPeerings_List"],
+  ["DELETE", PEERING, "ExpressRouteCircuitPeerings_Delete"],
+  ["GET", PEERING, "ExpressRouteCircuitPeerings_Get"],
+  ["PUT", PEERING, "ExpressRouteCircuitPeerings_CreateOrUpdate"],
+  ["POST", `${PEERING}/arpTables/{devicePath}`, "ExpressRouteCircuits_ListArpTable"],
+  ["GET", CONNECTIONS, "ExpressRouteCircuitConnections_List"],
+  ["DELETE", `${CONNECTIONS}/{connectionName}`, "ExpressRouteCircuitConnections_Delete"],
+  ["GET", `${CONNECTIONS}/{connectionName}`, "ExpressRouteCircuitConnections_Get"],
+  ["PUT", `${CONNECTIONS}/{connectionName}`, "ExpressRouteCircuitConnections_CreateOrUpdate"],
+  ["GET", PEER_CONNECTIONS, "PeerExpressRouteCircuitConnections_List"],
+  ["GET", `${PEER_CONNECTIONS}/{connectionName}`, "PeerExpressRouteCircuitConnections_Get"],
+  ["POST", `${PEERING}/routeTables/{devicePath}`, "ExpressRouteCircuits_ListRoutesTable"],
+  ["POST", `${PEERING}/routeTablesSummary/{devicePath}`, "ExpressRouteCircuits_ListRoutesTableSummary"],
+  ["GET", `${PEERING}/stats`, "ExpressRouteCircuits_GetPeeringStats"],
+  ["GET", `${CIRCUIT}/stats`, "ExpressRouteCircuits_GetStats"],
+];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const MAX_RETRY_DELAY_MS = 2_000;
 
@@ -482,9 +466,10 @@ function sanitizeHeaderValue(value: string): string {
   return value;
 }
 
-function fillPath(template: string, values: Record<string, string | undefined>): string {
+function fillPath(template: string, values: object): string {
+  const record = values as Record<string, string | undefined>;
   return template.replace(/\{(\w+)\}/g, (_match: string, key: string): string => {
-    const value = values[key];
+    const value = record[key];
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
@@ -515,7 +500,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", status, text);
@@ -526,10 +511,7 @@ function parseBody(text: string, ok: boolean, status: number): unknown {
 
 /** Parses a `Retry-After` header (delta-seconds or HTTP-date) into milliseconds. */
 function parseRetryAfter(value: string | null): number | null {
-  if (value === null) {
-    return null;
-  }
-  const trimmed = value.trim();
+  const trimmed = value?.trim() ?? "";
   if (trimmed.length === 0) {
     return null;
   }
@@ -537,17 +519,13 @@ function parseRetryAfter(value: string | null): number | null {
     return Number(trimmed) * 1000;
   }
   const date = Date.parse(trimmed);
-  if (Number.isNaN(date)) {
-    return null;
-  }
-  return Math.max(0, date - Date.now());
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
 }
 
 /** Exponential backoff that honours `Retry-After` and stays bounded. */
 function delayFor(response: Response | null, attempt: number, baseDelayMs: number): number {
   const headerDelay = response === null ? null : parseRetryAfter(response.headers.get("Retry-After"));
-  const delay = headerDelay === null ? baseDelayMs * 2 ** attempt : headerDelay;
-  return Math.min(delay, MAX_RETRY_DELAY_MS);
+  return Math.min(headerDelay ?? baseDelayMs * 2 ** attempt, MAX_RETRY_DELAY_MS);
 }
 
 /**
@@ -564,31 +542,26 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
     if (inFlight !== null && inFlight.stale === stale) {
       return inFlight.promise;
     }
-    const promise: Promise<string> = options.fetchToken().then(
-      (token: string) => {
-        cached = token;
-        if (inFlight !== null && inFlight.promise === promise) {
-          inFlight = null;
-        }
-        return token;
-      },
-      (error: unknown) => {
-        if (inFlight !== null && inFlight.promise === promise) {
-          inFlight = null;
-        }
-        throw error;
+    const clear = (): void => {
+      if (inFlight !== null && inFlight.promise === promise) {
+        inFlight = null;
       }
-    );
+    };
+    const promise: Promise<string> = options.fetchToken().then((token: string) => {
+      cached = token;
+      clear();
+      return token;
+    }, (error: unknown) => {
+      clear();
+      throw error;
+    });
     inFlight = { stale, promise };
     return promise;
   };
 
   return {
     getToken(): Promise<string> {
-      if (cached !== undefined) {
-        return Promise.resolve(cached);
-      }
-      return acquire(undefined);
+      return cached === undefined ? acquire(undefined) : Promise.resolve(cached);
     },
     refresh(staleToken: string | undefined): Promise<string> {
       if (cached !== undefined && cached !== staleToken) {
@@ -599,8 +572,115 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
   };
 }
 
+/** Typed surface of {@link OrchidClient}: one method per OpenAPI operation. */
+export interface OrchidClient {
+  expressRouteCircuitsListAll(
+    params: SubscriptionParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitListResult>;
+  expressRouteServiceProvidersList(
+    params: SubscriptionParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteServiceProviderListResult>;
+  expressRouteCircuitsList(
+    params: ResourceGroupParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitListResult>;
+  expressRouteCircuitsDelete(params: CircuitParams, options?: RequestOptions): Promise<undefined>;
+  expressRouteCircuitsGet(params: CircuitParams, options?: RequestOptions): Promise<ExpressRouteCircuit>;
+  expressRouteCircuitsUpdateTags(
+    params: CircuitParams,
+    body: TagsObject,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuit>;
+  expressRouteCircuitsCreateOrUpdate(
+    params: CircuitParams,
+    body: ExpressRouteCircuit,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuit>;
+  expressRouteCircuitAuthorizationsList(
+    params: CircuitParams,
+    options?: RequestOptions
+  ): Promise<AuthorizationListResult>;
+  expressRouteCircuitAuthorizationsDelete(
+    params: AuthorizationParams,
+    options?: RequestOptions
+  ): Promise<undefined>;
+  expressRouteCircuitAuthorizationsGet(
+    params: AuthorizationParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitAuthorization>;
+  expressRouteCircuitAuthorizationsCreateOrUpdate(
+    params: AuthorizationParams,
+    body: ExpressRouteCircuitAuthorization,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitAuthorization>;
+  expressRouteCircuitPeeringsList(
+    params: CircuitParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitPeeringListResult>;
+  expressRouteCircuitPeeringsDelete(params: PeeringParams, options?: RequestOptions): Promise<undefined>;
+  expressRouteCircuitPeeringsGet(
+    params: PeeringParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitPeering>;
+  expressRouteCircuitPeeringsCreateOrUpdate(
+    params: PeeringParams,
+    body: ExpressRouteCircuitPeering,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitPeering>;
+  expressRouteCircuitsListArpTable(
+    params: DevicePathParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitsArpTableListResult>;
+  expressRouteCircuitConnectionsList(
+    params: PeeringParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitConnectionListResult>;
+  expressRouteCircuitConnectionsDelete(
+    params: ConnectionParams,
+    options?: RequestOptions
+  ): Promise<undefined>;
+  expressRouteCircuitConnectionsGet(
+    params: ConnectionParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitConnection>;
+  expressRouteCircuitConnectionsCreateOrUpdate(
+    params: ConnectionParams,
+    body: ExpressRouteCircuitConnection,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitConnection>;
+  peerExpressRouteCircuitConnectionsList(
+    params: PeeringParams,
+    options?: RequestOptions
+  ): Promise<PeerExpressRouteCircuitConnectionListResult>;
+  peerExpressRouteCircuitConnectionsGet(
+    params: ConnectionParams,
+    options?: RequestOptions
+  ): Promise<PeerExpressRouteCircuitConnection>;
+  expressRouteCircuitsListRoutesTable(
+    params: DevicePathParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitsRoutesTableListResult>;
+  expressRouteCircuitsListRoutesTableSummary(
+    params: DevicePathParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitsRoutesTableSummaryListResult>;
+  expressRouteCircuitsGetPeeringStats(
+    params: PeeringParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitStats>;
+  expressRouteCircuitsGetStats(
+    params: CircuitParams,
+    options?: RequestOptions
+  ): Promise<ExpressRouteCircuitStats>;
+}
+
 /**
  * Typed client for the Azure Network ExpressRouteCircuit resource provider.
+ *
+ * Operation methods are installed from the compact route table, so the bundle
+ * stays tiny while the merged interface above keeps every call fully typed.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -609,31 +689,47 @@ export function createTokenProvider(options: TokenProviderOptions): TokenProvide
 export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
-  private readonly accessToken: string | undefined;
   private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly accessToken: string | undefined;
+  private readonly headers: Headers;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = options.baseUrl ?? BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
     this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
+    this.accessToken = options.accessToken;
+    this.headers = new Headers(options.headers);
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+
+    const surface = this as unknown as Record<string, unknown>;
+    for (const [method, path, operationId] of OPS) {
+      const hasBody = method === "PUT" || method === "PATCH";
+      const name = operationId.charAt(0).toLowerCase() + operationId.slice(1).replace(/_/g, "");
+      surface[name] = (params: object, body?: unknown, options?: RequestOptions): Promise<unknown> => {
+        const callOptions = hasBody ? options : (body as RequestOptions | undefined);
+        const apiVersion = (params as SubscriptionParams).apiVersion ?? this.apiVersion;
+        return this.request(
+          method,
+          fillPath(path, params),
+          { "api-version": apiVersion },
+          hasBody ? body : undefined,
+          callOptions ?? {}
+        );
+      };
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -648,430 +744,10 @@ export class OrchidClient {
     return url;
   }
 
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteCircuits` */
-  async expressRouteCircuitsListAll(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitListResult> {
-    return this.send<ExpressRouteCircuitListResult>(
-      "GET",
-      fillPath(CIRCUITS_PATH, { subscriptionId: params.subscriptionId }),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.Network/expressRouteServiceProviders` */
-  async expressRouteServiceProvidersList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteServiceProviderListResult> {
-    return this.send<ExpressRouteServiceProviderListResult>(
-      "GET",
-      fillPath(PROVIDERS_PATH, { subscriptionId: params.subscriptionId }),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Network/expressRouteCircuits` */
-  async expressRouteCircuitsList(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitListResult> {
-    return this.send<ExpressRouteCircuitListResult>(
-      "GET",
-      this.circuitPath(RG_CIRCUITS_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../expressRouteCircuits/{circuitName}` */
-  async expressRouteCircuitsDelete(
-    params: CircuitParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.send<undefined>("DELETE", this.circuitPath(CIRCUIT_PATH, params), params.apiVersion, undefined, options);
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}` */
-  async expressRouteCircuitsGet(
-    params: CircuitParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "GET",
-      this.circuitPath(CIRCUIT_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../expressRouteCircuits/{circuitName}` — updates the tags of a circuit. */
-  async expressRouteCircuitsUpdateTags(
-    params: CircuitParams,
-    body: TagsObject,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "PATCH",
-      this.circuitPath(CIRCUIT_PATH, params),
-      params.apiVersion,
-      body,
-      options
-    );
-  }
-
-  /** `PUT .../expressRouteCircuits/{circuitName}` — creates or updates a circuit. */
-  async expressRouteCircuitsCreateOrUpdate(
-    params: CircuitParams,
-    body: ExpressRouteCircuit,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuit> {
-    return this.send<ExpressRouteCircuit>(
-      "PUT",
-      this.circuitPath(CIRCUIT_PATH, params),
-      params.apiVersion,
-      body,
-      options
-    );
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}/authorizations` */
-  async expressRouteCircuitAuthorizationsList(
-    params: CircuitParams,
-    options: RequestOptions = {}
-  ): Promise<AuthorizationListResult> {
-    return this.send<AuthorizationListResult>(
-      "GET",
-      this.circuitPath(AUTHORIZATIONS_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
-  async expressRouteCircuitAuthorizationsDelete(
-    params: AuthorizationParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.send<undefined>(
-      "DELETE",
-      this.authorizationPath(params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
-  async expressRouteCircuitAuthorizationsGet(
-    params: AuthorizationParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitAuthorization> {
-    return this.send<ExpressRouteCircuitAuthorization>(
-      "GET",
-      this.authorizationPath(params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../expressRouteCircuits/{circuitName}/authorizations/{authorizationName}` */
-  async expressRouteCircuitAuthorizationsCreateOrUpdate(
-    params: AuthorizationParams,
-    body: ExpressRouteCircuitAuthorization,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitAuthorization> {
-    return this.send<ExpressRouteCircuitAuthorization>(
-      "PUT",
-      this.authorizationPath(params),
-      params.apiVersion,
-      body,
-      options
-    );
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}/peerings` */
-  async expressRouteCircuitPeeringsList(
-    params: CircuitParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitPeeringListResult> {
-    return this.send<ExpressRouteCircuitPeeringListResult>(
-      "GET",
-      this.peeringPath(PEERINGS_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
-  async expressRouteCircuitPeeringsDelete(
-    params: PeeringParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.send<undefined>("DELETE", this.peeringPath(PEERING_PATH, params), params.apiVersion, undefined, options);
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
-  async expressRouteCircuitPeeringsGet(
-    params: PeeringParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitPeering> {
-    return this.send<ExpressRouteCircuitPeering>(
-      "GET",
-      this.peeringPath(PEERING_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../expressRouteCircuits/{circuitName}/peerings/{peeringName}` */
-  async expressRouteCircuitPeeringsCreateOrUpdate(
-    params: PeeringParams,
-    body: ExpressRouteCircuitPeering,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitPeering> {
-    return this.send<ExpressRouteCircuitPeering>(
-      "PUT",
-      this.peeringPath(PEERING_PATH, params),
-      params.apiVersion,
-      body,
-      options
-    );
-  }
-
-  /** `POST .../peerings/{peeringName}/arpTables/{devicePath}` */
-  async expressRouteCircuitsListArpTable(
-    params: DevicePathParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitsArpTableListResult> {
-    return this.send<ExpressRouteCircuitsArpTableListResult>(
-      "POST",
-      this.devicePath(`${PEERING_PATH}/arpTables/{devicePath}`, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../peerings/{peeringName}/connections` */
-  async expressRouteCircuitConnectionsList(
-    params: PeeringParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitConnectionListResult> {
-    return this.send<ExpressRouteCircuitConnectionListResult>(
-      "GET",
-      this.peeringPath(CONNECTIONS_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../peerings/{peeringName}/connections/{connectionName}` */
-  async expressRouteCircuitConnectionsDelete(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<undefined> {
-    return this.send<undefined>(
-      "DELETE",
-      this.connectionPath(CONNECTION_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../peerings/{peeringName}/connections/{connectionName}` */
-  async expressRouteCircuitConnectionsGet(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitConnection> {
-    return this.send<ExpressRouteCircuitConnection>(
-      "GET",
-      this.connectionPath(CONNECTION_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `PUT .../peerings/{peeringName}/connections/{connectionName}` */
-  async expressRouteCircuitConnectionsCreateOrUpdate(
-    params: ConnectionParams,
-    body: ExpressRouteCircuitConnection,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitConnection> {
-    return this.send<ExpressRouteCircuitConnection>(
-      "PUT",
-      this.connectionPath(CONNECTION_PATH, params),
-      params.apiVersion,
-      body,
-      options
-    );
-  }
-
-  /** `GET .../peerings/{peeringName}/peerConnections` */
-  async peerExpressRouteCircuitConnectionsList(
-    params: PeeringParams,
-    options: RequestOptions = {}
-  ): Promise<PeerExpressRouteCircuitConnectionListResult> {
-    return this.send<PeerExpressRouteCircuitConnectionListResult>(
-      "GET",
-      this.peeringPath(PEER_CONNECTIONS_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../peerings/{peeringName}/peerConnections/{connectionName}` */
-  async peerExpressRouteCircuitConnectionsGet(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<PeerExpressRouteCircuitConnection> {
-    return this.send<PeerExpressRouteCircuitConnection>(
-      "GET",
-      this.connectionPath(PEER_CONNECTION_PATH, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../peerings/{peeringName}/routeTables/{devicePath}` */
-  async expressRouteCircuitsListRoutesTable(
-    params: DevicePathParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitsRoutesTableListResult> {
-    return this.send<ExpressRouteCircuitsRoutesTableListResult>(
-      "POST",
-      this.devicePath(`${PEERING_PATH}/routeTables/{devicePath}`, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `POST .../peerings/{peeringName}/routeTablesSummary/{devicePath}` */
-  async expressRouteCircuitsListRoutesTableSummary(
-    params: DevicePathParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitsRoutesTableSummaryListResult> {
-    return this.send<ExpressRouteCircuitsRoutesTableSummaryListResult>(
-      "POST",
-      this.devicePath(`${PEERING_PATH}/routeTablesSummary/{devicePath}`, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../peerings/{peeringName}/stats` */
-  async expressRouteCircuitsGetPeeringStats(
-    params: PeeringParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitStats> {
-    return this.send<ExpressRouteCircuitStats>(
-      "GET",
-      this.peeringPath(`${PEERING_PATH}/stats`, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../expressRouteCircuits/{circuitName}/stats` */
-  async expressRouteCircuitsGetStats(
-    params: CircuitParams,
-    options: RequestOptions = {}
-  ): Promise<ExpressRouteCircuitStats> {
-    return this.send<ExpressRouteCircuitStats>(
-      "GET",
-      this.circuitPath(`${CIRCUIT_PATH}/stats`, params),
-      params.apiVersion,
-      undefined,
-      options
-    );
-  }
-
-  private circuitPath(template: string, params: ResourceGroupParams & { circuitName?: string }): string {
-    return fillPath(template, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      circuitName: params.circuitName,
-    });
-  }
-
-  private authorizationPath(params: AuthorizationParams): string {
-    return fillPath(AUTHORIZATION_PATH, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      circuitName: params.circuitName,
-      authorizationName: params.authorizationName,
-    });
-  }
-
-  private peeringPath(template: string, params: CircuitParams & { peeringName?: string }): string {
-    return fillPath(template, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      circuitName: params.circuitName,
-      peeringName: params.peeringName,
-    });
-  }
-
-  private devicePath(template: string, params: DevicePathParams): string {
-    return fillPath(template, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      circuitName: params.circuitName,
-      peeringName: params.peeringName,
-      devicePath: params.devicePath,
-    });
-  }
-
-  private connectionPath(template: string, params: ConnectionParams): string {
-    return fillPath(template, {
-      subscriptionId: params.subscriptionId,
-      resourceGroupName: params.resourceGroupName,
-      circuitName: params.circuitName,
-      peeringName: params.peeringName,
-      connectionName: params.connectionName,
-    });
-  }
-
-  private send<T>(
-    method: string,
-    path: string,
-    apiVersion: string | undefined,
-    body: unknown,
-    options: RequestOptions
-  ): Promise<T> {
-    return this.request<T>(
-      method,
-      path,
-      { "api-version": apiVersion ?? this.apiVersion },
-      body,
-      options
-    );
-  }
-
-  private resolveToken(): Promise<string | undefined> {
-    if (this.tokenProvider !== undefined) {
-      return this.tokenProvider.getToken();
-    }
-    return Promise.resolve(this.accessToken);
+  private token(): Promise<string | undefined> {
+    return this.tokenProvider === undefined
+      ? Promise.resolve(this.accessToken)
+      : this.tokenProvider.getToken();
   }
 
   private async request<T>(
@@ -1082,7 +758,7 @@ export class OrchidClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, query);
-    let token = await this.resolveToken();
+    let token = await this.token();
     let refreshed = false;
     let lastError: unknown = null;
 
@@ -1099,10 +775,7 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
+        const headers = new Headers(this.headers);
         headers.set("Accept", "application/json");
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
@@ -1114,8 +787,7 @@ export class OrchidClient {
         }
 
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok, response.status);
+        const parsed = parseBody(await response.text(), response.ok, response.status);
 
         if (response.ok) {
           return parsed as T;
