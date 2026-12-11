@@ -202,10 +202,15 @@ export interface TokenSource {
  * Wrap a refresh callback so concurrent callers share one in-flight refresh.
  * This closes the OAuth refresh race where N parallel requests each mint a
  * token and all but one are discarded (or leak).
+ *
+ * A generation counter makes `invalidate()` authoritative: a refresh that
+ * started before the invalidation can never repopulate the cache, and the
+ * next caller starts a brand new refresh instead of joining the stale one.
  */
 export function createTokenSource(refresh: () => Promise<string>): TokenSource {
   let cached: string | undefined;
   let inflight: Promise<string> | undefined;
+  let generation = 0;
 
   return {
     getToken: (): Promise<string> => {
@@ -215,17 +220,25 @@ export function createTokenSource(refresh: () => Promise<string>): TokenSource {
       if (inflight !== undefined) {
         return inflight;
       }
+      const started = generation;
       const pending = refresh().then(
         (token) => {
-          inflight = undefined;
           if (typeof token !== "string" || token.length === 0) {
+            if (started === generation) {
+              inflight = undefined;
+            }
             throw new Error("Token provider returned an empty token");
           }
-          cached = token;
+          if (started === generation) {
+            inflight = undefined;
+            cached = token;
+          }
           return token;
         },
         (error: unknown) => {
-          inflight = undefined;
+          if (started === generation) {
+            inflight = undefined;
+          }
           throw error;
         }
       );
@@ -234,6 +247,8 @@ export function createTokenSource(refresh: () => Promise<string>): TokenSource {
     },
     invalidate: (): void => {
       cached = undefined;
+      inflight = undefined;
+      generation += 1;
     },
   };
 }
