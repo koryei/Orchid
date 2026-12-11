@@ -1,4 +1,17 @@
 export {
+  MCP_TOOLS,
+  MAX_TOOL_INPUT_CHARS,
+  callTool,
+  createdAtSchema,
+  findTool,
+  getSharedClient,
+  hardenToolInput,
+  lastUpdatedAt,
+  listTools,
+} from "./mcp";
+
+export type { McpTool, McpToolContext } from "./mcp";
+export {
   VerifiedPermissionsClient,
   VerifiedPermissionsApiError,
   DEFAULT_BASE_URL,
@@ -111,13 +124,21 @@ export type {
 } from "./client";
 
 export {
-  MCP_TOOLS,
-  callTool,
-  createdAtSchema,
-  findTool,
-  getSharedClient,
-  lastUpdatedAt,
-  listTools,
-} from "./mcp";
+  MAX_HEADER_VALUE,
+  MAX_JSON_DEPTH,
+  TokenRefresher,
+  assertSafeBaseUrl,
+  assertSafeHeader,
+  assertSafePath,
+  assertSafeRegion,
+  isForbiddenKey,
+  redactSecrets,
+  redactText,
+  sanitizeHeaders,
+  sanitizeJson,
+  toSafeError,
+} from "./security";
 
-export type { McpTool, McpToolContext } from "./mcp";
+export type { TokenFetcher } from "./security";
+
+export { SecureVerifiedPermissionsClient, createSecureClient, guardedFetch } from "./secure";

@@ -3,6 +3,8 @@
  *
  * Every OpenAPI operation is exposed as one MCP tool with a strict Zod input
  * schema and an executable handler wired to the zero-dependency SDK client.
+ * Raw tool input is sanitised before validation, so prototype-pollution keys
+ * and pathologically nested payloads are neutralised before Zod sees them.
  */
 import { z } from "zod";
 import {
@@ -33,6 +35,7 @@ import {
   type UpdatePolicyStoreRequest,
   type UpdatePolicyTemplateRequest,
 } from "./client";
+import { sanitizeJson } from "./security";
 
 const policyStoreIdSchema = z
   .string()
@@ -220,6 +223,9 @@ interface ToolSpec<S extends z.ZodTypeAny> {
   ) => Promise<unknown>;
 }
 
+/** Largest serialised tool payload accepted before validation. */
+export const MAX_TOOL_INPUT_CHARS = 1_000_000;
+
 let sharedClient: VerifiedPermissionsClient | null = null;
 
 /** Lazily created default client used when a handler gets no explicit one. */
@@ -230,6 +236,19 @@ export function getSharedClient(): VerifiedPermissionsClient {
   return sharedClient;
 }
 
+/**
+ * Strips prototype-polluting keys, bounds nesting depth and rejects oversized
+ * payloads before a schema is allowed to inspect hostile tool input.
+ */
+export function hardenToolInput(input: unknown): unknown {
+  const sanitized = sanitizeJson(input);
+  const serialized = JSON.stringify(sanitized ?? null);
+  if (serialized !== undefined && serialized.length > MAX_TOOL_INPUT_CHARS) {
+    throw new Error(`MCP tool input exceeds ${MAX_TOOL_INPUT_CHARS} characters`);
+  }
+  return sanitized;
+}
+
 function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
   return {
     name: spec.name,
@@ -238,7 +257,7 @@ function defineTool<S extends z.ZodTypeAny>(spec: ToolSpec<S>): McpTool {
     path: spec.path,
     inputSchema: spec.inputSchema,
     handler: (input: unknown, client?: VerifiedPermissionsClient): Promise<unknown> => {
-      const parsed = spec.inputSchema.parse(input) as z.infer<S>;
+      const parsed = spec.inputSchema.parse(hardenToolInput(input)) as z.infer<S>;
       const active = client ?? getSharedClient();
       return spec.handler(parsed, active, { client: active });
     },
