@@ -1,4 +1,5 @@
 export {
+  ApiGatewayV2AbortError,
   ApiGatewayV2Client,
   ApiGatewayV2Error,
   DEFAULT_BASE_URL,
@@ -10,6 +11,10 @@ export {
 export { appendQuery, encodePathParam, fillPath, resolveSameOrigin } from "./url";
 
 export type { QueryValue } from "./url";
+
+export { TokenManager } from "./auth";
+
+export type { TokenManagerOptions, TokenProvider, TokenSet } from "./auth";
 
 export type {
   ApiGatewayV2ClientConfig,

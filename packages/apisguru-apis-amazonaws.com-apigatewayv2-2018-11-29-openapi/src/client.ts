@@ -74,6 +74,14 @@ export class ApiGatewayV2Error extends Error {
   }
 }
 
+/** Error thrown when a caller aborts a request (in flight or while backing off). */
+export class ApiGatewayV2AbortError extends Error {
+  constructor(message = "Request aborted") {
+    super(message);
+    this.name = "ApiGatewayV2AbortError";
+  }
+}
+
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://apigateway.${DEFAULT_REGION}.amazonaws.com`;
 
@@ -307,6 +315,9 @@ interface CallArgs {
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
+/** Upper bound for a server-supplied Retry-After so a hostile value cannot stall a caller. */
+const MAX_RETRY_AFTER_MS = 2_000;
+
 function parseBody(text: string): unknown {
   if (text.length === 0) {
     return undefined;
@@ -318,16 +329,32 @@ function parseBody(text: string): unknown {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/**
+ * Waits `ms`, rejecting early with {@link ApiGatewayV2AbortError} if `signal`
+ * aborts. Without this, an abort during retry backoff would be ignored and the
+ * request would still be retried.
+ */
+function delay(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted === true) {
+    return Promise.reject(new ApiGatewayV2AbortError());
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    function onAbort(): void {
+      clearTimeout(timer);
+      reject(new ApiGatewayV2AbortError());
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
+    return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
   }
   return baseDelayMs * (attempt + 1);
 }
@@ -412,7 +439,9 @@ export class ApiGatewayV2Client {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, this.baseDelayMs, response.headers.get("Retry-After")));
+          clearTimeout(timer);
+          external?.removeEventListener("abort", onAbort);
+          await delay(backoffMs(attempt, this.baseDelayMs, response.headers.get("Retry-After")), external);
           continue;
         }
         throw new ApiGatewayV2Error(
@@ -428,7 +457,7 @@ export class ApiGatewayV2Client {
         if (external?.aborted === true || attempt >= this.maxRetries) {
           throw error;
         }
-        await sleep(backoffMs(attempt, this.baseDelayMs, null));
+        await delay(backoffMs(attempt, this.baseDelayMs, null), external);
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);

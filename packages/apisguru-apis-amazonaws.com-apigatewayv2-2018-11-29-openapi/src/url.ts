@@ -36,7 +36,8 @@ export function encodePathParam(key: string, value: string): string {
 /**
  * Substitutes `{name}` placeholders in `template` with encoded values.
  *
- * @throws Error when a placeholder has no value or a value is unsafe.
+ * @throws Error when a placeholder has no value, has an empty value, or a
+ * value is unsafe.
  */
 export function fillPath(
   template: string,
@@ -47,7 +48,11 @@ export function fillPath(
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${key}`);
     }
-    return encodePathParam(key, String(value));
+    const text = String(value);
+    if (text.length === 0) {
+      throw new Error(`Empty path parameter: ${key}`);
+    }
+    return encodePathParam(key, text);
   });
 }
 
