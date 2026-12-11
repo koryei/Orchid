@@ -1,0 +1,14 @@
+Design note: path parameter filling (implemented in src/client.ts).
+
+`{scope}` is special: a scope arrives as an ARM id such as
+"subscriptions/sub/resourceGroups/rg" (no leading slash) or
+"/subscriptions/sub/" (with slashes). scopeSeg() strips empty segments and
+re-joins them with one leading slash and percent-encoded parts.
+
+Because the template already writes a slash before `{scope}`
+(`/{scope}/providers/...`), the leading slash produced by scopeSeg() would be
+duplicated, so fillPath drops it when the placeholder is not at offset 0.
+
+Every other placeholder is one segment: it must be non-empty and goes through
+encodeURIComponent, so "sub id" becomes "sub%20id" and "rg/one" becomes
+"rg%2Fone".

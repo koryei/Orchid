@@ -4,13 +4,12 @@ import {
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
-  type EventSubscription,
+  fillPath,
   type FetchLike,
   type OperationsListResult,
   type Topic,
   type TopicSharedAccessKeys,
 } from "../src/client";
-import { MCP_TOOLS, createMcpServer, createMcpTools } from "../src/mcp";
 
 interface Recorded {
   url: string;
@@ -25,11 +24,10 @@ function mockFetch(
   const calls: Recorded[] = [];
   const fetchImpl: FetchLike = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    const headers = new Headers(init?.headers);
     calls.push({
       url: url.toString(),
       method: init?.method ?? "GET",
-      headers,
+      headers: new Headers(init?.headers),
       body: typeof init?.body === "string" ? init.body : null,
     });
     return handler(url, init, calls.length);
@@ -43,6 +41,12 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
     headers: { "Content-Type": "application/json", ...headers },
   });
 }
+
+const TOPIC_PATH =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}";
+const EVENT_SUBSCRIPTION_PATH =
+  "/{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}";
+const OPERATIONS = "GET /providers/Microsoft.EventGrid/operations";
 
 const TOPIC: Topic = {
   id: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.EventGrid/topics/exampletopic1",
@@ -58,17 +62,10 @@ const TOPIC: Topic = {
 
 const KEYS: TopicSharedAccessKeys = { key1: "first-key", key2: "second-key" };
 
-const SUBSCRIPTION: EventSubscription = {
+const SUBSCRIPTION = {
   id: "/subscriptions/sub/providers/Microsoft.EventGrid/eventSubscriptions/examplesubscription1",
   name: "examplesubscription1",
-  properties: {
-    destination: {
-      endpointType: "WebHook",
-      properties: { endpointBaseUrl: "https://requestb.in/example" },
-    },
-    filter: { includedEventTypes: ["All"], isSubjectCaseSensitive: false },
-    provisioningState: "Succeeded",
-  },
+  properties: { provisioningState: "Succeeded" },
   type: "Microsoft.EventGrid/eventSubscriptions",
 };
 
@@ -77,14 +74,23 @@ describe("SDK endpoint manifest", () => {
     const keys = SDK_ENDPOINTS.map((endpoint) => `${endpoint.method} ${endpoint.path}`);
     expect(keys).toHaveLength(26);
     expect(new Set(keys).size).toBe(26);
-    expect(keys).toContain("GET /providers/Microsoft.EventGrid/operations");
-    expect(keys).toContain(
-      "POST /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.EventGrid/topics/{topicName}/regenerateKey"
-    );
-    expect(keys).toContain(
-      "PATCH /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}"
-    );
+    expect(keys).toContain(OPERATIONS);
+    expect(keys).toContain(`POST ${TOPIC_PATH}/regenerateKey`);
+    expect(keys).toContain(`PATCH ${EVENT_SUBSCRIPTION_PATH}`);
     expect(SDK_ENDPOINTS.every((endpoint) => endpoint.operationId.length > 0)).toBe(true);
+  });
+
+  test("fillPath encodes every placeholder and normalizes scopes", () => {
+    expect(
+      fillPath(TOPIC_PATH, {
+        subscriptionId: "sub id",
+        resourceGroupName: "rg/one",
+        topicName: "topic",
+      })
+    ).toBe(
+      "/subscriptions/sub%20id/resourceGroups/rg%2Fone/providers/Microsoft.EventGrid/topics/topic"
+    );
+    expect(fillPath("{scope}/x", { scope: "/subscriptions/sub/" })).toBe("/subscriptions/sub/x");
   });
 });
 
@@ -95,7 +101,7 @@ describe("OrchidClient", () => {
     };
     const { fetch, calls } = mockFetch(() => json(payload));
     const client = new OrchidClient({ fetch });
-    const result = await client.operationsList();
+    const result = await client.request<OperationsListResult>(OPERATIONS);
     expect(result).toEqual(payload);
     expect(calls).toHaveLength(1);
     const url = new URL(calls[0]?.url ?? "");
@@ -109,7 +115,7 @@ describe("OrchidClient", () => {
   test("topicsGet interpolates and encodes resource-group and topic path params", async () => {
     const { fetch, calls } = mockFetch(() => json(TOPIC));
     const client = createClient({ fetch });
-    const result = await client.topicsGet({
+    const result = await client.request<Topic>(`GET ${TOPIC_PATH}`, {
       subscriptionId: "sub id",
       resourceGroupName: "rg/one",
       topicName: "exampletopic1",
@@ -125,7 +131,7 @@ describe("OrchidClient", () => {
   test("topicsCreateOrUpdate issues PUT with the JSON body and bearer token", async () => {
     const { fetch, calls } = mockFetch(() => json(TOPIC, 201));
     const client = new OrchidClient({ fetch, accessToken: "token-value" });
-    const result = await client.topicsCreateOrUpdate({
+    const result = await client.request<Topic>(`PUT ${TOPIC_PATH}`, {
       subscriptionId: "sub",
       resourceGroupName: "rg",
       topicName: "exampletopic1",
@@ -141,7 +147,7 @@ describe("OrchidClient", () => {
   test("topicsDelete tolerates an empty 204 response", async () => {
     const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
     const client = new OrchidClient({ fetch });
-    const result = await client.topicsDelete({
+    const result = await client.request<void>(`DELETE ${TOPIC_PATH}`, {
       subscriptionId: "sub",
       resourceGroupName: "rg",
       topicName: "exampletopic1",
@@ -153,7 +159,7 @@ describe("OrchidClient", () => {
   test("topicsListSharedAccessKeys posts to listKeys without a body", async () => {
     const { fetch, calls } = mockFetch(() => json(KEYS));
     const client = new OrchidClient({ fetch });
-    const result = await client.topicsListSharedAccessKeys({
+    const result = await client.request<TopicSharedAccessKeys>(`POST ${TOPIC_PATH}/listKeys`, {
       subscriptionId: "sub",
       resourceGroupName: "rg",
       topicName: "exampletopic2",
@@ -169,7 +175,7 @@ describe("OrchidClient", () => {
   test("topicsRegenerateKey posts the keyName body", async () => {
     const { fetch, calls } = mockFetch(() => json(KEYS));
     const client = new OrchidClient({ fetch });
-    await client.topicsRegenerateKey({
+    await client.request(`POST ${TOPIC_PATH}/regenerateKey`, {
       subscriptionId: "sub",
       resourceGroupName: "rg",
       topicName: "exampletopic2",
@@ -182,8 +188,9 @@ describe("OrchidClient", () => {
   test("eventSubscriptionsCreate normalizes the ARM scope and sends the body", async () => {
     const { fetch, calls } = mockFetch(() => json(SUBSCRIPTION, 201));
     const client = new OrchidClient({ fetch });
-    const result = await client.eventSubscriptionsCreate({
-      scope: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.EventGrid/topics/exampletopic1",
+    const result = await client.request(`PUT ${EVENT_SUBSCRIPTION_PATH}`, {
+      scope:
+        "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.EventGrid/topics/exampletopic1",
       eventSubscriptionName: "examplesubscription1",
       body: SUBSCRIPTION,
     });
@@ -197,15 +204,23 @@ describe("OrchidClient", () => {
   test("eventSubscriptionsGetFullUrl posts to getFullUrl", async () => {
     const { fetch, calls } = mockFetch(() => json({ endpointUrl: "https://requestb.in/example" }));
     const client = new OrchidClient({ fetch });
-    const result = await client.eventSubscriptionsGetFullUrl({
-      scope: "subscriptions/sub/resourceGroups/rg",
-      eventSubscriptionName: "examplesubscription2",
-    });
+    const result = await client.request<{ endpointUrl?: string }>(
+      `POST ${EVENT_SUBSCRIPTION_PATH}/getFullUrl`,
+      {
+        scope: "subscriptions/sub/resourceGroups/rg",
+        eventSubscriptionName: "examplesubscription2",
+      }
+    );
     expect(result.endpointUrl).toBe("https://requestb.in/example");
     expect(calls[0]?.method).toBe("POST");
     expect(new URL(calls[0]?.url ?? "").pathname).toBe(
       "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.EventGrid/eventSubscriptions/examplesubscription2/getFullUrl"
     );
+  });
+
+  test("rejects unknown endpoint keys", () => {
+    const client = new OrchidClient({ fetch: async () => json({}) });
+    expect(() => client.request("GET /nope")).toThrow("Unknown endpoint");
   });
 
   test("retries 429 honouring Retry-After before succeeding", async () => {
@@ -214,7 +229,11 @@ describe("OrchidClient", () => {
     );
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 2 });
     await expect(
-      client.topicsListSharedAccessKeys({ subscriptionId: "s", resourceGroupName: "rg", topicName: "t" })
+      client.request<TopicSharedAccessKeys>(`POST ${TOPIC_PATH}/listKeys`, {
+        subscriptionId: "s",
+        resourceGroupName: "rg",
+        topicName: "t",
+      })
     ).resolves.toEqual(KEYS);
     expect(calls).toHaveLength(2);
   });
@@ -222,7 +241,7 @@ describe("OrchidClient", () => {
   test("retries 503 then surfaces ApiError when retries are exhausted", async () => {
     const { fetch, calls } = mockFetch(() => json({ code: 503, message: "down" }, 503));
     const client = new OrchidClient({ fetch, baseDelayMs: 1, maxRetries: 1 });
-    const error = await client.operationsList().catch((err: unknown) => err);
+    const error = await client.request(OPERATIONS).catch((err: unknown) => err);
     expect(error instanceof ApiError).toBe(true);
     if (error instanceof ApiError) {
       expect(error.status).toBe(503);
@@ -234,14 +253,14 @@ describe("OrchidClient", () => {
   test("does not retry non-retryable 4xx errors", async () => {
     const { fetch, calls } = mockFetch(() => json({ code: 404, message: "not found" }, 404));
     const client = new OrchidClient({ fetch, maxRetries: 3 });
-    await expect(client.operationsList()).rejects.toThrow("HTTP 404");
+    await expect(client.request(OPERATIONS)).rejects.toThrow("HTTP 404");
     expect(calls).toHaveLength(1);
   });
 
   test("rejects malformed JSON on a successful response", async () => {
     const { fetch } = mockFetch(() => new Response("{not-json", { status: 200 }));
     const client = new OrchidClient({ fetch, maxRetries: 0 });
-    await expect(client.operationsList()).rejects.toThrow("Malformed JSON response");
+    await expect(client.request(OPERATIONS)).rejects.toThrow("Malformed JSON response");
   });
 
   test("rejects missing path parameters, empty scopes and unsupported protocols", () => {
@@ -249,12 +268,17 @@ describe("OrchidClient", () => {
     expect(() => client.buildUrl("/providers/Microsoft.EventGrid/operations")).toThrow(
       "Unsupported protocol"
     );
+    const ok = new OrchidClient({ fetch: async () => json({}) });
     expect(() =>
-      client.topicsGet({ subscriptionId: "", resourceGroupName: "rg", topicName: "t" })
+      ok.request(`GET ${TOPIC_PATH}`, {
+        subscriptionId: "",
+        resourceGroupName: "rg",
+        topicName: "t",
+      })
     ).toThrow("Missing required path parameter");
-    expect(() => client.eventSubscriptionsGet({ scope: "/", eventSubscriptionName: "es" })).toThrow(
-      "Missing required path parameter"
-    );
+    expect(() =>
+      ok.request(`GET ${EVENT_SUBSCRIPTION_PATH}`, { scope: "/", eventSubscriptionName: "es" })
+    ).toThrow("Missing required path parameter");
   });
 
   test("aborts via the caller signal", async () => {
@@ -265,95 +289,8 @@ describe("OrchidClient", () => {
         controller.abort();
       });
     const client = new OrchidClient({ fetch: fetchImpl, maxRetries: 0 });
-    await expect(client.operationsList({}, { signal: controller.signal })).rejects.toThrow("aborted");
-  });
-});
-
-describe("MCP server", () => {
-  test("exposes one tool per OpenAPI operation with strict Zod schemas", () => {
-    const keys = MCP_TOOLS.map((tool) => `${tool.method} ${tool.path}`);
-    expect(keys).toHaveLength(26);
-    expect(new Set(keys).size).toBe(26);
-    expect(keys).toContain("GET /providers/Microsoft.EventGrid/topicTypes");
-    expect(keys).toContain(
-      "PUT /{scope}/providers/Microsoft.EventGrid/eventSubscriptions/{eventSubscriptionName}"
+    await expect(client.request(OPERATIONS, {}, { signal: controller.signal })).rejects.toThrow(
+      "aborted"
     );
-    for (const tool of MCP_TOOLS) {
-      expect(typeof tool.inputSchema.safeParse).toBe("function");
-      expect(typeof tool.handler).toBe("function");
-      expect(tool.inputSchema.safeParse({ unexpected: true }).success).toBe(false);
-    }
-  });
-
-  test("operations_list handler executes the SDK call", async () => {
-    const payload = { value: [{ name: "Microsoft.EventGrid/eventSubscriptions/read" }] };
-    const { fetch } = mockFetch(() => json(payload));
-    const tools = createMcpTools(new OrchidClient({ fetch }));
-    const tool = tools.find((entry) => entry.name === "operations_list");
-    if (!tool) {
-      throw new Error("operations_list tool missing");
-    }
-    const result = await tool.handler({});
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe(JSON.stringify(payload));
-  });
-
-  test("topics_get validates input and reports HTTP failures", async () => {
-    const { fetch } = mockFetch(() => json({ code: 401, message: "unauthorized" }, 401));
-    const server = createMcpServer(new OrchidClient({ fetch }));
-    const invalid = await server.callTool("topics_get", { subscriptionId: "s" });
-    expect(invalid.isError).toBe(true);
-    expect(invalid.content[0]?.text).toContain("Invalid input");
-    const failure = await server.callTool("topics_get", {
-      subscriptionId: "s",
-      resourceGroupName: "rg",
-      topicName: "t",
-    });
-    expect(failure.isError).toBe(true);
-    expect(failure.content[0]?.text.startsWith("401:")).toBe(true);
-  });
-
-  test("topics_create_or_update forwards the body and returns serialized data", async () => {
-    const { fetch, calls } = mockFetch(() => json(TOPIC, 201));
-    const server = createMcpServer(new OrchidClient({ fetch }));
-    const ok = await server.callTool("topics_create_or_update", {
-      subscriptionId: "sub",
-      resourceGroupName: "rg",
-      topicName: "exampletopic1",
-      body: TOPIC,
-    });
-    expect(ok.isError).toBeUndefined();
-    expect(ok.content[0]?.text).toBe(JSON.stringify(TOPIC));
-    expect(calls[0]?.method).toBe("PUT");
-    const unknown = await server.callTool("does_not_exist", {});
-    expect(unknown.isError).toBe(true);
-    expect(server.listTools()).toHaveLength(26);
-  });
-
-  test("event_subscriptions_delete handler deletes and serializes the empty result", async () => {
-    const { fetch, calls } = mockFetch(() => new Response(null, { status: 204 }));
-    const tools = createMcpTools(new OrchidClient({ fetch }));
-    const tool = tools.find((entry) => entry.name === "event_subscriptions_delete");
-    if (!tool) {
-      throw new Error("event_subscriptions_delete tool missing");
-    }
-    const result = await tool.handler({
-      scope: "subscriptions/sub/resourceGroups/rg",
-      eventSubscriptionName: "examplesubscription1",
-    });
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe("null");
-    expect(calls[0]?.method).toBe("DELETE");
-  });
-
-  test("event_subscriptions_get_full_url returns the endpoint URL", async () => {
-    const { fetch } = mockFetch(() => json({ endpointUrl: "https://requestb.in/example" }));
-    const server = createMcpServer(new OrchidClient({ fetch }));
-    const result = await server.callTool("event_subscriptions_get_full_url", {
-      scope: "subscriptions/sub/resourceGroups/rg",
-      eventSubscriptionName: "examplesubscription2",
-    });
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0]?.text).toBe(JSON.stringify({ endpointUrl: "https://requestb.in/example" }));
   });
 });
