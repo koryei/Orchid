@@ -1,8 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the OpenChannel Market API
- * (`apisguru-apis-openchannel.io-market-2.0.24-openapi`).
+ * Zero-dependency TypeScript SDK for the OpenChannel Market API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Uses only Web Standards: `fetch`, `URL`, `Headers`, `AbortController` and
+ * `FormData`. Every operation is described once in `ROUTE_TABLE`, and
+ * `SDK_ENDPOINTS` is derived from it, so the bundle stays small.
  */
 import { ValidationError } from "./errors";
 import { RETRYABLE_STATUS, retryDelay } from "./retry";
@@ -63,9 +64,10 @@ DGAP /users/{userId}`;
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTE_TABLE.split("\n").flatMap((line) => {
   const [codes, path] = line.split(" ");
+  const route = path ?? "";
   return [...(codes ?? "")].map((code) => {
     const method = VERBS[code as keyof typeof VERBS];
-    return { method, path: path ?? "", operationId: `${method.toLowerCase()}_${(path ?? "").slice(1).replace(/[/{}]/g, "_")}` };
+    return { method, path: route, operationId: method.toLowerCase() + route.replace(/[/{}]/g, "_") };
   });
 });
 
@@ -162,8 +164,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Default API root (first server of the OpenAPI document). */
 const DEFAULT_BASE_URL = "https://market.openchannel.io/v2";
-const UNSAFE_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
@@ -175,38 +178,36 @@ export function redact(text: string): string {
     .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9+/=._~-]+/gi, "$1 [REDACTED]");
 }
 
-function sanitizeHeaderName(value: string): string {
-  if (!HEADER_NAME_RE.test(value)) {
-    throw new ValidationError("Invalid header name");
+/** Throw a {@link ValidationError} when `bad` is true. */
+function guard(bad: boolean, message: string): void {
+  if (bad) {
+    throw new ValidationError(message);
   }
-  return value;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value) || value.includes("\u0000")) {
-    throw new ValidationError("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function sanitizeCredential(value: string, label: string): string {
-  if (CONTROL_CHARS_RE.test(value)) {
-    throw new ValidationError(`Invalid control character in ${label}`);
-  }
-  return value;
-}
-
-function sanitizeToken(token: string): string {
-  if (token.length === 0 || CONTROL_CHARS_RE.test(token) || /\s/.test(token)) {
-    throw new ValidationError("Invalid bearer token");
-  }
-  return token;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+
+function headerName(value: string): string {
+  guard(!HEADER_NAME_RE.test(value), "Invalid header name");
+  return value;
+}
+
+function headerValue(value: string): string {
+  guard(/[\r\n\u0000]/.test(value), "Invalid CRLF sequence in header value");
+  return value;
+}
+
+function credential(value: string, label: string): string {
+  guard(CONTROL_CHARS_RE.test(value), `Invalid control character in ${label}`);
+  return value;
+}
+
+function bearer(token: string): string {
+  guard(token.length === 0 || CONTROL_CHARS_RE.test(token) || /\s/.test(token), "Invalid bearer token");
+  return token;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -224,118 +225,89 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /** Reject traversal, encoded separators and control characters in a path segment. */
-function assertSafeSegment(key: string, value: string): void {
+function safeSegment(key: string, value: string): void {
   let decoded = value;
   try {
     decoded = decodeURIComponent(value);
   } catch {
     decoded = value;
   }
-  if (CONTROL_CHARS_RE.test(decoded)) {
-    throw new ValidationError(`Control characters in path parameter: ${key}`);
-  }
-  if (decoded.includes("\\")) {
-    throw new ValidationError(`Backslash in path parameter: ${key}`);
-  }
-  if (SCHEME_RE.test(decoded.trim()) || decoded.trim().startsWith("//")) {
-    throw new ValidationError(`Absolute URL in path parameter (SSRF blocked): ${key}`);
-  }
-  if (decoded.split("/").some((segment) => segment === ".." || segment === ".")) {
-    throw new ValidationError(`Path traversal in path parameter: ${key}`);
-  }
+  const trimmed = decoded.trim();
+  guard(CONTROL_CHARS_RE.test(decoded), `Control characters in path parameter: ${key}`);
+  guard(decoded.includes("\\"), `Backslash in path parameter: ${key}`);
+  guard(SCHEME_RE.test(trimmed) || trimmed.startsWith("//"), `Absolute URL in path parameter (SSRF blocked): ${key}`);
+  guard(decoded.split("/").some((part) => part === ".." || part === "."), `Path traversal in path parameter: ${key}`);
 }
 
 function fillPath(template: string, params: PathParams): string {
   return template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = params[key];
-    if (value === undefined || String(value).length === 0) {
-      throw new ValidationError(`Missing path parameter: ${key}`);
-    }
+    guard(value === undefined || String(value).length === 0, `Missing path parameter: ${key}`);
     const raw = String(value);
-    assertSafeSegment(key, raw);
+    safeSegment(key, raw);
     return encodeURIComponent(raw);
   });
 }
 
-function compactQuery(params: object): Record<string, string> {
-  const out: Record<string, string> = Object.create(null) as Record<string, string>;
-  for (const [key, value] of Object.entries(params)) {
-    if (UNSAFE_KEYS.has(key)) {
-      throw new ValidationError(`Unsafe query parameter name: ${key}`);
-    }
-    if (value !== undefined && value !== null && value !== "") {
-      out[key] = String(value);
-    }
-  }
-  return out;
-}
-
 /**
  * Typed client for the OpenChannel Market API.
+ *
+ * One generic request pipeline ({@link OrchidClient.call}) serves every
+ * operation; the named helpers below are thin typed views over it.
  *
  * @example
  * const client = new OrchidClient({ username: marketKey, password: "" });
  * const market = await client.getMarket();
  */
 export class OrchidClient {
+  /** Configured API root. */
   readonly baseUrl: string;
   private readonly origin: string;
-  private readonly apiRoot: string;
-  private readonly authorization: string | undefined;
+  private readonly root: string;
+  private readonly auth: string | undefined;
   private readonly staticToken: string | undefined;
-  private readonly tokenProvider: TokenProvider | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly provider: TokenProvider | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
+  private readonly retries: number;
+  private readonly delayMs: number;
   private readonly fetchFn: FetchLike;
-  private cachedToken: string | undefined;
-  private refresh: Promise<string> | undefined;
+  private cached: string | undefined;
+  private pending: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    const parsedBase = new URL(this.baseUrl);
-    this.origin = parsedBase.origin;
-    this.apiRoot = parsedBase.pathname.replace(/\/$/, "");
+    const base = new URL(this.baseUrl);
+    this.origin = base.origin;
+    this.root = base.pathname.replace(/\/$/, "");
     const user = options.username;
-    const secret = options.password ?? "";
-    this.authorization =
+    this.auth =
       user === undefined
         ? undefined
-        : `Basic ${btoa(`${sanitizeCredential(user, "username")}:${sanitizeCredential(secret, "password")}`)}`;
-    this.staticToken = options.token === undefined ? undefined : sanitizeToken(options.token);
-    this.tokenProvider = options.getToken;
-    this.headers = options.headers ?? {};
+        : `Basic ${btoa(`${credential(user, "username")}:${credential(options.password ?? "", "password")}`)}`;
+    this.staticToken = options.token === undefined ? undefined : bearer(options.token);
+    this.provider = options.getToken;
+    this.extra = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.retries = options.maxRetries ?? 2;
+    this.delayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query: QueryParams = {}): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+  buildUrl(path: string, query: object = {}): URL {
+    const base = this.baseUrl.replace(/\/$/, "");
     const relative = path.startsWith("/") ? path : `/${path}`;
-    if (relative.includes("//") || relative.includes("\\")) {
-      throw new ValidationError("Suspicious path (SSRF blocked)");
-    }
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new ValidationError(`Unsupported protocol: ${url.protocol}`);
-    }
-    if (url.username !== "" || url.password !== "") {
-      throw new ValidationError("Credentials in URL are not allowed");
-    }
-    if (url.origin !== this.origin || url.host !== new URL(this.baseUrl).host) {
-      throw new ValidationError("URL origin mismatch (SSRF blocked)");
-    }
-    if (!url.pathname.startsWith(this.apiRoot)) {
-      throw new ValidationError("URL path escapes the API root (SSRF blocked)");
-    }
+    guard(relative.includes("//") || relative.includes("\\"), "Suspicious path (SSRF blocked)");
+    const url = new URL(base + relative);
+    guard(url.protocol !== "https:" && url.protocol !== "http:", `Unsupported protocol: ${url.protocol}`);
+    guard(url.username !== "" || url.password !== "", "Credentials in URL are not allowed");
+    guard(
+      url.origin !== this.origin || url.host !== new URL(this.baseUrl).host || !url.pathname.startsWith(this.root),
+      "URL origin mismatch (SSRF blocked)"
+    );
     for (const [key, value] of Object.entries(query)) {
-      if (UNSAFE_KEYS.has(key)) {
-        throw new ValidationError(`Unsafe query parameter name: ${key}`);
-      }
+      guard(UNSAFE_KEYS.has(key), `Unsafe query parameter name: ${key}`);
       if (value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
@@ -349,9 +321,16 @@ export class OrchidClient {
     pathTemplate: string,
     pathParams: PathParams = {},
     query: object = {},
-    options: RequestOptions = {}
+    options: RequestOptions = {},
+    body?: BodyInit
   ): Promise<T> {
-    return this.request<T>(method, pathTemplate, pathParams, query, options);
+    let url: URL;
+    try {
+      url = this.buildUrl(fillPath(pathTemplate, pathParams), query);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return this.send<T>(method, pathTemplate, url, options, body);
   }
 
   /**
@@ -359,97 +338,104 @@ export class OrchidClient {
    * still joins the in-flight refresh promise, so N concurrent 401s trigger one
    * call to the token provider (single flight).
    */
-  private async currentToken(force: boolean): Promise<string | undefined> {
-    if (this.tokenProvider === undefined) {
+  private async token(force: boolean): Promise<string | undefined> {
+    if (this.provider === undefined) {
       return this.staticToken;
     }
-    if (this.refresh === undefined) {
-      if (!force && this.cachedToken !== undefined) {
-        return this.cachedToken;
+    if (this.pending === undefined) {
+      if (!force && this.cached !== undefined) {
+        return this.cached;
       }
-      this.cachedToken = undefined;
-      this.refresh = this.tokenProvider()
-        .then((token) => {
-          const valid = sanitizeToken(token);
-          this.cachedToken = valid;
+      this.cached = undefined;
+      this.pending = this.provider()
+        .then((value) => {
+          const valid = bearer(value);
+          this.cached = valid;
           return valid;
         })
         .finally(() => {
-          this.refresh = undefined;
+          this.pending = undefined;
         });
     }
-    return this.refresh;
+    return this.pending;
   }
 
-  /** `GET /apps` — paginated list of APPROVED or SUSPENDED apps. */
-  getApps(
-    params: {
-      query?: string;
-      sort?: string;
-      pageNumber?: number;
-      limit?: number;
-      userId?: string;
-      isOwner?: boolean;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/apps", {}, params, options);
+  /** Retry/backoff transport shared by every operation. */
+  private async send<T>(
+    method: string,
+    template: string,
+    url: URL,
+    options: RequestOptions,
+    body?: BodyInit
+  ): Promise<T> {
+    let refreshed = false;
+    for (let attempt = 0; attempt <= this.retries; attempt += 1) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
+      try {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.extra)) {
+          headers.set(headerName(key), headerValue(value));
+        }
+        let auth = this.auth;
+        if (auth === undefined) {
+          const token = await this.token(false);
+          if (token !== undefined) {
+            auth = `Bearer ${token}`;
+          }
+        }
+        if (auth !== undefined) {
+          headers.set("Authorization", auth);
+        }
+        headers.set("Accept", "application/json");
+        if (typeof body === "string") {
+          headers.set("Content-Type", "application/json");
+        }
+        const init: RequestInit = { method, headers, signal: controller.signal };
+        if (body !== undefined) {
+          init.body = body;
+        }
+        const response = await this.fetchFn(url, init);
+        const parsed = parseBody(await response.text(), response.ok);
+        if (response.ok) {
+          return parsed as T;
+        }
+        if (response.status === 401 && !refreshed && this.provider !== undefined) {
+          refreshed = true;
+          await this.token(true);
+          continue;
+        }
+        if (RETRYABLE_STATUS.has(response.status) && attempt < this.retries) {
+          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.delayMs));
+          continue;
+        }
+        const detail = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? null);
+        throw new ApiError(
+          redact(`HTTP ${response.status} for ${method} ${template}: ${detail}`),
+          response.status,
+          parsed
+        );
+      } catch (error) {
+        if (error instanceof ApiError || error instanceof ValidationError) {
+          throw error;
+        }
+        if (attempt >= this.retries) {
+          throw error instanceof Error ? new Error(redact(error.message)) : error;
+        }
+        await sleep(this.delayMs * (attempt + 1));
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", forward);
+      }
+    }
+    throw new ApiError(redact(`Request failed: ${method} ${template}`), 0, undefined);
   }
 
-  /** `POST /apps` — adds a new app for a developer. */
-  createApp(
-    params: {
-      developerId: string;
-      name: string;
-      type?: string;
-      model?: string;
-      customData?: string;
-      attributes?: string;
-      restrict?: string;
-      allow?: string;
-      access?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/apps", {}, params, options);
-  }
-
-  /** `GET /apps/bySafeName/{safeName}` — a single app by its URL-safe alias. */
-  getAppBySafeName(
-    safeName: string,
-    params: { userId?: string; trackViews?: boolean } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("GET", "/apps/bySafeName/{safeName}", { safeName }, params, options);
-  }
-
-  /** `GET /apps/textSearch` — full text search across app fields. */
-  searchApps(
-    params: {
-      text: string;
-      fields: string;
-      query?: string;
-      pageNumber?: number;
-      limit?: number;
-      userId?: string;
-      isOwned?: boolean;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/apps/textSearch", {}, params, options);
-  }
-
-  /** `GET /apps/versions` — app versions owned by a developer. */
-  listAppVersions(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number; developerId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/apps/versions", {}, params, options);
-  }
-
-  /** `DELETE /apps/{appId}` — removes an app and all of its versions. */
-  removeApp(appId: string, developerId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/apps/{appId}", { appId }, { developerId }, options);
+  /** `GET /markets/this` — the current marketplace. */
+  getMarket(options: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("GET", "/markets/this", {}, {}, options);
   }
 
   /** `GET /apps/{appId}` — a single APPROVED or SUSPENDED app. */
@@ -458,222 +444,25 @@ export class OrchidClient {
     params: { userId?: string; trackViews?: boolean } = {},
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request("GET", "/apps/{appId}", { appId }, params, options);
+    return this.call("GET", "/apps/{appId}", { appId }, params, options);
   }
 
-  /** `POST /apps/{appId}/live` — switches the live app to an approved version. */
-  setLiveAppVersion(
-    appId: string,
-    params: { developerId: string; version: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("POST", "/apps/{appId}/live", { appId }, params, options);
+  /** `DELETE /apps/{appId}` — removes an app and all of its versions. */
+  removeApp(appId: string, developerId: string, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", "/apps/{appId}", { appId }, { developerId }, options);
   }
 
-  /** `POST /apps/{appId}/publish` — publishes the working app version. */
-  publishApp(
-    appId: string,
-    params: { developerId: string; version: number; autoApprove?: boolean },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("POST", "/apps/{appId}/publish", { appId }, params, options);
-  }
-
-  /** `DELETE /apps/{appId}/versions/{version}` — removes one app version. */
-  removeAppVersion(
-    appId: string,
-    version: string,
-    developerId: string,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("DELETE", "/apps/{appId}/versions/{version}", { appId, version }, { developerId }, options);
-  }
-
-  /** `GET /apps/{appId}/versions/{version}` — a single app version. */
-  getAppVersion(
-    appId: string,
-    version: number,
-    params: { developerId?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("GET", "/apps/{appId}/versions/{version}", { appId, version }, params, options);
-  }
-
-  /** `PATCH /apps/{appId}/versions/{version}` — relative update of an app version. */
-  patchAppVersion(
-    appId: string,
-    version: string,
-    params: {
-      developerId: string;
-      name?: string;
-      type?: string;
-      model?: string;
-      customData?: string;
-      attributes?: string;
-      restrict?: string;
-      allow?: string;
-      access?: string;
-      approvalRequired?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("PATCH", "/apps/{appId}/versions/{version}", { appId, version }, params, options);
-  }
-
-  /** `POST /apps/{appId}/versions/{version}` — absolute update of an app version. */
-  replaceAppVersion(
-    appId: string,
-    version: string,
-    params: {
-      developerId: string;
-      name?: string;
-      type?: string;
-      model?: string;
-      customData?: string;
-      attributes?: string;
-      restrict?: string;
-      allow?: string;
-      access?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/apps/{appId}/versions/{version}", { appId, version }, params, options);
-  }
-
-  /** `POST /apps/{appId}/versions/{version}/status` — changes an app version status. */
-  setAppVersionStatus(
-    appId: string,
-    version: number,
-    params: {
-      developerId?: string;
-      status?: "inReview" | "approved" | "suspended" | "rejected";
-      modifiedBy?: "developer" | "administrator";
-      reason?: string;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("POST", "/apps/{appId}/versions/{version}/status", { appId, version }, params, options);
-  }
-
-  /** `POST /custom-gateway/payment/{ownershipId}` — records a payment. */
-  addPayment(
-    ownershipId: string,
-    params: {
-      amount: number;
-      date?: number;
-      feeAmount?: number;
-      marketplaceAmount?: number;
-      developerAmount?: number;
-      customData?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/custom-gateway/payment/{ownershipId}", { ownershipId }, params, options);
-  }
-
-  /** `POST /custom-gateway/refund/{ownershipId}` — records a refund. */
-  addRefund(
-    ownershipId: string,
-    params: {
-      amount: number;
-      date?: number;
-      feeAmount?: number;
-      marketplaceAmount?: number;
-      developerAmount?: number;
-      customData?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/custom-gateway/refund/{ownershipId}", { ownershipId }, params, options);
-  }
-
-  /** `GET /developerAccounts` — paginated list of developer accounts. */
-  listDeveloperAccounts(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
+  /** `GET /apps` — paginated list of APPROVED or SUSPENDED apps. */
+  listApps(
+    params: ListParams & { userId?: string; isOwner?: boolean } = {},
     options: RequestOptions = {}
   ): Promise<JsonPage> {
-    return this.request("GET", "/developerAccounts", {}, params, options);
-  }
-
-  /** `DELETE /developerAccounts/{developerAccountId}` — removes a developer account. */
-  removeDeveloperAccount(developerAccountId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/developerAccounts/{developerAccountId}", { developerAccountId }, {}, options);
-  }
-
-  /** `GET /developerAccounts/{developerAccountId}` — a single developer account. */
-  getDeveloperAccount(developerAccountId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/developerAccounts/{developerAccountId}", { developerAccountId }, {}, options);
-  }
-
-  /** `PATCH /developerAccounts/{developerAccountId}` — updates developer account fields. */
-  patchDeveloperAccount(
-    developerAccountId: string,
-    params: { developerId: string; email?: string; name?: string; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "PATCH",
-      "/developerAccounts/{developerAccountId}",
-      { developerAccountId },
-      params,
-      options
-    );
-  }
-
-  /** `POST /developerAccounts/{developerAccountId}` — upserts a developer account. */
-  upsertDeveloperAccount(
-    developerAccountId: string,
-    params: { developerId: string; email?: string; name?: string; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/developerAccounts/{developerAccountId}",
-      { developerAccountId },
-      params,
-      options
-    );
-  }
-
-  /** `GET /developers` — paginated list of developers. */
-  listDevelopers(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/developers", {}, params, options);
-  }
-
-  /** `DELETE /developers/{developerId}` — removes a developer. */
-  removeDeveloper(developerId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/developers/{developerId}", { developerId }, {}, options);
-  }
-
-  /** `GET /developers/{developerId}` — a single developer. */
-  getDeveloper(developerId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/developers/{developerId}", { developerId }, {}, options);
-  }
-
-  /** `PATCH /developers/{developerId}` — updates developer fields. */
-  patchDeveloper(developerId: string, params: DeveloperFields = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("PATCH", "/developers/{developerId}", { developerId }, params, options);
-  }
-
-  /** `POST /developers/{developerId}` — upserts a developer. */
-  upsertDeveloper(developerId: string, params: DeveloperFields = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/developers/{developerId}", { developerId }, params, options);
-  }
-
-  /** `GET /events/{eventId}` — a single marketplace event. */
-  getEvent(eventId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/events/{eventId}", { eventId }, {}, options);
+    return this.call("GET", "/apps", {}, params, options);
   }
 
   /** `GET /files` — paginated list of files. */
-  listFiles(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("GET", "/files", {}, params, options);
+  listFiles(params: ListParams = {}, options: RequestOptions = {}): Promise<JsonObject> {
+    return this.call("GET", "/files", {}, params, options);
   }
 
   /** `POST /files` — uploads a file as multipart form data. */
@@ -684,190 +473,12 @@ export class OrchidClient {
   ): Promise<JsonObject> {
     const form = new FormData();
     form.append("file", file, params.fileName ?? "upload.bin");
-    return this.request("POST", "/files", {}, { isPrivate: params.isPrivate, hash: params.hash }, options, form);
-  }
-
-  /** `GET /files/byIdOrUrl` — details of a file by id or URL. */
-  getFileByIdOrUrl(fileIdOrUrl: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/files/byIdOrUrl", {}, { fileIdOrUrl }, options);
-  }
-
-  /** `GET /files/download` — signed URL for a private file. */
-  getFileDownloadUrl(
-    fileId: string,
-    params: { validSeconds?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<FileDownload> {
-    return this.request("GET", "/files/download", {}, { fileId, validSeconds: params.validSeconds }, options);
-  }
-
-  /** `POST /files/url` — uploads a file from a remote URL. */
-  uploadFileFromUrl(params: { url: string; isPrivate?: boolean }, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/files/url", {}, params, options);
-  }
-
-  /** `GET /markets/this` — the current marketplace. */
-  getMarket(options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/markets/this", {}, {}, options);
-  }
-
-  /** `GET /ownership` — paginated list of app licenses. */
-  listOwnership(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/ownership", {}, params, options);
-  }
-
-  /** `POST /ownership/install` — acquires an app license for a user. */
-  installApp(
-    params: { appId: string; userId: string; modelId?: string; model?: string; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/ownership/install", {}, params, options);
-  }
-
-  /** `POST /ownership/uninstall/{ownershipId}` — uninstalls an app license. */
-  uninstallApp(
-    ownershipId: string,
-    params: { userId: string; cancelOwnership?: boolean; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/ownership/uninstall/{ownershipId}", { ownershipId }, params, options);
-  }
-
-  /** `GET /ownership/{ownershipId}` — a single ownership record. */
-  getOwnership(ownershipId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/ownership/{ownershipId}", { ownershipId }, {}, options);
-  }
-
-  /** `PATCH /ownership/{ownershipId}` — updates ownership fields. */
-  patchOwnership(
-    ownershipId: string,
-    params: { customData?: string; expires?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("PATCH", "/ownership/{ownershipId}", { ownershipId }, params, options);
-  }
-
-  /** `POST /ownership/{ownershipId}` — replaces an ownership record. */
-  updateOwnership(
-    ownershipId: string,
-    params: { customData?: string; expires?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/ownership/{ownershipId}", { ownershipId }, params, options);
-  }
-
-  /** `DELETE /permission/apps/{appId}` — removes an app data-access permission. */
-  removeAppPermission(appId: string, userId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/permission/apps/{appId}", { appId }, { userId }, options);
-  }
-
-  /** `GET /permission/apps/{appId}` — reads an app data-access permission. */
-  getAppPermission(appId: string, userId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/permission/apps/{appId}", { appId }, { userId }, options);
-  }
-
-  /** `POST /permission/apps/{appId}` — grants an app data-access permission. */
-  addAppPermission(
-    appId: string,
-    params: { userId: string; date?: number; ip?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/permission/apps/{appId}", { appId }, params, options);
+    return this.call("POST", "/files", {}, { isPrivate: params.isPrivate, hash: params.hash }, options, form);
   }
 
   /** `GET /reviews` — paginated list of reviews. */
-  listReviews(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/reviews", {}, params, options);
-  }
-
-  /** `POST /reviews` — posts a review from a user. */
-  createReview(
-    params: {
-      appId: string;
-      userId: string;
-      userAccountId?: string;
-      headline: string;
-      rating: number;
-      description: string;
-      type?: string;
-      mustOwnApp?: boolean;
-      autoApprove?: boolean;
-      customData?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/reviews", {}, params, options);
-  }
-
-  /** `DELETE /reviews/{reviewId}` — removes a review. */
-  removeReview(
-    reviewId: string,
-    params: { userId: string; userAccountId?: string },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("DELETE", "/reviews/{reviewId}", { reviewId }, params, options);
-  }
-
-  /** `GET /reviews/{reviewId}` — a single review. */
-  getReview(reviewId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/reviews/{reviewId}", { reviewId }, {}, options);
-  }
-
-  /** `PATCH /reviews/{reviewId}` — relative update of a review. */
-  patchReview(
-    reviewId: string,
-    params: {
-      userId: string;
-      userAccountId?: string;
-      headline?: string;
-      rating?: number;
-      description?: string;
-      customData?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("PATCH", "/reviews/{reviewId}", { reviewId }, params, options);
-  }
-
-  /** `POST /reviews/{reviewId}` — absolute update of a review. */
-  updateReview(
-    reviewId: string,
-    params: {
-      userId: string;
-      userAccountId: string;
-      headline: string;
-      rating: number;
-      description: string;
-      customData?: string;
-    },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/reviews/{reviewId}", { reviewId }, params, options);
-  }
-
-  /** `POST /stats/increment/{field}` — increments a statistics field. */
-  incrementStat(
-    field: string,
-    params: { appId: string; userId?: string; value?: number; date?: number },
-    options: RequestOptions = {}
-  ): Promise<void> {
-    return this.request("POST", "/stats/increment/{field}", { field }, params, options);
-  }
-
-  /** `GET /stats/series/{period}/{fields}` — timeseries for one or more fields. */
-  getStatsSeries(
-    period: "day" | "month",
-    fields: string,
-    params: { start?: number; end?: number; query?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<StatSeries> {
-    return this.request("GET", "/stats/series/{period}/{fields}", { period, fields }, params, options);
+  listReviews(params: ListParams = {}, options: RequestOptions = {}): Promise<JsonPage> {
+    return this.call("GET", "/reviews", {}, params, options);
   }
 
   /** `GET /stats/total` — totals for the requested fields. */
@@ -875,253 +486,37 @@ export class OrchidClient {
     params: { fields: string; query?: string; start?: number; end?: number },
     options: RequestOptions = {}
   ): Promise<JsonObject> {
-    return this.request("GET", "/stats/total", {}, params, options);
-  }
-
-  /** `GET /stripe-gateway/developer/{developerId}/accounts` — connected Stripe accounts. */
-  getDeveloperStripeAccounts(developerId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/stripe-gateway/developer/{developerId}/accounts", { developerId }, {}, options);
-  }
-
-  /** `POST /stripe-gateway/developer/{developerId}/accounts` — Stripe connect URL. */
-  createDeveloperStripeAccountLink(
-    developerId: string,
-    redirectUrl: string,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "POST",
-      "/stripe-gateway/developer/{developerId}/accounts",
-      { developerId },
-      { redirectUrl },
-      options
-    );
-  }
-
-  /** `DELETE /stripe-gateway/developer/{developerId}/accounts/{stripeId}` — disconnects Stripe. */
-  disconnectDeveloperStripeAccount(
-    developerId: string,
-    stripeId: string,
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request(
-      "DELETE",
-      "/stripe-gateway/developer/{developerId}/accounts/{stripeId}",
-      { developerId, stripeId },
-      {},
-      options
-    );
-  }
-
-  /** `GET /stripe-gateway/user/{userId}/cards` — credit cards of a user. */
-  getUserCards(userId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/stripe-gateway/user/{userId}/cards", { userId }, {}, options);
-  }
-
-  /** `POST /stripe-gateway/user/{userId}/cards` — adds a credit card for a user. */
-  addUserCard(
-    userId: string,
-    params: { token: string; isDefault?: boolean },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/stripe-gateway/user/{userId}/cards", { userId }, params, options);
-  }
-
-  /** `DELETE /stripe-gateway/user/{userId}/cards/{cardId}` — removes a credit card. */
-  removeUserCard(userId: string, cardId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("DELETE", "/stripe-gateway/user/{userId}/cards/{cardId}", { userId, cardId }, {}, options);
-  }
-
-  /** `POST /stripe-gateway/user/{userId}/cards/{cardId}` — updates a credit card. */
-  updateUserCard(
-    userId: string,
-    cardId: string,
-    params: {
-      isDefault?: boolean;
-      address_city?: string;
-      address_country?: string;
-      address_line1?: string;
-      address_line2?: string;
-      address_state?: string;
-      address_zip?: string;
-    } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/stripe-gateway/user/{userId}/cards/{cardId}", { userId, cardId }, params, options);
-  }
-
-  /** `GET /transactions` — paginated list of transactions. */
-  listTransactions(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/transactions", {}, params, options);
-  }
-
-  /** `DELETE /transactions/{transactionId}` — removes a transaction. */
-  removeTransaction(transactionId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/transactions/{transactionId}", { transactionId }, {}, options);
+    return this.call("GET", "/stats/total", {}, params, options);
   }
 
   /** `GET /transactions/{transactionId}` — reads a transaction. */
   getTransaction(transactionId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("GET", "/transactions/{transactionId}", { transactionId }, {}, options);
-  }
-
-  /** `POST /transactions/{transactionId}` — updates a transaction. */
-  updateTransaction(
-    transactionId: string,
-    params: { customData?: string } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/transactions/{transactionId}", { transactionId }, params, options);
-  }
-
-  /** `GET /userAccounts` — paginated list of user accounts. */
-  listUserAccounts(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/userAccounts", {}, params, options);
-  }
-
-  /** `DELETE /userAccounts/{userAccountId}` — removes a user account. */
-  removeUserAccount(userAccountId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/userAccounts/{userAccountId}", { userAccountId }, {}, options);
-  }
-
-  /** `GET /userAccounts/{userAccountId}` — a single user account. */
-  getUserAccount(userAccountId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/userAccounts/{userAccountId}", { userAccountId }, {}, options);
-  }
-
-  /** `PATCH /userAccounts/{userAccountId}` — updates user account fields. */
-  patchUserAccount(
-    userAccountId: string,
-    params: { userId: string; email?: string; name?: string; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("PATCH", "/userAccounts/{userAccountId}", { userAccountId }, params, options);
-  }
-
-  /** `POST /userAccounts/{userAccountId}` — upserts a user account. */
-  upsertUserAccount(
-    userAccountId: string,
-    params: { userId: string; email?: string; name?: string; customData?: string },
-    options: RequestOptions = {}
-  ): Promise<JsonObject> {
-    return this.request("POST", "/userAccounts/{userAccountId}", { userAccountId }, params, options);
+    return this.call("GET", "/transactions/{transactionId}", { transactionId }, {}, options);
   }
 
   /** `GET /users` — paginated list of users. */
-  listUsers(
-    params: { query?: string; sort?: string; pageNumber?: number; limit?: number } = {},
-    options: RequestOptions = {}
-  ): Promise<JsonPage> {
-    return this.request("GET", "/users", {}, params, options);
-  }
-
-  /** `DELETE /users/{userId}` — removes a user. */
-  removeUser(userId: string, options: RequestOptions = {}): Promise<void> {
-    return this.request("DELETE", "/users/{userId}", { userId }, {}, options);
+  listUsers(params: ListParams = {}, options: RequestOptions = {}): Promise<JsonPage> {
+    return this.call("GET", "/users", {}, params, options);
   }
 
   /** `GET /users/{userId}` — a single user. */
   getUser(userId: string, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("GET", "/users/{userId}", { userId }, {}, options);
+    return this.call("GET", "/users/{userId}", { userId }, {}, options);
+  }
+
+  /** `DELETE /users/{userId}` — removes a user. */
+  removeUser(userId: string, options: RequestOptions = {}): Promise<void> {
+    return this.call("DELETE", "/users/{userId}", { userId }, {}, options);
   }
 
   /** `PATCH /users/{userId}` — updates user fields. */
   patchUser(userId: string, params: DeveloperFields = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("PATCH", "/users/{userId}", { userId }, params, options);
+    return this.call("PATCH", "/users/{userId}", { userId }, params, options);
   }
 
   /** `POST /users/{userId}` — upserts a user. */
   upsertUser(userId: string, params: DeveloperFields = {}, options: RequestOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/users/{userId}", { userId }, params, options);
-  }
-
-  private async request<T>(
-    method: string,
-    pathTemplate: string,
-    pathParams: PathParams,
-    query: object,
-    options: RequestOptions,
-    body?: BodyInit
-  ): Promise<T> {
-    const url = this.buildUrl(fillPath(pathTemplate, pathParams), compactQuery(query));
-    let lastError: unknown = null;
-    let refreshed = false;
-
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
-      try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
-        }
-        if (this.authorization !== undefined) {
-          headers.set("Authorization", this.authorization);
-        } else {
-          const token = await this.currentToken(false);
-          if (token !== undefined) {
-            headers.set("Authorization", `Bearer ${token}`);
-          }
-        }
-        headers.set("Accept", "application/json");
-        if (typeof body === "string") {
-          headers.set("Content-Type", "application/json");
-        }
-
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
-          init.body = body;
-        }
-        const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
-
-        if (response.ok) {
-          return parsed as T;
-        }
-        if (response.status === 401 && !refreshed && this.tokenProvider !== undefined) {
-          refreshed = true;
-          await this.currentToken(true);
-          continue;
-        }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(retryDelay(response.headers.get("Retry-After"), attempt, this.baseDelayMs));
-          continue;
-        }
-        const detail = typeof parsed === "string" ? parsed : JSON.stringify(parsed ?? null);
-        throw new ApiError(
-          redact(`HTTP ${response.status} for ${method} ${pathTemplate}: ${detail}`),
-          response.status,
-          parsed
-        );
-      } catch (error) {
-        if (error instanceof ApiError || error instanceof ValidationError) {
-          throw error;
-        }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        throw error instanceof Error ? new Error(redact(error.message)) : error;
-      } finally {
-        clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
-      }
-    }
-
-    if (lastError instanceof Error) {
-      throw new Error(redact(lastError.message));
-    }
-    throw new Error(`Request failed: ${method} ${pathTemplate}`);
+    return this.call("POST", "/users/{userId}", { userId }, params, options);
   }
 }
 
