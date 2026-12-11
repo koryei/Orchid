@@ -673,11 +673,151 @@ const DEFAULT_BASE_URL = "https://azure-api.sportsdata.io/v3/lol/stats";
 const API_KEY_HEADER = "Ocp-Apim-Subscription-Key";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
+/** Maximum accepted length of a single path parameter. */
+export const MAX_PATH_PARAM_LENGTH = 256;
+/** Maximum accepted length of a single query value. */
+export const MAX_QUERY_VALUE_LENGTH = 2048;
+/** Maximum accepted length of a header value. */
+export const MAX_HEADER_VALUE_LENGTH = 4096;
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key);
+}
+
+/** Reject CRLF, NUL and other control characters inside a header value. */
+export function sanitizeHeaderValue(value: string): string {
+  if (typeof value !== "string") {
+    throw new Error("Invalid header value type");
+  }
   if (/[\r\n]/.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Invalid control character in header value");
+  }
+  if (value.length > MAX_HEADER_VALUE_LENGTH) {
+    throw new Error("Header value too long");
+  }
   return value;
+}
+
+/** Validate a header name and reject prototype-polluting names. */
+export function sanitizeHeaderName(name: string): string {
+  if (isForbiddenKey(name) || !HEADER_NAME_PATTERN.test(name)) {
+    throw new Error(`Invalid header name: ${name.slice(0, 32)}`);
+  }
+  return name;
+}
+
+/**
+ * Validate and percent-encode a path parameter.
+ *
+ * The value is always `encodeURIComponent`-encoded so `../`, `%2e%2e` and
+ * encoded slashes can never escape the documented endpoint path. Values that
+ * cannot be represented safely (control characters, absolute URLs, oversized
+ * payloads) are rejected instead.
+ */
+export function sanitizePathParam(name: string, value: string | number): string {
+  if (typeof value !== "string" && typeof value !== "number") {
+    throw new Error(`Invalid type for path parameter: ${name}`);
+  }
+  const raw = String(value);
+  if (raw.length === 0) {
+    throw new Error(`Missing required path parameter: ${name}`);
+  }
+  if (raw.length > MAX_PATH_PARAM_LENGTH) {
+    throw new Error(`Path parameter too long: ${name}`);
+  }
+  if (CONTROL_CHARS.test(raw)) {
+    throw new Error(`Invalid control character in path parameter: ${name}`);
+  }
+  let decoded = raw;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let next: string;
+    try {
+      next = decodeURIComponent(decoded);
+    } catch {
+      throw new Error(`Malformed percent-encoding in path parameter: ${name}`);
+    }
+    if (next === decoded) {
+      break;
+    }
+    decoded = next;
+  }
+  if (decoded.includes("://") || /^[a-z][a-z0-9+.-]*:/i.test(decoded)) {
+    throw new Error(`Absolute URL rejected in path parameter: ${name}`);
+  }
+  return encodeURIComponent(raw);
+}
+
+/** Validate a query parameter name/value pair. */
+export function sanitizeQueryParam(name: string, value: string): void {
+  if (isForbiddenKey(name)) {
+    throw new Error(`Dangerous query parameter name rejected: ${name}`);
+  }
+  if (value.length > MAX_QUERY_VALUE_LENGTH) {
+    throw new Error(`Query parameter too long: ${name}`);
+  }
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error(`Invalid control character in query parameter: ${name}`);
+  }
+}
+
+/** Remove prototype-polluting keys from a parsed JSON payload. */
+export function stripPrototypePollution(value: unknown, depth = 0): unknown {
+  if (depth > 32) {
+    throw new Error("Response payload nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    return value.map((entry) => stripPrototypePollution(entry, depth + 1));
+  }
+  if (value !== null && typeof value === "object") {
+    const clean: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (isForbiddenKey(key)) {
+        continue;
+      }
+      clean[key] = stripPrototypePollution(entry, depth + 1);
+    }
+    return clean;
+  }
+  return value;
+}
+
+/** Redact secrets from an error message before it is surfaced or logged. */
+export function redactSecrets(message: string, secrets: readonly (string | undefined)[]): string {
+  let safe = message.replace(/([?&]key=)[^&\s"']*/gi, "$1[redacted]");
+  safe = safe.replace(/(Ocp-Apim-Subscription-Key["':=\s]+)[^"',\s}]+/gi, "$1[redacted]");
+  for (const secret of secrets) {
+    if (typeof secret === "string" && secret.length > 0) {
+      safe = safe.split(secret).join("[redacted]");
+    }
+  }
+  return safe;
+}
+
+function normalizeBaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Invalid base URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Base URL must not contain credentials");
+  }
+  if (parsed.hostname.length === 0) {
+    throw new Error("Base URL must contain a host");
+  }
+  const pathname = parsed.pathname.endsWith("/") ? parsed.pathname.slice(0, -1) : parsed.pathname;
+  return `${parsed.origin}${pathname}`;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -691,7 +831,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text);
+    return stripPrototypePollution(JSON.parse(text));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -718,7 +858,7 @@ export class OrchidClient {
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.apiKey = options.apiKey;
     this.queryKey = options.queryKey;
     this.headers = options.headers ?? {};
@@ -730,9 +870,20 @@ export class OrchidClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
+    const base = this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    if (relative.startsWith("//")) {
+      throw new Error("Protocol-relative paths are not allowed (SSRF blocked)");
+    }
+    if (relative.includes("\\")) {
+      throw new Error("Backslash paths are not allowed (SSRF blocked)");
+    }
+    let url: URL;
+    try {
+      url = new URL(`${base}${relative}`);
+    } catch {
+      throw new Error("Invalid request URL");
+    }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
@@ -741,10 +892,19 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        sanitizeQueryParam(key, text);
+        url.searchParams.set(key, text);
       }
     }
     return url;
+  }
+
+  /** Redacted description of this client, safe for logs. */
+  describe(): string {
+    const keyState = this.apiKey !== undefined && this.apiKey.length > 0 ? "header key set" : "no header key";
+    const queryState = this.queryKey !== undefined && this.queryKey.length > 0 ? "query key set" : "no query key";
+    return `OrchidClient(${this.baseUrl}, ${keyState}, ${queryState})`;
   }
 
   /** `GET /{format}/ActiveMemberships` - Memberships (Active). */
@@ -869,12 +1029,31 @@ export class OrchidClient {
 
   private resolvePath(path: string, params: Record<string, string | number | undefined>): string {
     return path.replace(/\{([^}]+)\}/g, (_match, name: string) => {
-      const value = params[name];
-      if (value === undefined || value === null || String(value).length === 0) {
+      if (!Object.prototype.hasOwnProperty.call(params, name)) {
         throw new Error(`Missing required path parameter: ${name}`);
       }
-      return encodeURIComponent(String(value));
+      const value = params[name];
+      if (value === undefined) {
+        throw new Error(`Missing required path parameter: ${name}`);
+      }
+      return sanitizePathParam(name, value);
     });
+  }
+
+  private safeMessage(message: string): string {
+    return redactSecrets(message, [this.apiKey, this.queryKey]);
+  }
+
+  private buildHeaders(): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+    }
+    if (this.apiKey !== undefined && this.apiKey.length > 0) {
+      headers.set(API_KEY_HEADER, sanitizeHeaderValue(this.apiKey));
+    }
+    headers.set("Accept", "application/json");
+    return headers;
   }
 
   private async request<T>(
@@ -893,15 +1072,7 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        if (this.apiKey !== undefined && this.apiKey.length > 0) {
-          headers.set(API_KEY_HEADER, sanitizeHeaderValue(this.apiKey));
-        }
-        headers.set("Accept", "application/json");
-
+        const headers = this.buildHeaders();
         const response = await this.fetchFn(url, { method, headers, signal: controller.signal });
         const text = await response.text();
         const parsed = parseBody(text, response.ok);
@@ -913,7 +1084,7 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(this.safeMessage(`HTTP ${response.status} for ${method} ${path}`), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -923,6 +1094,14 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
+        if (error instanceof Error) {
+          const message = this.safeMessage(error.message);
+          if (message !== error.message) {
+            const redacted = new Error(message);
+            redacted.name = error.name;
+            throw redacted;
+          }
+        }
         throw error;
       } finally {
         clearTimeout(timer);
@@ -931,9 +1110,9 @@ export class OrchidClient {
     }
 
     if (lastError instanceof Error) {
-      throw lastError;
+      throw new Error(this.safeMessage(lastError.message));
     }
-    throw new Error(`Request failed: ${method} ${path}`);
+    throw new Error(this.safeMessage(`Request failed: ${method} ${path}`));
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -948,4 +1127,16 @@ export class OrchidClient {
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
+}
+
+/** Convenience helper: true when the caller signal is already aborted. */
+export function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal !== undefined && signal.aborted;
+}
+
+/** Convenience factory mirroring `new OrchidClient(options)` with abort pre-check. */
+export function assertNotAborted(signal: AbortSignal | undefined): void {
+  if (isAborted(signal)) {
+    throw new Error("Request aborted");
+  }
 }

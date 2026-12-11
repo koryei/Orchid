@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiError,
   OrchidClient,
+  redactSecrets,
   type ClientOptions,
   type CompetitionDetail,
   type Game,
@@ -48,58 +49,129 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-sportsdata.io-lol-v3-stats-1.0-openapi";
 const SERVER_VERSION = "1.0";
 
+/** Maximum serialised size accepted for one tool input payload. */
+export const MAX_TOOL_INPUT_BYTES = 4096;
+/** Maximum nesting depth accepted for one tool input payload. */
+export const MAX_TOOL_INPUT_DEPTH = 8;
+/** Maximum accepted length of an MCP path/id parameter. */
+export const MAX_TOOL_ID_LENGTH = 64;
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const ID_PATTERN = /^[A-Za-z0-9._~-]+$/;
+const ENCODED_TRAVERSAL = /%2e|%2f|%5c|%00/i;
+
+/** Reject prototype-polluting keys and excessive nesting in untrusted input. */
+export function assertSafeStructure(value: unknown, depth = 0): void {
+  if (depth > MAX_TOOL_INPUT_DEPTH) {
+    throw new Error("Input nesting too deep");
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      assertSafeStructure(entry, depth + 1);
+    }
+    return;
+  }
+  if (value !== null && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype-polluting key rejected: ${key}`);
+      }
+      assertSafeStructure(entry, depth + 1);
+    }
+  }
+}
+
+/** Bound the serialised size of an input payload (anti-DoS). */
+export function assertBoundedSize(value: unknown): void {
+  const serialised = JSON.stringify(value) ?? "";
+  if (serialised.length > MAX_TOOL_INPUT_BYTES) {
+    throw new Error("Input payload too large");
+  }
+}
+
+/** Reject path traversal, encoded separators and control characters in ids. */
+export function isSafeId(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_TOOL_ID_LENGTH) {
+    return false;
+  }
+  if (value.includes("..") || value.includes("/") || value.includes("\\")) {
+    return false;
+  }
+  if (ENCODED_TRAVERSAL.test(value)) {
+    return false;
+  }
+  return ID_PATTERN.test(value);
+}
+
+function hardened<Shape extends z.ZodRawShape>(shape: Shape): z.ZodEffects<z.ZodObject<Shape, "strict">> {
+  return z
+    .object(shape)
+    .strict()
+    .refine(
+      (value: unknown) => {
+        try {
+          assertSafeStructure(value);
+          assertBoundedSize(value);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      { message: "Unsafe input payload" }
+    );
+}
+
 const formatSchema = z.enum(["json", "xml"]).optional().describe("Desired response format, defaults to json");
 
-const emptySchema = z.object({ format: formatSchema }).strict();
+const idSchema = (label: string, example: string): z.ZodType<string> =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_TOOL_ID_LENGTH)
+    .refine(isSafeId, { message: `Invalid ${label}` })
+    .describe(`${label}, e.g. ${example}`);
 
-const gameIdSchema = z
-  .object({
-    format: formatSchema,
-    gameid: z.string().min(1).describe("Unique FantasyData Game ID, e.g. 100002649"),
-  })
-  .strict();
+const emptySchema = hardened({ format: formatSchema });
 
-const dateSchema = z
-  .object({
-    format: formatSchema,
-    date: z.string().min(1).describe("The date of the game(s), e.g. 2019-01-20"),
-  })
-  .strict();
+const gameIdSchema = hardened({
+  format: formatSchema,
+  gameid: idSchema("Unique FantasyData Game ID", "100002649"),
+});
 
-const competitionIdSchema = z
-  .object({
-    format: formatSchema,
-    competitionid: z.string().min(1).describe("A LoL competition/league unique CompetitionId, e.g. 100000019"),
-  })
-  .strict();
+const dateSchema = hardened({
+  format: formatSchema,
+  date: z
+    .string()
+    .min(1)
+    .max(32)
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
+    .describe("The date of the game(s), e.g. 2019-01-20"),
+});
 
-const teamIdSchema = z
-  .object({
-    format: formatSchema,
-    teamid: z.string().min(1).describe("Unique FantasyData Team ID, e.g. 100000165"),
-  })
-  .strict();
+const competitionIdSchema = hardened({
+  format: formatSchema,
+  competitionid: idSchema("A LoL competition/league unique CompetitionId", "100000019"),
+});
 
-const playerIdSchema = z
-  .object({
-    format: formatSchema,
-    playerid: z.string().min(1).describe("Unique FantasyData Player ID, e.g. 100001500"),
-  })
-  .strict();
+const teamIdSchema = hardened({
+  format: formatSchema,
+  teamid: idSchema("Unique FantasyData Team ID", "100000165"),
+});
 
-const roundIdSchema = z
-  .object({
-    format: formatSchema,
-    roundid: z.string().min(1).describe("Unique FantasyData Round ID, e.g. 100000278"),
-  })
-  .strict();
+const playerIdSchema = hardened({
+  format: formatSchema,
+  playerid: idSchema("Unique FantasyData Player ID", "100001500"),
+});
 
-const seasonIdSchema = z
-  .object({
-    format: formatSchema,
-    seasonid: z.string().min(1).describe("Unique FantasyData Season ID, e.g. 100000057"),
-  })
-  .strict();
+const roundIdSchema = hardened({
+  format: formatSchema,
+  roundid: idSchema("Unique FantasyData Round ID", "100000278"),
+});
+
+const seasonIdSchema = hardened({
+  format: formatSchema,
+  seasonid: idSchema("Unique FantasyData Season ID", "100000057"),
+});
 
 function textResult(data: unknown): McpToolResult {
   const text = typeof data === "string" ? data : JSON.stringify(data);
@@ -109,8 +181,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message, []);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -122,6 +195,8 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertSafeStructure(input);
+    assertBoundedSize(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -343,7 +418,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const entry = tools.find((candidate) => candidate.name === name);
       if (!entry) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return entry.handler(input);
     },
