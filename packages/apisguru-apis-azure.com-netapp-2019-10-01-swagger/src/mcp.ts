@@ -538,11 +538,17 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * Wrap a failure as an MCP error result. A real HTTP status (>= 400) is
+ * prefixed so callers can branch on it; transport and payload failures keep
+ * their own message.
+ */
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const failed = status >= 400;
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: failed ? `${status}: ${message}` : message }],
     isError: true,
   };
 }
