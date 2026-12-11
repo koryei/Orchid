@@ -197,9 +197,23 @@ function resourceBody<T>(description: string): z.ZodType<T> {
   return schema as unknown as z.ZodType<T>;
 }
 
+/**
+ * Resolve an SDK endpoint from an OpenAPI `operationId` such as
+ * `CodePackage_GetContainerLogs`. The SDK names each operation after its
+ * camel-cased operationId, so the lookup is derived instead of duplicated.
+ */
 function findEndpoint(operationId: string): EndpointSpec {
+  const parts = operationId.split("_");
+  const head = parts[0] ?? "";
+  const name =
+    head.charAt(0).toLowerCase() +
+    head.slice(1) +
+    parts
+      .slice(1)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join("");
   for (const entry of SDK_ENDPOINTS) {
-    if (entry.operationId === operationId) {
+    if (entry.operationId === name) {
       return entry;
     }
   }

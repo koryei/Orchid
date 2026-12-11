@@ -52,62 +52,57 @@ const VOLUMES = `${RG_MESH}/volumes`;
 const VOLUME = `${VOLUMES}/{volumeResourceName}`;
 
 /**
- * Single source of truth for every operation: the SDK method name, the HTTP
- * verb, the OpenAPI path template, the `operationId` and an optional payload
- * marker (`b` = JSON request body, `q` = `tail` query parameter).
+ * Single source of truth for every operation: the SDK method name (also the
+ * unique `operationId` of the endpoint), the HTTP verb, the OpenAPI path
+ * template and an optional payload marker (`b` = JSON request body,
+ * `q` = `tail` query parameter).
  *
  * Both the public `SDK_ENDPOINTS` manifest and the runtime method table are
  * derived from it, so no per-operation boilerplate is duplicated in the bundle.
  */
-type Operation = readonly [
-  name: string,
-  verb: string,
-  path: string,
-  operationId: string,
-  extra?: string
-];
+type Operation = readonly [name: string, verb: string, path: string, extra?: string];
 
 const OPERATIONS: readonly Operation[] = [
-  ["operationsList", "GET", OPERATIONS_PATH, "Operations_List"],
-  ["applicationListBySubscription", "GET", APPLICATIONS_BY_SUBSCRIPTION, "Application_ListBySubscription"],
-  ["gatewayListBySubscription", "GET", GATEWAYS_BY_SUBSCRIPTION, "Gateway_ListBySubscription"],
-  ["networkListBySubscription", "GET", NETWORKS_BY_SUBSCRIPTION, "Network_ListBySubscription"],
-  ["secretListBySubscription", "GET", SECRETS_BY_SUBSCRIPTION, "Secret_ListBySubscription"],
-  ["volumeListBySubscription", "GET", VOLUMES_BY_SUBSCRIPTION, "Volume_ListBySubscription"],
-  ["applicationListByResourceGroup", "GET", APPLICATIONS, "Application_ListByResourceGroup"],
-  ["applicationDelete", "DELETE", APPLICATION, "Application_Delete"],
-  ["applicationGet", "GET", APPLICATION, "Application_Get"],
-  ["applicationCreate", "PUT", APPLICATION, "Application_Create", "b"],
-  ["serviceList", "GET", SERVICES, "Service_List"],
-  ["serviceGet", "GET", SERVICE, "Service_Get"],
-  ["serviceReplicaList", "GET", REPLICAS, "ServiceReplica_List"],
-  ["serviceReplicaGet", "GET", REPLICA, "ServiceReplica_Get"],
-  ["codePackageGetContainerLogs", "GET", CODE_PACKAGE_LOGS, "CodePackage_GetContainerLogs", "q"],
-  ["gatewayListByResourceGroup", "GET", GATEWAYS, "Gateway_ListByResourceGroup"],
-  ["gatewayDelete", "DELETE", GATEWAY, "Gateway_Delete"],
-  ["gatewayGet", "GET", GATEWAY, "Gateway_Get"],
-  ["gatewayCreate", "PUT", GATEWAY, "Gateway_Create", "b"],
-  ["networkListByResourceGroup", "GET", NETWORKS, "Network_ListByResourceGroup"],
-  ["networkDelete", "DELETE", NETWORK, "Network_Delete"],
-  ["networkGet", "GET", NETWORK, "Network_Get"],
-  ["networkCreate", "PUT", NETWORK, "Network_Create", "b"],
-  ["secretListByResourceGroup", "GET", SECRETS, "Secret_ListByResourceGroup"],
-  ["secretDelete", "DELETE", SECRET, "Secret_Delete"],
-  ["secretGet", "GET", SECRET, "Secret_Get"],
-  ["secretCreate", "PUT", SECRET, "Secret_Create", "b"],
-  ["secretValueList", "GET", SECRET_VALUES, "SecretValue_List"],
-  ["secretValueDelete", "DELETE", SECRET_VALUE, "SecretValue_Delete"],
-  ["secretValueGet", "GET", SECRET_VALUE, "SecretValue_Get"],
-  ["secretValueCreate", "PUT", SECRET_VALUE, "SecretValue_Create", "b"],
-  ["secretValueListValue", "POST", SECRET_VALUE_LIST_VALUE, "SecretValue_ListValue"],
-  ["volumeListByResourceGroup", "GET", VOLUMES, "Volume_ListByResourceGroup"],
-  ["volumeDelete", "DELETE", VOLUME, "Volume_Delete"],
-  ["volumeGet", "GET", VOLUME, "Volume_Get"],
-  ["volumeCreate", "PUT", VOLUME, "Volume_Create", "b"],
+  ["operationsList", "GET", OPERATIONS_PATH],
+  ["applicationListBySubscription", "GET", APPLICATIONS_BY_SUBSCRIPTION],
+  ["gatewayListBySubscription", "GET", GATEWAYS_BY_SUBSCRIPTION],
+  ["networkListBySubscription", "GET", NETWORKS_BY_SUBSCRIPTION],
+  ["secretListBySubscription", "GET", SECRETS_BY_SUBSCRIPTION],
+  ["volumeListBySubscription", "GET", VOLUMES_BY_SUBSCRIPTION],
+  ["applicationListByResourceGroup", "GET", APPLICATIONS],
+  ["applicationDelete", "DELETE", APPLICATION],
+  ["applicationGet", "GET", APPLICATION],
+  ["applicationCreate", "PUT", APPLICATION, "b"],
+  ["serviceList", "GET", SERVICES],
+  ["serviceGet", "GET", SERVICE],
+  ["serviceReplicaList", "GET", REPLICAS],
+  ["serviceReplicaGet", "GET", REPLICA],
+  ["codePackageGetContainerLogs", "GET", CODE_PACKAGE_LOGS, "q"],
+  ["gatewayListByResourceGroup", "GET", GATEWAYS],
+  ["gatewayDelete", "DELETE", GATEWAY],
+  ["gatewayGet", "GET", GATEWAY],
+  ["gatewayCreate", "PUT", GATEWAY, "b"],
+  ["networkListByResourceGroup", "GET", NETWORKS],
+  ["networkDelete", "DELETE", NETWORK],
+  ["networkGet", "GET", NETWORK],
+  ["networkCreate", "PUT", NETWORK, "b"],
+  ["secretListByResourceGroup", "GET", SECRETS],
+  ["secretDelete", "DELETE", SECRET],
+  ["secretGet", "GET", SECRET],
+  ["secretCreate", "PUT", SECRET, "b"],
+  ["secretValueList", "GET", SECRET_VALUES],
+  ["secretValueDelete", "DELETE", SECRET_VALUE],
+  ["secretValueGet", "GET", SECRET_VALUE],
+  ["secretValueCreate", "PUT", SECRET_VALUE, "b"],
+  ["secretValueListValue", "POST", SECRET_VALUE_LIST_VALUE],
+  ["volumeListByResourceGroup", "GET", VOLUMES],
+  ["volumeDelete", "DELETE", VOLUME],
+  ["volumeGet", "GET", VOLUME],
+  ["volumeCreate", "PUT", VOLUME, "b"],
 ];
 
 /** 100% of the operations defined in the Service Fabric Mesh OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([, method, path, operationId]) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPERATIONS.map(([operationId, method, path]) => ({
   method,
   path,
   operationId,
@@ -426,10 +421,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2018-09-01-preview";
-const RETRYABLE: readonly number[] = [429, 502, 503, 504];
-
-/** Keys that could pollute an object prototype when merged blindly. */
-const UNSAFE: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 /** Maximum accepted path-parameter length (defensive DoS bound). */
 const MAX_PATH = 512;
@@ -438,10 +429,9 @@ const MAX_DEPTH = 24;
 /** Maximum accepted request payload size in bytes. */
 const MAX_BYTES = 1_048_576;
 
-/** Raw response returned by the internal transport. */
-interface RawResult {
-  readonly status: number;
-  readonly data: unknown;
+/** Keys that could pollute an object prototype when merged blindly. */
+function unsafe(key: string): boolean {
+  return key === "__proto__" || key === "constructor" || key === "prototype";
 }
 
 /** Reject control characters and CRLF sequences inside any header value. */
@@ -452,23 +442,14 @@ function safeHeader(value: string): string {
   return value;
 }
 
-/** Reject methods that could smuggle a second request line. */
-function safeMethod(method: string): string {
-  if (!/^[A-Z]+$/.test(method)) {
-    throw new Error(`Invalid HTTP method: ${method.replace(/[\r\n]/g, "")}`);
-  }
-  return method;
-}
-
 /** Replace every occurrence of a secret with a redaction marker. */
 function redact(message: string, secrets: readonly (string | undefined)[]): string {
-  let output = message;
   for (const secret of secrets) {
-    if (secret !== undefined && secret.length > 0) {
-      output = output.split(secret).join("[REDACTED]");
+    if (secret) {
+      message = message.split(secret).join("[REDACTED]");
     }
   }
-  return output;
+  return message;
 }
 
 function pause(ms: number): Promise<void> {
@@ -479,13 +460,7 @@ function pause(ms: number): Promise<void> {
 
 /** Ordered `{placeholder}` names of a path template. */
 function paramNames(template: string): readonly string[] {
-  const names: string[] = [];
-  for (const match of template.matchAll(/\{([^}]+)\}/g)) {
-    if (match[1] !== undefined) {
-      names.push(match[1]);
-    }
-  }
-  return names;
+  return (template.match(/\{[^}]+\}/g) ?? []).map((name) => name.slice(1, -1));
 }
 
 /**
@@ -524,11 +499,11 @@ function fillPath(template: string, params: Readonly<Record<string, string>>): s
   let path = template;
   for (const key of paramNames(template)) {
     const value = params[key];
-    if (value === undefined || value.length === 0) {
+    if (!value) {
       throw new Error(`Missing path parameter: ${key}`);
     }
     assertSafePath(key, value);
-    path = path.split(`{${key}}`).join(encodeURIComponent(value));
+    path = path.replace(`{${key}}`, encodeURIComponent(value));
   }
   return path;
 }
@@ -542,19 +517,19 @@ function sanitize(value: unknown, depth = 0): unknown {
   if (depth > MAX_DEPTH) {
     throw new Error("Payload nesting too deep");
   }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
   if (Array.isArray(value)) {
     return value.map((item) => sanitize(item, depth + 1));
   }
-  if (value !== null && typeof value === "object") {
-    const output: Record<string, unknown> = {};
-    for (const [key, inner] of Object.entries(value)) {
-      if (!UNSAFE.has(key)) {
-        output[key] = sanitize(inner, depth + 1);
-      }
+  const output: Record<string, unknown> = {};
+  for (const [key, inner] of Object.entries(value)) {
+    if (!unsafe(key)) {
+      output[key] = sanitize(inner, depth + 1);
     }
-    return output;
   }
-  return value;
+  return output;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -562,7 +537,7 @@ function parseBody(text: string, ok: boolean): unknown {
     return undefined;
   }
   try {
-    return JSON.parse(text, (key: string, value: unknown) => (UNSAFE.has(key) ? undefined : value));
+    return JSON.parse(text, (key: string, value: unknown) => (unsafe(key) ? undefined : value));
   } catch {
     if (ok) {
       throw new ApiError("Malformed JSON response", 200, text);
@@ -854,28 +829,28 @@ export class ServiceFabricMeshClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
   private readonly token: string | undefined;
-  private readonly tokenProvider: (() => Promise<string>) | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
-  private pendingToken: Promise<string> | null = null;
-  private cachedToken: string | undefined;
+  private readonly provider: (() => Promise<string>) | undefined;
+  private readonly extra: Readonly<Record<string, string>>;
+  private readonly timeout: number;
+  private readonly retries: number;
+  private readonly delay: number;
+  private readonly sender: FetchLike;
+  private pending: Promise<string> | null = null;
+  private cached: string | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.token = options.token;
-    this.tokenProvider = options.tokenProvider;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.provider = options.tokenProvider;
+    this.extra = options.headers ?? {};
+    this.timeout = options.timeoutMs ?? 15_000;
+    this.retries = options.maxRetries ?? 2;
+    this.delay = options.baseDelayMs ?? 50;
+    this.sender = options.fetch ?? globalThis.fetch;
 
     const surfaces = this as unknown as Record<string, unknown>;
-    for (const [name, verb, path, , extra] of OPERATIONS) {
+    for (const [name, verb, path, extra] of OPERATIONS) {
       const count = paramNames(path).length;
       const wide = extra === undefined ? 0 : 1;
       surfaces[name] = (...args: unknown[]): Promise<unknown> =>
@@ -910,7 +885,7 @@ export class ServiceFabricMeshClient {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
-      if (!UNSAFE.has(key) && value !== undefined && value !== null && value !== "") {
+      if (!unsafe(key) && value !== undefined && value !== null && value !== "") {
         url.searchParams.set(key, String(value));
       }
     }
@@ -920,8 +895,11 @@ export class ServiceFabricMeshClient {
   /** Execute any OpenAPI operation by method and path template. */
   async request<T>(method: string, pathTemplate: string, params: RequestParams = {}): Promise<T> {
     const path = fillPath(pathTemplate, params.pathParams ?? {});
-    const result = await this.sendRaw(safeMethod(method.toUpperCase()), path, params);
-    return result.data as T;
+    const verb = method.toUpperCase();
+    if (!/^[A-Z]+$/.test(verb)) {
+      throw new Error(`Invalid HTTP method: ${verb.replace(/[\r\n]/g, "")}`);
+    }
+    return (await this.sendRaw(verb, path, params)) as T;
   }
 
   /**
@@ -950,99 +928,82 @@ export class ServiceFabricMeshClient {
    * refresh so an OAuth refresh race cannot fan out into N provider calls.
    */
   private async resolveToken(): Promise<string | undefined> {
-    if (this.tokenProvider === undefined) {
+    if (this.provider === undefined) {
       return this.token;
     }
-    if (this.cachedToken !== undefined) {
-      return this.cachedToken;
+    if (this.cached !== undefined) {
+      return this.cached;
     }
-    if (this.pendingToken === null) {
-      this.pendingToken = this.tokenProvider().finally(() => {
-        this.pendingToken = null;
+    if (this.pending === null) {
+      this.pending = this.provider().finally(() => {
+        this.pending = null;
       });
     }
-    const token = await this.pendingToken;
-    this.cachedToken = token;
+    const token = await this.pending;
+    this.cached = token;
     return token;
   }
 
-  private async sendRaw(method: string, path: string, params: RequestParams): Promise<RawResult> {
+  private async sendRaw(method: string, path: string, params: RequestParams): Promise<unknown> {
     const url = this.buildUrl(path, { ...params.query, "api-version": this.apiVersion });
-    const bodyText = encodePayload(params.body);
+    const body = encodePayload(params.body);
     const token = await this.resolveToken();
-    let lastError: unknown = null;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      params.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), this.timeout);
+      const forward = (): void => controller.abort();
+      params.signal?.addEventListener("abort", forward, { once: true });
       try {
         if (params.signal?.aborted === true) {
           throw new Error("aborted");
         }
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          if (!UNSAFE.has(key.toLowerCase())) {
+        for (const [key, value] of Object.entries(this.extra)) {
+          if (!unsafe(key.toLowerCase())) {
             headers.set(key, safeHeader(value));
           }
         }
         headers.set("Accept", "application/json");
-        if (bodyText !== undefined) {
+        if (body !== undefined) {
           headers.set("Content-Type", "application/json");
         }
         if (token !== undefined) {
           headers.set("Authorization", `Bearer ${safeHeader(token)}`);
         }
 
-        const response = await this.fetchFn(url, {
+        const response = await this.sender(url, {
           method,
           headers,
-          body: bodyText,
+          body,
           signal: controller.signal,
         });
-        const parsed = parseBody(await response.text(), response.ok);
+        const data = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
-          return { status: response.status, data: parsed };
+          return data;
         }
-        if (RETRYABLE.includes(response.status) && attempt < this.maxRetries) {
-          await pause(this.retryDelay(response, attempt));
+        const status = response.status;
+        if ((status === 429 || status === 502 || status === 503 || status === 504) && attempt < this.retries) {
+          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
+          await pause(retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.delay * (attempt + 1));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${status} for ${method} ${path}`, status, data);
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || controller.signal.aborted) {
           throw error;
         }
-        lastError = error;
-        if (controller.signal.aborted) {
-          throw error;
+        if (attempt >= this.retries) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`Request failed: ${method} ${path}: ${redact(message, [token, this.token])}`);
         }
-        if (attempt < this.maxRetries) {
-          await pause(this.baseDelayMs * (attempt + 1));
-          continue;
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`Request failed: ${method} ${path}: ${redact(message, [token, this.token])}`);
+        await pause(this.delay * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        params.signal?.removeEventListener("abort", forwardAbort);
+        params.signal?.removeEventListener("abort", forward);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw new Error(redact(lastError.message, [token, this.token]));
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
-    }
-    return this.baseDelayMs * (attempt + 1);
   }
 }
 
