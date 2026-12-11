@@ -2,10 +2,12 @@
  * Zero-dependency TypeScript SDK for the Kompany KYC API
  * (`apisguru-apis-brex.io-2021.12-openapi`).
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `URLSearchParams` and
- * `AbortController`, plus the local hardening helpers in `./security`.
+ * Only Web Standards are used: `fetch`, `URL`, `Headers`, `URLSearchParams`
+ * and `AbortController`, plus the local hardening helpers in `./security`.
+ * The operation surface is table driven: every OpenAPI operation is one row in
+ * `./endpoints/part-*.ts` and the SDK methods are generated from that table by
+ * a single loop over one generic request function.
  */
-
 import {
   SingleFlight,
   assertSafeHeaderName,
@@ -16,6 +18,8 @@ import {
   sanitizeRecord,
   unsafePathReason,
 } from "./security";
+import { PART_1 } from "./endpoints/part-1";
+import { PART_2 } from "./endpoints/part-2";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -24,69 +28,47 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-const ep = (method: string, path: string, operationId: string): EndpointSpec => ({
-  method,
-  path,
-  operationId,
-});
+const parseRow = (row: string): EndpointSpec => {
+  const [method = "", path = "", operationId = ""] = row.split(" ");
+  return { method, path, operationId };
+};
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  ep("GET", "/api/v1/company/announcement/{id}", "CompanyAnnouncement"),
-  ep("POST", "/api/v1/company/deepsearch/isin", "CompanyDeepsearchISIN"),
-  ep("GET", "/api/v1/company/deepsearch/lei/{number}", "CompanyDeepsearchLEI"),
-  ep("GET", "/api/v1/company/deepsearch/name/{country}/{name}", "CompanyDeepsearchName"),
-  ep("GET", "/api/v1/company/deepsearch/number/{country}/{number}", "CompanyDeepsearchNumber"),
-  ep("GET", "/api/v1/company/monitoring/changeTypes", "CompanyMonitorChangeTypesList"),
-  ep("GET", "/api/v1/company/monitoring/list", "CompanyMonitorList"),
-  ep("GET", "/api/v1/company/monitoring/list/{id}", "CompanyMonitorId"),
-  ep("POST", "/api/v1/company/monitoring/register/{id}", "CompanyMonitorRegister"),
-  ep("POST", "/api/v1/company/monitoring/unregister/{id}", "CompanyMonitorUnregister"),
-  ep("GET", "/api/v1/company/notification/list", "CompanyNotificationList"),
-  ep("GET", "/api/v1/company/notification/list/{id}", "CompanyNotificationId"),
-  ep("POST", "/api/v1/company/notification/register/{id}", "CompanyNotificationRegister"),
-  ep("POST", "/api/v1/company/notification/unregister/{id}", "CompanyNotificationUnregister"),
-  ep("GET", "/api/v1/company/search/name/{country}/{name}", "CompanySearchName"),
-  ep("GET", "/api/v1/company/search/number/{country}/{number}", "CompanySearchNumber"),
-  ep("POST", "/api/v1/company/search/{country}", "CompanyAlternativeSearch"),
-  ep("GET", "/api/v1/company/{id}/announcements", "CompanyIdAnnouncements"),
-  ep("GET", "/api/v1/company/{id}/super/{country}", "CompanyIdSuper"),
-  ep("GET", "/api/v1/company/{id}/{dataset}", "CompanyIdDataset"),
-  ep("GET", "/api/v1/ein-verification/basic-check", "EinVerificationBasic"),
-  ep("GET", "/api/v1/ein-verification/comprehensive-check", "EinVerificationComprehensive"),
-  ep("GET", "/api/v1/ein-verification/lookup", "EinVerificationLookup"),
-  ep("POST", "/api/v1/iban-verification/check-iban", "IbanBasic"),
-  ep("POST", "/api/v1/iban-verification/comprehensive-check-iban", "IbanComprehensive"),
-  ep("POST", "/api/v1/nif-verification/basic-check/{country}", "NifBasic"),
-  ep("POST", "/api/v1/nif-verification/comprehensive-check/{country}", "NifComprehensive"),
-  ep("GET", "/api/v1/pepsanction/monitor/list", "PepMonitorList"),
-  ep("POST", "/api/v1/pepsanction/monitor/unregister/{id}", "PepMonitorUnregister"),
-  ep("POST", "/api/v1/pepsanction/monitor/update/{id}", "PepMonitorUpdate"),
-  ep("POST", "/api/v1/pepsanction/order/{type}/{search}", "PepOrder"),
-  ep("GET", "/api/v1/pepsanction/retrieve/{id}", "PepRetrieve"),
-  ep("GET", "/api/v1/product/availability/{sku}/{subjectId}", "ProductAvailability"),
-  ep("GET", "/api/v1/product/catalog/{country}", "ProductCatalog"),
-  ep("GET", "/api/v1/product/notifier/{notifierId}", "ProductNotifier"),
-  ep("POST", "/api/v1/product/notifier/{orderId}/{type}/{uri}", "ProductNotifierCreate"),
-  ep("POST", "/api/v1/product/order/concierge", "ProductOrderConcierge"),
-  ep("POST", "/api/v1/product/order/ubo", "ProductOrderUbo"),
-  ep("POST", "/api/v1/product/order/{sku}/{option}/{subjectId}", "ProductOrderWithOption"),
-  ep("POST", "/api/v1/product/order/{sku}/{subjectId}", "ProductOrder"),
-  ep("GET", "/api/v1/product/search/{subjectId}", "ProductSearch"),
-  ep("GET", "/api/v1/product/status/{orderId}", "ProductStatus"),
-  ep("POST", "/api/v1/product/update/{action}/{orderId}", "ProductUpdateAction"),
-  ep("GET", "/api/v1/product/{orderId}", "ProductRetrieve"),
-  ep("GET", "/api/v1/system/countries", "SystemCountries"),
-  ep("GET", "/api/v1/system/health", "HealthCheck"),
-  ep("GET", "/api/v1/system/pricelist", "SystemPricelist"),
-  ep("GET", "/api/v1/tin-verification/basic-check", "TinVerificationBasicCheck"),
-  ep("GET", "/api/v1/tin-verification/comprehensive-check", "TinVerificationComprehensiveCheck"),
-  ep("GET", "/api/v1/tin-verification/name-lookup", "TinVerificationNameLookup"),
-  ep("POST", "/api/v1/vat-verification/basic-check/{country}", "VatBasic"),
-  ep("POST", "/api/v1/vat-verification/comprehensive-check/{country}", "VatComprehensive"),
-  ep("POST", "/api/v1/vat-verification/leveltwo-check/{country}", "VatLevelTwo"),
-  ep("POST", "/api/v1/vat-verification/lookup/{country}", "VatLookup"),
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = [...PART_1, ...PART_2].map(parseRow);
+
+/** Generated operation method of an {@link OrchidClient}. */
+export type EndpointMethod = (...args: unknown[]) => Promise<unknown>;
+
+/** Generated operation methods keyed by their camel-cased operation id. */
+export interface EndpointMethods {
+  companyAnnouncement: EndpointMethod; companyDeepsearchISIN: EndpointMethod;
+  companyDeepsearchLEI: EndpointMethod; companyDeepsearchName: EndpointMethod;
+  companyDeepsearchNumber: EndpointMethod; companyMonitorChangeTypesList: EndpointMethod;
+  companyMonitorList: EndpointMethod; companyMonitorId: EndpointMethod;
+  companyMonitorRegister: EndpointMethod; companyMonitorUnregister: EndpointMethod;
+  companyNotificationList: EndpointMethod; companyNotificationId: EndpointMethod;
+  companyNotificationRegister: EndpointMethod; companyNotificationUnregister: EndpointMethod;
+  companySearchName: EndpointMethod; companySearchNumber: EndpointMethod;
+  companyAlternativeSearch: EndpointMethod; companyIdAnnouncements: EndpointMethod;
+  companyIdSuper: EndpointMethod; companyIdDataset: EndpointMethod;
+  einVerificationBasic: EndpointMethod; einVerificationComprehensive: EndpointMethod;
+  einVerificationLookup: EndpointMethod; ibanBasic: EndpointMethod;
+  ibanComprehensive: EndpointMethod; nifBasic: EndpointMethod;
+  nifComprehensive: EndpointMethod; pepMonitorList: EndpointMethod;
+  pepMonitorUnregister: EndpointMethod; pepMonitorUpdate: EndpointMethod;
+  pepOrder: EndpointMethod; pepRetrieve: EndpointMethod;
+  productAvailability: EndpointMethod; productCatalog: EndpointMethod;
+  productNotifier: EndpointMethod; productNotifierCreate: EndpointMethod;
+  productOrderConcierge: EndpointMethod; productOrderUbo: EndpointMethod;
+  productOrderWithOption: EndpointMethod; productOrder: EndpointMethod;
+  productSearch: EndpointMethod; productStatus: EndpointMethod;
+  productUpdateAction: EndpointMethod; productRetrieve: EndpointMethod;
+  systemCountries: EndpointMethod; healthCheck: EndpointMethod;
+  systemPricelist: EndpointMethod; tinVerificationBasicCheck: EndpointMethod;
+  tinVerificationComprehensiveCheck: EndpointMethod; tinVerificationNameLookup: EndpointMethod;
+  vatBasic: EndpointMethod; vatComprehensive: EndpointMethod;
+  vatLevelTwo: EndpointMethod; vatLookup: EndpointMethod;
+}
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -156,14 +138,15 @@ export class ApiError extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://api.kompany.com/";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const FORM_TYPE = "application/x-www-form-urlencoded";
+/** Operations whose trailing argument is a header record rather than a query. */
+const HEADER_OPS = new Set<string>(["PepRetrieve"]);
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
-}
 
 function parseBody(text: string, ok: boolean): unknown {
   if (text.length === 0) {
@@ -180,10 +163,7 @@ function parseBody(text: string, ok: boolean): unknown {
 }
 
 /** Fill `{param}` placeholders after rejecting traversal and URL fragments. */
-function encodePath(
-  template: string,
-  params: Record<string, string | number> | undefined
-): string {
+function encodePath(template: string, params: Record<string, string | number> | undefined): string {
   assertSafePathTemplate(template);
   const values = params ?? {};
   const filled = template.replace(/\{([^}]+)\}/g, (_match, key: string) => {
@@ -199,16 +179,15 @@ function encodePath(
     }
     return encodeURIComponent(text);
   });
-  if (filled.includes("{") || filled.includes("}")) {
+  if (/[{}]/.test(filled)) {
     throw new Error("Unresolved path placeholder");
   }
   return filled;
 }
 
 function encodeForm(fields: FormFields | undefined): string {
-  const safe = sanitizeRecord(fields);
   const body = new URLSearchParams();
-  for (const [key, value] of Object.entries(safe ?? {})) {
+  for (const [key, value] of Object.entries(sanitizeRecord(fields) ?? {})) {
     if (value !== undefined && value !== null) {
       body.set(key, String(value));
     }
@@ -216,14 +195,49 @@ function encodeForm(fields: FormFields | undefined): string {
   return body.toString();
 }
 
-/**
- * Typed client for the Kompany KYC API.
- *
- * @example
- * const client = new OrchidClient({ apiKey: process.env.KOMPANY_KEY });
- * const countries = await client.systemCountries();
- */
-export class OrchidClient {
+const isOptions = (value: unknown): value is RequestOptions =>
+  typeof value === "object" && value !== null && "signal" in value;
+
+/** Translate the positional arguments of a generated method into call params. */
+function toParams(
+  spec: EndpointSpec,
+  args: readonly unknown[]
+): { params: CallParams; options: RequestOptions } {
+  const params: CallParams = {};
+  const names = [...spec.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+  let index = 0;
+  if (names.length > 0) {
+    const path: Record<string, string | number> = {};
+    for (const name of names) {
+      const value = args[index];
+      index += 1;
+      path[name] = typeof value === "number" ? value : String(value ?? "");
+    }
+    params.path = path;
+  }
+  const options: RequestOptions = {};
+  for (; index < args.length; index += 1) {
+    const value = args[index];
+    if (value === undefined || value === null) {
+      continue;
+    }
+    if (isOptions(value)) {
+      options.signal = value.signal;
+    } else if (typeof value === "object") {
+      if (spec.method === "POST") {
+        params.form = value as FormFields;
+      } else if (HEADER_OPS.has(spec.operationId)) {
+        params.headers = value as Record<string, string>;
+      } else {
+        params.query = value as Record<string, QueryValue>;
+      }
+    }
+  }
+  return { params, options };
+}
+
+/** Request engine shared by every generated operation method. */
+class Core {
   readonly baseUrl: string;
   private readonly apiKey: string | undefined;
   private readonly headers: Readonly<Record<string, string>>;
@@ -307,14 +321,7 @@ export class OrchidClient {
     return url;
   }
 
-  /**
-   * Execute one OpenAPI operation.
-   *
-   * @param method HTTP method of the operation.
-   * @param pathTemplate Path template with `{param}` placeholders.
-   * @param params Path, query, form and header parameters.
-   * @param options Per-call options such as an abort signal.
-   */
+  /** Execute one OpenAPI operation. */
   async call<T = unknown>(
     method: string,
     pathTemplate: string,
@@ -324,7 +331,7 @@ export class OrchidClient {
     const path = encodePath(pathTemplate, params.path);
     const url = this.buildUrl(path, params.query);
     const body = params.form === undefined ? undefined : encodeForm(params.form);
-    return this.request<T>(method, path, url, body, sanitizeRecord(params.headers) ?? {}, options);
+    return this.request<T>(method, url, body, sanitizeRecord(params.headers) ?? {}, options);
   }
 
   private buildHeaders(callHeaders: Record<string, string>): Headers {
@@ -348,27 +355,13 @@ export class OrchidClient {
     return headers;
   }
 
-  private redact(text: string): string {
-    const secrets: string[] = [];
-    if (this.apiKey !== undefined) {
-      secrets.push(this.apiKey);
-    }
-    const token = this.accessTokenValue;
-    if (token !== undefined) {
-      secrets.push(token);
-    }
-    return redactSecrets(text, secrets);
-  }
-
   private async request<T>(
     method: string,
-    path: string,
     url: URL,
     body: string | undefined,
     callHeaders: Record<string, string>,
     options: RequestOptions
   ): Promise<T> {
-    let lastError: unknown = null;
     let retries = 0;
     let refreshed = false;
 
@@ -380,16 +373,14 @@ export class OrchidClient {
       try {
         const headers = this.buildHeaders(callHeaders);
         if (body !== undefined && !headers.has("Content-Type")) {
-          headers.set("Content-Type", FORM_CONTENT_TYPE);
+          headers.set("Content-Type", FORM_TYPE);
         }
-
         const init: RequestInit = { method, headers, signal: controller.signal };
         if (body !== undefined) {
           init.body = body;
         }
         const response = await this.fetchFn(url, init);
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -399,21 +390,18 @@ export class OrchidClient {
           await this.refreshToken();
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && retries < this.maxRetries) {
+        if (RETRYABLE.has(response.status) && retries < this.maxRetries) {
           retries += 1;
           await sleep(this.retryDelay(response, retries - 1));
           continue;
         }
-        throw new ApiError(
-          this.redact(`HTTP ${response.status} for ${method} ${path}`),
-          response.status,
-          parsed
-        );
+        const reason = `HTTP ${response.status} for ${method} ${url.pathname}`;
+        const secrets = [this.apiKey ?? "", this.accessTokenValue ?? ""];
+        throw new ApiError(redactSecrets(reason, secrets), response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
         if (retries < this.maxRetries) {
           retries += 1;
           await sleep(this.baseDelayMs * retries);
@@ -425,11 +413,6 @@ export class OrchidClient {
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
-
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
-    throw new Error(`Request failed: ${method} ${path}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -439,276 +422,22 @@ export class OrchidClient {
     }
     return this.baseDelayMs * (attempt + 1);
   }
+}
 
-  /** `GET /api/v1/company/announcement/{id}` */
-  companyAnnouncement(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/announcement/{id}", { path: { id } }, options);
-  }
+/** Instance type of the SDK client, including every generated operation. */
+export type OrchidClient = Core & EndpointMethods;
 
-  /** `POST /api/v1/company/deepsearch/isin` */
-  companyDeepsearchIsin(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/deepsearch/isin", { form }, options);
-  }
+/** Typed client for the Kompany KYC API. */
+export const OrchidClient = Core as unknown as new (options?: ClientOptions) => OrchidClient;
 
-  /** `GET /api/v1/company/deepsearch/lei/{number}` */
-  companyDeepsearchLei(number: string, query?: { page?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/deepsearch/lei/{number}", { path: { number }, query }, options);
-  }
+const operationMethods = Core.prototype as unknown as Record<string, EndpointMethod>;
 
-  /** `GET /api/v1/company/deepsearch/name/{country}/{name}` */
-  companyDeepsearchName(country: string, name: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/deepsearch/name/{country}/{name}", { path: { country, name } }, options);
-  }
-
-  /** `GET /api/v1/company/deepsearch/number/{country}/{number}` */
-  companyDeepsearchNumber(country: string, number: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/deepsearch/number/{country}/{number}", { path: { country, number } }, options);
-  }
-
-  /** `GET /api/v1/company/monitoring/changeTypes` */
-  companyMonitorChangeTypesList(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/monitoring/changeTypes", {}, options);
-  }
-
-  /** `GET /api/v1/company/monitoring/list` */
-  companyMonitorList(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/monitoring/list", {}, options);
-  }
-
-  /** `GET /api/v1/company/monitoring/list/{id}` */
-  companyMonitorId(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/monitoring/list/{id}", { path: { id } }, options);
-  }
-
-  /** `POST /api/v1/company/monitoring/register/{id}` */
-  companyMonitorRegister(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/monitoring/register/{id}", { path: { id }, form }, options);
-  }
-
-  /** `POST /api/v1/company/monitoring/unregister/{id}` */
-  companyMonitorUnregister(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/monitoring/unregister/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /api/v1/company/notification/list` */
-  companyNotificationList(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/notification/list", {}, options);
-  }
-
-  /** `GET /api/v1/company/notification/list/{id}` */
-  companyNotificationId(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/notification/list/{id}", { path: { id } }, options);
-  }
-
-  /** `POST /api/v1/company/notification/register/{id}` */
-  companyNotificationRegister(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/notification/register/{id}", { path: { id }, form }, options);
-  }
-
-  /** `POST /api/v1/company/notification/unregister/{id}` */
-  companyNotificationUnregister(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/notification/unregister/{id}", { path: { id } }, options);
-  }
-
-  /** `GET /api/v1/company/search/name/{country}/{name}` */
-  companySearchName(country: string, name: string, query?: { limit?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/search/name/{country}/{name}", { path: { country, name }, query }, options);
-  }
-
-  /** `GET /api/v1/company/search/number/{country}/{number}` */
-  companySearchNumber(country: string, number: string, query?: { limit?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/search/number/{country}/{number}", { path: { country, number }, query }, options);
-  }
-
-  /** `POST /api/v1/company/search/{country}` */
-  companyAlternativeSearch(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/company/search/{country}", { path: { country }, form }, options);
-  }
-
-  /** `GET /api/v1/company/{id}/announcements` */
-  companyIdAnnouncements(id: string, query?: { limit?: QueryValue; offset?: QueryValue; data?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/{id}/announcements", { path: { id }, query }, options);
-  }
-
-  /** `GET /api/v1/company/{id}/super/{country}` */
-  companyIdSuper(id: string, country: string, query?: { lang?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/{id}/super/{country}", { path: { id, country }, query }, options);
-  }
-
-  /** `GET /api/v1/company/{id}/{dataset}` */
-  companyIdDataset(id: string, dataset: string, query?: { check_stock_listing?: QueryValue; lang?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/company/{id}/{dataset}", { path: { id, dataset }, query }, options);
-  }
-
-  /** `GET /api/v1/ein-verification/basic-check` */
-  einVerificationBasic(ein: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/ein-verification/basic-check", { query: { ein } }, options);
-  }
-
-  /** `GET /api/v1/ein-verification/comprehensive-check` */
-  einVerificationComprehensive(ein: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/ein-verification/comprehensive-check", { query: { ein } }, options);
-  }
-
-  /** `GET /api/v1/ein-verification/lookup` */
-  einVerificationLookup(query: { name: string; state?: QueryValue; zip?: QueryValue; tight?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/ein-verification/lookup", { query }, options);
-  }
-
-  /** `POST /api/v1/iban-verification/check-iban` */
-  ibanBasic(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/iban-verification/check-iban", { form }, options);
-  }
-
-  /** `POST /api/v1/iban-verification/comprehensive-check-iban` */
-  ibanComprehensive(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/iban-verification/comprehensive-check-iban", { form }, options);
-  }
-
-  /** `POST /api/v1/nif-verification/basic-check/{country}` */
-  nifBasic(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/nif-verification/basic-check/{country}", { path: { country }, form }, options);
-  }
-
-  /** `POST /api/v1/nif-verification/comprehensive-check/{country}` */
-  nifComprehensive(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/nif-verification/comprehensive-check/{country}", { path: { country }, form }, options);
-  }
-
-  /** `GET /api/v1/pepsanction/monitor/list` */
-  pepMonitorList(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/pepsanction/monitor/list", {}, options);
-  }
-
-  /** `POST /api/v1/pepsanction/monitor/unregister/{id}` */
-  pepMonitorUnregister(id: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/pepsanction/monitor/unregister/{id}", { path: { id } }, options);
-  }
-
-  /** `POST /api/v1/pepsanction/monitor/update/{id}` */
-  pepMonitorUpdate(id: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/pepsanction/monitor/update/{id}", { path: { id }, form }, options);
-  }
-
-  /** `POST /api/v1/pepsanction/order/{type}/{search}` */
-  pepOrder(type: string, search: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/pepsanction/order/{type}/{search}", { path: { type, search }, form }, options);
-  }
-
-  /** `GET /api/v1/pepsanction/retrieve/{id}` */
-  pepRetrieve(id: string, headers?: Record<string, string>, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/pepsanction/retrieve/{id}", { path: { id }, headers }, options);
-  }
-
-  /** `GET /api/v1/product/availability/{sku}/{subjectId}` */
-  productAvailability(sku: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/availability/{sku}/{subjectId}", { path: { sku, subjectId } }, options);
-  }
-
-  /** `GET /api/v1/product/catalog/{country}` */
-  productCatalog(country: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/catalog/{country}", { path: { country } }, options);
-  }
-
-  /** `GET /api/v1/product/notifier/{notifierId}` */
-  productNotifier(notifierId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/notifier/{notifierId}", { path: { notifierId } }, options);
-  }
-
-  /** `POST /api/v1/product/notifier/{orderId}/{type}/{uri}` */
-  productNotifierCreate(orderId: string, type: string, uri: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/notifier/{orderId}/{type}/{uri}", { path: { orderId, type, uri } }, options);
-  }
-
-  /** `POST /api/v1/product/order/concierge` */
-  productOrderConcierge(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/order/concierge", { form }, options);
-  }
-
-  /** `POST /api/v1/product/order/ubo` */
-  productOrderUbo(form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/order/ubo", { form }, options);
-  }
-
-  /** `POST /api/v1/product/order/{sku}/{option}/{subjectId}` */
-  productOrderWithOption(sku: string, option: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/order/{sku}/{option}/{subjectId}", { path: { sku, option, subjectId } }, options);
-  }
-
-  /** `POST /api/v1/product/order/{sku}/{subjectId}` */
-  productOrder(sku: string, subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/order/{sku}/{subjectId}", { path: { sku, subjectId } }, options);
-  }
-
-  /** `GET /api/v1/product/search/{subjectId}` */
-  productSearch(subjectId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/search/{subjectId}", { path: { subjectId } }, options);
-  }
-
-  /** `GET /api/v1/product/status/{orderId}` */
-  productStatus(orderId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/status/{orderId}", { path: { orderId } }, options);
-  }
-
-  /** `POST /api/v1/product/update/{action}/{orderId}` */
-  productUpdateAction(action: string, orderId: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/product/update/{action}/{orderId}", { path: { action, orderId }, form }, options);
-  }
-
-  /** `GET /api/v1/product/{orderId}` */
-  productRetrieve(orderId: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/product/{orderId}", { path: { orderId } }, options);
-  }
-
-  /** `GET /api/v1/system/countries` */
-  systemCountries(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/system/countries", {}, options);
-  }
-
-  /** `GET /api/v1/system/health` */
-  healthCheck(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/system/health", {}, options);
-  }
-
-  /** `GET /api/v1/system/pricelist` */
-  systemPricelist(options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/system/pricelist", {}, options);
-  }
-
-  /** `GET /api/v1/tin-verification/basic-check` */
-  tinVerificationBasicCheck(tin: string, name: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/tin-verification/basic-check", { query: { tin, name } }, options);
-  }
-
-  /** `GET /api/v1/tin-verification/comprehensive-check` */
-  tinVerificationComprehensiveCheck(query: { tin: string; name: string; threshold?: QueryValue }, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/tin-verification/comprehensive-check", { query }, options);
-  }
-
-  /** `GET /api/v1/tin-verification/name-lookup` */
-  tinVerificationNameLookup(tin: string, options?: RequestOptions): Promise<unknown> {
-    return this.call("GET", "/api/v1/tin-verification/name-lookup", { query: { tin } }, options);
-  }
-
-  /** `POST /api/v1/vat-verification/basic-check/{country}` */
-  vatBasic(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/vat-verification/basic-check/{country}", { path: { country }, form }, options);
-  }
-
-  /** `POST /api/v1/vat-verification/comprehensive-check/{country}` */
-  vatComprehensive(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/vat-verification/comprehensive-check/{country}", { path: { country }, form }, options);
-  }
-
-  /** `POST /api/v1/vat-verification/leveltwo-check/{country}` */
-  vatLevelTwo(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/vat-verification/leveltwo-check/{country}", { path: { country }, form }, options);
-  }
-
-  /** `POST /api/v1/vat-verification/lookup/{country}` */
-  vatLookup(country: string, form?: FormFields, options?: RequestOptions): Promise<unknown> {
-    return this.call("POST", "/api/v1/vat-verification/lookup/{country}", { path: { country }, form }, options);
-  }
+for (const spec of SDK_ENDPOINTS) {
+  const name = spec.operationId.charAt(0).toLowerCase() + spec.operationId.slice(1);
+  operationMethods[name] = function generated(this: OrchidClient, ...args: unknown[]) {
+    const { params, options } = toParams(spec, args);
+    return this.call(spec.method, spec.path, params, options);
+  };
 }
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
