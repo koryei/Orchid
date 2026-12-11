@@ -1,5 +1,6 @@
 export {
   ApiError,
+  ENDPOINT_ROWS,
   OrchidClient,
   SDK_ENDPOINTS,
   createClient,
@@ -25,3 +26,14 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  FORBIDDEN_KEYS,
+  encodePathValue,
+  isBlockedHost,
+  redactSecrets,
+  sanitizeBody,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeQueryEntries,
+} from "./security";

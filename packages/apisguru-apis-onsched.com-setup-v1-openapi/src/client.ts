@@ -4,15 +4,21 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  * Every operation is described once in {@link ENDPOINT_TABLE}; the named
- * helpers, {@link SDK_ENDPOINTS} and the MCP tools are all derived from it.
+ * helpers and {@link SDK_ENDPOINTS} are derived from it.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import { ENDPOINT_TABLE, SDK_ENDPOINTS, pathParams, type EndpointSpec } from "./endpoints";
+import {
+  encodePathValue,
+  isBlockedHost,
+  redactSecrets,
+  sanitizeBody,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeQueryEntries,
+} from "./security";
+
+export { SDK_ENDPOINTS, type EndpointSpec };
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
@@ -73,17 +79,21 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://sandbox-api.onsched.com";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Strip known secrets from an error message while preserving the error type. */
+function redactError(error: unknown, secrets: readonly (string | undefined)[]): unknown {
+  if (error instanceof Error) {
+    const redacted = redactSecrets(error.message, secrets);
+    if (redacted !== error.message) {
+      error.message = redacted;
+    }
+  }
+  return error;
 }
 
 function parseBody(text: string, ok: boolean): unknown {
@@ -106,7 +116,7 @@ function fillPath(template: string, values: Record<string, PathValue> | undefine
     if (value === undefined || value === null || value === "") {
       throw new Error(`Missing required path parameter: ${rawName}`);
     }
-    return encodeURIComponent(String(value));
+    return encodePathValue(rawName, value);
   });
 }
 
@@ -133,17 +143,19 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+    const originUrl = new URL(base);
+    if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${originUrl.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (isBlockedHost(originUrl.hostname)) {
+      throw new Error("Blocked host (SSRF protection)");
+    }
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    if (url.origin !== originUrl.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
-      if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
-      }
+    for (const [key, value] of sanitizeQueryEntries(query ?? {})) {
+      url.searchParams.set(key, value);
     }
     return url;
   }
@@ -159,9 +171,11 @@ export class OrchidClient {
     const url = this.buildUrl(path, params.query);
     const upperMethod = method.toUpperCase();
     const hasBody = params.body !== undefined && upperMethod !== "GET" && upperMethod !== "HEAD";
-    return this.request<T>(upperMethod, path, url, hasBody ? params.body : undefined, options);
+    const body = hasBody ? sanitizeBody(params.body) : undefined;
+    return this.request<T>(upperMethod, path, url, body, options);
   }
 
+  /** One request with retries, timeouts and secret-free error reporting. */
   private async request<T>(
     method: string,
     path: string,
@@ -169,6 +183,7 @@ export class OrchidClient {
     body: RequestBody,
     options: RequestOptions
   ): Promise<T> {
+    const secrets: (string | undefined)[] = [this.accessToken];
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -182,7 +197,7 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         if (this.accessToken) {
@@ -217,7 +232,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, secrets);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -252,6 +267,11 @@ export interface OrchidClient {
   deleteBusinessUser(id: PathValue): Promise<unknown>;
   getEmailTemplate(templateName: PathValue): Promise<JsonObject>;
   listLocations(query?: Record<string, QueryValue>, options?: RequestOptions): Promise<JsonObject>;
+  createLocation(
+    body: RequestBody,
+    query?: Record<string, QueryValue>,
+    options?: RequestOptions
+  ): Promise<JsonObject>;
   getLocation(id: PathValue, options?: RequestOptions): Promise<JsonObject>;
   updateLocation(
     id: PathValue,
@@ -270,7 +290,7 @@ function isRequestOptions(value: unknown): value is RequestOptions {
 }
 
 function namedMethod(endpoint: EndpointSpec): NamedMethod {
-  const placeholders = [...endpoint.path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "");
+  const placeholders = pathParams(endpoint.path);
   const acceptsBody = endpoint.method !== "GET" && endpoint.method !== "HEAD";
   return function (this: OrchidClient, ...args: unknown[]): unknown {
     const path: Record<string, PathValue> = {};
@@ -292,160 +312,10 @@ function namedMethod(endpoint: EndpointSpec): NamedMethod {
   };
 }
 
-/** Compact operation table: `"<METHOD> <path> <operationId>"` per OpenAPI operation. */
-const ENDPOINT_TABLE: readonly string[] = [
-  "GET /setup/v1/appointments listAppointments",
-  "GET /setup/v1/appointments/{id} getAppointment",
-  "PUT /setup/v1/appointments/{id}/reassign/resource/{resourceId} reassignAppointment",
-  "GET /setup/v1/businessusers listBusinessUsers",
-  "POST /setup/v1/businessusers createBusinessUser",
-  "GET /setup/v1/businessusers/permissions listBusinessUserPermissions",
-  "GET /setup/v1/businessusers/{email}/companies listBusinessUserCompanies",
-  "DELETE /setup/v1/businessusers/{id} deleteBusinessUser",
-  "GET /setup/v1/businessusers/{id} getBusinessUser",
-  "PUT /setup/v1/businessusers/{id} updateBusinessUser",
-  "GET /setup/v1/calendars listCalendars",
-  "POST /setup/v1/calendars createCalendar",
-  "DELETE /setup/v1/calendars/block/{id} deleteCalendarBlock",
-  "PUT /setup/v1/calendars/block/{id} updateCalendarBlock",
-  "GET /setup/v1/calendars/blocks/{id} getCalendarBlock",
-  "DELETE /setup/v1/calendars/{id} deleteCalendar",
-  "GET /setup/v1/calendars/{id} getCalendar",
-  "PUT /setup/v1/calendars/{id} updateCalendar",
-  "POST /setup/v1/calendars/{id}/block createCalendarBlock",
-  "GET /setup/v1/calendars/{id}/blocks listCalendarBlocks",
-  "PUT /setup/v1/calendars/{id}/recover recoverCalendar",
-  "GET /setup/v1/calendars/{id}/services listCalendarServices",
-  "GET /setup/v1/companies getCompany",
-  "POST /setup/v1/companies createCompany",
-  "PUT /setup/v1/companies updateCompany",
-  "GET /setup/v1/companies/domains listCompanyDomains",
-  "POST /setup/v1/companies/domains createCompanyDomain",
-  "DELETE /setup/v1/companies/domains/{id} deleteCompanyDomain",
-  "GET /setup/v1/companies/domains/{id} getCompanyDomain",
-  "PUT /setup/v1/companies/domains/{id} updateCompanyDomain",
-  "GET /setup/v1/companies/email/templates listEmailTemplates",
-  "DELETE /setup/v1/companies/email/templates/master deleteMasterTemplateSettings",
-  "GET /setup/v1/companies/email/templates/master getMasterTemplateSettings",
-  "POST /setup/v1/companies/email/templates/master createMasterTemplateSettings",
-  "GET /setup/v1/companies/email/templates/{templateName} getEmailTemplate",
-  "GET /setup/v1/companies/regions listRegions",
-  "POST /setup/v1/companies/regions createRegion",
-  "DELETE /setup/v1/companies/regions/{id} deleteRegion",
-  "GET /setup/v1/companies/regions/{id} getRegion",
-  "PUT /setup/v1/companies/regions/{id} updateRegion",
-  "GET /setup/v1/companies/timezones/{date} listTimezones",
-  "GET /setup/v1/customers listCustomers",
-  "GET /setup/v1/customers/{id} getCustomer",
-  "GET /setup/v1/customers/{id}/privacy getCustomerPrivacy",
-  "GET /setup/v1/locations listLocations",
-  "POST /setup/v1/locations createLocation",
-  "POST /setup/v1/locations/bulk createLocationsBulk",
-  "DELETE /setup/v1/locations/services/{id} unlinkLocationService",
-  "GET /setup/v1/locations/services/{id} getLocationService",
-  "DELETE /setup/v1/locations/{id} deleteLocation",
-  "GET /setup/v1/locations/{id} getLocation",
-  "PUT /setup/v1/locations/{id} updateLocation",
-  "GET /setup/v1/locations/{id}/appointmentreminders getLocationReminders",
-  "PUT /setup/v1/locations/{id}/appointmentreminders updateLocationReminders",
-  "DELETE /setup/v1/locations/{id}/deleteallimages deleteAllLocationImages",
-  "DELETE /setup/v1/locations/{id}/deleteimage deleteLocationImage",
-  "GET /setup/v1/locations/{id}/email/templates listLocationEmailTemplates",
-  "POST /setup/v1/locations/{id}/email/templates createLocationEmailTemplate",
-  "DELETE /setup/v1/locations/{id}/email/templates/master deleteLocationMasterTemplateSettings",
-  "GET /setup/v1/locations/{id}/email/templates/master getLocationMasterTemplateSettings",
-  "POST /setup/v1/locations/{id}/email/templates/master createLocationMasterTemplateSettings",
-  "DELETE /setup/v1/locations/{id}/email/templates/{templateName} deleteLocationEmailTemplate",
-  "GET /setup/v1/locations/{id}/email/templates/{templateName} getLocationEmailTemplate",
-  "DELETE /setup/v1/locations/{id}/google/service/account deleteGoogleServiceAccount",
-  "POST /setup/v1/locations/{id}/google/service/account createGoogleServiceAccount",
-  "PUT /setup/v1/locations/{id}/holidays/{holidayId}/{closed} updateLocationHolidays",
-  "PUT /setup/v1/locations/{id}/recover recoverLocation",
-  "DELETE /setup/v1/locations/{id}/services deleteLocationServices",
-  "GET /setup/v1/locations/{id}/services listLocationServices",
-  "POST /setup/v1/locations/{id}/services createLocationService",
-  "PUT /setup/v1/locations/{id}/settings/scope/{settingsScope} updateLocationSettingsScope",
-  "POST /setup/v1/locations/{id}/uploadimage uploadLocationImage",
-  "GET /setup/v1/resourcegroups listResourceGroups",
-  "POST /setup/v1/resourcegroups createResourceGroup",
-  "DELETE /setup/v1/resourcegroups/{id} deleteResourceGroup",
-  "GET /setup/v1/resourcegroups/{id} getResourceGroup",
-  "PUT /setup/v1/resourcegroups/{id} updateResourceGroup",
-  "PUT /setup/v1/resourcegroups/{id}/recover recoverResourceGroup",
-  "GET /setup/v1/resources listResources",
-  "POST /setup/v1/resources createResource",
-  "DELETE /setup/v1/resources/allocations/{id} deleteResourceAllocation",
-  "GET /setup/v1/resources/allocations/{id} getResourceAllocation",
-  "PUT /setup/v1/resources/allocations/{id} updateResourceAllocation",
-  "DELETE /setup/v1/resources/block/{id} deleteResourceBlock",
-  "PUT /setup/v1/resources/block/{id} updateResourceBlock",
-  "GET /setup/v1/resources/blocks/{id} getResourceBlock",
-  "POST /setup/v1/resources/bulk createResourcesBulk",
-  "PUT /setup/v1/resources/bulk updateResourcesBulk",
-  "GET /setup/v1/resources/timezones listResourceTimezones",
-  "DELETE /setup/v1/resources/{id} deleteResource",
-  "GET /setup/v1/resources/{id} getResource",
-  "PUT /setup/v1/resources/{id} updateResource",
-  "GET /setup/v1/resources/{id}/allocations listResourceAllocations",
-  "POST /setup/v1/resources/{id}/allocations createResourceAllocation",
-  "GET /setup/v1/resources/{id}/availability getResourceAvailability",
-  "PUT /setup/v1/resources/{id}/availability updateResourceAvailability",
-  "POST /setup/v1/resources/{id}/block createResourceBlock",
-  "GET /setup/v1/resources/{id}/blocks listResourceBlocks",
-  "GET /setup/v1/resources/{id}/calendar/auth/google/{googleEmailAddress} getResourceGoogleAuthUrl",
-  "GET /setup/v1/resources/{id}/calendar/auth/outlook/{outlookEmailAddress} getResourceOutlookAuthUrl",
-  "DELETE /setup/v1/resources/{id}/deleteimage deleteResourceImage",
-  "PUT /setup/v1/resources/{id}/reassign/appointments/{resourceId} reassignResourceAppointments",
-  "PUT /setup/v1/resources/{id}/recover recoverResource",
-  "DELETE /setup/v1/resources/{id}/services deleteResourceServices",
-  "POST /setup/v1/resources/{id}/services createResourceServices",
-  "PUT /setup/v1/resources/{id}/services updateResourceServices",
-  "POST /setup/v1/resources/{id}/uploadimage uploadResourceImage",
-  "GET /setup/v1/servicegroups listServiceGroups",
-  "POST /setup/v1/servicegroups createServiceGroup",
-  "DELETE /setup/v1/servicegroups/{id} deleteServiceGroup",
-  "GET /setup/v1/servicegroups/{id} getServiceGroup",
-  "PUT /setup/v1/servicegroups/{id} updateServiceGroup",
-  "PUT /setup/v1/servicegroups/{id}/recover recoverServiceGroup",
-  "GET /setup/v1/services listServices",
-  "POST /setup/v1/services createService",
-  "DELETE /setup/v1/services/allocations/{id} deleteServiceAllocation",
-  "GET /setup/v1/services/allocations/{id} getServiceAllocation",
-  "PUT /setup/v1/services/allocations/{id} updateServiceAllocation",
-  "DELETE /setup/v1/services/block/{id} deleteServiceBlock",
-  "PUT /setup/v1/services/block/{id} updateServiceBlock",
-  "GET /setup/v1/services/blocks/{id} getServiceBlock",
-  "POST /setup/v1/services/calendar linkServiceCalendar",
-  "DELETE /setup/v1/services/calendar/{id} deleteServiceCalendarLinks",
-  "DELETE /setup/v1/services/{id} deleteService",
-  "GET /setup/v1/services/{id} getService",
-  "PUT /setup/v1/services/{id} updateService",
-  "GET /setup/v1/services/{id}/allocations listServiceAllocations",
-  "POST /setup/v1/services/{id}/allocations createServiceAllocation",
-  "POST /setup/v1/services/{id}/allocations/bulk createServiceAllocationsBulk",
-  "GET /setup/v1/services/{id}/availability getServiceAvailability",
-  "PUT /setup/v1/services/{id}/availability updateServiceAvailability",
-  "POST /setup/v1/services/{id}/block createServiceBlock",
-  "GET /setup/v1/services/{id}/blocks listServiceBlocks",
-  "GET /setup/v1/services/{id}/calendar getServiceCalendar",
-  "DELETE /setup/v1/services/{id}/deleteimage deleteServiceImage",
-  "PUT /setup/v1/services/{id}/recover recoverService",
-  "GET /setup/v1/services/{id}/resources listServiceResources",
-  "POST /setup/v1/services/{id}/uploadimage uploadServiceImage",
-];
-
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_TABLE.map((entry): EndpointSpec => {
-  const first = entry.indexOf(" ");
-  const last = entry.lastIndexOf(" ");
-  return {
-    method: entry.slice(0, first),
-    path: entry.slice(first + 1, last),
-    operationId: entry.slice(last + 1),
-  };
-});
-
 const NAMED = OrchidClient.prototype as unknown as Record<string, NamedMethod>;
 for (const endpoint of SDK_ENDPOINTS) {
   NAMED[endpoint.operationId] = namedMethod(endpoint);
 }
+
+/** Raw table rows, exported for audit tooling. */
+export const ENDPOINT_ROWS: readonly string[] = ENDPOINT_TABLE;
