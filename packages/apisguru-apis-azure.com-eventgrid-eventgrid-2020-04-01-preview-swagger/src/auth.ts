@@ -8,10 +8,30 @@
  * shares one in-flight refresh between all callers, caches the result, and
  * refuses to cache a token whose refresh started before the last
  * {@link TokenProvider.invalidate} call.
+ *
+ * A token that is empty or contains control characters (a CRLF header
+ * injection attempt) is never cached and never handed to a caller.
  */
 
 /** Supplies a fresh access token, e.g. by calling an OAuth token endpoint. */
 export type TokenFetcher = () => Promise<string | undefined> | string | undefined;
+
+/** C0/C1 control characters, including CR and LF. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * Validates a token before it can be cached or returned. Returns `undefined`
+ * for a missing token and throws for one that would inject a header.
+ */
+function assertSafeToken(token: string | undefined): string | undefined {
+  if (token === undefined) {
+    return undefined;
+  }
+  if (token.length === 0 || CONTROL_CHARS.test(token)) {
+    throw new Error("Refusing unsafe access token");
+  }
+  return token;
+}
 
 /** Single-flight, generation-guarded access-token cache. */
 export class TokenProvider {
@@ -74,7 +94,7 @@ export class TokenProvider {
     this.refreshes += 1;
     const run = (async (): Promise<string | undefined> => {
       try {
-        const token = await this.fetcher();
+        const token = assertSafeToken(await this.fetcher());
         if (generation === this.generation) {
           this.cached = token;
         }

@@ -1,17 +1,9 @@
 import { z } from "zod";
-import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { OrchidClient, type ClientOptions } from "./client";
+import { errorResult, textResult, type McpTextContent, type McpToolResult } from "./mcp-head";
+import { boundedLooseValue, boundedRecord, isForbiddenKey, MAX_PROPERTY_KEYS } from "./tmp-snippet";
 
-/** Text content block returned by an MCP tool handler. */
-export interface McpTextContent {
-  readonly type: "text";
-  readonly text: string;
-}
-
-/** Result envelope returned by an MCP tool handler. */
-export interface McpToolResult {
-  readonly content: readonly McpTextContent[];
-  readonly isError?: boolean;
-}
+export type { McpTextContent, McpToolResult };
 
 /** A semantic MCP tool bound to one OpenAPI operation. */
 export interface McpTool<Schema extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -36,54 +28,121 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-eventgrid-eventgrid-2020-04-01-preview-swagger";
 const SERVER_VERSION = "0.0.1";
 
-const subscriptionId = z.string().min(1).describe("Azure subscription identifier (GUID).");
-const resourceGroupName = z.string().min(1).describe("Name of the resource group inside the subscription.");
-const location = z.string().min(1).describe("Azure region name, e.g. westus2.");
-const topicTypeName = z.string().min(1).describe("Fully qualified topic type, e.g. Microsoft.Storage.StorageAccounts.");
-const domainName = z.string().min(1).describe("Name of the Event Grid domain.");
-const domainTopicName = z.string().min(1).describe("Name of the topic inside the domain.");
-const topicName = z.string().min(1).describe("Name of the Event Grid topic.");
+/** Maximum length of a single identifier accepted by the MCP schemas. */
+export const MAX_IDENTIFIER_LENGTH = 256;
+/** Maximum length of the multi-segment event subscription scope. */
+export const MAX_SCOPE_LENGTH = 2048;
+/** Maximum length of an OData `$filter` expression. */
+export const MAX_FILTER_LENGTH = 1024;
+/** Maximum number of entries in a tag map, IP-rule or label array. */
+export const MAX_COLLECTION_SIZE = 64;
+/** Maximum nesting depth scanned for prototype-pollution keys. */
+export const MAX_SCAN_DEPTH = 8;
+
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Rejects `__proto__`, `constructor` and `prototype` keys at any depth so a
+ * hostile MCP argument can never reach `Object.prototype`.
+ */
+export function assertNoPrototypePollution(value: unknown, depth = 0): void {
+  if (depth > MAX_SCAN_DEPTH || value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertNoPrototypePollution(item, depth + 1);
+    }
+    return;
+  }
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Forbidden key: ${key}`);
+    }
+    assertNoPrototypePollution(child, depth + 1);
+  }
+}
+
+/** No control characters, no CRLF: keeps identifiers out of header/log injection. */
+const NO_CONTROL = /^[^\u0000-\u001f\u007f-\u009f]*$/;
+
+/** Bounded, injection-free identifier string. */
+function identifier(description: string): z.ZodString {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_IDENTIFIER_LENGTH)
+    .regex(NO_CONTROL, "must not contain control characters")
+    .describe(description);
+}
+
+const subscriptionId = identifier("Azure subscription identifier (GUID).");
+const resourceGroupName = identifier("Name of the resource group inside the subscription.");
+const location = identifier("Azure region name, e.g. westus2.");
+const topicTypeName = identifier("Fully qualified topic type, e.g. Microsoft.Storage.StorageAccounts.");
+const domainName = identifier("Name of the Event Grid domain.");
+const domainTopicName = identifier("Name of the topic inside the domain.");
+const topicName = identifier("Name of the Event Grid topic.");
 const eventSubscriptionName = z
   .string()
   .min(3)
   .max(64)
+  .regex(NO_CONTROL, "must not contain control characters")
   .describe("Name of the event subscription (3-64 characters).");
 const scope = z
   .string()
   .min(1)
+  .max(MAX_SCOPE_LENGTH)
+  .regex(NO_CONTROL, "must not contain control characters")
+  .refine((value) => !value.includes("..") && !value.includes("\\") && !/[?#]/.test(value), {
+    message: "scope must be a plain resource path without traversal or query characters",
+  })
   .describe(
     "Resource scope of the event subscription, e.g. subscriptions/{id}, subscriptions/{id}/resourceGroups/{rg} or subscriptions/{id}/resourceGroups/{rg}/providers/Microsoft.EventGrid/topics/{topic}."
   );
-const providerNamespace = z.string().min(1).describe("Namespace of the topic provider, e.g. Microsoft.EventGrid.");
-const resourceTypeName = z.string().min(1).describe("Resource type of the topic, e.g. topics.");
-const resourceName = z.string().min(1).describe("Name of the topic resource.");
+const providerNamespace = identifier("Namespace of the topic provider, e.g. Microsoft.EventGrid.");
+const resourceTypeName = identifier("Resource type of the topic, e.g. topics.");
+const resourceName = identifier("Name of the topic resource.");
 const filter = z
   .string()
   .min(1)
+  .max(MAX_FILTER_LENGTH)
+  .regex(NO_CONTROL, "must not contain control characters")
   .optional()
   .describe("OData $filter expression; filtering is supported on the 'name' property only.");
 const top = z.number().int().min(1).max(100).optional().describe("Number of results per page ($top), 1-100.");
-const tags = z.record(z.string()).optional().describe("Resource tags as a string map.");
+
+const tags = boundedRecord(z.string().max(MAX_IDENTIFIER_LENGTH)).optional().describe("Resource tags as a string map.");
 const inboundIpRules = z
-  .array(z.object({ action: z.literal("Allow").optional(), ipMask: z.string().optional() }).strict())
+  .array(
+    z
+      .object({ action: z.literal("Allow").optional(), ipMask: z.string().max(64).optional() })
+      .strict()
+      .refine((rule) => rule.ipMask === undefined || /^[0-9a-fA-F:.\/]+$/.test(rule.ipMask), {
+        message: "ipMask must be a CIDR address",
+      })
+  )
+  .max(MAX_COLLECTION_SIZE)
   .optional()
   .describe("Inbound IP filtering rules in CIDR notation.");
 const inputSchemaEnum = z.enum(["EventGridSchema", "CustomEventSchema", "CloudEventSchemaV1_0"]);
 const eventDeliverySchemaEnum = z.enum(["EventGridSchema", "CustomInputSchema", "CloudEventSchemaV1_0"]);
+
+const propertiesMapping = boundedRecord(boundedLooseValue);
 
 const resourceProperties = z
   .object({
     allowTrafficFromAllIPs: z.boolean().optional(),
     inboundIpRules,
     inputSchema: inputSchemaEnum.optional(),
-    inputSchemaMapping: z.record(z.unknown()).optional(),
+    inputSchemaMapping: propertiesMapping.optional(),
   })
   .strict()
   .optional();
 
 const domainBody = z
   .object({
-    location: z.string().min(1).describe("Azure region of the domain."),
+    location: z.string().min(1).max(64).describe("Azure region of the domain."),
     tags,
     properties: resourceProperties,
   })
@@ -94,12 +153,12 @@ const domainUpdateBody = z
   .strict();
 
 const domainRegenerateKeyBody = z
-  .object({ keyName: z.string().min(1).describe("Key to regenerate: key1 or key2.") })
+  .object({ keyName: z.enum(["key1", "key2"]).describe("Key to regenerate: key1 or key2.") })
   .strict();
 
 const topicBody = z
   .object({
-    location: z.string().min(1).describe("Azure region of the topic."),
+    location: z.string().min(1).max(64).describe("Azure region of the topic."),
     tags,
     properties: resourceProperties,
   })
@@ -110,7 +169,7 @@ const topicUpdateBody = z
   .strict();
 
 const topicRegenerateKeyBody = z
-  .object({ keyName: z.string().min(1).describe("Key to regenerate: key1 or key2.") })
+  .object({ keyName: z.enum(["key1", "key2"]).describe("Key to regenerate: key1 or key2.") })
   .strict();
 
 const destinationSchema = z
@@ -126,26 +185,29 @@ const destinationSchema = z
         "AzureFunction",
       ])
       .optional(),
-    properties: z.record(z.unknown()).optional(),
+    properties: propertiesMapping.optional(),
   })
   .strict();
 
 const deadLetterSchema = z
-  .object({ endpointType: z.literal("StorageBlob").optional(), properties: z.record(z.unknown()).optional() })
+  .object({ endpointType: z.literal("StorageBlob").optional(), properties: propertiesMapping.optional() })
   .strict();
 
 const filterSchema = z
   .object({
-    advancedFilters: z.array(z.record(z.unknown())).optional(),
-    includedEventTypes: z.array(z.string()).optional(),
+    advancedFilters: z.array(propertiesMapping).max(MAX_COLLECTION_SIZE).optional(),
+    includedEventTypes: z.array(z.string().max(MAX_IDENTIFIER_LENGTH)).max(MAX_COLLECTION_SIZE).optional(),
     isSubjectCaseSensitive: z.boolean().optional(),
-    subjectBeginsWith: z.string().optional(),
-    subjectEndsWith: z.string().optional(),
+    subjectBeginsWith: z.string().max(MAX_IDENTIFIER_LENGTH).optional(),
+    subjectEndsWith: z.string().max(MAX_IDENTIFIER_LENGTH).optional(),
   })
   .strict();
 
 const retryPolicySchema = z
-  .object({ eventTimeToLiveInMinutes: z.number().int().optional(), maxDeliveryAttempts: z.number().int().optional() })
+  .object({
+    eventTimeToLiveInMinutes: z.number().int().min(1).max(1440).optional(),
+    maxDeliveryAttempts: z.number().int().min(1).max(30).optional(),
+  })
   .strict();
 
 const eventSubscriptionProperties = z
@@ -153,9 +215,9 @@ const eventSubscriptionProperties = z
     deadLetterDestination: deadLetterSchema.optional(),
     destination: destinationSchema.optional(),
     eventDeliverySchema: eventDeliverySchemaEnum.optional(),
-    expirationTimeUtc: z.string().optional(),
+    expirationTimeUtc: z.string().max(64).optional(),
     filter: filterSchema.optional(),
-    labels: z.array(z.string()).optional(),
+    labels: z.array(z.string().max(MAX_IDENTIFIER_LENGTH)).max(MAX_COLLECTION_SIZE).optional(),
     retryPolicy: retryPolicySchema.optional(),
   })
   .strict();
@@ -166,23 +228,6 @@ const eventSubscriptionUpdateBody = eventSubscriptionProperties;
 
 const emptySchema = z.object({}).strict();
 
-function textResult(data: unknown): McpToolResult {
-  if (data === undefined || data === null) {
-    return { content: [{ type: "text", text: JSON.stringify({ status: "ok" }) }] };
-  }
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
-}
-
-function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
-}
-
 async function run<Schema extends z.ZodTypeAny, Out>(
   schema: Schema,
   input: unknown,
@@ -190,6 +235,7 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
+    assertNoPrototypePollution(input);
     parsed = schema.parse(input);
   } catch (error) {
     return errorResult(error);
@@ -783,7 +829,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
       }
       return tool.handler(input);
     },

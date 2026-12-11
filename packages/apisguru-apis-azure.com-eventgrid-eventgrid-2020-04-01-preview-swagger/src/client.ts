@@ -3,6 +3,10 @@
  * (`apisguru-apis-azure.com-eventgrid-eventgrid-2020-04-01-preview-swagger`).
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
+ * Every untrusted value is validated before it reaches a URL, a header or the
+ * wire: path/scope parameters are traversal-checked, header names and values
+ * are injection-checked, request bodies are depth/node bounded and scanned for
+ * prototype-pollution keys, and error text is secret-redacted.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -530,33 +534,148 @@ const SCOPE_PARAM = "scope";
 
 const PLACEHOLDER = /\{([^}]+)\}/g;
 
+/** Keys that can mutate an object's prototype when merged or assigned. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+/** Maximum nesting depth accepted for a request body. */
+export const MAX_BODY_DEPTH = 32;
+
+/** Maximum number of values accepted for a request body. */
+export const MAX_BODY_NODES = 10_000;
+
+/** Maximum serialized request body size in characters. */
+export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+
+/** RFC 7230 token characters allowed in a header name. */
+const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+/** C0/C1 control characters, including CR and LF. */
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** Percent-encoded separators, dots and NULs used to smuggle traversal. */
+const ENCODED_UNSAFE = /%(?:2e|2f|5c|00)/i;
+
+/** Raised for untrusted input that fails validation; never retried. */
+class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
+/** True when `key` could pollute an object prototype. */
+export function isForbiddenKey(key: string): boolean {
+  return FORBIDDEN_KEYS.has(key);
+}
+
+/**
+ * Rejects prototype-pollution keys plus bodies that are too deep or too large
+ * to serialize safely (denial-of-service guard). Traversal is iterative so a
+ * hostile body can never overflow the call stack.
+ */
+export function assertSafePayload(value: unknown): void {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) {
+      break;
+    }
+    nodes += 1;
+    if (nodes > MAX_BODY_NODES) {
+      throw new Error("Request body exceeds the maximum node count");
+    }
+    if (entry.depth > MAX_BODY_DEPTH) {
+      throw new Error("Request body exceeds the maximum nesting depth");
+    }
+    const node = entry.node;
+    if (node === null || typeof node !== "object") {
+      continue;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        stack.push({ node: item, depth: entry.depth + 1 });
+      }
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (isForbiddenKey(key)) {
+        throw new Error(`Unsafe request body key: ${key}`);
+      }
+      stack.push({ node: record[key], depth: entry.depth + 1 });
+    }
+  }
+}
+
+function sanitizeHeaderName(name: string): string {
+  if (!HEADER_NAME.test(name)) {
+    throw new ValidationError("Invalid header name");
+  }
+  return name;
+}
+
 function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+  if (CONTROL_CHARS.test(value)) {
+    throw new ValidationError("Invalid CRLF sequence in header value");
   }
   return value;
 }
 
+function assertSafeSegment(raw: string, label: string): void {
+  if (raw.length === 0) {
+    throw new Error(`Empty ${label} parameter`);
+  }
+  if (CONTROL_CHARS.test(raw)) {
+    throw new Error(`Unsafe ${label} parameter: control characters`);
+  }
+  if (ENCODED_UNSAFE.test(raw)) {
+    throw new Error(`Unsafe ${label} parameter: encoded separator`);
+  }
+}
+
 function sanitizePathParam(value: PathValue): string {
   const raw = String(value);
-  if (raw.length === 0) {
-    throw new Error("Empty path parameter");
-  }
-  if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || /%2e/i.test(raw) || /[\r\n]/.test(raw)) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+  assertSafeSegment(raw, "path");
+  if (raw.includes("..") || raw.includes("/") || raw.includes("\\")) {
+    throw new Error("Unsafe path parameter");
   }
   return encodeURIComponent(raw);
 }
 
 function sanitizeScopeParam(value: PathValue): string {
   const raw = String(value).replace(/^\/+/, "").replace(/\/+$/, "");
-  if (raw.length === 0) {
-    throw new Error("Empty scope parameter");
-  }
-  if (raw.includes("..") || raw.includes("\\") || /[?#\r\n]/.test(raw)) {
-    throw new Error(`Unsafe scope parameter: ${raw}`);
+  assertSafeSegment(raw, "scope");
+  if (raw.includes("..") || raw.includes("\\") || /[?#]/.test(raw)) {
+    throw new Error("Unsafe scope parameter");
   }
   return raw;
+}
+
+const SECRET_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [/\b(Bearer|Basic|SharedAccessKey)\s+[A-Za-z0-9._~+/=-]{4,}/gi, "$1 [redacted]"],
+  [/\b(key|token|secret|sig|signature|password|authorization|access_token)=([^&\s"']+)/gi, "$1=[redacted]"],
+  [/\bAccountKey=[A-Za-z0-9+/=]{8,}/gi, "AccountKey=[redacted]"],
+];
+
+/** Removes credentials and bearer tokens from text before it is surfaced. */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of SECRET_PATTERNS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+function safeError(error: unknown): Error {
+  const raw = error instanceof Error ? error : new Error(String(error));
+  const message = redactSecrets(raw.message);
+  if (error instanceof ApiError) {
+    return new ApiError(message, error.status, error.body);
+  }
+  const out = new Error(message);
+  out.name = raw.name;
+  return out;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -838,7 +957,11 @@ export class OrchidClient {
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.headers = options.headers ?? {};
+    const configured: Record<string, string> = {};
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      configured[sanitizeHeaderName(name)] = value;
+    }
+    this.headers = configured;
     this.getAuthHeader = options.getAuthHeader;
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -868,6 +991,9 @@ export class OrchidClient {
 
   /** Build a same-origin URL for an endpoint path template. */
   buildUrl(pathTemplate: string, pathParams: PathParams = {}, query: Record<string, QueryValue> = {}): URL {
+    if (CONTROL_CHARS.test(pathTemplate) || !pathTemplate.startsWith("/")) {
+      throw new Error("Unsafe path template");
+    }
     const base = new URL(this.baseUrl);
     if (base.protocol !== "https:" && base.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${base.protocol}`);
@@ -880,9 +1006,15 @@ export class OrchidClient {
       return key === SCOPE_PARAM ? sanitizeScopeParam(value) : sanitizePathParam(value);
     });
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${base.pathname.replace(/\/+$/, "")}${relative}`);
-    if (url.origin !== base.origin) {
+    const basePath = base.pathname.replace(/\/+$/, "");
+    const url = new URL(`${base.origin}${basePath}${relative}`);
+    if (url.origin !== base.origin || url.username.length > 0 || url.password.length > 0) {
       throw new Error("URL origin mismatch (SSRF blocked)");
+    }
+    const baseSegments = basePath.split("/").filter(Boolean);
+    const segments = url.pathname.split("/").filter(Boolean);
+    if (segments.length < baseSegments.length || baseSegments.some((segment, i) => segments[i] !== segment)) {
+      throw new Error("URL path escape blocked");
     }
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
@@ -916,6 +1048,14 @@ export class OrchidClient {
     body: unknown,
     options: RequestOptions
   ): Promise<T> {
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafePayload(body);
+      payload = JSON.stringify(body);
+      if (payload.length > MAX_BODY_BYTES) {
+        throw new Error("Request body exceeds the maximum size");
+      }
+    }
     const url = this.buildUrl(pathTemplate, pathParams, query);
     const callerSignal = options.signal;
     const label = `${method} ${pathTemplate}`;
@@ -932,17 +1072,15 @@ export class OrchidClient {
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
         const auth = await this.getAuthHeader?.();
         if (auth) {
           headers.set("Authorization", sanitizeHeaderValue(auth));
         }
-        let payload: string | undefined;
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          payload = JSON.stringify(body);
         }
         const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parseBody(await response.text(), response.ok);
@@ -956,13 +1094,16 @@ export class OrchidClient {
         delayMs = this.retryDelay(response, attempt);
       } catch (error) {
         if (error instanceof ApiError) {
+          throw safeError(error);
+        }
+        if (error instanceof ValidationError) {
           throw error;
         }
         if (callerSignal?.aborted) {
           throw new Error(`Request aborted: ${label}`);
         }
         if (attempt >= this.maxRetries) {
-          throw error;
+          throw safeError(error);
         }
         delayMs = this.baseDelayMs * (attempt + 1);
       } finally {
