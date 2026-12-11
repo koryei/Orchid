@@ -1,9 +1,23 @@
 import { z } from "zod";
+import { ApiError, OrchidClient, type ClientOptions } from "./client";
+import { inspectUntrustedInput } from "./security";
 import {
-  ApiError,
-  OrchidClient,
-  type ClientOptions,
-} from "./client";
+  certificateBodyInput,
+  certificateInput,
+  certificatePatchSchema,
+  certificateResourceSchema,
+  emailRequestSchema,
+  orderBodyInput,
+  orderInput,
+  orderNameInput,
+  orderPatchSchema,
+  orderSchema,
+  renewSchema,
+  reissueSchema,
+  resourceGroupInput,
+  siteSealRequestSchema,
+  subscriptionInput,
+} from "./schemas";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -47,230 +61,6 @@ const ORDER_PATH = `${RG_PATH}/certificateOrders/{certificateOrderName}`;
 const CERT_PATH = `${ORDER_PATH}/certificates/{name}`;
 const NAME_PATH = `${RG_PATH}/certificateOrders/{name}`;
 
-const apiVersionSchema = z
-  .string()
-  .min(1)
-  .optional()
-  .describe("ARM API version query parameter, e.g. 2019-08-01");
-
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Your Azure subscription ID (GUID-formatted string)");
-
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .max(90)
-  .describe("Name of the resource group to which the resource belongs");
-
-const certificateOrderNameSchema = z.string().min(1).describe("Name of the certificate order");
-
-const certificateNameSchema = z.string().min(1).describe("Name of the certificate");
-
-const orderNameSchema = z.string().min(1).describe("Name of the certificate order");
-
-const certificateDetailsSchema = z
-  .object({
-    issuer: z.string().optional(),
-    notAfter: z.string().optional(),
-    notBefore: z.string().optional(),
-    rawData: z.string().optional(),
-    serialNumber: z.string().optional(),
-    signatureAlgorithm: z.string().optional(),
-    subject: z.string().optional(),
-    thumbprint: z.string().optional(),
-    version: z.number().int().optional(),
-  })
-  .strict();
-
-const appServiceCertificateSchema = z
-  .object({
-    keyVaultId: z.string().optional().describe("Key Vault resource Id"),
-    keyVaultSecretName: z.string().optional().describe("Key Vault secret name"),
-    provisioningState: z
-      .enum([
-        "Initialized",
-        "WaitingOnCertificateOrder",
-        "Succeeded",
-        "CertificateOrderFailed",
-        "OperationNotPermittedOnKeyVault",
-        "AzureServiceUnauthorizedToAccessKeyVault",
-        "KeyVaultDoesNotExist",
-        "KeyVaultSecretDoesNotExist",
-        "UnknownError",
-        "ExternalPrivateKey",
-        "Unknown",
-      ])
-      .optional()
-      .describe("Status of the Key Vault secret"),
-  })
-  .strict();
-
-const orderPropertiesSchema = z
-  .object({
-    appServiceCertificateNotRenewableReasons: z
-      .array(
-        z.enum([
-          "RegistrationStatusNotSupportedForRenewal",
-          "ExpirationNotInRenewalTimeRange",
-          "SubscriptionNotActive",
-        ])
-      )
-      .optional(),
-    autoRenew: z.boolean().optional(),
-    certificates: z.record(appServiceCertificateSchema).optional(),
-    csr: z.string().optional(),
-    distinguishedName: z.string().optional(),
-    domainVerificationToken: z.string().optional(),
-    expirationTime: z.string().optional(),
-    intermediate: certificateDetailsSchema.optional(),
-    isPrivateKeyExternal: z.boolean().optional(),
-    keySize: z.number().int().optional(),
-    lastCertificateIssuanceTime: z.string().optional(),
-    nextAutoRenewalTimeStamp: z.string().optional(),
-    productType: z.enum(["StandardDomainValidatedSsl", "StandardDomainValidatedWildCardSsl"]).optional(),
-    provisioningState: z.enum(["Succeeded", "Failed", "Canceled", "InProgress", "Deleting"]).optional(),
-    root: certificateDetailsSchema.optional(),
-    serialNumber: z.string().optional(),
-    signedCertificate: certificateDetailsSchema.optional(),
-    status: z
-      .enum([
-        "Pendingissuance",
-        "Issued",
-        "Revoked",
-        "Canceled",
-        "Denied",
-        "Pendingrevocation",
-        "PendingRekey",
-        "Unused",
-        "Expired",
-        "NotSubmitted",
-      ])
-      .optional(),
-    validityInYears: z.number().int().min(1).max(3).optional(),
-  })
-  .strict();
-
-const resourceFields = {
-  id: z.string().optional(),
-  kind: z.string().optional(),
-  name: z.string().optional(),
-  type: z.string().optional(),
-};
-
-const orderSchema = z
-  .object({
-    ...resourceFields,
-    location: z.string().describe("Resource location"),
-    tags: z.record(z.string()).optional(),
-    properties: orderPropertiesSchema.optional(),
-  })
-  .strict();
-
-const orderPatchSchema = z
-  .object({
-    ...resourceFields,
-    properties: orderPropertiesSchema.optional(),
-  })
-  .strict();
-
-const certificateResourceSchema = z
-  .object({
-    ...resourceFields,
-    location: z.string().describe("Resource location"),
-    tags: z.record(z.string()).optional(),
-    properties: appServiceCertificateSchema.optional(),
-  })
-  .strict();
-
-const certificatePatchSchema = z
-  .object({
-    ...resourceFields,
-    properties: appServiceCertificateSchema.optional(),
-  })
-  .strict();
-
-const reissueSchema = z
-  .object({
-    ...resourceFields,
-    properties: z
-      .object({
-        csr: z.string().optional(),
-        delayExistingRevokeInHours: z.number().int().optional(),
-        isPrivateKeyExternal: z.boolean().optional(),
-        keySize: z.number().int().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const renewSchema = z
-  .object({
-    ...resourceFields,
-    properties: z
-      .object({
-        csr: z.string().optional(),
-        isPrivateKeyExternal: z.boolean().optional(),
-        keySize: z.number().int().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const siteSealRequestSchema = z
-  .object({
-    lightTheme: z.boolean().optional().describe("Use the light color theme for the site seal"),
-    locale: z.string().optional().describe("Locale of the site seal"),
-  })
-  .strict();
-
-const emailRequestSchema = z
-  .object({ name: z.string().optional().describe("Email address") })
-  .strict();
-
-const subscriptionInput = z
-  .object({ subscriptionId: subscriptionIdSchema, apiVersion: apiVersionSchema })
-  .strict();
-
-const resourceGroupInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const orderInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    certificateOrderName: certificateOrderNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const orderNameInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    name: orderNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
-const certificateInput = z
-  .object({
-    subscriptionId: subscriptionIdSchema,
-    resourceGroupName: resourceGroupNameSchema,
-    certificateOrderName: certificateOrderNameSchema,
-    name: certificateNameSchema,
-    apiVersion: apiVersionSchema,
-  })
-  .strict();
-
 function textResult(data: unknown): McpToolResult {
   let text: string;
   if (data === undefined) {
@@ -301,6 +91,12 @@ async function run<Schema extends z.ZodTypeAny>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<unknown>
 ): Promise<McpToolResult> {
+  // Bound the untrusted payload before Zod touches it: deep nesting, huge
+  // strings/collections, cycles and prototype-pollution keys are refused here.
+  const issue = inspectUntrustedInput(input);
+  if (issue !== null) {
+    return { content: [{ type: "text", text: `Invalid input: ${issue}` }], isError: true };
+  }
   let parsed: z.infer<Schema>;
   try {
     parsed = schema.parse(input);
@@ -336,185 +132,160 @@ function opTool<Schema extends z.ZodTypeAny>(config: OpToolConfig<Schema>): McpT
   };
 }
 
-const bodyInput = <Body extends z.ZodTypeAny, Extra extends z.ZodRawShape>(
-  extra: Extra,
-  body: Body
-): z.ZodObject<Extra & { body: Body }> => z.object({ ...extra, body }).strict();
-
-const orderBodyInput = (body: z.ZodTypeAny): z.ZodTypeAny =>
-  bodyInput(
-    {
-      subscriptionId: subscriptionIdSchema,
-      resourceGroupName: resourceGroupNameSchema,
-      certificateOrderName: certificateOrderNameSchema,
-      apiVersion: apiVersionSchema,
-    },
-    body
-  );
-
-const certificateBodyInput = (body: z.ZodTypeAny): z.ZodTypeAny =>
-  bodyInput(
-    {
-      subscriptionId: subscriptionIdSchema,
-      resourceGroupName: resourceGroupNameSchema,
-      certificateOrderName: certificateOrderNameSchema,
-      name: certificateNameSchema,
-      apiVersion: apiVersionSchema,
-    },
-    body
-  );
+/** Bind one OpenAPI operation to a semantic MCP tool. */
+function withBody<Schema extends z.ZodTypeAny>(
+  name: string,
+  description: string,
+  method: string,
+  path: string,
+  operationId: string,
+  schema: Schema,
+  execute: (parsed: z.infer<Schema>) => Promise<unknown>
+): McpTool {
+  return opTool({ name, description, method, path, operationId, schema, execute });
+}
 
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: OrchidClient): readonly McpTool[] {
-  const validateInput = orderBodyInput(orderSchema);
-  const createOrderInput = orderBodyInput(orderSchema);
-  const updateOrderInput = orderBodyInput(orderPatchSchema);
-  const createCertificateInput = certificateBodyInput(certificateResourceSchema);
-  const updateCertificateInput = certificateBodyInput(certificatePatchSchema);
-  const reissueInput = orderBodyInput(reissueSchema);
-  const renewInput = orderBodyInput(renewSchema);
-  const resendEmailsInput = orderBodyInput(emailRequestSchema);
-  const siteSealInput = orderBodyInput(siteSealRequestSchema);
-
   return [
-    opTool({
-      name: "certificate_orders_list",
-      description: `List all certificate orders in a subscription from GET ${SUB_PATH}/certificateOrders.`,
-      method: "GET",
-      path: `${SUB_PATH}/certificateOrders`,
-      operationId: "AppServiceCertificateOrders_List",
-      schema: subscriptionInput,
-      execute: (parsed) => client.listOrders({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion }),
-    }),
-    opTool({
-      name: "certificate_orders_validate_purchase_information",
-      description: `Validate information for a certificate order from POST ${SUB_PATH}/validateCertificateRegistrationInformation.`,
-      method: "POST",
-      path: `${SUB_PATH}/validateCertificateRegistrationInformation`,
-      operationId: "AppServiceCertificateOrders_ValidatePurchaseInformation",
-      schema: validateInput,
-      execute: (parsed) =>
+    withBody(
+      "certificate_orders_list",
+      `List all certificate orders in a subscription from GET ${SUB_PATH}/certificateOrders.`,
+      "GET",
+      `${SUB_PATH}/certificateOrders`,
+      "AppServiceCertificateOrders_List",
+      subscriptionInput,
+      (parsed) => client.listOrders({ subscriptionId: parsed.subscriptionId, apiVersion: parsed.apiVersion })
+    ),
+    withBody(
+      "certificate_orders_validate_purchase_information",
+      `Validate information for a certificate order from POST ${SUB_PATH}/validateCertificateRegistrationInformation.`,
+      "POST",
+      `${SUB_PATH}/validateCertificateRegistrationInformation`,
+      "AppServiceCertificateOrders_ValidatePurchaseInformation",
+      orderBodyInput(orderSchema),
+      (parsed) =>
         client.validatePurchaseInformation({
           subscriptionId: parsed.subscriptionId,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_list_by_resource_group",
-      description: `Get certificate orders in a resource group from GET ${RG_PATH}/certificateOrders.`,
-      method: "GET",
-      path: `${RG_PATH}/certificateOrders`,
-      operationId: "AppServiceCertificateOrders_ListByResourceGroup",
-      schema: resourceGroupInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_list_by_resource_group",
+      `Get certificate orders in a resource group from GET ${RG_PATH}/certificateOrders.`,
+      "GET",
+      `${RG_PATH}/certificateOrders`,
+      "AppServiceCertificateOrders_ListByResourceGroup",
+      resourceGroupInput,
+      (parsed) =>
         client.listOrdersByResourceGroup({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_get",
-      description: `Get a certificate order from GET ${ORDER_PATH}.`,
-      method: "GET",
-      path: ORDER_PATH,
-      operationId: "AppServiceCertificateOrders_Get",
-      schema: orderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_get",
+      `Get a certificate order from GET ${ORDER_PATH}.`,
+      "GET",
+      ORDER_PATH,
+      "AppServiceCertificateOrders_Get",
+      orderInput,
+      (parsed) =>
         client.getOrder({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_create_or_update",
-      description: `Create or update a certificate purchase order from PUT ${ORDER_PATH}.`,
-      method: "PUT",
-      path: ORDER_PATH,
-      operationId: "AppServiceCertificateOrders_CreateOrUpdate",
-      schema: createOrderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_create_or_update",
+      `Create or update a certificate purchase order from PUT ${ORDER_PATH}.`,
+      "PUT",
+      ORDER_PATH,
+      "AppServiceCertificateOrders_CreateOrUpdate",
+      orderBodyInput(orderSchema),
+      (parsed) =>
         client.createOrUpdateOrder({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_update",
-      description: `Create or update a certificate purchase order from PATCH ${ORDER_PATH}.`,
-      method: "PATCH",
-      path: ORDER_PATH,
-      operationId: "AppServiceCertificateOrders_Update",
-      schema: updateOrderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_update",
+      `Create or update a certificate purchase order from PATCH ${ORDER_PATH}.`,
+      "PATCH",
+      ORDER_PATH,
+      "AppServiceCertificateOrders_Update",
+      orderBodyInput(orderPatchSchema),
+      (parsed) =>
         client.updateOrder({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_delete",
-      description: `Delete an existing certificate order from DELETE ${ORDER_PATH}.`,
-      method: "DELETE",
-      path: ORDER_PATH,
-      operationId: "AppServiceCertificateOrders_Delete",
-      schema: orderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_delete",
+      `Delete an existing certificate order from DELETE ${ORDER_PATH}.`,
+      "DELETE",
+      ORDER_PATH,
+      "AppServiceCertificateOrders_Delete",
+      orderInput,
+      (parsed) =>
         client.deleteOrder({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_list_certificates",
-      description: `List all certificates associated with a certificate order from GET ${ORDER_PATH}/certificates.`,
-      method: "GET",
-      path: `${ORDER_PATH}/certificates`,
-      operationId: "AppServiceCertificateOrders_ListCertificates",
-      schema: orderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_list_certificates",
+      `List all certificates associated with a certificate order from GET ${ORDER_PATH}/certificates.`,
+      "GET",
+      `${ORDER_PATH}/certificates`,
+      "AppServiceCertificateOrders_ListCertificates",
+      orderInput,
+      (parsed) =>
         client.listCertificates({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_get_certificate",
-      description: `Get the certificate associated with a certificate order from GET ${CERT_PATH}.`,
-      method: "GET",
-      path: CERT_PATH,
-      operationId: "AppServiceCertificateOrders_GetCertificate",
-      schema: certificateInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_get_certificate",
+      `Get the certificate associated with a certificate order from GET ${CERT_PATH}.`,
+      "GET",
+      CERT_PATH,
+      "AppServiceCertificateOrders_GetCertificate",
+      certificateInput,
+      (parsed) =>
         client.getCertificate({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           name: parsed.name,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_create_or_update_certificate",
-      description: `Create or update a certificate and associate it with a key vault secret from PUT ${CERT_PATH}.`,
-      method: "PUT",
-      path: CERT_PATH,
-      operationId: "AppServiceCertificateOrders_CreateOrUpdateCertificate",
-      schema: createCertificateInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_create_or_update_certificate",
+      `Create or update a certificate and associate it with a key vault secret from PUT ${CERT_PATH}.`,
+      "PUT",
+      CERT_PATH,
+      "AppServiceCertificateOrders_CreateOrUpdateCertificate",
+      certificateBodyInput(certificateResourceSchema),
+      (parsed) =>
         client.createOrUpdateCertificate({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
@@ -522,16 +293,16 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           name: parsed.name,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_update_certificate",
-      description: `Create or update a certificate and associate it with a key vault secret from PATCH ${CERT_PATH}.`,
-      method: "PATCH",
-      path: CERT_PATH,
-      operationId: "AppServiceCertificateOrders_UpdateCertificate",
-      schema: updateCertificateInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_update_certificate",
+      `Create or update a certificate and associate it with a key vault secret from PATCH ${CERT_PATH}.`,
+      "PATCH",
+      CERT_PATH,
+      "AppServiceCertificateOrders_UpdateCertificate",
+      certificateBodyInput(certificatePatchSchema),
+      (parsed) =>
         client.updateCertificate({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
@@ -539,148 +310,148 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
           name: parsed.name,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_delete_certificate",
-      description: `Delete the certificate associated with a certificate order from DELETE ${CERT_PATH}.`,
-      method: "DELETE",
-      path: CERT_PATH,
-      operationId: "AppServiceCertificateOrders_DeleteCertificate",
-      schema: certificateInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_delete_certificate",
+      `Delete the certificate associated with a certificate order from DELETE ${CERT_PATH}.`,
+      "DELETE",
+      CERT_PATH,
+      "AppServiceCertificateOrders_DeleteCertificate",
+      certificateInput,
+      (parsed) =>
         client.deleteCertificate({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           name: parsed.name,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_reissue",
-      description: `Reissue an existing certificate order from POST ${ORDER_PATH}/reissue.`,
-      method: "POST",
-      path: `${ORDER_PATH}/reissue`,
-      operationId: "AppServiceCertificateOrders_Reissue",
-      schema: reissueInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_reissue",
+      `Reissue an existing certificate order from POST ${ORDER_PATH}/reissue.`,
+      "POST",
+      `${ORDER_PATH}/reissue`,
+      "AppServiceCertificateOrders_Reissue",
+      orderBodyInput(reissueSchema),
+      (parsed) =>
         client.reissue({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_renew",
-      description: `Renew an existing certificate order from POST ${ORDER_PATH}/renew.`,
-      method: "POST",
-      path: `${ORDER_PATH}/renew`,
-      operationId: "AppServiceCertificateOrders_Renew",
-      schema: renewInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_renew",
+      `Renew an existing certificate order from POST ${ORDER_PATH}/renew.`,
+      "POST",
+      `${ORDER_PATH}/renew`,
+      "AppServiceCertificateOrders_Renew",
+      orderBodyInput(renewSchema),
+      (parsed) =>
         client.renew({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_resend_email",
-      description: `Resend certificate email from POST ${ORDER_PATH}/resendEmail.`,
-      method: "POST",
-      path: `${ORDER_PATH}/resendEmail`,
-      operationId: "AppServiceCertificateOrders_ResendEmail",
-      schema: orderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_resend_email",
+      `Resend certificate email from POST ${ORDER_PATH}/resendEmail.`,
+      "POST",
+      `${ORDER_PATH}/resendEmail`,
+      "AppServiceCertificateOrders_ResendEmail",
+      orderInput,
+      (parsed) =>
         client.resendEmail({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_resend_request_emails",
-      description: `Verify domain ownership for this certificate order from POST ${ORDER_PATH}/resendRequestEmails.`,
-      method: "POST",
-      path: `${ORDER_PATH}/resendRequestEmails`,
-      operationId: "AppServiceCertificateOrders_ResendRequestEmails",
-      schema: resendEmailsInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_resend_request_emails",
+      `Resend certificate request emails from POST ${ORDER_PATH}/resendRequestEmails.`,
+      "POST",
+      `${ORDER_PATH}/resendRequestEmails`,
+      "AppServiceCertificateOrders_ResendRequestEmails",
+      orderBodyInput(emailRequestSchema),
+      (parsed) =>
         client.resendRequestEmails({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_retrieve_site_seal",
-      description: `Verify domain ownership and build the site seal from POST ${ORDER_PATH}/retrieveSiteSeal.`,
-      method: "POST",
-      path: `${ORDER_PATH}/retrieveSiteSeal`,
-      operationId: "AppServiceCertificateOrders_RetrieveSiteSeal",
-      schema: siteSealInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_retrieve_site_seal",
+      `Build the site seal from POST ${ORDER_PATH}/retrieveSiteSeal.`,
+      "POST",
+      `${ORDER_PATH}/retrieveSiteSeal`,
+      "AppServiceCertificateOrders_RetrieveSiteSeal",
+      orderBodyInput(siteSealRequestSchema),
+      (parsed) =>
         client.retrieveSiteSeal({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
           body: parsed.body,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_verify_domain_ownership",
-      description: `Verify domain ownership for this certificate order from POST ${ORDER_PATH}/verifyDomainOwnership.`,
-      method: "POST",
-      path: `${ORDER_PATH}/verifyDomainOwnership`,
-      operationId: "AppServiceCertificateOrders_VerifyDomainOwnership",
-      schema: orderInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_verify_domain_ownership",
+      `Verify domain ownership for this certificate order from POST ${ORDER_PATH}/verifyDomainOwnership.`,
+      "POST",
+      `${ORDER_PATH}/verifyDomainOwnership`,
+      "AppServiceCertificateOrders_VerifyDomainOwnership",
+      orderInput,
+      (parsed) =>
         client.verifyDomainOwnership({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           certificateOrderName: parsed.certificateOrderName,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_retrieve_certificate_actions",
-      description: `Retrieve the list of certificate actions from POST ${NAME_PATH}/retrieveCertificateActions.`,
-      method: "POST",
-      path: `${NAME_PATH}/retrieveCertificateActions`,
-      operationId: "AppServiceCertificateOrders_RetrieveCertificateActions",
-      schema: orderNameInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_retrieve_certificate_actions",
+      `Retrieve the list of certificate actions from POST ${NAME_PATH}/retrieveCertificateActions.`,
+      "POST",
+      `${NAME_PATH}/retrieveCertificateActions`,
+      "AppServiceCertificateOrders_RetrieveCertificateActions",
+      orderNameInput,
+      (parsed) =>
         client.retrieveCertificateActions({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           name: parsed.name,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
-    opTool({
-      name: "certificate_orders_retrieve_email_history",
-      description: `Retrieve email history from POST ${NAME_PATH}/retrieveEmailHistory.`,
-      method: "POST",
-      path: `${NAME_PATH}/retrieveEmailHistory`,
-      operationId: "AppServiceCertificateOrders_RetrieveCertificateEmailHistory",
-      schema: orderNameInput,
-      execute: (parsed) =>
+        })
+    ),
+    withBody(
+      "certificate_orders_retrieve_email_history",
+      `Retrieve email history from POST ${NAME_PATH}/retrieveEmailHistory.`,
+      "POST",
+      `${NAME_PATH}/retrieveEmailHistory`,
+      "AppServiceCertificateOrders_RetrieveCertificateEmailHistory",
+      orderNameInput,
+      (parsed) =>
         client.retrieveEmailHistory({
           subscriptionId: parsed.subscriptionId,
           resourceGroupName: parsed.resourceGroupName,
           name: parsed.name,
           apiVersion: parsed.apiVersion,
-        }),
-    }),
+        })
+    ),
   ];
 }
 

@@ -8,11 +8,8 @@ export {
   type AppServiceCertificateOrder,
   type AppServiceCertificateOrderCollection,
   type AppServiceCertificateOrderPatchResource,
-  type AppServiceCertificateOrderProperties,
   type AppServiceCertificatePatchResource,
   type AppServiceCertificateResource,
-  type AzureProxyResource,
-  type AzureResource,
   type CertificateDetails,
   type CertificateEmail,
   type CertificateOrderAction,
@@ -58,3 +55,18 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  MAX_BODY_DEPTH,
+  MAX_INPUT_COLLECTION_SIZE,
+  MAX_INPUT_DEPTH,
+  MAX_INPUT_STRING_LENGTH,
+  MAX_PATH_SEGMENT_LENGTH,
+  assertSafeHeaderValue,
+  decodeRepeated,
+  inspectUntrustedInput,
+  isDangerousKey,
+  isSafePathSegment,
+  redactSecret,
+  sanitizeJsonValue,
+} from "./security";
