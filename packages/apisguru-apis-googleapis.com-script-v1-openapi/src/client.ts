@@ -361,14 +361,42 @@ export class ApiError extends Error {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+/** Error raised when the OAuth token refresh itself fails. */
+export class RefreshError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefreshError";
+  }
+}
+
+/** True when a rejection came from an aborted request rather than the transport. */
+function isAbort(error: unknown): boolean {
+  if (error instanceof Error && error.name === "AbortError") {
+    return true;
+  }
+  return error instanceof Error && /abort/i.test(error.message);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted === true) {
+      reject(new Error("Request aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Request aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+  if (text.trim().length === 0) {
     return undefined;
   }
   try {
@@ -406,6 +434,23 @@ function appendQuery(url: URL, query: Readonly<Record<string, QueryValue>>): voi
     }
     url.searchParams.set(key, sanitizeQueryValue(String(value)));
   }
+}
+
+/** Parse a `Retry-After` header (delta-seconds or an HTTP date) into milliseconds. */
+function retryAfterMs(header: string | null, now: number): number | undefined {
+  if (header === null || header.trim().length === 0) {
+    return undefined;
+  }
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? seconds * 1000 : undefined;
+  }
+  const date = Date.parse(header);
+  if (Number.isNaN(date)) {
+    return undefined;
+  }
+  const delta = date - now;
+  return delta > 0 ? delta : undefined;
 }
 
 /**
@@ -567,6 +612,46 @@ export class OrchidClient {
   }
 
   /**
+   * Fetch a fresh access token from the OAuth token endpoint or the injected
+   * hook. Every failure is normalised into a `RefreshError` so callers never
+   * mistake a refresh failure for a retryable transport error.
+   */
+  private async requestToken(): Promise<string> {
+    let token: string | undefined;
+    try {
+      if (this.refreshHook !== undefined) {
+        token = (await this.refreshHook()).access_token;
+      } else if (this.tokenUrl !== undefined) {
+        const body = new URLSearchParams({ grant_type: "refresh_token" });
+        if (this.clientId !== undefined) {
+          body.set("client_id", this.clientId);
+        }
+        if (this.clientSecret !== undefined) {
+          body.set("client_secret", this.clientSecret);
+        }
+        const response = await this.fetchFn(new URL(this.tokenUrl), {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+        });
+        const payload: unknown = await response.json();
+        if (payload !== null && typeof payload === "object" && "access_token" in payload) {
+          const value = (payload as { access_token?: unknown }).access_token;
+          token = typeof value === "string" ? value : undefined;
+        }
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "token endpoint unreachable";
+      throw new RefreshError(redactSecrets(reason, [this.accessToken, this.clientSecret]));
+    }
+    if (token === undefined || token.length === 0) {
+      throw new RefreshError("OAuth refresh failed");
+    }
+    this.accessToken = token;
+    return token;
+  }
+
+  /**
    * Refresh the access token exactly once for concurrent callers: every request
    * that hits a 401 while a refresh is in flight awaits the same promise, so the
    * token endpoint is never called in parallel and no token leaks between them.
@@ -575,39 +660,9 @@ export class OrchidClient {
     if (this.refreshing !== undefined) {
       return this.refreshing;
     }
-    const pending = (async (): Promise<string> => {
-      try {
-        let token: string | undefined;
-        if (this.refreshHook !== undefined) {
-          token = (await this.refreshHook()).access_token;
-        } else if (this.tokenUrl !== undefined) {
-          const body = new URLSearchParams({ grant_type: "refresh_token" });
-          if (this.clientId !== undefined) {
-            body.set("client_id", this.clientId);
-          }
-          if (this.clientSecret !== undefined) {
-            body.set("client_secret", this.clientSecret);
-          }
-          const response = await this.fetchFn(new URL(this.tokenUrl), {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: body.toString(),
-          });
-          const payload: unknown = await response.json();
-          if (payload !== null && typeof payload === "object" && "access_token" in payload) {
-            const value = (payload as { access_token?: unknown }).access_token;
-            token = typeof value === "string" ? value : undefined;
-          }
-        }
-        if (token === undefined || token.length === 0) {
-          throw new Error("OAuth refresh failed");
-        }
-        this.accessToken = token;
-        return token;
-      } finally {
-        this.refreshing = undefined;
-      }
-    })();
+    const pending = this.requestToken().finally(() => {
+      this.refreshing = undefined;
+    });
     this.refreshing = pending;
     return pending;
   }
@@ -625,10 +680,10 @@ export class OrchidClient {
     }
     const url = this.buildUrl(fillPath(pathTemplate, pathParams), query);
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    let lastError: unknown = null;
     let refreshed = false;
+    let attempt = 0;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    while (attempt <= this.maxRetries) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -649,7 +704,8 @@ export class OrchidClient {
           return parsed as T;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          attempt += 1;
+          await sleep(this.retryDelay(response, attempt), options.signal);
           continue;
         }
         throw new ApiError(
@@ -658,33 +714,32 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof RefreshError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (options.signal?.aborted === true || isAbort(error)) {
+          throw new Error("Request aborted");
         }
-        throw error;
+        attempt += 1;
+        if (attempt > this.maxRetries) {
+          throw error;
+        }
+        await sleep(this.baseDelayMs * attempt, options.signal);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw lastError;
-    }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const header = retryAfterMs(response.headers.get("Retry-After"), Date.now());
+    if (header !== undefined) {
+      return Math.min(header, 2_000);
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.baseDelayMs * attempt;
   }
 }
 
