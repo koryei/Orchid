@@ -1,0 +1,31 @@
+export {
+  ApiError,
+  ApiManagementClient,
+  SDK_ENDPOINTS,
+  createClient,
+  type ClientOptions,
+  type Collection,
+  type ListOptions,
+  type NotificationContract,
+  type NotificationScope,
+  type RecipientEmailContract,
+  type RecipientEmailScope,
+  type RecipientUserContract,
+  type RecipientUserScope,
+  type RetryOptions,
+  type SdkEndpoint,
+  type ServiceScope,
+} from "./client.js";
+
+export {
+  MCP_TOOLS,
+  createTools,
+  findTool,
+  type CreateOrUpdateNotificationInput,
+  type ListNotificationsInput,
+  type McpTool,
+  type NotificationScopeInput,
+  type RecipientEmailScopeInput,
+  type RecipientUserScopeInput,
+  type ServiceScopeInput,
+} from "./mcp.js";
