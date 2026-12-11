@@ -10,7 +10,7 @@
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const OPERATION_ID = /^[A-Za-z][A-Za-z0-9.]*$/;
-const NUMERIC_OCTET = /^\d{1,3}$/;
+const IPv4_PART = /^(?:0x[0-9a-f]+|\d+)$/i;
 const UNSAFE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_SANITIZE_DEPTH = 64;
 const MAX_DECODE_ROUNDS = 3;
@@ -23,6 +23,47 @@ export interface InputStats {
   readonly bytes: number;
   /** TRUE when a cycle or an excessive node count was detected. */
   readonly unbounded: boolean;
+}
+
+/**
+ * Parse a host the way `inet_aton` does, so every textual spelling of an
+ * address (`2130706433`, `127.1`, `0177.0.0.1`, `0x7f000001`) maps to the same
+ * octets. Returns null when the host is not a numeric IPv4 address.
+ */
+function parseIPv4(host: string): number[] | null {
+  const parts = host.split(".");
+  if (parts.length === 0 || parts.length > 4) {
+    return null;
+  }
+  const values: number[] = [];
+  for (const part of parts) {
+    if (!IPv4_PART.test(part)) {
+      return null;
+    }
+    let value: number;
+    if (/^0x/i.test(part)) {
+      value = parseInt(part.slice(2), 16);
+    } else if (part.length > 1 && part.startsWith("0")) {
+      value = parseInt(part, 8);
+    } else {
+      value = Number(part);
+    }
+    if (!Number.isFinite(value) || value < 0) {
+      return null;
+    }
+    values.push(value);
+  }
+  const last = values[values.length - 1] ?? 0;
+  const head = values.slice(0, -1);
+  const remaining = 4 - head.length;
+  if (remaining < 1 || last >= 256 ** remaining) {
+    return null;
+  }
+  const octets: number[] = [...head];
+  for (let i = remaining - 1; i >= 0; i -= 1) {
+    octets.push(Math.floor(last / 256 ** i) % 256);
+  }
+  return octets;
 }
 
 /** TRUE for loopback, private, link-local and metadata-service hostnames. */
@@ -40,12 +81,14 @@ export function isPrivateHost(hostname: string): boolean {
   if (host === "::1" || host === "::" || host === "0.0.0.0") {
     return true;
   }
+  if (host.startsWith("::ffff:")) {
+    return isPrivateHost(host.slice("::ffff:".length));
+  }
   if (host.includes(":")) {
     return host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80");
   }
-  const parts = host.split(".");
-  if (parts.length === 4 && parts.every((part) => NUMERIC_OCTET.test(part))) {
-    const octets = parts.map((part) => Number(part));
+  const octets = parseIPv4(host);
+  if (octets) {
     const first = octets[0] ?? 0;
     const second = octets[1] ?? 0;
     if (first === 0 || first === 10 || first === 127) {
@@ -58,6 +101,9 @@ export function isPrivateHost(hostname: string): boolean {
       return true;
     }
     if (first === 172 && second >= 16 && second <= 31) {
+      return true;
+    }
+    if (first === 100 && second >= 64 && second <= 127) {
       return true;
     }
   }

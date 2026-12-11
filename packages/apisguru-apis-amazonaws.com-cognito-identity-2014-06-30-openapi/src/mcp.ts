@@ -308,305 +308,288 @@ function targetPath(operationId: string): string {
   return `/#X-Amz-Target=AWSCognitoIdentityService.${operationId}`;
 }
 
+/** Dispatch table: operation id to the SDK method that performs the call. */
+type Dispatch = (client: CognitoIdentityClient, input: never) => Promise<unknown>;
+
+const DISPATCH: Readonly<Record<string, Dispatch>> = {
+  CreateIdentityPool: (c, i) => c.createIdentityPool(i),
+  DeleteIdentities: (c, i) => c.deleteIdentities(i),
+  DeleteIdentityPool: (c, i) => c.deleteIdentityPool(i),
+  DescribeIdentity: (c, i) => c.describeIdentity(i),
+  DescribeIdentityPool: (c, i) => c.describeIdentityPool(i),
+  GetCredentialsForIdentity: (c, i) => c.getCredentialsForIdentity(i),
+  GetId: (c, i) => c.getId(i),
+  GetIdentityPoolRoles: (c, i) => c.getIdentityPoolRoles(i),
+  GetOpenIdToken: (c, i) => c.getOpenIdToken(i),
+  GetOpenIdTokenForDeveloperIdentity: (c, i) => c.getOpenIdTokenForDeveloperIdentity(i),
+  GetPrincipalTagAttributeMap: (c, i) => c.getPrincipalTagAttributeMap(i),
+  ListIdentities: (c, i) => c.listIdentities(i),
+  ListIdentityPools: (c, i) => c.listIdentityPools(i),
+  ListTagsForResource: (c, i) => c.listTagsForResource(i),
+  LookupDeveloperIdentity: (c, i) => c.lookupDeveloperIdentity(i),
+  MergeDeveloperIdentities: (c, i) => c.mergeDeveloperIdentities(i),
+  SetIdentityPoolRoles: (c, i) => c.setIdentityPoolRoles(i),
+  SetPrincipalTagAttributeMap: (c, i) => c.setPrincipalTagAttributeMap(i),
+  TagResource: (c, i) => c.tagResource(i),
+  UnlinkDeveloperIdentity: (c, i) => c.unlinkDeveloperIdentity(i),
+  UnlinkIdentity: (c, i) => c.unlinkIdentity(i),
+  UntagResource: (c, i) => c.untagResource(i),
+  UpdateIdentityPool: (c, i) => c.updateIdentityPool(i),
+};
+
+interface ToolRow {
+  readonly operationId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly schema: z.ZodTypeAny;
+}
+
+const TOOL_ROWS: readonly ToolRow[] = [
+  {
+    operationId: "CreateIdentityPool",
+    name: "create_identity_pool",
+    description: "Create a new identity pool and return it (CreateIdentityPool).",
+    schema: createIdentityPoolInputSchema,
+  },
+  {
+    operationId: "DeleteIdentities",
+    name: "delete_identities",
+    description: "Delete 1-60 identities from a pool (DeleteIdentities).",
+    schema: z.object({ IdentityIdsToDelete: z.array(identityIdSchema).min(1).max(60) }).strict(),
+  },
+  {
+    operationId: "DeleteIdentityPool",
+    name: "delete_identity_pool",
+    description: "Delete an identity pool (DeleteIdentityPool).",
+    schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
+  },
+  {
+    operationId: "DescribeIdentity",
+    name: "describe_identity",
+    description: "Return metadata about one identity (DescribeIdentity).",
+    schema: z.object({ IdentityId: identityIdSchema }).strict(),
+  },
+  {
+    operationId: "DescribeIdentityPool",
+    name: "describe_identity_pool",
+    description: "Return details about an identity pool (DescribeIdentityPool).",
+    schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
+  },
+  {
+    operationId: "GetCredentialsForIdentity",
+    name: "get_credentials_for_identity",
+    description: "Return temporary AWS credentials for an identity (GetCredentialsForIdentity).",
+    schema: z
+      .object({
+        IdentityId: identityIdSchema,
+        Logins: loginsMapSchema.optional(),
+        CustomRoleArn: arnSchema.optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "GetId",
+    name: "get_id",
+    description: "Generate or retrieve a Cognito identity ID (GetId).",
+    schema: z
+      .object({
+        AccountId: z
+          .string()
+          .regex(/^\d+$/)
+          .min(1)
+          .max(15)
+          .optional()
+          .describe("A standard AWS account ID"),
+        IdentityPoolId: identityPoolIdSchema,
+        Logins: loginsMapSchema.optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "GetIdentityPoolRoles",
+    name: "get_identity_pool_roles",
+    description: "Return the roles configured for an identity pool (GetIdentityPoolRoles).",
+    schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
+  },
+  {
+    operationId: "GetOpenIdToken",
+    name: "get_open_id_token",
+    description: "Return an OpenID token for a Cognito ID (GetOpenIdToken).",
+    schema: z.object({ IdentityId: identityIdSchema, Logins: loginsMapSchema.optional() }).strict(),
+  },
+  {
+    operationId: "GetOpenIdTokenForDeveloperIdentity",
+    name: "get_open_id_token_for_developer_identity",
+    description: "Register or retrieve an identity and OIDC token for a developer user.",
+    schema: z
+      .object({
+        IdentityPoolId: identityPoolIdSchema,
+        IdentityId: identityIdSchema.optional(),
+        Logins: loginsMapSchema,
+        PrincipalTags: principalTagsSchema.optional(),
+        TokenDuration: z.number().int().min(1).max(86400).optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "GetPrincipalTagAttributeMap",
+    name: "get_principal_tag_attribute_map",
+    description: "List mappings between PrincipalTags and user attributes.",
+    schema: z
+      .object({ IdentityPoolId: identityPoolIdSchema, IdentityProviderName: providerNameSchema })
+      .strict(),
+  },
+  {
+    operationId: "ListIdentities",
+    name: "list_identities",
+    description: "List the identities in an identity pool (ListIdentities).",
+    schema: z
+      .object({
+        IdentityPoolId: identityPoolIdSchema,
+        MaxResults: z.number().int().min(1).max(60),
+        NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
+        HideDisabled: z.boolean().optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "ListIdentityPools",
+    name: "list_identity_pools",
+    description: "List all identity pools registered for the account (ListIdentityPools).",
+    schema: z
+      .object({
+        MaxResults: z.number().int().min(1).max(60),
+        NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "ListTagsForResource",
+    name: "list_tags_for_resource",
+    description: "List tags assigned to an identity pool (ListTagsForResource).",
+    schema: z.object({ ResourceArn: arnSchema }).strict(),
+  },
+  {
+    operationId: "LookupDeveloperIdentity",
+    name: "lookup_developer_identity",
+    description: "Look up an identity ID or developer user identifiers (LookupDeveloperIdentity).",
+    schema: z
+      .object({
+        IdentityPoolId: identityPoolIdSchema,
+        IdentityId: identityIdSchema.optional(),
+        DeveloperUserIdentifier: developerUserIdentifierSchema.optional(),
+        MaxResults: z.number().int().min(1).max(60).optional(),
+        NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "MergeDeveloperIdentities",
+    name: "merge_developer_identities",
+    description: "Merge two developer-authenticated identities (MergeDeveloperIdentities).",
+    schema: z
+      .object({
+        SourceUserIdentifier: developerUserIdentifierSchema,
+        DestinationUserIdentifier: developerUserIdentifierSchema,
+        DeveloperProviderName: developerProviderNameSchema,
+        IdentityPoolId: identityPoolIdSchema,
+      })
+      .strict(),
+  },
+  {
+    operationId: "SetIdentityPoolRoles",
+    name: "set_identity_pool_roles",
+    description: "Set the roles used by GetCredentialsForIdentity (SetIdentityPoolRoles).",
+    schema: z
+      .object({
+        IdentityPoolId: identityPoolIdSchema,
+        Roles: rolesMapSchema,
+        RoleMappings: roleMappingsSchema.optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "SetPrincipalTagAttributeMap",
+    name: "set_principal_tag_attribute_map",
+    description: "Set default or custom attribute mappings for a provider.",
+    schema: z
+      .object({
+        IdentityPoolId: identityPoolIdSchema,
+        IdentityProviderName: providerNameSchema,
+        UseDefaults: z.boolean().optional(),
+        PrincipalTags: principalTagsSchema.optional(),
+      })
+      .strict(),
+  },
+  {
+    operationId: "TagResource",
+    name: "tag_resource",
+    description: "Assign tags to an identity pool (TagResource).",
+    schema: z.object({ ResourceArn: arnSchema, Tags: tagsMapSchema }).strict(),
+  },
+  {
+    operationId: "UnlinkDeveloperIdentity",
+    name: "unlink_developer_identity",
+    description: "Unlink a developer user identifier from an identity (UnlinkDeveloperIdentity).",
+    schema: z
+      .object({
+        IdentityId: identityIdSchema,
+        IdentityPoolId: identityPoolIdSchema,
+        DeveloperProviderName: developerProviderNameSchema,
+        DeveloperUserIdentifier: developerUserIdentifierSchema,
+      })
+      .strict(),
+  },
+  {
+    operationId: "UnlinkIdentity",
+    name: "unlink_identity",
+    description: "Unlink federated logins from an identity (UnlinkIdentity).",
+    schema: z
+      .object({
+        IdentityId: identityIdSchema,
+        Logins: loginsMapSchema,
+        LoginsToRemove: z.array(providerNameSchema).min(1).max(50),
+      })
+      .strict(),
+  },
+  {
+    operationId: "UntagResource",
+    name: "untag_resource",
+    description: "Remove tags from an identity pool (UntagResource).",
+    schema: z
+      .object({
+        ResourceArn: arnSchema,
+        TagKeys: z.array(z.string().min(1).max(128)).min(1).max(50),
+      })
+      .strict(),
+  },
+  {
+    operationId: "UpdateIdentityPool",
+    name: "update_identity_pool",
+    description: "Update an existing identity pool (UpdateIdentityPool).",
+    schema: identityPoolSchema,
+  },
+];
+
 /** Build the MCP tool catalogue bound to a specific SDK client. */
 export function createMcpTools(client: CognitoIdentityClient): readonly McpTool[] {
-  return [
+  return TOOL_ROWS.map((row) =>
     define({
-      name: "create_identity_pool",
-      description: "Create a new identity pool and return it (CreateIdentityPool).",
+      name: row.name,
+      description: row.description,
       method: "POST",
-      path: targetPath("CreateIdentityPool"),
-      operationId: "CreateIdentityPool",
-      schema: createIdentityPoolInputSchema,
-      execute: (p) => client.createIdentityPool(p),
-    }),
-    define({
-      name: "delete_identities",
-      description: "Delete 1-60 identities from a pool (DeleteIdentities).",
-      method: "POST",
-      path: targetPath("DeleteIdentities"),
-      operationId: "DeleteIdentities",
-      schema: z.object({ IdentityIdsToDelete: z.array(identityIdSchema).min(1).max(60) }).strict(),
-      execute: (p) => client.deleteIdentities(p),
-    }),
-    define({
-      name: "delete_identity_pool",
-      description: "Delete an identity pool (DeleteIdentityPool).",
-      method: "POST",
-      path: targetPath("DeleteIdentityPool"),
-      operationId: "DeleteIdentityPool",
-      schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
-      execute: (p) => client.deleteIdentityPool(p),
-    }),
-    define({
-      name: "describe_identity",
-      description: "Return metadata about one identity (DescribeIdentity).",
-      method: "POST",
-      path: targetPath("DescribeIdentity"),
-      operationId: "DescribeIdentity",
-      schema: z.object({ IdentityId: identityIdSchema }).strict(),
-      execute: (p) => client.describeIdentity(p),
-    }),
-    define({
-      name: "describe_identity_pool",
-      description: "Return details about an identity pool (DescribeIdentityPool).",
-      method: "POST",
-      path: targetPath("DescribeIdentityPool"),
-      operationId: "DescribeIdentityPool",
-      schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
-      execute: (p) => client.describeIdentityPool(p),
-    }),
-    define({
-      name: "get_credentials_for_identity",
-      description: "Return temporary AWS credentials for an identity (GetCredentialsForIdentity).",
-      method: "POST",
-      path: targetPath("GetCredentialsForIdentity"),
-      operationId: "GetCredentialsForIdentity",
-      schema: z
-        .object({
-          IdentityId: identityIdSchema,
-          Logins: loginsMapSchema.optional(),
-          CustomRoleArn: arnSchema.optional(),
-        })
-        .strict(),
-      execute: (p) => client.getCredentialsForIdentity(p),
-    }),
-    define({
-      name: "get_id",
-      description: "Generate or retrieve a Cognito identity ID (GetId).",
-      method: "POST",
-      path: targetPath("GetId"),
-      operationId: "GetId",
-      schema: z
-        .object({
-          AccountId: z
-            .string()
-            .regex(/^\d+$/)
-            .min(1)
-            .max(15)
-            .optional()
-            .describe("A standard AWS account ID"),
-          IdentityPoolId: identityPoolIdSchema,
-          Logins: loginsMapSchema.optional(),
-        })
-        .strict(),
-      execute: (p) => client.getId(p),
-    }),
-    define({
-      name: "get_identity_pool_roles",
-      description: "Return the roles configured for an identity pool (GetIdentityPoolRoles).",
-      method: "POST",
-      path: targetPath("GetIdentityPoolRoles"),
-      operationId: "GetIdentityPoolRoles",
-      schema: z.object({ IdentityPoolId: identityPoolIdSchema }).strict(),
-      execute: (p) => client.getIdentityPoolRoles(p),
-    }),
-    define({
-      name: "get_open_id_token",
-      description: "Return an OpenID token for a Cognito ID (GetOpenIdToken).",
-      method: "POST",
-      path: targetPath("GetOpenIdToken"),
-      operationId: "GetOpenIdToken",
-      schema: z
-        .object({ IdentityId: identityIdSchema, Logins: loginsMapSchema.optional() })
-        .strict(),
-      execute: (p) => client.getOpenIdToken(p),
-    }),
-    define({
-      name: "get_open_id_token_for_developer_identity",
-      description: "Register or retrieve an identity and OIDC token for a developer user.",
-      method: "POST",
-      path: targetPath("GetOpenIdTokenForDeveloperIdentity"),
-      operationId: "GetOpenIdTokenForDeveloperIdentity",
-      schema: z
-        .object({
-          IdentityPoolId: identityPoolIdSchema,
-          IdentityId: identityIdSchema.optional(),
-          Logins: loginsMapSchema,
-          PrincipalTags: principalTagsSchema.optional(),
-          TokenDuration: z.number().int().min(1).max(86400).optional(),
-        })
-        .strict(),
-      execute: (p) => client.getOpenIdTokenForDeveloperIdentity(p),
-    }),
-    define({
-      name: "get_principal_tag_attribute_map",
-      description: "List mappings between PrincipalTags and user attributes.",
-      method: "POST",
-      path: targetPath("GetPrincipalTagAttributeMap"),
-      operationId: "GetPrincipalTagAttributeMap",
-      schema: z
-        .object({ IdentityPoolId: identityPoolIdSchema, IdentityProviderName: providerNameSchema })
-        .strict(),
-      execute: (p) => client.getPrincipalTagAttributeMap(p),
-    }),
-    define({
-      name: "list_identities",
-      description: "List the identities in an identity pool (ListIdentities).",
-      method: "POST",
-      path: targetPath("ListIdentities"),
-      operationId: "ListIdentities",
-      schema: z
-        .object({
-          IdentityPoolId: identityPoolIdSchema,
-          MaxResults: z.number().int().min(1).max(60),
-          NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
-          HideDisabled: z.boolean().optional(),
-        })
-        .strict(),
-      execute: (p) => client.listIdentities(p),
-    }),
-    define({
-      name: "list_identity_pools",
-      description: "List all identity pools registered for the account (ListIdentityPools).",
-      method: "POST",
-      path: targetPath("ListIdentityPools"),
-      operationId: "ListIdentityPools",
-      schema: z
-        .object({
-          MaxResults: z.number().int().min(1).max(60),
-          NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
-        })
-        .strict(),
-      execute: (p) => client.listIdentityPools(p),
-    }),
-    define({
-      name: "list_tags_for_resource",
-      description: "List tags assigned to an identity pool (ListTagsForResource).",
-      method: "POST",
-      path: targetPath("ListTagsForResource"),
-      operationId: "ListTagsForResource",
-      schema: z.object({ ResourceArn: arnSchema }).strict(),
-      execute: (p) => client.listTagsForResource(p),
-    }),
-    define({
-      name: "lookup_developer_identity",
-      description: "Look up an identity ID or developer user identifiers (LookupDeveloperIdentity).",
-      method: "POST",
-      path: targetPath("LookupDeveloperIdentity"),
-      operationId: "LookupDeveloperIdentity",
-      schema: z
-        .object({
-          IdentityPoolId: identityPoolIdSchema,
-          IdentityId: identityIdSchema.optional(),
-          DeveloperUserIdentifier: developerUserIdentifierSchema.optional(),
-          MaxResults: z.number().int().min(1).max(60).optional(),
-          NextToken: z.string().regex(/^\S+$/).min(1).max(65535).optional(),
-        })
-        .strict(),
-      execute: (p) => client.lookupDeveloperIdentity(p),
-    }),
-    define({
-      name: "merge_developer_identities",
-      description: "Merge two developer-authenticated identities (MergeDeveloperIdentities).",
-      method: "POST",
-      path: targetPath("MergeDeveloperIdentities"),
-      operationId: "MergeDeveloperIdentities",
-      schema: z
-        .object({
-          SourceUserIdentifier: developerUserIdentifierSchema,
-          DestinationUserIdentifier: developerUserIdentifierSchema,
-          DeveloperProviderName: developerProviderNameSchema,
-          IdentityPoolId: identityPoolIdSchema,
-        })
-        .strict(),
-      execute: (p) => client.mergeDeveloperIdentities(p),
-    }),
-    define({
-      name: "set_identity_pool_roles",
-      description: "Set the roles used by GetCredentialsForIdentity (SetIdentityPoolRoles).",
-      method: "POST",
-      path: targetPath("SetIdentityPoolRoles"),
-      operationId: "SetIdentityPoolRoles",
-      schema: z
-        .object({
-          IdentityPoolId: identityPoolIdSchema,
-          Roles: rolesMapSchema,
-          RoleMappings: roleMappingsSchema.optional(),
-        })
-        .strict(),
-      execute: (p) => client.setIdentityPoolRoles(p),
-    }),
-    define({
-      name: "set_principal_tag_attribute_map",
-      description: "Set default or custom attribute mappings for a provider.",
-      method: "POST",
-      path: targetPath("SetPrincipalTagAttributeMap"),
-      operationId: "SetPrincipalTagAttributeMap",
-      schema: z
-        .object({
-          IdentityPoolId: identityPoolIdSchema,
-          IdentityProviderName: providerNameSchema,
-          UseDefaults: z.boolean().optional(),
-          PrincipalTags: principalTagsSchema.optional(),
-        })
-        .strict(),
-      execute: (p) => client.setPrincipalTagAttributeMap(p),
-    }),
-    define({
-      name: "tag_resource",
-      description: "Assign tags to an identity pool (TagResource).",
-      method: "POST",
-      path: targetPath("TagResource"),
-      operationId: "TagResource",
-      schema: z.object({ ResourceArn: arnSchema, Tags: tagsMapSchema }).strict(),
-      execute: (p) => client.tagResource(p),
-    }),
-    define({
-      name: "unlink_developer_identity",
-      description: "Unlink a developer user identifier from an identity (UnlinkDeveloperIdentity).",
-      method: "POST",
-      path: targetPath("UnlinkDeveloperIdentity"),
-      operationId: "UnlinkDeveloperIdentity",
-      schema: z
-        .object({
-          IdentityId: identityIdSchema,
-          IdentityPoolId: identityPoolIdSchema,
-          DeveloperProviderName: developerProviderNameSchema,
-          DeveloperUserIdentifier: developerUserIdentifierSchema,
-        })
-        .strict(),
-      execute: (p) => client.unlinkDeveloperIdentity(p),
-    }),
-    define({
-      name: "unlink_identity",
-      description: "Unlink federated logins from an identity (UnlinkIdentity).",
-      method: "POST",
-      path: targetPath("UnlinkIdentity"),
-      operationId: "UnlinkIdentity",
-      schema: z
-        .object({
-          IdentityId: identityIdSchema,
-          Logins: loginsMapSchema,
-          LoginsToRemove: z.array(providerNameSchema).min(1).max(50),
-        })
-        .strict(),
-      execute: (p) => client.unlinkIdentity(p),
-    }),
-    define({
-      name: "untag_resource",
-      description: "Remove tags from an identity pool (UntagResource).",
-      method: "POST",
-      path: targetPath("UntagResource"),
-      operationId: "UntagResource",
-      schema: z
-        .object({
-          ResourceArn: arnSchema,
-          TagKeys: z.array(z.string().min(1).max(128)).min(1).max(50),
-        })
-        .strict(),
-      execute: (p) => client.untagResource(p),
-    }),
-    define({
-      name: "update_identity_pool",
-      description: "Update an existing identity pool (UpdateIdentityPool).",
-      method: "POST",
-      path: targetPath("UpdateIdentityPool"),
-      operationId: "UpdateIdentityPool",
-      schema: identityPoolSchema,
-      execute: (p) => client.updateIdentityPool(p),
-    }),
-  ];
+      path: targetPath(row.operationId),
+      operationId: row.operationId,
+      schema: row.schema,
+      execute: (input) => {
+        const dispatch = DISPATCH[row.operationId];
+        if (!dispatch) {
+          throw new Error(`Unknown operation ${row.operationId}`);
+        }
+        return dispatch(client, input as never);
+      },
+    })
+  );
 }
 
 /** Build a semantic MCP server over an SDK client. */

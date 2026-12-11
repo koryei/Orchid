@@ -28,42 +28,59 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
+/** One row of the endpoint table: the operation id plus its SDK method name. */
+interface EndpointRow {
+  readonly operationId: string;
+  readonly methodName: string;
+}
+
 const TARGET_PREFIX = "AWSCognitoIdentityService";
+
+/**
+ * The single source of truth for every operation in the OpenAPI document.
+ * `SDK_ENDPOINTS` is derived from it, so parity can never drift.
+ */
+const ENDPOINT_ROWS: readonly EndpointRow[] = [
+  { operationId: "CreateIdentityPool", methodName: "createIdentityPool" },
+  { operationId: "DeleteIdentities", methodName: "deleteIdentities" },
+  { operationId: "DeleteIdentityPool", methodName: "deleteIdentityPool" },
+  { operationId: "DescribeIdentity", methodName: "describeIdentity" },
+  { operationId: "DescribeIdentityPool", methodName: "describeIdentityPool" },
+  { operationId: "GetCredentialsForIdentity", methodName: "getCredentialsForIdentity" },
+  { operationId: "GetId", methodName: "getId" },
+  { operationId: "GetIdentityPoolRoles", methodName: "getIdentityPoolRoles" },
+  { operationId: "GetOpenIdToken", methodName: "getOpenIdToken" },
+  { operationId: "GetOpenIdTokenForDeveloperIdentity", methodName: "getOpenIdTokenForDeveloperIdentity" },
+  { operationId: "GetPrincipalTagAttributeMap", methodName: "getPrincipalTagAttributeMap" },
+  { operationId: "ListIdentities", methodName: "listIdentities" },
+  { operationId: "ListIdentityPools", methodName: "listIdentityPools" },
+  { operationId: "ListTagsForResource", methodName: "listTagsForResource" },
+  { operationId: "LookupDeveloperIdentity", methodName: "lookupDeveloperIdentity" },
+  { operationId: "MergeDeveloperIdentities", methodName: "mergeDeveloperIdentities" },
+  { operationId: "SetIdentityPoolRoles", methodName: "setIdentityPoolRoles" },
+  { operationId: "SetPrincipalTagAttributeMap", methodName: "setPrincipalTagAttributeMap" },
+  { operationId: "TagResource", methodName: "tagResource" },
+  { operationId: "UnlinkDeveloperIdentity", methodName: "unlinkDeveloperIdentity" },
+  { operationId: "UnlinkIdentity", methodName: "unlinkIdentity" },
+  { operationId: "UntagResource", methodName: "untagResource" },
+  { operationId: "UpdateIdentityPool", methodName: "updateIdentityPool" },
+];
 
 function targetPath(operationId: string): string {
   return `/#X-Amz-Target=${TARGET_PREFIX}.${assertOperationId(operationId)}`;
 }
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: targetPath("CreateIdentityPool"), operationId: "CreateIdentityPool" },
-  { method: "POST", path: targetPath("DeleteIdentities"), operationId: "DeleteIdentities" },
-  { method: "POST", path: targetPath("DeleteIdentityPool"), operationId: "DeleteIdentityPool" },
-  { method: "POST", path: targetPath("DescribeIdentity"), operationId: "DescribeIdentity" },
-  { method: "POST", path: targetPath("DescribeIdentityPool"), operationId: "DescribeIdentityPool" },
-  { method: "POST", path: targetPath("GetCredentialsForIdentity"), operationId: "GetCredentialsForIdentity" },
-  { method: "POST", path: targetPath("GetId"), operationId: "GetId" },
-  { method: "POST", path: targetPath("GetIdentityPoolRoles"), operationId: "GetIdentityPoolRoles" },
-  { method: "POST", path: targetPath("GetOpenIdToken"), operationId: "GetOpenIdToken" },
-  {
-    method: "POST",
-    path: targetPath("GetOpenIdTokenForDeveloperIdentity"),
-    operationId: "GetOpenIdTokenForDeveloperIdentity",
-  },
-  { method: "POST", path: targetPath("GetPrincipalTagAttributeMap"), operationId: "GetPrincipalTagAttributeMap" },
-  { method: "POST", path: targetPath("ListIdentities"), operationId: "ListIdentities" },
-  { method: "POST", path: targetPath("ListIdentityPools"), operationId: "ListIdentityPools" },
-  { method: "POST", path: targetPath("ListTagsForResource"), operationId: "ListTagsForResource" },
-  { method: "POST", path: targetPath("LookupDeveloperIdentity"), operationId: "LookupDeveloperIdentity" },
-  { method: "POST", path: targetPath("MergeDeveloperIdentities"), operationId: "MergeDeveloperIdentities" },
-  { method: "POST", path: targetPath("SetIdentityPoolRoles"), operationId: "SetIdentityPoolRoles" },
-  { method: "POST", path: targetPath("SetPrincipalTagAttributeMap"), operationId: "SetPrincipalTagAttributeMap" },
-  { method: "POST", path: targetPath("TagResource"), operationId: "TagResource" },
-  { method: "POST", path: targetPath("UnlinkDeveloperIdentity"), operationId: "UnlinkDeveloperIdentity" },
-  { method: "POST", path: targetPath("UnlinkIdentity"), operationId: "UnlinkIdentity" },
-  { method: "POST", path: targetPath("UntagResource"), operationId: "UntagResource" },
-  { method: "POST", path: targetPath("UpdateIdentityPool"), operationId: "UpdateIdentityPool" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINT_ROWS.map((row) => ({
+  method: "POST",
+  path: targetPath(row.operationId),
+  operationId: row.operationId,
+}));
+
+/** SDK method name for every operation id (used by the MCP tool table). */
+export const SDK_METHOD_NAMES: Readonly<Record<string, string>> = Object.fromEntries(
+  ENDPOINT_ROWS.map((row) => [row.operationId, row.methodName])
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -320,7 +337,7 @@ export interface MergeDeveloperIdentitiesInput {
   readonly IdentityPoolId: string;
 }
 
-/** Returned in response to a successful MergeDeveloperIdentities action. */
+/** Returned in response to a successful MergeDeveloperIdentities operation. */
 export interface MergeDeveloperIdentitiesResponse {
   readonly IdentityId?: string;
 }
@@ -419,14 +436,27 @@ const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const MAX_BODY_CHARS = 4_000_000;
 const MAX_BODY_DEPTH = 64;
 const MAX_RETRY_AFTER_SECONDS = 2;
+const MAX_BACKOFF_MS = 2_000;
 
 function defaultBaseUrl(region: string): string {
   return `https://cognito-identity.${region}.amazonaws.com`;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error("Aborted during backoff"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("Aborted during backoff"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -773,6 +803,11 @@ export class CognitoIdentityClient {
     return asResponse<IdentityPool>(await this.call("UpdateIdentityPool", input, options));
   }
 
+  /** Exponential backoff with jitter-free deterministic growth, capped. */
+  private backoffDelay(attempt: number): number {
+    return Math.min(this.baseDelayMs * 2 ** attempt, MAX_BACKOFF_MS);
+  }
+
   private async call(
     operationId: string,
     body: unknown,
@@ -796,6 +831,9 @@ export class CognitoIdentityClient {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
+      if (args.signal?.aborted) {
+        forwardAbort();
+      }
       args.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = this.buildHeaders(args.target, extraHeaders);
@@ -820,7 +858,7 @@ export class CognitoIdentityClient {
           continue;
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await sleep(this.retryDelay(response, attempt), args.signal);
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for POST ${args.target}`, response.status, parsed);
@@ -829,8 +867,11 @@ export class CognitoIdentityClient {
           throw error;
         }
         lastError = error;
+        if (args.signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await sleep(this.backoffDelay(attempt), args.signal);
           continue;
         }
         throw error;
@@ -851,7 +892,7 @@ export class CognitoIdentityClient {
     if (Number.isFinite(retryAfter) && retryAfter > 0) {
       return Math.min(retryAfter, MAX_RETRY_AFTER_SECONDS) * 1000;
     }
-    return this.baseDelayMs * (attempt + 1);
+    return this.backoffDelay(attempt);
   }
 }
 
