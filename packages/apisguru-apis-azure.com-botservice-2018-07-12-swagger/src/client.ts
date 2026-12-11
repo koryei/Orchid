@@ -1,14 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Azure Bot Service Resource Provider
- * (`apisguru-apis-azure.com-botservice-2018-07-12-swagger`).
+ * Zero-dependency TypeScript SDK for the Azure Bot Service Resource Provider.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
- *
- * Hostile-input hardening: path parameters are encoded exactly once, dot
- * segments and control characters are rejected, header values are CRLF-free,
- * the request origin can never be overridden by caller input, request bodies
- * are cloned without copying `__proto__`/`constructor`/`prototype`, and error
- * messages never echo bearer tokens.
+ * Table-driven: every operation is one row of (method, path, operationId) and
+ * the typed methods are generated from that table, so the runtime stays small.
+ * Uses only Web Standards: fetch, URL, Headers and AbortController.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -18,140 +13,45 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  {
-    method: "POST",
-    path: "/providers/Microsoft.BotService/checkEnterpriseChannelNameAvailability",
-    operationId: "EnterpriseChannels_CheckNameAvailability",
-  },
-  {
-    method: "POST",
-    path: "/providers/Microsoft.BotService/checkNameAvailability",
-    operationId: "Bots_GetCheckNameAvailability",
-  },
-  { method: "GET", path: "/providers/Microsoft.BotService/operations", operationId: "Operations_List" },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.BotService/botServices",
-    operationId: "Bots_List",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/providers/Microsoft.BotService/listAuthServiceProviders",
-    operationId: "BotConnection_ListServiceProviders",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices",
-    operationId: "Bots_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}",
-    operationId: "Bots_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}",
-    operationId: "Bots_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}",
-    operationId: "Bots_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}",
-    operationId: "Bots_Create",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/Connections/{connectionName}",
-    operationId: "BotConnection_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/Connections/{connectionName}",
-    operationId: "BotConnection_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/Connections/{connectionName}",
-    operationId: "BotConnection_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/Connections/{connectionName}",
-    operationId: "BotConnection_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/Connections/{connectionName}/listWithSecrets",
-    operationId: "BotConnection_ListWithSecrets",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels",
-    operationId: "Channels_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels/{channelName}",
-    operationId: "Channels_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels/{channelName}",
-    operationId: "Channels_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels/{channelName}",
-    operationId: "Channels_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels/{channelName}",
-    operationId: "Channels_Create",
-  },
-  {
-    method: "POST",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/channels/{channelName}/listChannelWithKeys",
-    operationId: "Channels_ListWithKeys",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices/{resourceName}/connections",
-    operationId: "BotConnection_ListByBotService",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels",
-    operationId: "EnterpriseChannels_ListByResourceGroup",
-  },
-  {
-    method: "DELETE",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}",
-    operationId: "EnterpriseChannels_Delete",
-  },
-  {
-    method: "GET",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}",
-    operationId: "EnterpriseChannels_Get",
-  },
-  {
-    method: "PATCH",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}",
-    operationId: "EnterpriseChannels_Update",
-  },
-  {
-    method: "PUT",
-    path: "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}",
-    operationId: "EnterpriseChannels_Create",
-  },
+type Row = readonly [method: string, path: string, operationId: string];
+
+const BOT =
+  "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/botServices";
+
+const ENDPOINTS: readonly Row[] = [
+  ["POST", "/providers/Microsoft.BotService/checkEnterpriseChannelNameAvailability", "EnterpriseChannels_CheckNameAvailability"],
+  ["POST", "/providers/Microsoft.BotService/checkNameAvailability", "Bots_GetCheckNameAvailability"],
+  ["GET", "/providers/Microsoft.BotService/operations", "Operations_List"],
+  ["GET", "/subscriptions/{subscriptionId}/providers/Microsoft.BotService/botServices", "Bots_List"],
+  ["POST", "/subscriptions/{subscriptionId}/providers/Microsoft.BotService/listAuthServiceProviders", "BotConnection_ListServiceProviders"],
+  ["GET", BOT, "Bots_ListByResourceGroup"],
+  ["DELETE", `${BOT}/{resourceName}`, "Bots_Delete"],
+  ["GET", `${BOT}/{resourceName}`, "Bots_Get"],
+  ["PATCH", `${BOT}/{resourceName}`, "Bots_Update"],
+  ["PUT", `${BOT}/{resourceName}`, "Bots_Create"],
+  ["DELETE", `${BOT}/{resourceName}/Connections/{connectionName}`, "BotConnection_Delete"],
+  ["GET", `${BOT}/{resourceName}/Connections/{connectionName}`, "BotConnection_Get"],
+  ["PATCH", `${BOT}/{resourceName}/Connections/{connectionName}`, "BotConnection_Update"],
+  ["PUT", `${BOT}/{resourceName}/Connections/{connectionName}`, "BotConnection_Create"],
+  ["POST", `${BOT}/{resourceName}/Connections/{connectionName}/listWithSecrets`, "BotConnection_ListWithSecrets"],
+  ["GET", `${BOT}/{resourceName}/channels`, "Channels_ListByResourceGroup"],
+  ["DELETE", `${BOT}/{resourceName}/channels/{channelName}`, "Channels_Delete"],
+  ["GET", `${BOT}/{resourceName}/channels/{channelName}`, "Channels_Get"],
+  ["PATCH", `${BOT}/{resourceName}/channels/{channelName}`, "Channels_Update"],
+  ["PUT", `${BOT}/{resourceName}/channels/{channelName}`, "Channels_Create"],
+  ["POST", `${BOT}/{resourceName}/channels/{channelName}/listChannelWithKeys`, "Channels_ListWithKeys"],
+  ["GET", `${BOT}/{resourceName}/connections`, "BotConnection_ListByBotService"],
+  ["GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels", "EnterpriseChannels_ListByResourceGroup"],
+  ["DELETE", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}", "EnterpriseChannels_Delete"],
+  ["GET", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}", "EnterpriseChannels_Get"],
+  ["PATCH", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}", "EnterpriseChannels_Update"],
+  ["PUT", "/subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.BotService/enterpriseChannels/{resourceName}", "EnterpriseChannels_Create"],
 ];
+
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ENDPOINTS.map(
+  ([method, path, operationId]) => ({ method, path, operationId })
+);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -488,6 +388,37 @@ export type EnterpriseChannelBodyParams = ResourceGroupParams & {
   body: EnterpriseChannel;
 };
 
+/** Every operation exposed by {@link OrchidClient}. */
+export interface BotApi {
+  enterpriseChannelsCheckNameAvailability(params: EnterpriseChannelCheckNameAvailabilityParams, options?: RequestOptions): Promise<EnterpriseChannelCheckNameAvailabilityResponse>;
+  botsGetCheckNameAvailability(params: CheckNameAvailabilityParams, options?: RequestOptions): Promise<CheckNameAvailabilityResponseBody>;
+  operationsList(params?: ApiVersionParams, options?: RequestOptions): Promise<OperationEntityListResult>;
+  botsList(params: SubscriptionParams, options?: RequestOptions): Promise<BotResponseList>;
+  botConnectionListServiceProviders(params: SubscriptionParams, options?: RequestOptions): Promise<ServiceProviderResponseList>;
+  botsListByResourceGroup(params: ResourceGroupParams, options?: RequestOptions): Promise<BotResponseList>;
+  botsDelete(params: BotResourceParams, options?: RequestOptions): Promise<void>;
+  botsGet(params: BotResourceParams, options?: RequestOptions): Promise<Bot>;
+  botsUpdate(params: BotBodyParams, options?: RequestOptions): Promise<Bot>;
+  botsCreate(params: BotBodyParams, options?: RequestOptions): Promise<Bot>;
+  botConnectionDelete(params: ConnectionParams, options?: RequestOptions): Promise<void>;
+  botConnectionGet(params: ConnectionParams, options?: RequestOptions): Promise<ConnectionSetting>;
+  botConnectionUpdate(params: ConnectionBodyParams, options?: RequestOptions): Promise<ConnectionSetting>;
+  botConnectionCreate(params: ConnectionBodyParams, options?: RequestOptions): Promise<ConnectionSetting>;
+  botConnectionListWithSecrets(params: ConnectionParams, options?: RequestOptions): Promise<ConnectionSetting>;
+  channelsListByResourceGroup(params: BotResourceParams, options?: RequestOptions): Promise<BotChannelResponseList>;
+  channelsDelete(params: ChannelParams, options?: RequestOptions): Promise<void>;
+  channelsGet(params: ChannelParams, options?: RequestOptions): Promise<BotChannel>;
+  channelsUpdate(params: ChannelBodyParams, options?: RequestOptions): Promise<BotChannel>;
+  channelsCreate(params: ChannelBodyParams, options?: RequestOptions): Promise<BotChannel>;
+  channelsListWithKeys(params: ChannelParams, options?: RequestOptions): Promise<BotChannel>;
+  botConnectionListByBotService(params: BotResourceParams, options?: RequestOptions): Promise<ConnectionSettingResponseList>;
+  enterpriseChannelsListByResourceGroup(params: ResourceGroupParams, options?: RequestOptions): Promise<EnterpriseChannelResponseList>;
+  enterpriseChannelsDelete(params: BotResourceParams, options?: RequestOptions): Promise<void>;
+  enterpriseChannelsGet(params: BotResourceParams, options?: RequestOptions): Promise<EnterpriseChannel>;
+  enterpriseChannelsUpdate(params: EnterpriseChannelBodyParams, options?: RequestOptions): Promise<EnterpriseChannel>;
+  enterpriseChannelsCreate(params: EnterpriseChannelBodyParams, options?: RequestOptions): Promise<EnterpriseChannel>;
+}
+
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
   readonly status: number;
@@ -652,6 +583,28 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
   return output;
 }
 
+/** Runtime shape every operation receives. */
+interface CallParams {
+  apiVersion?: string;
+  body?: unknown;
+}
+
+/** `EnterpriseChannels_CheckNameAvailability` -> `enterpriseChannelsCheckNameAvailability`. */
+function methodName(operationId: string): string {
+  const [head, ...rest] = operationId.split("_");
+  const first = (head ?? "").charAt(0).toLowerCase() + (head ?? "").slice(1);
+  return rest.reduce((name, part) => name + part.charAt(0).toUpperCase() + part.slice(1), first);
+}
+
+/** Substitutes `{name}` placeholders with single-encoded path parameters. */
+function fillPath(template: string, params: CallParams): string {
+  const values = params as Record<string, unknown>;
+  return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
+    const value = values[key];
+    return encodeSegment(typeof value === "string" ? value : "", key);
+  });
+}
+
 /**
  * Typed client for the Azure Bot Service Resource Provider.
  *
@@ -680,6 +633,17 @@ export class OrchidClient {
     this.baseDelayMs = clampDelay(options.baseDelayMs ?? 50);
     this.maxDelayMs = clampDelay(options.maxDelayMs ?? 2_000);
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const self = this as unknown as Record<string, unknown>;
+    for (const [method, template, operationId] of ENDPOINTS) {
+      self[methodName(operationId)] = async (params: CallParams = {}, options: RequestOptions = {}) =>
+        this.request(
+          method,
+          fillPath(template, params),
+          { "api-version": params.apiVersion ?? this.apiVersion },
+          params.body,
+          options
+        );
+    }
   }
 
   /**
@@ -718,384 +682,6 @@ export class OrchidClient {
       }
     }
     return url;
-  }
-
-  /** `POST /providers/Microsoft.BotService/checkEnterpriseChannelNameAvailability` — check Enterprise Channel name availability. */
-  async enterpriseChannelsCheckNameAvailability(
-    params: EnterpriseChannelCheckNameAvailabilityParams,
-    options: RequestOptions = {}
-  ): Promise<EnterpriseChannelCheckNameAvailabilityResponse> {
-    return this.request<EnterpriseChannelCheckNameAvailabilityResponse>(
-      "POST",
-      "/providers/Microsoft.BotService/checkEnterpriseChannelNameAvailability",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST /providers/Microsoft.BotService/checkNameAvailability` — check whether a bot name is available. */
-  async botsGetCheckNameAvailability(
-    params: CheckNameAvailabilityParams,
-    options: RequestOptions = {}
-  ): Promise<CheckNameAvailabilityResponseBody> {
-    return this.request<CheckNameAvailabilityResponseBody>(
-      "POST",
-      "/providers/Microsoft.BotService/checkNameAvailability",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `GET /providers/Microsoft.BotService/operations` — list every available BotService operation. */
-  async operationsList(
-    params: ApiVersionParams = {},
-    options: RequestOptions = {}
-  ): Promise<OperationEntityListResult> {
-    return this.request<OperationEntityListResult>(
-      "GET",
-      "/providers/Microsoft.BotService/operations",
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET /subscriptions/{subscriptionId}/providers/Microsoft.BotService/botServices` — list bots in the subscription. */
-  async botsList(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<BotResponseList> {
-    return this.request<BotResponseList>(
-      "GET",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.BotService/botServices`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `POST /subscriptions/{subscriptionId}/providers/Microsoft.BotService/listAuthServiceProviders` — list auth service providers. */
-  async botConnectionListServiceProviders(
-    params: SubscriptionParams,
-    options: RequestOptions = {}
-  ): Promise<ServiceProviderResponseList> {
-    return this.request<ServiceProviderResponseList>(
-      "POST",
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}/providers/Microsoft.BotService/listAuthServiceProviders`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../resourceGroups/{resourceGroupName}/botServices` — list bots in a resource group. */
-  async botsListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<BotResponseList> {
-    return this.request<BotResponseList>(
-      "GET",
-      `${this.armPath(params)}/botServices`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../botServices/{resourceName}` — delete a Bot Service. */
-  async botsDelete(params: BotResourceParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.botPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../botServices/{resourceName}` — get a Bot Service. */
-  async botsGet(params: BotResourceParams, options: RequestOptions = {}): Promise<Bot> {
-    return this.request<Bot>(
-      "GET",
-      this.botPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../botServices/{resourceName}` — update a Bot Service. */
-  async botsUpdate(params: BotBodyParams, options: RequestOptions = {}): Promise<Bot> {
-    return this.request<Bot>(
-      "PATCH",
-      this.botPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../botServices/{resourceName}` — create a Bot Service. */
-  async botsCreate(params: BotBodyParams, options: RequestOptions = {}): Promise<Bot> {
-    return this.request<Bot>(
-      "PUT",
-      this.botPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `DELETE .../botServices/{resourceName}/Connections/{connectionName}` — delete a connection setting. */
-  async botConnectionDelete(params: ConnectionParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.connectionPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../botServices/{resourceName}/Connections/{connectionName}` — get a connection setting. */
-  async botConnectionGet(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSetting> {
-    return this.request<ConnectionSetting>(
-      "GET",
-      this.connectionPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../botServices/{resourceName}/Connections/{connectionName}` — update a connection setting. */
-  async botConnectionUpdate(
-    params: ConnectionBodyParams,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSetting> {
-    return this.request<ConnectionSetting>(
-      "PATCH",
-      this.connectionPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../botServices/{resourceName}/Connections/{connectionName}` — register a connection setting. */
-  async botConnectionCreate(
-    params: ConnectionBodyParams,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSetting> {
-    return this.request<ConnectionSetting>(
-      "PUT",
-      this.connectionPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../Connections/{connectionName}/listWithSecrets` — get a connection setting including secrets. */
-  async botConnectionListWithSecrets(
-    params: ConnectionParams,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSetting> {
-    return this.request<ConnectionSetting>(
-      "POST",
-      `${this.connectionPath(params)}/listWithSecrets`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../botServices/{resourceName}/channels` — list channel registrations of a bot. */
-  async channelsListByResourceGroup(
-    params: BotResourceParams,
-    options: RequestOptions = {}
-  ): Promise<BotChannelResponseList> {
-    return this.request<BotChannelResponseList>(
-      "GET",
-      `${this.botPath(params)}/channels`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../botServices/{resourceName}/channels/{channelName}` — delete a channel registration. */
-  async channelsDelete(params: ChannelParams, options: RequestOptions = {}): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.channelPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../botServices/{resourceName}/channels/{channelName}` — get a channel registration. */
-  async channelsGet(params: ChannelParams, options: RequestOptions = {}): Promise<BotChannel> {
-    return this.request<BotChannel>(
-      "GET",
-      this.channelPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../botServices/{resourceName}/channels/{channelName}` — update a channel registration. */
-  async channelsUpdate(
-    params: ChannelBodyParams,
-    options: RequestOptions = {}
-  ): Promise<BotChannel> {
-    return this.request<BotChannel>(
-      "PATCH",
-      this.channelPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../botServices/{resourceName}/channels/{channelName}` — create a channel registration. */
-  async channelsCreate(params: ChannelBodyParams, options: RequestOptions = {}): Promise<BotChannel> {
-    return this.request<BotChannel>(
-      "PUT",
-      this.channelPath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `POST .../channels/{channelName}/listChannelWithKeys` — list a channel registration including secrets. */
-  async channelsListWithKeys(
-    params: ChannelParams,
-    options: RequestOptions = {}
-  ): Promise<BotChannel> {
-    return this.request<BotChannel>(
-      "POST",
-      `${this.channelPath(params)}/listChannelWithKeys`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../botServices/{resourceName}/connections` — list connection settings of a bot. */
-  async botConnectionListByBotService(
-    params: BotResourceParams,
-    options: RequestOptions = {}
-  ): Promise<ConnectionSettingResponseList> {
-    return this.request<ConnectionSettingResponseList>(
-      "GET",
-      `${this.botPath(params)}/connections`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../Microsoft.BotService/enterpriseChannels` — list Enterprise Channels in a resource group. */
-  async enterpriseChannelsListByResourceGroup(
-    params: ResourceGroupParams,
-    options: RequestOptions = {}
-  ): Promise<EnterpriseChannelResponseList> {
-    return this.request<EnterpriseChannelResponseList>(
-      "GET",
-      `${this.armPath(params)}/enterpriseChannels`,
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `DELETE .../enterpriseChannels/{resourceName}` — delete an Enterprise Channel. */
-  async enterpriseChannelsDelete(
-    params: BotResourceParams,
-    options: RequestOptions = {}
-  ): Promise<void> {
-    await this.request<undefined>(
-      "DELETE",
-      this.enterprisePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `GET .../enterpriseChannels/{resourceName}` — get an Enterprise Channel. */
-  async enterpriseChannelsGet(
-    params: BotResourceParams,
-    options: RequestOptions = {}
-  ): Promise<EnterpriseChannel> {
-    return this.request<EnterpriseChannel>(
-      "GET",
-      this.enterprisePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      undefined,
-      options
-    );
-  }
-
-  /** `PATCH .../enterpriseChannels/{resourceName}` — update an Enterprise Channel. */
-  async enterpriseChannelsUpdate(
-    params: EnterpriseChannelBodyParams,
-    options: RequestOptions = {}
-  ): Promise<EnterpriseChannel> {
-    return this.request<EnterpriseChannel>(
-      "PATCH",
-      this.enterprisePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  /** `PUT .../enterpriseChannels/{resourceName}` — create an Enterprise Channel. */
-  async enterpriseChannelsCreate(
-    params: EnterpriseChannelBodyParams,
-    options: RequestOptions = {}
-  ): Promise<EnterpriseChannel> {
-    return this.request<EnterpriseChannel>(
-      "PUT",
-      this.enterprisePath(params),
-      { "api-version": params.apiVersion ?? this.apiVersion },
-      params.body,
-      options
-    );
-  }
-
-  private armPath(params: ResourceGroupParams): string {
-    return (
-      `/subscriptions/${encodeSegment(params.subscriptionId, "subscriptionId")}` +
-      `/resourceGroups/${encodeSegment(params.resourceGroupName, "resourceGroupName")}` +
-      "/providers/Microsoft.BotService"
-    );
-  }
-
-  private botPath(params: BotResourceParams): string {
-    return `${this.armPath(params)}/botServices/${encodeSegment(params.resourceName, "resourceName")}`;
-  }
-
-  private connectionPath(params: ConnectionParams): string {
-    return `${this.botPath(params)}/Connections/${encodeSegment(params.connectionName, "connectionName")}`;
-  }
-
-  private channelPath(params: ChannelParams): string {
-    return `${this.botPath(params)}/channels/${encodeSegment(params.channelName, "channelName")}`;
-  }
-
-  private enterprisePath(params: BotResourceParams): string {
-    return `${this.armPath(params)}/enterpriseChannels/${encodeSegment(params.resourceName, "resourceName")}`;
   }
 
   private async request<T>(
@@ -1184,6 +770,9 @@ export class OrchidClient {
     return Math.min(this.baseDelayMs * (attempt + 1), this.maxDelayMs);
   }
 }
+
+/** The generated operation methods are typed through this declaration merge. */
+export interface OrchidClient extends BotApi {}
 
 /** Convenience factory mirroring `new OrchidClient(options)`. */
 export function createClient(options: ClientOptions = {}): OrchidClient {
