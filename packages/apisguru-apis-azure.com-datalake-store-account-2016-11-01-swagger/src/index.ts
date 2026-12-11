@@ -23,6 +23,20 @@ export {
 } from "./client";
 
 export {
+  MAX_JSON_DEPTH,
+  MAX_JSON_NODES,
+  MAX_PARAM_LENGTH,
+  MAX_STRING_LENGTH,
+  assertHeaderName,
+  assertHeaderValue,
+  assertPathValue,
+  assertQueryValue,
+  assertSafeJson,
+  parseBaseUrl,
+  redactSecrets,
+} from "./guard";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

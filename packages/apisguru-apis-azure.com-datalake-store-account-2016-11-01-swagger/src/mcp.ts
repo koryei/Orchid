@@ -1,12 +1,6 @@
 import { z } from "zod";
-import {
-  ApiError,
-  OrchidClient,
-  type ClientOptions,
-  type HttpMethod,
-  type JsonObject,
-  type JsonValue,
-} from "./client";
+import { ApiError, OrchidClient, type HttpMethod, type JsonObject, type JsonValue } from "./client";
+import { MAX_PARAM_LENGTH, MAX_STRING_LENGTH, jsonValueError, redactSecrets } from "./guard";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -42,56 +36,73 @@ export interface McpServer {
 
 const SERVER_NAME = "apisguru-apis-azure.com-datalake-store-account-2016-11-01-swagger";
 const SERVER_VERSION = "2016-11-01";
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const BEARER = /(Bearer\s+)[^\s"',;)]+/gi;
+const JWT_LIKE = /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g;
+
+function scrub(text: string): string {
+  return redactSecrets(text.replace(BEARER, "$1[REDACTED]").replace(JWT_LIKE, "[REDACTED]"), []);
+}
+
+const boundedString = z.string().max(MAX_STRING_LENGTH);
 
 const jsonValue: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(z.string(), jsonValue)])
+  z.union([
+    boundedString,
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValue),
+    z.record(z.string(), jsonValue),
+  ])
 );
 
 const jsonBody = z
-  .record(z.string(), jsonValue)
+  .unknown()
+  .superRefine((value, ctx) => {
+    const reason = jsonValueError(value, true);
+    if (reason !== null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Request body ${reason}` });
+    }
+  })
+  .pipe(z.record(z.string().max(MAX_PARAM_LENGTH), jsonValue))
   .describe("Request body as a JSON object, as described by the OpenAPI requestBody schema");
 
 const subscriptionField = z
   .string()
   .min(1)
+  .max(MAX_PARAM_LENGTH)
   .optional()
   .describe("Azure subscription id; falls back to the client default subscription id");
 
+const nameField = (description: string): z.ZodString => z.string().min(1).max(MAX_PARAM_LENGTH).describe(description);
+
 const accountFields = {
   subscriptionId: subscriptionField,
-  resourceGroupName: z.string().min(1).describe("The name of the Azure resource group"),
-  accountName: z.string().min(1).describe("The name of the Data Lake Store account"),
+  resourceGroupName: nameField("The name of the Azure resource group"),
+  accountName: nameField("The name of the Data Lake Store account"),
 };
 
 const listFields = {
-  filter: z.string().optional().describe("OData filter"),
+  filter: boundedString.optional().describe("OData filter"),
   top: z.number().int().min(1).optional().describe("The number of items to return"),
   skip: z.number().int().min(1).optional().describe("The number of items to skip over"),
-  select: z.string().optional().describe("OData select statement"),
-  orderby: z.string().optional().describe("OData orderby clause"),
+  select: boundedString.optional().describe("OData select statement"),
+  orderby: boundedString.optional().describe("OData orderby clause"),
   count: z.boolean().optional().describe("Request a count of the matching resources"),
 };
 
 const operationsListSchema = z.object({}).strict();
-
-const accountsListSchema = z
-  .object({
-    subscriptionId: subscriptionField,
-    ...listFields,
-  })
-  .strict();
+const accountsListSchema = z.object({ subscriptionId: subscriptionField, ...listFields }).strict();
 
 const locationSchema = z
-  .object({
-    subscriptionId: subscriptionField,
-    location: z.string().min(1).describe("The resource location without whitespace, e.g. EastUS2"),
-  })
+  .object({ subscriptionId: subscriptionField, location: nameField("The resource location, e.g. EastUS2") })
   .strict();
 
 const checkNameSchema = z
   .object({
     subscriptionId: subscriptionField,
-    location: z.string().min(1).describe("The resource location without whitespace, e.g. EastUS2"),
+    location: nameField("The resource location, e.g. EastUS2"),
     body: jsonBody,
   })
   .strict();
@@ -99,70 +110,48 @@ const checkNameSchema = z
 const resourceGroupSchema = z
   .object({
     subscriptionId: subscriptionField,
-    resourceGroupName: z.string().min(1).describe("The name of the Azure resource group"),
+    resourceGroupName: nameField("The name of the Azure resource group"),
     ...listFields,
   })
   .strict();
 
 const accountSchema = z.object(accountFields).strict();
-
 const accountBodySchema = z.object({ ...accountFields, body: jsonBody }).strict();
-
 const firewallRuleSchema = z
-  .object({ ...accountFields, firewallRuleName: z.string().min(1).describe("The name of the firewall rule") })
+  .object({ ...accountFields, firewallRuleName: nameField("The name of the firewall rule") })
   .strict();
-
 const firewallRuleBodySchema = z
-  .object({
-    ...accountFields,
-    firewallRuleName: z.string().min(1).describe("The name of the firewall rule"),
-    body: jsonBody,
-  })
+  .object({ ...accountFields, firewallRuleName: nameField("The name of the firewall rule"), body: jsonBody })
   .strict();
-
 const trustedIdProviderSchema = z
-  .object({
-    ...accountFields,
-    trustedIdProviderName: z
-      .string()
-      .min(1)
-      .describe("The name of the trusted identity provider, unique within the account"),
-  })
+  .object({ ...accountFields, trustedIdProviderName: nameField("The name of the trusted identity provider") })
   .strict();
-
 const trustedIdProviderBodySchema = z
   .object({
     ...accountFields,
-    trustedIdProviderName: z
-      .string()
-      .min(1)
-      .describe("The name of the trusted identity provider, unique within the account"),
+    trustedIdProviderName: nameField("The name of the trusted identity provider"),
     body: jsonBody,
   })
   .strict();
-
 const virtualNetworkRuleSchema = z
-  .object({
-    ...accountFields,
-    virtualNetworkRuleName: z.string().min(1).describe("The name of the virtual network rule"),
-  })
+  .object({ ...accountFields, virtualNetworkRuleName: nameField("The name of the virtual network rule") })
   .strict();
-
 const virtualNetworkRuleBodySchema = z
   .object({
     ...accountFields,
-    virtualNetworkRuleName: z.string().min(1).describe("The name of the virtual network rule"),
+    virtualNetworkRuleName: nameField("The name of the virtual network rule"),
     body: jsonBody,
   })
   .strict();
 
 function textResult(data: unknown): McpToolResult {
   const text = data === undefined ? "OK" : typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: scrub(text) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = scrub(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -170,19 +159,52 @@ function errorResult(error: unknown): McpToolResult {
   };
 }
 
+/**
+ * Validate the raw tool input before Zod touches it: Zod's record parsing can
+ * turn a `__proto__` key into the parsed object's prototype, so a hostile key
+ * must be rejected on the wire shape first.
+ */
+function rawInputError(input: unknown): string | null {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return "must be a JSON object";
+  }
+  for (const key of Object.keys(input)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      return "contains a forbidden key";
+    }
+    const value = (input as Record<string, unknown>)[key];
+    if (key === "body") {
+      const reason = jsonValueError(value, true);
+      if (reason !== null) {
+        return `body ${reason}`;
+      }
+      continue;
+    }
+    if (typeof value === "string" && value.length > MAX_PARAM_LENGTH) {
+      return `parameter "${key}" is too long`;
+    }
+  }
+  return null;
+}
+
 async function run<Schema extends z.ZodTypeAny>(
   schema: Schema,
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<unknown>
 ): Promise<McpToolResult> {
-  let parsed: z.infer<Schema>;
-  try {
-    parsed = schema.parse(input);
-  } catch (error) {
-    return errorResult(error);
+  const rawReason = rawInputError(input);
+  if (rawReason !== null) {
+    return errorResult(new Error(`Invalid input (${rawReason})`));
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    const where = first && first.path.length > 0 ? `${first.path.join(".")}: ` : "";
+    const detail = first ? first.message : "schema mismatch";
+    return errorResult(new Error(`Invalid input (${where}${detail})`));
   }
   try {
-    return textResult(await execute(parsed));
+    return textResult(await execute(parsed.data));
   } catch (error) {
     return errorResult(error);
   }
@@ -468,7 +490,7 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return { content: [{ type: "text", text: `Unknown tool: ${scrub(name)}` }], isError: true };
       }
       return tool.handler(input);
     },
@@ -481,4 +503,5 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new OrchidClient());
 /** Default semantic MCP server instance. */
 export const MCP_SERVER: McpServer = createMcpServer(new OrchidClient());
 
-export type { ClientOptions, JsonObject };
+export type { ClientOptions } from "./client";
+export type { JsonObject };
