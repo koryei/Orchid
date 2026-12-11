@@ -345,6 +345,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Injectable delay used between retries (default `setTimeout`). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** Per-call options. */
@@ -442,6 +444,7 @@ const RESOURCE_PATH_PARAMS: ReadonlySet<string> = new Set([
   "policyAssignmentId",
   "scope",
 ]);
+const MAX_RETRY_DELAY_MS = 2_000;
 
 /** Raw response returned by the internal transport. */
 interface RawResult {
@@ -467,6 +470,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function abortError(): Error {
+  return new DOMException("The operation was aborted.", "AbortError");
 }
 
 function encodeResourcePath(value: string): string {
@@ -534,6 +541,7 @@ export class ResourcesClient {
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly sleepFn: (ms: number) => Promise<void>;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -544,6 +552,7 @@ export class ResourcesClient {
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.sleepFn = options.sleep ?? sleep;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -1195,10 +1204,17 @@ export class ResourcesClient {
     return result.data as T;
   }
 
-  /** Issue a HEAD probe and report whether the resource exists (HTTP 204). */
+  /** Issue a HEAD probe and report whether the resource exists. */
   private async exists(template: string, values: readonly string[], signal?: AbortSignal): Promise<boolean> {
-    const result = await this.sendRaw("HEAD", fillPath(template, values), { signal });
-    return result.status === 204;
+    try {
+      const result = await this.sendRaw("HEAD", fillPath(template, values), { signal });
+      return result.status >= 200 && result.status < 300;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   private async sendRaw(method: string, path: string, options: SendOptions): Promise<RawResult> {
@@ -1207,6 +1223,9 @@ export class ResourcesClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (options.signal?.aborted) {
+        throw abortError();
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -1236,7 +1255,7 @@ export class ResourcesClient {
           return { status: response.status, data: parsed };
         }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
-          await sleep(this.retryDelay(response, attempt));
+          await this.sleepFn(this.retryDelay(response, attempt));
           continue;
         }
         throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -1245,8 +1264,11 @@ export class ResourcesClient {
           throw error;
         }
         lastError = error;
+        if (options.signal?.aborted) {
+          throw error;
+        }
         if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
+          await this.sleepFn(this.baseDelayMs * (attempt + 1));
           continue;
         }
         throw error;
@@ -1263,9 +1285,17 @@ export class ResourcesClient {
   }
 
   private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-    if (Number.isFinite(retryAfter) && retryAfter > 0) {
-      return Math.min(retryAfter * 1000, 2_000);
+    const retryAfter = response.headers.get("Retry-After");
+    if (retryAfter !== null) {
+      const trimmed = retryAfter.trim();
+      const seconds = Number(trimmed);
+      if (trimmed.length > 0 && Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+      }
+      const date = Date.parse(trimmed);
+      if (Number.isFinite(date)) {
+        return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_DELAY_MS);
+      }
     }
     return this.baseDelayMs * (attempt + 1);
   }

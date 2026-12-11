@@ -65,3 +65,11 @@ export {
   type McpTool,
   type McpToolResult,
 } from "./mcp";
+
+export {
+  SingleFlightTokenSource,
+  createOAuthFetch,
+  type OAuthFetch,
+  type OAuthFetchOptions,
+  type TokenSourceOptions,
+} from "./oauth";
