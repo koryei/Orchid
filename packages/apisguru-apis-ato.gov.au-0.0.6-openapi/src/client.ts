@@ -232,6 +232,8 @@ export interface ClientConfig {
   readonly baseDelayMs?: number;
 }
 
+export type PartyKind = "individuals" | "organisations";
+
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -247,6 +249,7 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://api.abr.ato.gov.au";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
 const UNSAFE_CHARS = /[\r\n\0]/;
+const PLACEHOLDER = /\{(\w+)\}/g;
 
 function assertSafeHeader(name: string, value: string): string {
   if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
@@ -289,7 +292,7 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+  const resolved = pathTemplate.replace(PLACEHOLDER, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
     return encodePathSegment(value);
@@ -306,90 +309,170 @@ export function buildUrl(
   return url;
 }
 
-export type PartyKind = "individuals" | "organisations";
+/** `METHOD;path;operationId` per line, parsed once into the route table below. */
+const ROUTES: readonly (readonly [HttpMethod, string, string])[] = `
+GET;/business-names;listBusinessNames
+GET;/classifications/address-types;listAddressTypes
+GET;/classifications/business-name-lifecycle-states;listBusinessNameLifecycleStates
+GET;/classifications/electronic-address-types;listElectronicAddressTypes
+GET;/classifications/genders;listGenders
+GET;/classifications/legal-entity-types;listLegalEntityTypes
+GET;/classifications/license-lifecycle-states;listLicenseLifecycleStates
+GET;/classifications/license-types;listLicenseTypes
+GET;/classifications/name-directions;listNameDirections
+GET;/classifications/name-prefixes;listNamePrefixes
+GET;/classifications/name-types;listNameTypes
+GET;/classifications/registered-identifier-types;listRegisteredIdentifierTypes
+GET;/classifications/roles;listRoleTypes
+GET;/individuals;listIndividuals
+POST;/individuals;createIndividual
+DELETE;/individuals/{partyId};deleteIndividual
+GET;/individuals/{partyId};getIndividual
+PUT;/individuals/{partyId};updateIndividual
+GET;/individuals/{partyId}/addresses;listIndividualAddresses
+POST;/individuals/{partyId}/addresses;createIndividualAddress
+DELETE;/individuals/{partyId}/addresses/{addressId};deleteIndividualAddress
+GET;/individuals/{partyId}/addresses/{addressId};getIndividualAddress
+PUT;/individuals/{partyId}/addresses/{addressId};updateIndividualAddress
+GET;/individuals/{partyId}/business-names;listIndividualBusinessNames
+POST;/individuals/{partyId}/business-names;createIndividualBusinessName
+DELETE;/individuals/{partyId}/business-names/{productId};deleteIndividualBusinessName
+GET;/individuals/{partyId}/business-names/{productId};getIndividualBusinessName
+PUT;/individuals/{partyId}/business-names/{productId};updateIndividualBusinessName
+GET;/individuals/{partyId}/electronic-addresses;listIndividualElectronicAddresses
+POST;/individuals/{partyId}/electronic-addresses;createIndividualElectronicAddress
+DELETE;/individuals/{partyId}/electronic-addresses/{addressId};deleteIndividualElectronicAddress
+GET;/individuals/{partyId}/electronic-addresses/{addressId};getIndividualElectronicAddress
+PUT;/individuals/{partyId}/electronic-addresses/{addressId};updateIndividualElectronicAddress
+GET;/individuals/{partyId}/licenses;listIndividualLicenses
+POST;/individuals/{partyId}/licenses;createIndividualLicense
+DELETE;/individuals/{partyId}/licenses/{productId};deleteIndividualLicense
+GET;/individuals/{partyId}/licenses/{productId};getIndividualLicense
+PUT;/individuals/{partyId}/licenses/{productId};updateIndividualLicense
+GET;/individuals/{partyId}/roles;listIndividualRoles
+POST;/individuals/{partyId}/roles;createIndividualRole
+DELETE;/individuals/{partyId}/roles/{roleId};deleteIndividualRole
+GET;/individuals/{partyId}/roles/{roleId};getIndividualRole
+PUT;/individuals/{partyId}/roles/{roleId};updateIndividualRole
+GET;/licenses;listLicenses
+GET;/organisations;listOrganisations
+POST;/organisations;createOrganisation
+DELETE;/organisations/{partyId};deleteOrganisation
+GET;/organisations/{partyId};getOrganisation
+PUT;/organisations/{partyId};updateOrganisation
+GET;/organisations/{partyId}/addresses;listOrganisationAddresses
+POST;/organisations/{partyId}/addresses;createOrganisationAddress
+DELETE;/organisations/{partyId}/addresses/{addressId};deleteOrganisationAddress
+GET;/organisations/{partyId}/addresses/{addressId};getOrganisationAddress
+PUT;/organisations/{partyId}/addresses/{addressId};updateOrganisationAddress
+GET;/organisations/{partyId}/business-names;listOrganisationBusinessNames
+POST;/organisations/{partyId}/business-names;createOrganisationBusinessName
+DELETE;/organisations/{partyId}/business-names/{productId};deleteOrganisationBusinessName
+GET;/organisations/{partyId}/business-names/{productId};getOrganisationBusinessName
+PUT;/organisations/{partyId}/business-names/{productId};updateOrganisationBusinessName
+GET;/organisations/{partyId}/electronic-addresses;listOrganisationElectronicAddresses
+POST;/organisations/{partyId}/electronic-addresses;createOrganisationElectronicAddress
+DELETE;/organisations/{partyId}/electronic-addresses/{addressId};deleteOrganisationElectronicAddress
+GET;/organisations/{partyId}/electronic-addresses/{addressId};getOrganisationElectronicAddress
+PUT;/organisations/{partyId}/electronic-addresses/{addressId};updateOrganisationElectronicAddress
+GET;/organisations/{partyId}/licenses;listOrganisationLicenses
+POST;/organisations/{partyId}/licenses;createOrganisationLicense
+DELETE;/organisations/{partyId}/licenses/{productId};deleteOrganisationLicense
+GET;/organisations/{partyId}/licenses/{productId};getOrganisationLicense
+PUT;/organisations/{partyId}/licenses/{productId};updateOrganisationLicense
+GET;/organisations/{partyId}/roles;listOrganisationRoles
+POST;/organisations/{partyId}/roles;createOrganisationRole
+DELETE;/organisations/{partyId}/roles/{roleId};deleteOrganisationRole
+GET;/organisations/{partyId}/roles/{roleId};getOrganisationRole
+PUT;/organisations/{partyId}/roles/{roleId};updateOrganisationRole
+`
+  .trim()
+  .split("\n")
+  .map((line) => line.split(";") as unknown as readonly [HttpMethod, string, string]);
 
-function partyPath(kind: PartyKind, resource?: string, idName?: string): string {
-  const base = `/${kind}/{partyId}`;
-  if (resource === undefined) return base;
-  return idName === undefined ? `${base}/${resource}` : `${base}/${resource}/{${idName}}`;
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.map(([method, path, operationId]) => ({
+  method,
+  path,
+  operationId,
+}));
+
+/** Typed surface of the SDK; implemented at runtime from {@link ROUTES}. */
+export interface BusinessRegistriesClient {
+  listBusinessNames(): Promise<BusinessName[]>;
+  listLicenses(): Promise<License[]>;
+  listAddressTypes(): Promise<AddressType[]>;
+  listBusinessNameLifecycleStates(): Promise<BusinessNameLifecycleState[]>;
+  listElectronicAddressTypes(): Promise<ElectronicAddressType[]>;
+  listGenders(): Promise<Gender[]>;
+  listLegalEntityTypes(): Promise<LegalEntityType[]>;
+  listLicenseLifecycleStates(): Promise<LicenseLifecycleState[]>;
+  listLicenseTypes(): Promise<LicenseType[]>;
+  listNameDirections(): Promise<NameDirection[]>;
+  listNamePrefixes(): Promise<NamePrefix[]>;
+  listNameTypes(): Promise<NameType[]>;
+  listRegisteredIdentifierTypes(): Promise<RegisteredIdentifierType[]>;
+  listRoleTypes(): Promise<Role[]>;
+  listIndividuals(query?: IndividualQuery): Promise<Individual[]>;
+  createIndividual(individual: Individual): Promise<Individual>;
+  getIndividual(partyId: string): Promise<Individual>;
+  updateIndividual(partyId: string, individual: Individual): Promise<Individual>;
+  deleteIndividual(partyId: string): Promise<void>;
+  listIndividualAddresses(partyId: string): Promise<IndividualAddress[]>;
+  createIndividualAddress(partyId: string, address: IndividualAddress): Promise<IndividualAddress>;
+  getIndividualAddress(partyId: string, addressId: string): Promise<IndividualAddress>;
+  updateIndividualAddress(partyId: string, addressId: string, address: IndividualAddress): Promise<IndividualAddress>;
+  deleteIndividualAddress(partyId: string, addressId: string): Promise<void>;
+  listIndividualBusinessNames(partyId: string): Promise<BusinessName[]>;
+  createIndividualBusinessName(partyId: string, businessName: BusinessName): Promise<BusinessName>;
+  getIndividualBusinessName(partyId: string, productId: string): Promise<BusinessName>;
+  updateIndividualBusinessName(partyId: string, productId: string, businessName: BusinessName): Promise<BusinessName>;
+  deleteIndividualBusinessName(partyId: string, productId: string): Promise<void>;
+  listIndividualElectronicAddresses(partyId: string): Promise<ElectronicAddress[]>;
+  createIndividualElectronicAddress(partyId: string, address: ElectronicAddress): Promise<ElectronicAddress>;
+  getIndividualElectronicAddress(partyId: string, addressId: string): Promise<ElectronicAddress>;
+  updateIndividualElectronicAddress(partyId: string, addressId: string, address: ElectronicAddress): Promise<ElectronicAddress>;
+  deleteIndividualElectronicAddress(partyId: string, addressId: string): Promise<void>;
+  listIndividualLicenses(partyId: string): Promise<License[]>;
+  createIndividualLicense(partyId: string, license: License): Promise<License>;
+  getIndividualLicense(partyId: string, productId: string): Promise<License>;
+  updateIndividualLicense(partyId: string, productId: string, license: License): Promise<License>;
+  deleteIndividualLicense(partyId: string, productId: string): Promise<void>;
+  listIndividualRoles(partyId: string): Promise<PartyRole[]>;
+  createIndividualRole(partyId: string, role: PartyRole): Promise<PartyRole>;
+  getIndividualRole(partyId: string, roleId: string): Promise<PartyRole>;
+  updateIndividualRole(partyId: string, roleId: string, role: PartyRole): Promise<PartyRole>;
+  deleteIndividualRole(partyId: string, roleId: string): Promise<void>;
+  listOrganisations(query?: OrganisationQuery): Promise<Organisation[]>;
+  createOrganisation(organisation: Organisation): Promise<Organisation>;
+  getOrganisation(partyId: string): Promise<Organisation>;
+  updateOrganisation(partyId: string, organisation: Organisation): Promise<Organisation>;
+  deleteOrganisation(partyId: string): Promise<void>;
+  listOrganisationAddresses(partyId: string): Promise<OrganisationAddress[]>;
+  createOrganisationAddress(partyId: string, address: OrganisationAddress): Promise<OrganisationAddress>;
+  getOrganisationAddress(partyId: string, addressId: string): Promise<OrganisationAddress>;
+  updateOrganisationAddress(partyId: string, addressId: string, address: OrganisationAddress): Promise<OrganisationAddress>;
+  deleteOrganisationAddress(partyId: string, addressId: string): Promise<void>;
+  listOrganisationBusinessNames(partyId: string): Promise<BusinessName[]>;
+  createOrganisationBusinessName(partyId: string, businessName: BusinessName): Promise<BusinessName>;
+  getOrganisationBusinessName(partyId: string, productId: string): Promise<BusinessName>;
+  updateOrganisationBusinessName(partyId: string, productId: string, businessName: BusinessName): Promise<BusinessName>;
+  deleteOrganisationBusinessName(partyId: string, productId: string): Promise<void>;
+  listOrganisationElectronicAddresses(partyId: string): Promise<ElectronicAddress[]>;
+  createOrganisationElectronicAddress(partyId: string, address: ElectronicAddress): Promise<ElectronicAddress>;
+  getOrganisationElectronicAddress(partyId: string, addressId: string): Promise<ElectronicAddress>;
+  updateOrganisationElectronicAddress(partyId: string, addressId: string, address: ElectronicAddress): Promise<ElectronicAddress>;
+  deleteOrganisationElectronicAddress(partyId: string, addressId: string): Promise<void>;
+  listOrganisationLicenses(partyId: string): Promise<License[]>;
+  createOrganisationLicense(partyId: string, license: License): Promise<License>;
+  getOrganisationLicense(partyId: string, productId: string): Promise<License>;
+  updateOrganisationLicense(partyId: string, productId: string, license: License): Promise<License>;
+  deleteOrganisationLicense(partyId: string, productId: string): Promise<void>;
+  listOrganisationRoles(partyId: string): Promise<PartyRole[]>;
+  createOrganisationRole(partyId: string, role: PartyRole): Promise<PartyRole>;
+  getOrganisationRole(partyId: string, roleId: string): Promise<PartyRole>;
+  updateOrganisationRole(partyId: string, roleId: string, role: PartyRole): Promise<PartyRole>;
+  deleteOrganisationRole(partyId: string, roleId: string): Promise<void>;
 }
-
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/business-names", operationId: "listBusinessNames" },
-  { method: "GET", path: "/classifications/address-types", operationId: "listAddressTypes" },
-  { method: "GET", path: "/classifications/business-name-lifecycle-states", operationId: "listBusinessNameLifecycleStates" },
-  { method: "GET", path: "/classifications/electronic-address-types", operationId: "listElectronicAddressTypes" },
-  { method: "GET", path: "/classifications/genders", operationId: "listGenders" },
-  { method: "GET", path: "/classifications/legal-entity-types", operationId: "listLegalEntityTypes" },
-  { method: "GET", path: "/classifications/license-lifecycle-states", operationId: "listLicenseLifecycleStates" },
-  { method: "GET", path: "/classifications/license-types", operationId: "listLicenseTypes" },
-  { method: "GET", path: "/classifications/name-directions", operationId: "listNameDirections" },
-  { method: "GET", path: "/classifications/name-prefixes", operationId: "listNamePrefixes" },
-  { method: "GET", path: "/classifications/name-types", operationId: "listNameTypes" },
-  { method: "GET", path: "/classifications/registered-identifier-types", operationId: "listRegisteredIdentifierTypes" },
-  { method: "GET", path: "/classifications/roles", operationId: "listRoleTypes" },
-  { method: "GET", path: "/individuals", operationId: "listIndividuals" },
-  { method: "POST", path: "/individuals", operationId: "createIndividual" },
-  { method: "DELETE", path: "/individuals/{partyId}", operationId: "deleteIndividual" },
-  { method: "GET", path: "/individuals/{partyId}", operationId: "getIndividual" },
-  { method: "PUT", path: "/individuals/{partyId}", operationId: "updateIndividual" },
-  { method: "GET", path: "/individuals/{partyId}/addresses", operationId: "listIndividualAddresses" },
-  { method: "POST", path: "/individuals/{partyId}/addresses", operationId: "createIndividualAddress" },
-  { method: "DELETE", path: "/individuals/{partyId}/addresses/{addressId}", operationId: "deleteIndividualAddress" },
-  { method: "GET", path: "/individuals/{partyId}/addresses/{addressId}", operationId: "getIndividualAddress" },
-  { method: "PUT", path: "/individuals/{partyId}/addresses/{addressId}", operationId: "updateIndividualAddress" },
-  { method: "GET", path: "/individuals/{partyId}/business-names", operationId: "listIndividualBusinessNames" },
-  { method: "POST", path: "/individuals/{partyId}/business-names", operationId: "createIndividualBusinessName" },
-  { method: "DELETE", path: "/individuals/{partyId}/business-names/{productId}", operationId: "deleteIndividualBusinessName" },
-  { method: "GET", path: "/individuals/{partyId}/business-names/{productId}", operationId: "getIndividualBusinessName" },
-  { method: "PUT", path: "/individuals/{partyId}/business-names/{productId}", operationId: "updateIndividualBusinessName" },
-  { method: "GET", path: "/individuals/{partyId}/electronic-addresses", operationId: "listIndividualElectronicAddresses" },
-  { method: "POST", path: "/individuals/{partyId}/electronic-addresses", operationId: "createIndividualElectronicAddress" },
-  { method: "DELETE", path: "/individuals/{partyId}/electronic-addresses/{addressId}", operationId: "deleteIndividualElectronicAddress" },
-  { method: "GET", path: "/individuals/{partyId}/electronic-addresses/{addressId}", operationId: "getIndividualElectronicAddress" },
-  { method: "PUT", path: "/individuals/{partyId}/electronic-addresses/{addressId}", operationId: "updateIndividualElectronicAddress" },
-  { method: "GET", path: "/individuals/{partyId}/licenses", operationId: "listIndividualLicenses" },
-  { method: "POST", path: "/individuals/{partyId}/licenses", operationId: "createIndividualLicense" },
-  { method: "DELETE", path: "/individuals/{partyId}/licenses/{productId}", operationId: "deleteIndividualLicense" },
-  { method: "GET", path: "/individuals/{partyId}/licenses/{productId}", operationId: "getIndividualLicense" },
-  { method: "PUT", path: "/individuals/{partyId}/licenses/{productId}", operationId: "updateIndividualLicense" },
-  { method: "GET", path: "/individuals/{partyId}/roles", operationId: "listIndividualRoles" },
-  { method: "POST", path: "/individuals/{partyId}/roles", operationId: "createIndividualRole" },
-  { method: "DELETE", path: "/individuals/{partyId}/roles/{roleId}", operationId: "deleteIndividualRole" },
-  { method: "GET", path: "/individuals/{partyId}/roles/{roleId}", operationId: "getIndividualRole" },
-  { method: "PUT", path: "/individuals/{partyId}/roles/{roleId}", operationId: "updateIndividualRole" },
-  { method: "GET", path: "/licenses", operationId: "listLicenses" },
-  { method: "GET", path: "/organisations", operationId: "listOrganisations" },
-  { method: "POST", path: "/organisations", operationId: "createOrganisation" },
-  { method: "DELETE", path: "/organisations/{partyId}", operationId: "deleteOrganisation" },
-  { method: "GET", path: "/organisations/{partyId}", operationId: "getOrganisation" },
-  { method: "PUT", path: "/organisations/{partyId}", operationId: "updateOrganisation" },
-  { method: "GET", path: "/organisations/{partyId}/addresses", operationId: "listOrganisationAddresses" },
-  { method: "POST", path: "/organisations/{partyId}/addresses", operationId: "createOrganisationAddress" },
-  { method: "DELETE", path: "/organisations/{partyId}/addresses/{addressId}", operationId: "deleteOrganisationAddress" },
-  { method: "GET", path: "/organisations/{partyId}/addresses/{addressId}", operationId: "getOrganisationAddress" },
-  { method: "PUT", path: "/organisations/{partyId}/addresses/{addressId}", operationId: "updateOrganisationAddress" },
-  { method: "GET", path: "/organisations/{partyId}/business-names", operationId: "listOrganisationBusinessNames" },
-  { method: "POST", path: "/organisations/{partyId}/business-names", operationId: "createOrganisationBusinessName" },
-  { method: "DELETE", path: "/organisations/{partyId}/business-names/{productId}", operationId: "deleteOrganisationBusinessName" },
-  { method: "GET", path: "/organisations/{partyId}/business-names/{productId}", operationId: "getOrganisationBusinessName" },
-  { method: "PUT", path: "/organisations/{partyId}/business-names/{productId}", operationId: "updateOrganisationBusinessName" },
-  { method: "GET", path: "/organisations/{partyId}/electronic-addresses", operationId: "listOrganisationElectronicAddresses" },
-  { method: "POST", path: "/organisations/{partyId}/electronic-addresses", operationId: "createOrganisationElectronicAddress" },
-  { method: "DELETE", path: "/organisations/{partyId}/electronic-addresses/{addressId}", operationId: "deleteOrganisationElectronicAddress" },
-  { method: "GET", path: "/organisations/{partyId}/electronic-addresses/{addressId}", operationId: "getOrganisationElectronicAddress" },
-  { method: "PUT", path: "/organisations/{partyId}/electronic-addresses/{addressId}", operationId: "updateOrganisationElectronicAddress" },
-  { method: "GET", path: "/organisations/{partyId}/licenses", operationId: "listOrganisationLicenses" },
-  { method: "POST", path: "/organisations/{partyId}/licenses", operationId: "createOrganisationLicense" },
-  { method: "DELETE", path: "/organisations/{partyId}/licenses/{productId}", operationId: "deleteOrganisationLicense" },
-  { method: "GET", path: "/organisations/{partyId}/licenses/{productId}", operationId: "getOrganisationLicense" },
-  { method: "PUT", path: "/organisations/{partyId}/licenses/{productId}", operationId: "updateOrganisationLicense" },
-  { method: "GET", path: "/organisations/{partyId}/roles", operationId: "listOrganisationRoles" },
-  { method: "POST", path: "/organisations/{partyId}/roles", operationId: "createOrganisationRole" },
-  { method: "DELETE", path: "/organisations/{partyId}/roles/{roleId}", operationId: "deleteOrganisationRole" },
-  { method: "GET", path: "/organisations/{partyId}/roles/{roleId}", operationId: "getOrganisationRole" },
-  { method: "PUT", path: "/organisations/{partyId}/roles/{roleId}", operationId: "updateOrganisationRole" },
-];
 
 export class BusinessRegistriesClient {
   readonly baseUrl: string;
@@ -412,6 +495,19 @@ export class BusinessRegistriesClient {
     }
     if (config.apiKey !== undefined) headers.apiKey = assertSafeHeader("apiKey", config.apiKey);
     this.defaultHeaders = headers;
+  }
+
+  /** Dispatches a generated route method: positional path params, then query or body. */
+  call(method: HttpMethod, pathTemplate: string, args: readonly unknown[]): Promise<unknown> {
+    const names: string[] = [];
+    for (const match of pathTemplate.matchAll(PLACEHOLDER)) names.push(match[1] ?? "");
+    const pathParams: { [key: string]: string } = {};
+    names.forEach((name, index) => {
+      pathParams[name] = args[index] as string;
+    });
+    const extra = args[names.length];
+    if (extra === undefined) return this.send(method, pathTemplate, pathParams);
+    return this.send(method, pathTemplate, pathParams, method === "GET" ? { query: extra as QueryParams } : { body: extra });
   }
 
   private async send(
@@ -460,315 +556,16 @@ export class BusinessRegistriesClient {
       }
     }
   }
-
-  private request<T>(
-    method: HttpMethod,
-    pathTemplate: string,
-    pathParams?: PathParams,
-    options?: RequestOptions
-  ): Promise<T> {
-    return this.send(method, pathTemplate, pathParams, options) as Promise<T>;
-  }
-
-  listBusinessNames(): Promise<BusinessName[]> {
-    return this.request("GET", "/business-names");
-  }
-
-  listLicenses(): Promise<License[]> {
-    return this.request("GET", "/licenses");
-  }
-
-  listAddressTypes(): Promise<AddressType[]> {
-    return this.request("GET", "/classifications/address-types");
-  }
-
-  listBusinessNameLifecycleStates(): Promise<BusinessNameLifecycleState[]> {
-    return this.request("GET", "/classifications/business-name-lifecycle-states");
-  }
-
-  listElectronicAddressTypes(): Promise<ElectronicAddressType[]> {
-    return this.request("GET", "/classifications/electronic-address-types");
-  }
-
-  listGenders(): Promise<Gender[]> {
-    return this.request("GET", "/classifications/genders");
-  }
-
-  listLegalEntityTypes(): Promise<LegalEntityType[]> {
-    return this.request("GET", "/classifications/legal-entity-types");
-  }
-
-  listLicenseLifecycleStates(): Promise<LicenseLifecycleState[]> {
-    return this.request("GET", "/classifications/license-lifecycle-states");
-  }
-
-  listLicenseTypes(): Promise<LicenseType[]> {
-    return this.request("GET", "/classifications/license-types");
-  }
-
-  listNameDirections(): Promise<NameDirection[]> {
-    return this.request("GET", "/classifications/name-directions");
-  }
-
-  listNamePrefixes(): Promise<NamePrefix[]> {
-    return this.request("GET", "/classifications/name-prefixes");
-  }
-
-  listNameTypes(): Promise<NameType[]> {
-    return this.request("GET", "/classifications/name-types");
-  }
-
-  listRegisteredIdentifierTypes(): Promise<RegisteredIdentifierType[]> {
-    return this.request("GET", "/classifications/registered-identifier-types");
-  }
-
-  listRoleTypes(): Promise<Role[]> {
-    return this.request("GET", "/classifications/roles");
-  }
-
-  listIndividuals(query?: IndividualQuery): Promise<Individual[]> {
-    return this.request("GET", "/individuals", undefined, {
-      query: { dateOfBirth: query?.dateOfBirth, placeOfBirth: query?.placeOfBirth },
-    });
-  }
-
-  createIndividual(individual: Individual): Promise<Individual> {
-    return this.request("POST", "/individuals", undefined, { body: individual });
-  }
-
-  getIndividual(partyId: string): Promise<Individual> {
-    return this.request("GET", partyPath("individuals"), { partyId });
-  }
-
-  updateIndividual(partyId: string, individual: Individual): Promise<Individual> {
-    return this.request("PUT", partyPath("individuals"), { partyId }, { body: individual });
-  }
-
-  deleteIndividual(partyId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals"), { partyId });
-  }
-
-  listIndividualAddresses(partyId: string): Promise<IndividualAddress[]> {
-    return this.request("GET", partyPath("individuals", "addresses"), { partyId });
-  }
-
-  createIndividualAddress(partyId: string, address: IndividualAddress): Promise<IndividualAddress> {
-    return this.request("POST", partyPath("individuals", "addresses"), { partyId }, { body: address });
-  }
-
-  getIndividualAddress(partyId: string, addressId: string): Promise<IndividualAddress> {
-    return this.request("GET", partyPath("individuals", "addresses", "addressId"), { partyId, addressId });
-  }
-
-  updateIndividualAddress(partyId: string, addressId: string, address: IndividualAddress): Promise<IndividualAddress> {
-    return this.request("PUT", partyPath("individuals", "addresses", "addressId"), { partyId, addressId }, { body: address });
-  }
-
-  deleteIndividualAddress(partyId: string, addressId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals", "addresses", "addressId"), { partyId, addressId });
-  }
-
-  listIndividualBusinessNames(partyId: string): Promise<BusinessName[]> {
-    return this.request("GET", partyPath("individuals", "business-names"), { partyId });
-  }
-
-  createIndividualBusinessName(partyId: string, businessName: BusinessName): Promise<BusinessName> {
-    return this.request("POST", partyPath("individuals", "business-names"), { partyId }, { body: businessName });
-  }
-
-  getIndividualBusinessName(partyId: string, productId: string): Promise<BusinessName> {
-    return this.request("GET", partyPath("individuals", "business-names", "productId"), { partyId, productId });
-  }
-
-  updateIndividualBusinessName(partyId: string, productId: string, businessName: BusinessName): Promise<BusinessName> {
-    return this.request("PUT", partyPath("individuals", "business-names", "productId"), { partyId, productId }, { body: businessName });
-  }
-
-  deleteIndividualBusinessName(partyId: string, productId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals", "business-names", "productId"), { partyId, productId });
-  }
-
-  listIndividualElectronicAddresses(partyId: string): Promise<ElectronicAddress[]> {
-    return this.request("GET", partyPath("individuals", "electronic-addresses"), { partyId });
-  }
-
-  createIndividualElectronicAddress(partyId: string, address: ElectronicAddress): Promise<ElectronicAddress> {
-    return this.request("POST", partyPath("individuals", "electronic-addresses"), { partyId }, { body: address });
-  }
-
-  getIndividualElectronicAddress(partyId: string, addressId: string): Promise<ElectronicAddress> {
-    return this.request("GET", partyPath("individuals", "electronic-addresses", "addressId"), { partyId, addressId });
-  }
-
-  updateIndividualElectronicAddress(partyId: string, addressId: string, address: ElectronicAddress): Promise<ElectronicAddress> {
-    return this.request("PUT", partyPath("individuals", "electronic-addresses", "addressId"), { partyId, addressId }, { body: address });
-  }
-
-  deleteIndividualElectronicAddress(partyId: string, addressId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals", "electronic-addresses", "addressId"), { partyId, addressId });
-  }
-
-  listIndividualLicenses(partyId: string): Promise<License[]> {
-    return this.request("GET", partyPath("individuals", "licenses"), { partyId });
-  }
-
-  createIndividualLicense(partyId: string, license: License): Promise<License> {
-    return this.request("POST", partyPath("individuals", "licenses"), { partyId }, { body: license });
-  }
-
-  getIndividualLicense(partyId: string, productId: string): Promise<License> {
-    return this.request("GET", partyPath("individuals", "licenses", "productId"), { partyId, productId });
-  }
-
-  updateIndividualLicense(partyId: string, productId: string, license: License): Promise<License> {
-    return this.request("PUT", partyPath("individuals", "licenses", "productId"), { partyId, productId }, { body: license });
-  }
-
-  deleteIndividualLicense(partyId: string, productId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals", "licenses", "productId"), { partyId, productId });
-  }
-
-  listIndividualRoles(partyId: string): Promise<PartyRole[]> {
-    return this.request("GET", partyPath("individuals", "roles"), { partyId });
-  }
-
-  createIndividualRole(partyId: string, role: PartyRole): Promise<PartyRole> {
-    return this.request("POST", partyPath("individuals", "roles"), { partyId }, { body: role });
-  }
-
-  getIndividualRole(partyId: string, roleId: string): Promise<PartyRole> {
-    return this.request("GET", partyPath("individuals", "roles", "roleId"), { partyId, roleId });
-  }
-
-  updateIndividualRole(partyId: string, roleId: string, role: PartyRole): Promise<PartyRole> {
-    return this.request("PUT", partyPath("individuals", "roles", "roleId"), { partyId, roleId }, { body: role });
-  }
-
-  deleteIndividualRole(partyId: string, roleId: string): Promise<void> {
-    return this.request("DELETE", partyPath("individuals", "roles", "roleId"), { partyId, roleId });
-  }
-
-  listOrganisations(query?: OrganisationQuery): Promise<Organisation[]> {
-    return this.request("GET", "/organisations", undefined, {
-      query: { registeredIdentifier: query?.registeredIdentifier, identifier: query?.identifier },
-    });
-  }
-
-  createOrganisation(organisation: Organisation): Promise<Organisation> {
-    return this.request("POST", "/organisations", undefined, { body: organisation });
-  }
-
-  getOrganisation(partyId: string): Promise<Organisation> {
-    return this.request("GET", partyPath("organisations"), { partyId });
-  }
-
-  updateOrganisation(partyId: string, organisation: Organisation): Promise<Organisation> {
-    return this.request("PUT", partyPath("organisations"), { partyId }, { body: organisation });
-  }
-
-  deleteOrganisation(partyId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations"), { partyId });
-  }
-
-  listOrganisationAddresses(partyId: string): Promise<OrganisationAddress[]> {
-    return this.request("GET", partyPath("organisations", "addresses"), { partyId });
-  }
-
-  createOrganisationAddress(partyId: string, address: OrganisationAddress): Promise<OrganisationAddress> {
-    return this.request("POST", partyPath("organisations", "addresses"), { partyId }, { body: address });
-  }
-
-  getOrganisationAddress(partyId: string, addressId: string): Promise<OrganisationAddress> {
-    return this.request("GET", partyPath("organisations", "addresses", "addressId"), { partyId, addressId });
-  }
-
-  updateOrganisationAddress(partyId: string, addressId: string, address: OrganisationAddress): Promise<OrganisationAddress> {
-    return this.request("PUT", partyPath("organisations", "addresses", "addressId"), { partyId, addressId }, { body: address });
-  }
-
-  deleteOrganisationAddress(partyId: string, addressId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations", "addresses", "addressId"), { partyId, addressId });
-  }
-
-  listOrganisationBusinessNames(partyId: string): Promise<BusinessName[]> {
-    return this.request("GET", partyPath("organisations", "business-names"), { partyId });
-  }
-
-  createOrganisationBusinessName(partyId: string, businessName: BusinessName): Promise<BusinessName> {
-    return this.request("POST", partyPath("organisations", "business-names"), { partyId }, { body: businessName });
-  }
-
-  getOrganisationBusinessName(partyId: string, productId: string): Promise<BusinessName> {
-    return this.request("GET", partyPath("organisations", "business-names", "productId"), { partyId, productId });
-  }
-
-  updateOrganisationBusinessName(partyId: string, productId: string, businessName: BusinessName): Promise<BusinessName> {
-    return this.request("PUT", partyPath("organisations", "business-names", "productId"), { partyId, productId }, { body: businessName });
-  }
-
-  deleteOrganisationBusinessName(partyId: string, productId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations", "business-names", "productId"), { partyId, productId });
-  }
-
-  listOrganisationElectronicAddresses(partyId: string): Promise<ElectronicAddress[]> {
-    return this.request("GET", partyPath("organisations", "electronic-addresses"), { partyId });
-  }
-
-  createOrganisationElectronicAddress(partyId: string, address: ElectronicAddress): Promise<ElectronicAddress> {
-    return this.request("POST", partyPath("organisations", "electronic-addresses"), { partyId }, { body: address });
-  }
-
-  getOrganisationElectronicAddress(partyId: string, addressId: string): Promise<ElectronicAddress> {
-    return this.request("GET", partyPath("organisations", "electronic-addresses", "addressId"), { partyId, addressId });
-  }
-
-  updateOrganisationElectronicAddress(partyId: string, addressId: string, address: ElectronicAddress): Promise<ElectronicAddress> {
-    return this.request("PUT", partyPath("organisations", "electronic-addresses", "addressId"), { partyId, addressId }, { body: address });
-  }
-
-  deleteOrganisationElectronicAddress(partyId: string, addressId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations", "electronic-addresses", "addressId"), { partyId, addressId });
-  }
-
-  listOrganisationLicenses(partyId: string): Promise<License[]> {
-    return this.request("GET", partyPath("organisations", "licenses"), { partyId });
-  }
-
-  createOrganisationLicense(partyId: string, license: License): Promise<License> {
-    return this.request("POST", partyPath("organisations", "licenses"), { partyId }, { body: license });
-  }
-
-  getOrganisationLicense(partyId: string, productId: string): Promise<License> {
-    return this.request("GET", partyPath("organisations", "licenses", "productId"), { partyId, productId });
-  }
-
-  updateOrganisationLicense(partyId: string, productId: string, license: License): Promise<License> {
-    return this.request("PUT", partyPath("organisations", "licenses", "productId"), { partyId, productId }, { body: license });
-  }
-
-  deleteOrganisationLicense(partyId: string, productId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations", "licenses", "productId"), { partyId, productId });
-  }
-
-  listOrganisationRoles(partyId: string): Promise<PartyRole[]> {
-    return this.request("GET", partyPath("organisations", "roles"), { partyId });
-  }
-
-  createOrganisationRole(partyId: string, role: PartyRole): Promise<PartyRole> {
-    return this.request("POST", partyPath("organisations", "roles"), { partyId }, { body: role });
-  }
-
-  getOrganisationRole(partyId: string, roleId: string): Promise<PartyRole> {
-    return this.request("GET", partyPath("organisations", "roles", "roleId"), { partyId, roleId });
-  }
-
-  updateOrganisationRole(partyId: string, roleId: string, role: PartyRole): Promise<PartyRole> {
-    return this.request("PUT", partyPath("organisations", "roles", "roleId"), { partyId, roleId }, { body: role });
-  }
-
-  deleteOrganisationRole(partyId: string, roleId: string): Promise<void> {
-    return this.request("DELETE", partyPath("organisations", "roles", "roleId"), { partyId, roleId });
-  }
+}
+
+const prototype = BusinessRegistriesClient.prototype as unknown as {
+  [operationId: string]: (this: BusinessRegistriesClient, ...args: unknown[]) => Promise<unknown>;
+};
+
+for (const [method, path, operationId] of ROUTES) {
+  prototype[operationId] = function (this: BusinessRegistriesClient, ...args: unknown[]): Promise<unknown> {
+    return this.call(method, path, args);
+  };
 }
 
 export function createClient(config: ClientConfig = {}): BusinessRegistriesClient {
