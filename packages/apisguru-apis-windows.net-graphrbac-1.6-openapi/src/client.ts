@@ -968,7 +968,7 @@ export class GraphClient {
     const url = this.buildUrl(args.path, args.pathParams, args.query);
     const payload = args.body === undefined ? undefined : JSON.stringify(sanitizeJson(args.body));
     const extraHeaders = args.headers ?? {};
-    const token = await this.resolveToken();
+    let token = await this.resolveToken();
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -1002,6 +1002,7 @@ export class GraphClient {
         }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
+          token = await this.resolveToken();
           continue;
         }
         throw new ApiError(
@@ -1016,6 +1017,7 @@ export class GraphClient {
         lastError = error;
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * (attempt + 1));
+          token = await this.resolveToken();
           continue;
         }
         if (error instanceof Error) {
@@ -1047,25 +1049,33 @@ export class GraphClient {
  * Create a single-flight token provider around an async token source.
  *
  * Concurrent callers await the same promise, so a burst of 429 responses can
- * never trigger parallel refreshes that invalidate each other's tokens.
+ * never trigger parallel refreshes that invalidate each other's tokens. An
+ * acquisition started before {@link TokenProvider.invalidate} can never
+ * repopulate the cache afterwards: a generation counter discards its result.
  */
 export function createTokenProvider(acquire: (signal?: AbortSignal) => Promise<string>): TokenProvider {
   let cached: string | undefined;
   let pending: Promise<string> | undefined;
+  let generation = 0;
   return {
     getToken(signal?: AbortSignal): Promise<string> {
       if (cached !== undefined) {
         return Promise.resolve(cached);
       }
       if (pending === undefined) {
+        const current = generation;
         pending = acquire(signal).then(
           (token) => {
-            cached = token;
-            pending = undefined;
+            if (current === generation) {
+              cached = token;
+              pending = undefined;
+            }
             return token;
           },
           (error: unknown) => {
-            pending = undefined;
+            if (current === generation) {
+              pending = undefined;
+            }
             throw error;
           }
         );
@@ -1073,6 +1083,7 @@ export function createTokenProvider(acquire: (signal?: AbortSignal) => Promise<s
       return pending;
     },
     invalidate(): void {
+      generation += 1;
       cached = undefined;
       pending = undefined;
     },
