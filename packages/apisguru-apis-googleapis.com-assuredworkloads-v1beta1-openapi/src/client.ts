@@ -2,10 +2,9 @@
  * Zero-dependency TypeScript SDK for the Google Assured Workloads API (v1beta1).
  *
  * Uses only Web Standards: fetch, URL, URLSearchParams, Headers and
- * AbortController. Requests are Google-style REST calls: the operation is
- * selected by HTTP method plus path, path parameters are expanded from the
- * `{name}` / `{parent}` / `{target}` templates and every remaining parameter is
- * carried in the query string.
+ * AbortController. Every operation is one compact route entry: the HTTP method
+ * plus the documented path template. Path placeholders are expanded from the
+ * parameters and everything else is carried in the query string.
  */
 import {
   assertSafeHeader,
@@ -63,9 +62,7 @@ export interface AssuredWorkloadsClientConfig {
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
   maxRetries?: number;
-  /** Base delay of the linear retry backoff, in milliseconds. */
   retryBaseDelayMs?: number;
-  /** Upper bound of any single retry delay, in milliseconds. */
   maxRetryDelayMs?: number;
   signal?: AbortSignal;
   accessToken?: string;
@@ -95,10 +92,7 @@ export class AssuredWorkloadsApiError extends Error {
   }
 }
 
-/**
- * Error thrown when a response cannot be decoded (malformed JSON), when every
- * attempt timed out, or when the retry budget is exhausted by timeouts.
- */
+/** Error thrown when a response cannot be decoded or the transport gave up. */
 export class AssuredWorkloadsTransportError extends Error {
   readonly path: string;
 
@@ -111,11 +105,12 @@ export class AssuredWorkloadsTransportError extends Error {
 
 /** Default origin of the Assured Workloads API. */
 export const DEFAULT_BASE_URL = "https://assuredworkloads.googleapis.com";
+
 /** API revision prefix shared by every path. */
 export const API_VERSION = "v1beta1";
 
 /** Statuses that a well-behaved client retries with backoff. */
-export const RETRYABLE_STATUS: ReadonlySet<number> = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 
 /** A string field whose value is a Google API resource name. */
 export type ResourceName = string;
@@ -178,7 +173,7 @@ export type RestrictionType =
   | "APPEND_COMPLIANT_RESOURCES";
 
 /** A generic empty message returned by delete-style operations. */
-export interface GoogleProtobufEmpty extends JsonObject {}
+export type GoogleProtobufEmpty = JsonObject;
 
 /** A logical error model returned inside long-running operations. */
 export interface GoogleRpcStatus {
@@ -251,13 +246,7 @@ export interface WorkloadPartnerPermissions {
 /** SAA enrollment response of a workload. */
 export interface WorkloadSaaEnrollmentResponse {
   setupStatus?: "SETUP_STATE_UNSPECIFIED" | "STATUS_PENDING" | "STATUS_COMPLETE";
-  setupErrors?: Array<
-    | "SETUP_ERROR_UNSPECIFIED"
-    | "ERROR_INVALID_BASE_SETUP"
-    | "ERROR_MISSING_EXTERNAL_SIGNING_KEY"
-    | "ERROR_NOT_ALL_SERVICES_ENROLLED"
-    | "ERROR_SETUP_CHECK_FAILED"
-  >;
+  setupErrors?: string[];
 }
 
 /** Count of active violations in the workload. */
@@ -270,23 +259,9 @@ export interface WorkloadComplianceStatus {
 
 /** External key management provisioning response. */
 export interface WorkloadEkmProvisioningResponse {
-  ekmProvisioningState?:
-    | "EKM_PROVISIONING_STATE_UNSPECIFIED"
-    | "EKM_PROVISIONING_STATE_PENDING"
-    | "EKM_PROVISIONING_STATE_FAILED"
-    | "EKM_PROVISIONING_STATE_COMPLETED";
-  ekmProvisioningErrorDomain?:
-    | "EKM_PROVISIONING_ERROR_DOMAIN_UNSPECIFIED"
-    | "UNSPECIFIED_ERROR"
-    | "GOOGLE_SERVER_ERROR"
-    | "EXTERNAL_USER_ERROR"
-    | "EXTERNAL_PARTNER_ERROR"
-    | "TIMEOUT_ERROR";
-  ekmProvisioningErrorMapping?:
-    | "EKM_PROVISIONING_ERROR_MAPPING_UNSPECIFIED"
-    | "INVALID_SERVICE_ACCOUNT"
-    | "MISSING_METRICS_SCOPE_ADMIN_PERMISSION"
-    | "MISSING_EKM_CONNECTION_ADMIN_PERMISSION";
+  ekmProvisioningState?: string;
+  ekmProvisioningErrorDomain?: string;
+  ekmProvisioningErrorMapping?: string;
 }
 
 /** A Workload object for managing highly regulated workloads. */
@@ -301,10 +276,7 @@ export interface Workload extends JsonObject {
   provisionedResourcesParent?: string;
   resourceSettings?: WorkloadResourceSettings[];
   resources?: WorkloadResourceInfo[];
-  kajEnrollmentState?:
-    | "KAJ_ENROLLMENT_STATE_UNSPECIFIED"
-    | "KAJ_ENROLLMENT_STATE_PENDING"
-    | "KAJ_ENROLLMENT_STATE_COMPLETE";
+  kajEnrollmentState?: string;
   saaEnrollmentResponse?: WorkloadSaaEnrollmentResponse;
   complianceStatus?: WorkloadComplianceStatus;
   partner?: Partner;
@@ -334,17 +306,14 @@ export interface CreateWorkloadOperationMetadata {
 export interface AcknowledgeViolationRequest extends JsonObject {
   comment?: string;
   nonCompliantOrgPolicy?: string;
-  acknowledgeType?:
-    | "ACKNOWLEDGE_TYPE_UNSPECIFIED"
-    | "SINGLE_VIOLATION"
-    | "EXISTING_CHILD_RESOURCE_VIOLATIONS";
+  acknowledgeType?: string;
 }
 
 /** Response for violation acknowledgement. */
-export interface AcknowledgeViolationResponse extends JsonObject {}
+export type AcknowledgeViolationResponse = JsonObject;
 
 /** Response for the EnableResourceMonitoring endpoint. */
-export interface EnableResourceMonitoringResponse extends JsonObject {}
+export type EnableResourceMonitoringResponse = JsonObject;
 
 /** Request for restricting the list of available resources. */
 export interface RestrictAllowedResourcesRequest extends JsonObject {
@@ -352,7 +321,7 @@ export interface RestrictAllowedResourcesRequest extends JsonObject {
 }
 
 /** Response for restricting the list of allowed resources. */
-export interface RestrictAllowedResourcesResponse extends JsonObject {}
+export type RestrictAllowedResourcesResponse = JsonObject;
 
 /** Exception detail attached to a violation. */
 export interface ViolationExceptionContext {
@@ -383,13 +352,7 @@ export interface ViolationRemediationInstructions {
 
 /** Remediation guidance for a violation. */
 export interface ViolationRemediation {
-  remediationType?:
-    | "REMEDIATION_TYPE_UNSPECIFIED"
-    | "REMEDIATION_BOOLEAN_ORG_POLICY_VIOLATION"
-    | "REMEDIATION_LIST_ALLOWED_VALUES_ORG_POLICY_VIOLATION"
-    | "REMEDIATION_LIST_DENIED_VALUES_ORG_POLICY_VIOLATION"
-    | "REMEDIATION_RESTRICT_CMEK_CRYPTO_KEY_PROJECTS_ORG_POLICY_VIOLATION"
-    | "REMEDIATION_RESOURCE_VIOLATION";
+  remediationType?: string;
   compliantValues?: string[];
   instructions?: ViolationRemediationInstructions;
 }
@@ -461,31 +424,31 @@ export interface AnalyzeWorkloadMoveResponse extends JsonObject {
   nextPageToken?: string;
 }
 
+/** Query parameters of one operation, keyed by their wire name. */
+export type OperationQuery = Record<string, string | number | boolean | string[] | undefined>;
+
+/** Parameters of one operation: path placeholders plus query parameters. */
+export type OperationParams = Record<string, string | number | boolean | string[] | undefined>;
+
 /** Parameters accepted by {@link AssuredWorkloadsClient.deleteWorkload}. */
-export interface DeleteWorkloadParams {
-  /** Path parameter `name`. */
+export interface DeleteWorkloadParams extends OperationParams {
   name: string;
-  /** Query parameter `etag`. */
   etag?: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.getViolation}. */
-export interface GetViolationParams {
-  /** Path parameter `name`. */
+export interface GetViolationParams extends OperationParams {
   name: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.patchWorkload}. */
-export interface PatchWorkloadParams {
-  /** Path parameter `name`. */
+export interface PatchWorkloadParams extends OperationParams {
   name: string;
-  /** Query parameter `updateMask`. */
   updateMask?: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.listOperations}. */
-export interface ListOperationsParams {
-  /** Path parameter `name`. */
+export interface ListOperationsParams extends OperationParams {
   name: string;
   filter?: string;
   pageSize?: number;
@@ -493,26 +456,22 @@ export interface ListOperationsParams {
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.acknowledgeViolation}. */
-export interface AcknowledgeViolationParams {
-  /** Path parameter `name`. */
+export interface AcknowledgeViolationParams extends OperationParams {
   name: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.enableResourceMonitoring}. */
-export interface EnableResourceMonitoringParams {
-  /** Path parameter `name`. */
+export interface EnableResourceMonitoringParams extends OperationParams {
   name: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.restrictAllowedResources}. */
-export interface RestrictAllowedResourcesParams {
-  /** Path parameter `name`. */
+export interface RestrictAllowedResourcesParams extends OperationParams {
   name: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.listViolations}. */
-export interface ListViolationsParams {
-  /** Path parameter `parent`. */
+export interface ListViolationsParams extends OperationParams {
   parent: string;
   filter?: string;
   "interval.endTime"?: string;
@@ -522,8 +481,7 @@ export interface ListViolationsParams {
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.listWorkloads}. */
-export interface ListWorkloadsParams {
-  /** Path parameter `parent`. */
+export interface ListWorkloadsParams extends OperationParams {
   parent: string;
   filter?: string;
   pageSize?: number;
@@ -531,16 +489,13 @@ export interface ListWorkloadsParams {
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.createWorkload}. */
-export interface CreateWorkloadParams {
-  /** Path parameter `parent`. */
+export interface CreateWorkloadParams extends OperationParams {
   parent: string;
-  /** Query parameter `externalId`. */
   externalId?: string;
 }
 
 /** Parameters accepted by {@link AssuredWorkloadsClient.analyzeWorkloadMove}. */
-export interface AnalyzeWorkloadMoveParams {
-  /** Path parameter `target`. */
+export interface AnalyzeWorkloadMoveParams extends OperationParams {
   target: string;
   assetTypes?: string[];
   pageSize?: number;
@@ -566,79 +521,37 @@ export const OPERATION_IDS = [
 /** Identifier of one operation. */
 export type OperationId = (typeof OPERATION_IDS)[number];
 
-interface EndpointDefinition {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: OperationId;
-}
-
-const ENDPOINT_DEFINITIONS: readonly EndpointDefinition[] = [
-  {
-    method: "DELETE",
-    path: "/v1beta1/{name}",
-    operationId: "assuredworkloads.organizations.locations.workloads.delete",
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{name}",
-    operationId: "assuredworkloads.organizations.locations.workloads.violations.get",
-  },
-  {
-    method: "PATCH",
-    path: "/v1beta1/{name}",
-    operationId: "assuredworkloads.organizations.locations.workloads.patch",
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{name}/operations",
-    operationId: "assuredworkloads.organizations.locations.operations.list",
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{name}:acknowledge",
-    operationId: "assuredworkloads.organizations.locations.workloads.violations.acknowledge",
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{name}:enableResourceMonitoring",
-    operationId: "assuredworkloads.organizations.locations.workloads.enableResourceMonitoring",
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{name}:restrictAllowedResources",
-    operationId: "assuredworkloads.organizations.locations.workloads.restrictAllowedResources",
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/violations",
-    operationId: "assuredworkloads.organizations.locations.workloads.violations.list",
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{parent}/workloads",
-    operationId: "assuredworkloads.organizations.locations.workloads.list",
-  },
-  {
-    method: "POST",
-    path: "/v1beta1/{parent}/workloads",
-    operationId: "assuredworkloads.organizations.locations.workloads.create",
-  },
-  {
-    method: "GET",
-    path: "/v1beta1/{target}:analyzeWorkloadMove",
-    operationId: "assuredworkloads.organizations.locations.workloads.analyzeWorkloadMove",
-  },
-];
+/**
+ * The whole SDK surface as compact `METHOD path` strings, in specification
+ * order. Everything else (operation ids, endpoint objects, method names) is
+ * derived from this single table.
+ */
+const ROUTES = [
+  "DELETE /v1beta1/{name}",
+  "GET /v1beta1/{name}",
+  "PATCH /v1beta1/{name}",
+  "GET /v1beta1/{name}/operations",
+  "POST /v1beta1/{name}:acknowledge",
+  "POST /v1beta1/{name}:enableResourceMonitoring",
+  "POST /v1beta1/{name}:restrictAllowedResources",
+  "GET /v1beta1/{parent}/violations",
+  "GET /v1beta1/{parent}/workloads",
+  "POST /v1beta1/{parent}/workloads",
+  "GET /v1beta1/{target}:analyzeWorkloadMove",
+] as const;
 
 /** Every (method, path) pair exposed by this SDK, with 100% OpenAPI parity. */
-export const SDK_ENDPOINTS: EndpointSpec[] = ENDPOINT_DEFINITIONS.map((endpoint) => ({
-  method: endpoint.method,
-  path: endpoint.path,
-  operationId: endpoint.operationId,
-}));
+export const SDK_ENDPOINTS: EndpointSpec[] = ROUTES.map((route, index) => {
+  const space = route.indexOf(" ");
+  return {
+    method: route.slice(0, space),
+    path: route.slice(space + 1),
+    operationId: OPERATION_IDS[index] ?? "",
+  };
+});
 
 /** Placeholder names appearing in the documented path templates. */
-const PATH_PLACEHOLDER = /\{([^}]+)\}/g;
+const PLACEHOLDER = /\{([^}]+)\}/g;
 
 /**
  * Expands a documented path template with concrete values.
@@ -648,7 +561,7 @@ const PATH_PLACEHOLDER = /\{([^}]+)\}/g;
  * refused before encoding.
  */
 export function expandPath(template: string, params: PathParams): string {
-  const expanded = template.replace(PATH_PLACEHOLDER, (_match, rawKey: string) => {
+  const expanded = template.replace(PLACEHOLDER, (_match, rawKey: string) => {
     const key = rawKey.trim();
     const value = params[key];
     if (value === undefined || value === "") {
@@ -674,10 +587,7 @@ export function buildQuery(params: QueryParams | undefined): string {
   }
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
-    }
-    if (isForbiddenKey(key)) {
+    if (value === undefined || value === "" || isForbiddenKey(key)) {
       continue;
     }
     if (Array.isArray(value)) {
@@ -690,6 +600,17 @@ export function buildQuery(params: QueryParams | undefined): string {
   }
   const qs = search.toString();
   return qs.length === 0 ? "" : `?${qs}`;
+}
+
+/** Query keys already consumed as path parameters. */
+function queryOf(params: OperationParams, pathKeys: readonly string[]): QueryParams {
+  const query: QueryParams = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (!pathKeys.includes(key)) {
+      query[key] = value;
+    }
+  }
+  return query;
 }
 
 /**
@@ -731,16 +652,15 @@ export function parseLenient(text: string): unknown {
 
 /** Extracts the numeric `error.code` of a Google error payload. */
 export function errorCode(body: unknown): number | undefined {
-  if (body !== null && typeof body === "object" && "error" in body) {
-    const err = (body as { error?: unknown }).error;
-    if (err !== null && typeof err === "object" && "code" in err) {
-      const code = (err as { code?: unknown }).code;
-      if (typeof code === "number") {
-        return code;
-      }
-    }
+  if (body === null || typeof body !== "object" || !("error" in body)) {
+    return undefined;
   }
-  return undefined;
+  const err = (body as { error?: unknown }).error;
+  if (err === null || typeof err !== "object" || !("code" in err)) {
+    return undefined;
+  }
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "number" ? code : undefined;
 }
 
 /** Reads a `google.rpc.RetryInfo` delay (in seconds) out of an error payload. */
@@ -863,15 +783,22 @@ export class AssuredWorkloadsClient {
   }
 
   private async invoke<T>(
-    method: string,
-    template: string,
-    pathParams: PathParams,
-    query: QueryParams | undefined,
+    route: string,
+    params: OperationParams,
     body: JsonObject | undefined,
     options?: RequestOptions
   ): Promise<T> {
+    const space = route.indexOf(" ");
+    const method = route.slice(0, space);
+    const template = route.slice(space + 1);
+    const pathKeys = Array.from(template.matchAll(PLACEHOLDER), (match) => (match[1] ?? "").trim());
+    const pathParams: PathParams = {};
+    for (const key of pathKeys) {
+      const value = params[key];
+      pathParams[key] = value === undefined ? "" : String(value);
+    }
     const path = expandPath(template, pathParams);
-    const url = this.buildUrl(path, query);
+    const url = this.buildUrl(path, queryOf(params, pathKeys));
     const payload = body === undefined ? undefined : JSON.stringify(sanitizeJson(body));
     const external = options?.signal ?? this.signal;
 
@@ -926,7 +853,9 @@ export class AssuredWorkloadsClient {
         }
         const parsed = parseLenient(text);
         const retryable =
-          external?.aborted !== true && attempt < this.maxRetries && RETRYABLE_STATUS.has(response.status);
+          external?.aborted !== true &&
+          attempt < this.maxRetries &&
+          RETRYABLE.has(response.status);
         if (retryable) {
           const hint = retryAfterSeconds(response.headers, parsed);
           await sleep(backoffDelay(attempt, this.retryBaseDelayMs, hint, this.maxRetryDelayMs));
@@ -940,10 +869,10 @@ export class AssuredWorkloadsClient {
           response.statusText
         );
       } catch (error) {
-        if (error instanceof AssuredWorkloadsApiError) {
-          throw error;
-        }
-        if (error instanceof AssuredWorkloadsTransportError) {
+        if (
+          error instanceof AssuredWorkloadsApiError ||
+          error instanceof AssuredWorkloadsTransportError
+        ) {
           throw error;
         }
         if (external?.aborted === true) {
@@ -972,8 +901,8 @@ export class AssuredWorkloadsClient {
       }
     }
     throw new AssuredWorkloadsTransportError(
-      this.redact(`Request failed after ${this.maxRetries + 1} attempts for ${method} ${path}`),
-      path
+      this.redact(`Request failed after ${this.maxRetries + 1} attempts for ${route}`),
+      route
     );
   }
 
@@ -982,27 +911,12 @@ export class AssuredWorkloadsClient {
     params: DeleteWorkloadParams,
     options?: RequestOptions
   ): Promise<GoogleProtobufEmpty> {
-    const { name, etag } = params;
-    return this.invoke<GoogleProtobufEmpty>(
-      "DELETE",
-      "/v1beta1/{name}",
-      { name },
-      { etag },
-      undefined,
-      options
-    );
+    return this.invoke<GoogleProtobufEmpty>(ROUTES[0], params, undefined, options);
   }
 
   /** Retrieves an Assured Workload violation based on ID. */
   getViolation(params: GetViolationParams, options?: RequestOptions): Promise<Violation> {
-    return this.invoke<Violation>(
-      "GET",
-      "/v1beta1/{name}",
-      { name: params.name },
-      undefined,
-      undefined,
-      options
-    );
+    return this.invoke<Violation>(ROUTES[1], params, undefined, options);
   }
 
   /** Updates an existing workload. */
@@ -1011,15 +925,7 @@ export class AssuredWorkloadsClient {
     body: Workload,
     options?: RequestOptions
   ): Promise<Workload> {
-    const { name, updateMask } = params;
-    return this.invoke<Workload>(
-      "PATCH",
-      "/v1beta1/{name}",
-      { name },
-      { updateMask },
-      body,
-      options
-    );
+    return this.invoke<Workload>(ROUTES[2], params, body, options);
   }
 
   /** Lists operations that match the specified filter in the request. */
@@ -1027,15 +933,7 @@ export class AssuredWorkloadsClient {
     params: ListOperationsParams,
     options?: RequestOptions
   ): Promise<GoogleLongrunningListOperationsResponse> {
-    const { name, filter, pageSize, pageToken } = params;
-    return this.invoke<GoogleLongrunningListOperationsResponse>(
-      "GET",
-      "/v1beta1/{name}/operations",
-      { name },
-      { filter, pageSize, pageToken },
-      undefined,
-      options
-    );
+    return this.invoke<GoogleLongrunningListOperationsResponse>(ROUTES[3], params, undefined, options);
   }
 
   /** Acknowledges an existing violation. */
@@ -1044,14 +942,7 @@ export class AssuredWorkloadsClient {
     body: AcknowledgeViolationRequest,
     options?: RequestOptions
   ): Promise<AcknowledgeViolationResponse> {
-    return this.invoke<AcknowledgeViolationResponse>(
-      "POST",
-      "/v1beta1/{name}:acknowledge",
-      { name: params.name },
-      undefined,
-      body,
-      options
-    );
+    return this.invoke<AcknowledgeViolationResponse>(ROUTES[4], params, body, options);
   }
 
   /** Enables resource violation monitoring for a workload. */
@@ -1059,14 +950,7 @@ export class AssuredWorkloadsClient {
     params: EnableResourceMonitoringParams,
     options?: RequestOptions
   ): Promise<EnableResourceMonitoringResponse> {
-    return this.invoke<EnableResourceMonitoringResponse>(
-      "POST",
-      "/v1beta1/{name}:enableResourceMonitoring",
-      { name: params.name },
-      undefined,
-      undefined,
-      options
-    );
+    return this.invoke<EnableResourceMonitoringResponse>(ROUTES[5], params, undefined, options);
   }
 
   /** Restricts the list of resources allowed in the workload environment. */
@@ -1075,14 +959,7 @@ export class AssuredWorkloadsClient {
     body: RestrictAllowedResourcesRequest,
     options?: RequestOptions
   ): Promise<RestrictAllowedResourcesResponse> {
-    return this.invoke<RestrictAllowedResourcesResponse>(
-      "POST",
-      "/v1beta1/{name}:restrictAllowedResources",
-      { name: params.name },
-      undefined,
-      body,
-      options
-    );
+    return this.invoke<RestrictAllowedResourcesResponse>(ROUTES[6], params, body, options);
   }
 
   /** Lists the violations in the Assured Workloads environment. */
@@ -1090,21 +967,7 @@ export class AssuredWorkloadsClient {
     params: ListViolationsParams,
     options?: RequestOptions
   ): Promise<ListViolationsResponse> {
-    const { parent, filter, pageSize, pageToken } = params;
-    return this.invoke<ListViolationsResponse>(
-      "GET",
-      "/v1beta1/{parent}/violations",
-      { parent },
-      {
-        filter,
-        "interval.endTime": params["interval.endTime"],
-        "interval.startTime": params["interval.startTime"],
-        pageSize,
-        pageToken,
-      },
-      undefined,
-      options
-    );
+    return this.invoke<ListViolationsResponse>(ROUTES[7], params, undefined, options);
   }
 
   /** Lists Assured Workloads under a CRM node. */
@@ -1112,15 +975,7 @@ export class AssuredWorkloadsClient {
     params: ListWorkloadsParams,
     options?: RequestOptions
   ): Promise<ListWorkloadsResponse> {
-    const { parent, filter, pageSize, pageToken } = params;
-    return this.invoke<ListWorkloadsResponse>(
-      "GET",
-      "/v1beta1/{parent}/workloads",
-      { parent },
-      { filter, pageSize, pageToken },
-      undefined,
-      options
-    );
+    return this.invoke<ListWorkloadsResponse>(ROUTES[8], params, undefined, options);
   }
 
   /** Creates an Assured Workload. */
@@ -1129,15 +984,7 @@ export class AssuredWorkloadsClient {
     body: Workload,
     options?: RequestOptions
   ): Promise<GoogleLongrunningOperation> {
-    const { parent, externalId } = params;
-    return this.invoke<GoogleLongrunningOperation>(
-      "POST",
-      "/v1beta1/{parent}/workloads",
-      { parent },
-      { externalId },
-      body,
-      options
-    );
+    return this.invoke<GoogleLongrunningOperation>(ROUTES[9], params, body, options);
   }
 
   /** Analyzes a hypothetical move of a source resource to a target workload. */
@@ -1145,15 +992,7 @@ export class AssuredWorkloadsClient {
     params: AnalyzeWorkloadMoveParams,
     options?: RequestOptions
   ): Promise<AnalyzeWorkloadMoveResponse> {
-    const { target, assetTypes, pageSize, pageToken, project } = params;
-    return this.invoke<AnalyzeWorkloadMoveResponse>(
-      "GET",
-      "/v1beta1/{target}:analyzeWorkloadMove",
-      { target },
-      { assetTypes, pageSize, pageToken, project },
-      undefined,
-      options
-    );
+    return this.invoke<AnalyzeWorkloadMoveResponse>(ROUTES[10], params, undefined, options);
   }
 }
 
