@@ -392,102 +392,60 @@ export type AccessLogsResult = { logUrl?: string };
 export type TagsResult = { tags?: TagMap };
 export type EmptyResult = JsonObject;
 
+/**
+ * Compact route table: one tuple per operation, in the order
+ * `[method, operationId, path]`. {@link SDK_ENDPOINTS} expands it into the
+ * public manifest shape.
+ */
+const ROUTES: ReadonlyArray<readonly [string, string, string]> = [
+  ["POST", "CreateApp", "/apps"],
+  ["GET", "ListApps", "/apps"],
+  ["POST", "CreateBackendEnvironment", "/apps/{appId}/backendenvironments"],
+  ["GET", "ListBackendEnvironments", "/apps/{appId}/backendenvironments"],
+  ["POST", "CreateBranch", "/apps/{appId}/branches"],
+  ["GET", "ListBranches", "/apps/{appId}/branches"],
+  ["POST", "CreateDeployment", "/apps/{appId}/branches/{branchName}/deployments"],
+  ["POST", "CreateDomainAssociation", "/apps/{appId}/domains"],
+  ["GET", "ListDomainAssociations", "/apps/{appId}/domains"],
+  ["POST", "CreateWebhook", "/apps/{appId}/webhooks"],
+  ["GET", "ListWebhooks", "/apps/{appId}/webhooks"],
+  ["DELETE", "DeleteApp", "/apps/{appId}"],
+  ["GET", "GetApp", "/apps/{appId}"],
+  ["POST", "UpdateApp", "/apps/{appId}"],
+  ["DELETE", "DeleteBackendEnvironment", "/apps/{appId}/backendenvironments/{environmentName}"],
+  ["GET", "GetBackendEnvironment", "/apps/{appId}/backendenvironments/{environmentName}"],
+  ["DELETE", "DeleteBranch", "/apps/{appId}/branches/{branchName}"],
+  ["GET", "GetBranch", "/apps/{appId}/branches/{branchName}"],
+  ["POST", "UpdateBranch", "/apps/{appId}/branches/{branchName}"],
+  ["DELETE", "DeleteDomainAssociation", "/apps/{appId}/domains/{domainName}"],
+  ["GET", "GetDomainAssociation", "/apps/{appId}/domains/{domainName}"],
+  ["POST", "UpdateDomainAssociation", "/apps/{appId}/domains/{domainName}"],
+  ["DELETE", "DeleteJob", "/apps/{appId}/branches/{branchName}/jobs/{jobId}"],
+  ["GET", "GetJob", "/apps/{appId}/branches/{branchName}/jobs/{jobId}"],
+  ["DELETE", "DeleteWebhook", "/webhooks/{webhookId}"],
+  ["GET", "GetWebhook", "/webhooks/{webhookId}"],
+  ["POST", "UpdateWebhook", "/webhooks/{webhookId}"],
+  ["POST", "GenerateAccessLogs", "/apps/{appId}/accesslogs"],
+  ["GET", "GetArtifactUrl", "/artifacts/{artifactId}"],
+  ["GET", "ListArtifacts", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts"],
+  ["GET", "ListJobs", "/apps/{appId}/branches/{branchName}/jobs"],
+  ["POST", "StartJob", "/apps/{appId}/branches/{branchName}/jobs"],
+  ["GET", "ListTagsForResource", "/tags/{resourceArn}"],
+  ["POST", "TagResource", "/tags/{resourceArn}"],
+  ["POST", "StartDeployment", "/apps/{appId}/branches/{branchName}/deployments/start"],
+  ["DELETE", "StopJob", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop"],
+  ["DELETE", "UntagResource", "/tags/{resourceArn}#tagKeys"],
+];
+
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/apps", operationId: "CreateApp" },
-  { method: "GET", path: "/apps", operationId: "ListApps" },
-  {
-    method: "POST",
-    path: "/apps/{appId}/backendenvironments",
-    operationId: "CreateBackendEnvironment",
-  },
-  {
-    method: "GET",
-    path: "/apps/{appId}/backendenvironments",
-    operationId: "ListBackendEnvironments",
-  },
-  { method: "POST", path: "/apps/{appId}/branches", operationId: "CreateBranch" },
-  { method: "GET", path: "/apps/{appId}/branches", operationId: "ListBranches" },
-  {
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}/deployments",
-    operationId: "CreateDeployment",
-  },
-  { method: "POST", path: "/apps/{appId}/domains", operationId: "CreateDomainAssociation" },
-  { method: "GET", path: "/apps/{appId}/domains", operationId: "ListDomainAssociations" },
-  { method: "POST", path: "/apps/{appId}/webhooks", operationId: "CreateWebhook" },
-  { method: "GET", path: "/apps/{appId}/webhooks", operationId: "ListWebhooks" },
-  { method: "DELETE", path: "/apps/{appId}", operationId: "DeleteApp" },
-  { method: "GET", path: "/apps/{appId}", operationId: "GetApp" },
-  { method: "POST", path: "/apps/{appId}", operationId: "UpdateApp" },
-  {
-    method: "DELETE",
-    path: "/apps/{appId}/backendenvironments/{environmentName}",
-    operationId: "DeleteBackendEnvironment",
-  },
-  {
-    method: "GET",
-    path: "/apps/{appId}/backendenvironments/{environmentName}",
-    operationId: "GetBackendEnvironment",
-  },
-  {
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}",
-    operationId: "DeleteBranch",
-  },
-  { method: "GET", path: "/apps/{appId}/branches/{branchName}", operationId: "GetBranch" },
-  { method: "POST", path: "/apps/{appId}/branches/{branchName}", operationId: "UpdateBranch" },
-  {
-    method: "DELETE",
-    path: "/apps/{appId}/domains/{domainName}",
-    operationId: "DeleteDomainAssociation",
-  },
-  { method: "GET", path: "/apps/{appId}/domains/{domainName}", operationId: "GetDomainAssociation" },
-  {
-    method: "POST",
-    path: "/apps/{appId}/domains/{domainName}",
-    operationId: "UpdateDomainAssociation",
-  },
-  {
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-    operationId: "DeleteJob",
-  },
-  {
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-    operationId: "GetJob",
-  },
-  { method: "DELETE", path: "/webhooks/{webhookId}", operationId: "DeleteWebhook" },
-  { method: "GET", path: "/webhooks/{webhookId}", operationId: "GetWebhook" },
-  { method: "POST", path: "/webhooks/{webhookId}", operationId: "UpdateWebhook" },
-  { method: "POST", path: "/apps/{appId}/accesslogs", operationId: "GenerateAccessLogs" },
-  { method: "GET", path: "/artifacts/{artifactId}", operationId: "GetArtifactUrl" },
-  {
-    method: "GET",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts",
-    operationId: "ListArtifacts",
-  },
-  { method: "GET", path: "/apps/{appId}/branches/{branchName}/jobs", operationId: "ListJobs" },
-  { method: "POST", path: "/apps/{appId}/branches/{branchName}/jobs", operationId: "StartJob" },
-  { method: "GET", path: "/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "POST",
-    path: "/apps/{appId}/branches/{branchName}/deployments/start",
-    operationId: "StartDeployment",
-  },
-  {
-    method: "DELETE",
-    path: "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop",
-    operationId: "StopJob",
-  },
-  { method: "DELETE", path: "/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-] as const;
+export const SDK_ENDPOINTS: ReadonlyArray<EndpointSpec> = ROUTES.map(
+  ([method, operationId, path]): EndpointSpec => ({ method, path, operationId })
+);
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+export type SdkEndpoint = (typeof ROUTES)[number];
 
-const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
+/** Query parameters accepted by {@link appendQuery}. */
+export type QueryParams = Record<string, string | number | readonly string[] | undefined>;
 
 /**
  * Substitutes `{name}` placeholders in a path template with URL-encoded values.
@@ -495,7 +453,7 @@ const TEMPLATE_PARAM = /\{([A-Za-z0-9_]+)\}/g;
  * @throws Error when a placeholder has no matching value.
  */
 export function fillPath(template: string, params: Record<string, string>): string {
-  return template.replace(TEMPLATE_PARAM, (_match, key: string) => {
+  return template.replace(/\{([A-Za-z0-9_]+)\}/g, (_match, key: string) => {
     const value = params[key];
     if (value === undefined) {
       throw new Error(`Missing path parameter: ${key}`);
@@ -508,27 +466,24 @@ export function fillPath(template: string, params: Record<string, string>): stri
  * Appends query parameters before the `#fragment` of `path`. `undefined` and
  * empty values are dropped so callers can pass optional fields directly.
  */
-export function appendQuery(
-  path: string,
-  params: Record<string, string | number | readonly string[] | undefined>
-): string {
-  const entries: Array<[string, string]> = [];
+export function appendQuery(path: string, params: QueryParams = {}): string {
+  const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === "") {
       continue;
     }
     if (Array.isArray(value)) {
       for (const item of value) {
-        entries.push([key, item]);
+        query.append(key, item);
       }
       continue;
     }
-    entries.push([key, String(value)]);
+    query.append(key, String(value));
   }
-  if (entries.length === 0) {
+  const qs = query.toString();
+  if (qs.length === 0) {
     return path;
   }
-  const qs = new URLSearchParams(entries).toString();
   const hashAt = path.indexOf("#");
   const head = hashAt < 0 ? path : path.slice(0, hashAt);
   const tail = hashAt < 0 ? "" : path.slice(hashAt);
@@ -537,19 +492,15 @@ export function appendQuery(
 }
 
 /**
- * Resolves `path` against `baseUrl`, refusing protocol-relative, absolute or
+ * Resolves `path` against `baseUrl`, refusing absolute, protocol-relative or
  * backslash-smuggled paths that would escape the base origin (SSRF guard).
  *
  * @throws Error when the resolved URL is not on the base origin.
  */
 export function resolveSameOrigin(baseUrl: string, path: string): string {
   const base = new URL(baseUrl);
-  const relative = path.startsWith("/") ? path : `/${path}`;
-  if (relative.startsWith("//") || relative.includes("\\")) {
-    throw new Error("Refusing to send a request to a foreign origin");
-  }
-  const url = new URL(`${base.origin}${relative}`);
-  if (url.origin !== base.origin || url.protocol !== base.protocol) {
+  const url = new URL(path, base);
+  if (path.includes("\\") || url.origin !== base.origin) {
     throw new Error("Refusing to send a request to a foreign origin");
   }
   return url.toString();
@@ -572,14 +523,13 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_STATUS = [429, 500, 502, 503, 504];
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
+function backoffMs(attempt: number, retryAfter?: string | null): number {
+  const seconds = Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
 }
 
 /**
@@ -635,18 +585,19 @@ export class AmplifyClient {
         for (const [key, value] of Object.entries(options?.headers ?? {})) {
           headers.set(key, value);
         }
-        const init: RequestInit = { method, headers, signal: controller.signal };
-        if (payload !== undefined) {
-          init.body = payload;
-        }
-        const response = await this.fetchImpl(url, init);
+        const response = await this.fetchImpl(url, {
+          method,
+          headers,
+          signal: controller.signal,
+          body: payload,
+        });
         const text = await response.text();
         const parsed = parseBody(text);
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE_STATUS.includes(response.status) && attempt < this.maxRetries) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new AmplifyApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
@@ -656,7 +607,7 @@ export class AmplifyClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt));
           continue;
         }
         throw error;
@@ -668,25 +619,25 @@ export class AmplifyClient {
     throw lastError;
   }
 
-  private send<T>(
+  private call<T>(
     method: string,
     template: string,
     params: Record<string, string>,
-    body: JsonObject | undefined,
-    query: Record<string, string | number | readonly string[] | undefined> = {},
-    options?: RequestOptions
+    options?: RequestOptions,
+    body?: JsonObject,
+    query?: QueryParams
   ): Promise<T> {
     return this.request<T>(method, appendQuery(fillPath(template, params), query), body, options);
   }
 
   /** Creates a new Amplify app. */
   createApp(body: CreateAppRequest, options?: RequestOptions): Promise<AppResult> {
-    return this.send<AppResult>("POST", "/apps", {}, body, {}, options);
+    return this.call<AppResult>("POST", "/apps", {}, options, body);
   }
 
   /** Returns a list of the existing Amplify apps. */
   listApps(query: PageQuery = {}, options?: RequestOptions): Promise<AppsResult> {
-    return this.send<AppsResult>("GET", "/apps", {}, undefined, query, options);
+    return this.call<AppsResult>("GET", "/apps", {}, options, undefined, query);
   }
 
   /** Creates a new backend environment for an Amplify app. */
@@ -695,14 +646,7 @@ export class AmplifyClient {
     body: CreateBackendEnvironmentRequest,
     options?: RequestOptions
   ): Promise<BackendEnvironmentResult> {
-    return this.send<BackendEnvironmentResult>(
-      "POST",
-      "/apps/{appId}/backendenvironments",
-      { appId },
-      body,
-      {},
-      options
-    );
+    return this.call<BackendEnvironmentResult>("POST", "/apps/{appId}/backendenvironments", { appId }, options, body);
   }
 
   /** Lists the backend environments for an Amplify app. */
@@ -711,28 +655,17 @@ export class AmplifyClient {
     query: PageQuery & { environmentName?: string } = {},
     options?: RequestOptions
   ): Promise<BackendEnvironmentsResult> {
-    return this.send<BackendEnvironmentsResult>(
-      "GET",
-      "/apps/{appId}/backendenvironments",
-      { appId },
-      undefined,
-      query,
-      options
-    );
+    return this.call<BackendEnvironmentsResult>("GET", "/apps/{appId}/backendenvironments", { appId }, options, undefined, query);
   }
 
   /** Creates a new branch for an Amplify app. */
-  createBranch(
-    appId: string,
-    body: CreateBranchRequest,
-    options?: RequestOptions
-  ): Promise<BranchResult> {
-    return this.send<BranchResult>("POST", "/apps/{appId}/branches", { appId }, body, {}, options);
+  createBranch(appId: string, body: CreateBranchRequest, options?: RequestOptions): Promise<BranchResult> {
+    return this.call<BranchResult>("POST", "/apps/{appId}/branches", { appId }, options, body);
   }
 
   /** Lists the branches of an Amplify app. */
   listBranches(appId: string, query: PageQuery = {}, options?: RequestOptions): Promise<BranchesResult> {
-    return this.send<BranchesResult>("GET", "/apps/{appId}/branches", { appId }, undefined, query, options);
+    return this.call<BranchesResult>("GET", "/apps/{appId}/branches", { appId }, options, undefined, query);
   }
 
   /** Creates a deployment for a manually deployed Amplify app. */
@@ -742,14 +675,7 @@ export class AmplifyClient {
     body: CreateDeploymentRequest = {},
     options?: RequestOptions
   ): Promise<DeploymentResult> {
-    return this.send<DeploymentResult>(
-      "POST",
-      "/apps/{appId}/branches/{branchName}/deployments",
-      { appId, branchName },
-      body,
-      {},
-      options
-    );
+    return this.call<DeploymentResult>("POST", "/apps/{appId}/branches/{branchName}/deployments", { appId, branchName }, options, body);
   }
 
   /** Creates a new domain association for an Amplify app. */
@@ -758,14 +684,7 @@ export class AmplifyClient {
     body: CreateDomainAssociationRequest,
     options?: RequestOptions
   ): Promise<DomainAssociationResult> {
-    return this.send<DomainAssociationResult>(
-      "POST",
-      "/apps/{appId}/domains",
-      { appId },
-      body,
-      {},
-      options
-    );
+    return this.call<DomainAssociationResult>("POST", "/apps/{appId}/domains", { appId }, options, body);
   }
 
   /** Returns the domain associations for an Amplify app. */
@@ -774,47 +693,32 @@ export class AmplifyClient {
     query: PageQuery = {},
     options?: RequestOptions
   ): Promise<DomainAssociationsResult> {
-    return this.send<DomainAssociationsResult>(
-      "GET",
-      "/apps/{appId}/domains",
-      { appId },
-      undefined,
-      query,
-      options
-    );
+    return this.call<DomainAssociationsResult>("GET", "/apps/{appId}/domains", { appId }, options, undefined, query);
   }
 
   /** Creates a new webhook on an Amplify app. */
-  createWebhook(
-    appId: string,
-    body: CreateWebhookRequest,
-    options?: RequestOptions
-  ): Promise<WebhookResult> {
-    return this.send<WebhookResult>("POST", "/apps/{appId}/webhooks", { appId }, body, {}, options);
+  createWebhook(appId: string, body: CreateWebhookRequest, options?: RequestOptions): Promise<WebhookResult> {
+    return this.call<WebhookResult>("POST", "/apps/{appId}/webhooks", { appId }, options, body);
   }
 
   /** Returns a list of webhooks for an Amplify app. */
-  listWebhooks(
-    appId: string,
-    query: PageQuery = {},
-    options?: RequestOptions
-  ): Promise<WebhooksResult> {
-    return this.send<WebhooksResult>("GET", "/apps/{appId}/webhooks", { appId }, undefined, query, options);
+  listWebhooks(appId: string, query: PageQuery = {}, options?: RequestOptions): Promise<WebhooksResult> {
+    return this.call<WebhooksResult>("GET", "/apps/{appId}/webhooks", { appId }, options, undefined, query);
   }
 
   /** Deletes an existing Amplify app specified by an app ID. */
   deleteApp(appId: string, options?: RequestOptions): Promise<AppResult> {
-    return this.send<AppResult>("DELETE", "/apps/{appId}", { appId }, undefined, {}, options);
+    return this.call<AppResult>("DELETE", "/apps/{appId}", { appId }, options);
   }
 
   /** Returns an existing Amplify app by app ID. */
   getApp(appId: string, options?: RequestOptions): Promise<AppResult> {
-    return this.send<AppResult>("GET", "/apps/{appId}", { appId }, undefined, {}, options);
+    return this.call<AppResult>("GET", "/apps/{appId}", { appId }, options);
   }
 
   /** Updates an existing Amplify app. */
   updateApp(appId: string, body: UpdateAppRequest, options?: RequestOptions): Promise<AppResult> {
-    return this.send<AppResult>("POST", "/apps/{appId}", { appId }, body, {}, options);
+    return this.call<AppResult>("POST", "/apps/{appId}", { appId }, options, body);
   }
 
   /** Deletes a backend environment for an Amplify app. */
@@ -823,14 +727,7 @@ export class AmplifyClient {
     environmentName: string,
     options?: RequestOptions
   ): Promise<BackendEnvironmentResult> {
-    return this.send<BackendEnvironmentResult>(
-      "DELETE",
-      "/apps/{appId}/backendenvironments/{environmentName}",
-      { appId, environmentName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<BackendEnvironmentResult>("DELETE", "/apps/{appId}/backendenvironments/{environmentName}", { appId, environmentName }, options);
   }
 
   /** Returns a backend environment for an Amplify app. */
@@ -839,38 +736,17 @@ export class AmplifyClient {
     environmentName: string,
     options?: RequestOptions
   ): Promise<BackendEnvironmentResult> {
-    return this.send<BackendEnvironmentResult>(
-      "GET",
-      "/apps/{appId}/backendenvironments/{environmentName}",
-      { appId, environmentName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<BackendEnvironmentResult>("GET", "/apps/{appId}/backendenvironments/{environmentName}", { appId, environmentName }, options);
   }
 
   /** Deletes a branch for an Amplify app. */
   deleteBranch(appId: string, branchName: string, options?: RequestOptions): Promise<BranchResult> {
-    return this.send<BranchResult>(
-      "DELETE",
-      "/apps/{appId}/branches/{branchName}",
-      { appId, branchName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<BranchResult>("DELETE", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options);
   }
 
   /** Returns a branch for an Amplify app. */
   getBranch(appId: string, branchName: string, options?: RequestOptions): Promise<BranchResult> {
-    return this.send<BranchResult>(
-      "GET",
-      "/apps/{appId}/branches/{branchName}",
-      { appId, branchName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<BranchResult>("GET", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options);
   }
 
   /** Updates a branch for an Amplify app. */
@@ -880,14 +756,7 @@ export class AmplifyClient {
     body: UpdateBranchRequest,
     options?: RequestOptions
   ): Promise<BranchResult> {
-    return this.send<BranchResult>(
-      "POST",
-      "/apps/{appId}/branches/{branchName}",
-      { appId, branchName },
-      body,
-      {},
-      options
-    );
+    return this.call<BranchResult>("POST", "/apps/{appId}/branches/{branchName}", { appId, branchName }, options, body);
   }
 
   /** Deletes a domain association for an Amplify app. */
@@ -896,14 +765,7 @@ export class AmplifyClient {
     domainName: string,
     options?: RequestOptions
   ): Promise<DomainAssociationResult> {
-    return this.send<DomainAssociationResult>(
-      "DELETE",
-      "/apps/{appId}/domains/{domainName}",
-      { appId, domainName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<DomainAssociationResult>("DELETE", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options);
   }
 
   /** Returns the domain information for an Amplify app. */
@@ -912,14 +774,7 @@ export class AmplifyClient {
     domainName: string,
     options?: RequestOptions
   ): Promise<DomainAssociationResult> {
-    return this.send<DomainAssociationResult>(
-      "GET",
-      "/apps/{appId}/domains/{domainName}",
-      { appId, domainName },
-      undefined,
-      {},
-      options
-    );
+    return this.call<DomainAssociationResult>("GET", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options);
   }
 
   /** Updates a domain association for an Amplify app. */
@@ -929,67 +784,32 @@ export class AmplifyClient {
     body: UpdateDomainAssociationRequest,
     options?: RequestOptions
   ): Promise<DomainAssociationResult> {
-    return this.send<DomainAssociationResult>(
-      "POST",
-      "/apps/{appId}/domains/{domainName}",
-      { appId, domainName },
-      body,
-      {},
-      options
-    );
+    return this.call<DomainAssociationResult>("POST", "/apps/{appId}/domains/{domainName}", { appId, domainName }, options, body);
   }
 
   /** Deletes a job for a branch of an Amplify app. */
-  deleteJob(
-    appId: string,
-    branchName: string,
-    jobId: string,
-    options?: RequestOptions
-  ): Promise<JobSummaryResult> {
-    return this.send<JobSummaryResult>(
-      "DELETE",
-      "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-      { appId, branchName, jobId },
-      undefined,
-      {},
-      options
-    );
+  deleteJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobSummaryResult> {
+    return this.call<JobSummaryResult>("DELETE", "/apps/{appId}/branches/{branchName}/jobs/{jobId}", { appId, branchName, jobId }, options);
   }
 
   /** Returns a job for a branch of an Amplify app. */
-  getJob(
-    appId: string,
-    branchName: string,
-    jobId: string,
-    options?: RequestOptions
-  ): Promise<JobResult> {
-    return this.send<JobResult>(
-      "GET",
-      "/apps/{appId}/branches/{branchName}/jobs/{jobId}",
-      { appId, branchName, jobId },
-      undefined,
-      {},
-      options
-    );
+  getJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobResult> {
+    return this.call<JobResult>("GET", "/apps/{appId}/branches/{branchName}/jobs/{jobId}", { appId, branchName, jobId }, options);
   }
 
   /** Deletes a webhook. */
   deleteWebhook(webhookId: string, options?: RequestOptions): Promise<WebhookResult> {
-    return this.send<WebhookResult>("DELETE", "/webhooks/{webhookId}", { webhookId }, undefined, {}, options);
+    return this.call<WebhookResult>("DELETE", "/webhooks/{webhookId}", { webhookId }, options);
   }
 
   /** Returns the webhook information for a specified webhook ID. */
   getWebhook(webhookId: string, options?: RequestOptions): Promise<WebhookResult> {
-    return this.send<WebhookResult>("GET", "/webhooks/{webhookId}", { webhookId }, undefined, {}, options);
+    return this.call<WebhookResult>("GET", "/webhooks/{webhookId}", { webhookId }, options);
   }
 
   /** Updates a webhook. */
-  updateWebhook(
-    webhookId: string,
-    body: UpdateWebhookRequest,
-    options?: RequestOptions
-  ): Promise<WebhookResult> {
-    return this.send<WebhookResult>("POST", "/webhooks/{webhookId}", { webhookId }, body, {}, options);
+  updateWebhook(webhookId: string, body: UpdateWebhookRequest, options?: RequestOptions): Promise<WebhookResult> {
+    return this.call<WebhookResult>("POST", "/webhooks/{webhookId}", { webhookId }, options, body);
   }
 
   /** Returns the website access logs for a specific time range using a presigned URL. */
@@ -998,26 +818,12 @@ export class AmplifyClient {
     body: GenerateAccessLogsRequest,
     options?: RequestOptions
   ): Promise<AccessLogsResult> {
-    return this.send<AccessLogsResult>(
-      "POST",
-      "/apps/{appId}/accesslogs",
-      { appId },
-      body,
-      {},
-      options
-    );
+    return this.call<AccessLogsResult>("POST", "/apps/{appId}/accesslogs", { appId }, options, body);
   }
 
   /** Returns the artifact info that corresponds to an artifact id. */
   getArtifactUrl(artifactId: string, options?: RequestOptions): Promise<ArtifactUrlResult> {
-    return this.send<ArtifactUrlResult>(
-      "GET",
-      "/artifacts/{artifactId}",
-      { artifactId },
-      undefined,
-      {},
-      options
-    );
+    return this.call<ArtifactUrlResult>("GET", "/artifacts/{artifactId}", { artifactId }, options);
   }
 
   /** Returns a list of artifacts for a specified app, branch, and job. */
@@ -1028,14 +834,7 @@ export class AmplifyClient {
     query: PageQuery = {},
     options?: RequestOptions
   ): Promise<ArtifactsResult> {
-    return this.send<ArtifactsResult>(
-      "GET",
-      "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts",
-      { appId, branchName, jobId },
-      undefined,
-      query,
-      options
-    );
+    return this.call<ArtifactsResult>("GET", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/artifacts", { appId, branchName, jobId }, options, undefined, query);
   }
 
   /** Lists the jobs for a branch of an Amplify app. */
@@ -1045,14 +844,7 @@ export class AmplifyClient {
     query: PageQuery = {},
     options?: RequestOptions
   ): Promise<JobSummariesResult> {
-    return this.send<JobSummariesResult>(
-      "GET",
-      "/apps/{appId}/branches/{branchName}/jobs",
-      { appId, branchName },
-      undefined,
-      query,
-      options
-    );
+    return this.call<JobSummariesResult>("GET", "/apps/{appId}/branches/{branchName}/jobs", { appId, branchName }, options, undefined, query);
   }
 
   /** Starts a new job for a branch of an Amplify app. */
@@ -1062,28 +854,17 @@ export class AmplifyClient {
     body: StartJobRequest,
     options?: RequestOptions
   ): Promise<JobSummaryResult> {
-    return this.send<JobSummaryResult>(
-      "POST",
-      "/apps/{appId}/branches/{branchName}/jobs",
-      { appId, branchName },
-      body,
-      {},
-      options
-    );
+    return this.call<JobSummaryResult>("POST", "/apps/{appId}/branches/{branchName}/jobs", { appId, branchName }, options, body);
   }
 
   /** Returns a list of tags for a specified Amazon Resource Name (ARN). */
   listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<TagsResult> {
-    return this.send<TagsResult>("GET", "/tags/{resourceArn}", { resourceArn }, undefined, {}, options);
+    return this.call<TagsResult>("GET", "/tags/{resourceArn}", { resourceArn }, options);
   }
 
   /** Tags the resource with a tag key and value. */
-  tagResource(
-    resourceArn: string,
-    body: TagResourceRequest,
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.send<EmptyResult>("POST", "/tags/{resourceArn}", { resourceArn }, body, {}, options);
+  tagResource(resourceArn: string, body: TagResourceRequest, options?: RequestOptions): Promise<EmptyResult> {
+    return this.call<EmptyResult>("POST", "/tags/{resourceArn}", { resourceArn }, options, body);
   }
 
   /** Starts a deployment for a manually deployed app. */
@@ -1093,47 +874,17 @@ export class AmplifyClient {
     body: StartDeploymentRequest = {},
     options?: RequestOptions
   ): Promise<JobSummaryResult> {
-    return this.send<JobSummaryResult>(
-      "POST",
-      "/apps/{appId}/branches/{branchName}/deployments/start",
-      { appId, branchName },
-      body,
-      {},
-      options
-    );
+    return this.call<JobSummaryResult>("POST", "/apps/{appId}/branches/{branchName}/deployments/start", { appId, branchName }, options, body);
   }
 
   /** Stops a job that is in progress for a branch of an Amplify app. */
-  stopJob(
-    appId: string,
-    branchName: string,
-    jobId: string,
-    options?: RequestOptions
-  ): Promise<JobSummaryResult> {
-    return this.send<JobSummaryResult>(
-      "DELETE",
-      "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop",
-      { appId, branchName, jobId },
-      undefined,
-      {},
-      options
-    );
+  stopJob(appId: string, branchName: string, jobId: string, options?: RequestOptions): Promise<JobSummaryResult> {
+    return this.call<JobSummaryResult>("DELETE", "/apps/{appId}/branches/{branchName}/jobs/{jobId}/stop", { appId, branchName, jobId }, options);
   }
 
   /** Untags a resource with a specified Amazon Resource Name (ARN). */
-  untagResource(
-    resourceArn: string,
-    tagKeys: readonly string[],
-    options?: RequestOptions
-  ): Promise<EmptyResult> {
-    return this.send<EmptyResult>(
-      "DELETE",
-      "/tags/{resourceArn}#tagKeys",
-      { resourceArn },
-      undefined,
-      { tagKeys },
-      options
-    );
+  untagResource(resourceArn: string, tagKeys: readonly string[], options?: RequestOptions): Promise<EmptyResult> {
+    return this.call<EmptyResult>("DELETE", "/tags/{resourceArn}#tagKeys", { resourceArn }, options, undefined, { tagKeys });
   }
 }
 
