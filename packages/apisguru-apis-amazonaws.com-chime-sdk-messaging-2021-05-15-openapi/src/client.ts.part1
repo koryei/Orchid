@@ -1,0 +1,7 @@
+/**
+ * Notes on the transport split (documentation only, not compiled).
+ *
+ * `client.ts` keeps the endpoint table and the request pipeline.
+ * `resilience.ts` owns retry classification, Retry-After parsing and abort
+ * linking. `auth.ts` owns single-flight bearer-token refresh and 401 replay.
+ */

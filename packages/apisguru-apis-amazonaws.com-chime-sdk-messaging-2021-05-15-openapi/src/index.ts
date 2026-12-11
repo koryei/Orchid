@@ -10,6 +10,20 @@ export {
 
 export { appendQuery, resolveSameOrigin } from "./url";
 
+export { AuthFetch } from "./auth";
+export type { AuthFetchOptions, TokenProvider } from "./auth";
+
+export {
+  BASE_BACKOFF_MS,
+  MAX_BACKOFF_MS,
+  RETRYABLE_STATUSES,
+  abortError,
+  backoffDelayMs,
+  isRetryableStatus,
+  linkAbort,
+} from "./resilience";
+export type { LinkedAbort } from "./resilience";
+
 export type {
   AllowNotifications,
   BatchCreateChannelMembershipRequest,
