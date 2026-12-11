@@ -2,9 +2,9 @@
  * Zero-dependency TypeScript SDK for Amazon Verified Permissions (2021-12-01).
  *
  * Every operation is a JSON POST routed by the `X-Amz-Target` header, so the
- * OpenAPI routing path is kept in {@link SDK_ENDPOINTS} while requests are sent
- * to the service origin. Uses only Web Standards: fetch, URL,
- * URLSearchParams, Headers and AbortController.
+ * OpenAPI routing path lives in the compact {@link SDK_ENDPOINTS} route table
+ * while requests are sent to the service origin. Only Web Standards are used:
+ * fetch, URL, URLSearchParams, Headers and AbortController.
  */
 
 /** Loose JSON object shape used for free-form payloads. */
@@ -35,112 +35,6 @@ export interface VerifiedPermissionsClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
-}
-
-/** Error thrown for every non-2xx response. */
-export class VerifiedPermissionsApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "VerifiedPermissionsApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-export const DEFAULT_REGION = "us-east-1";
-export const DEFAULT_BASE_URL = `https://verifiedpermissions.${DEFAULT_REGION}.amazonaws.com`;
-
-/** Prefix of the `X-Amz-Target` routing header value. */
-export const TARGET_PREFIX = "VerifiedPermissions";
-
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-
-/**
- * OpenAPI routing path of an operation, e.g.
- * `/#X-Amz-Target=VerifiedPermissions.GetPolicy`.
- */
-export function operationPath(operationId: string): string {
-  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
-}
-
-/**
- * Appends query parameters to `path`, inserting them before any fragment so
- * they are actually sent to the server. `undefined` and empty values are
- * dropped, so optional parameters never leak into the URL.
- */
-export function appendQuery(
-  path: string,
-  params: Record<string, string | number | undefined> | undefined
-): string {
-  if (params === undefined) {
-    return path;
-  }
-  const entries: Array<[string, string]> = [];
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === "") {
-      continue;
-    }
-    entries.push([key, String(value)]);
-  }
-  if (entries.length === 0) {
-    return path;
-  }
-  const qs = new URLSearchParams(entries).toString();
-  const hashAt = path.indexOf("#");
-  const head = hashAt < 0 ? path : path.slice(0, hashAt);
-  const tail = hashAt < 0 ? "" : path.slice(hashAt);
-  const sep = head.includes("?") ? "&" : "?";
-  return `${head}${sep}${qs}${tail}`;
-}
-
-/**
- * Query parameters encoded for an operation path.
- *
- * The OpenAPI document declares `maxResults`/`nextToken` query parameters for
- * the list operations, so they are exposed on the routing path. The path uses
- * a `#` fragment, so the query is placed before the fragment to stay on the
- * wire (see {@link appendQuery}).
- */
-export function pathQuery(path: string): Record<string, string | number | undefined> {
-  const queryAt = path.indexOf("?");
-  if (queryAt < 0) {
-    return {};
-  }
-  const hashAt = path.indexOf("#", queryAt);
-  const raw = hashAt < 0 ? path.slice(queryAt + 1) : path.slice(queryAt + 1, hashAt);
-  const out: Record<string, string | number | undefined> = {};
-  for (const [key, value] of new URLSearchParams(raw)) {
-    out[key] = value;
-  }
-  return out;
-}
-
-function parseBody(text: string): unknown {
-  if (text.length === 0) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
-  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(seconds * 1000, 2000);
-  }
-  return baseDelayMs * (attempt + 1);
 }
 
 /** Identifier of a policy store. */
@@ -719,35 +613,136 @@ export interface UpdatePolicyTemplateResponse extends JsonObject {
   lastUpdatedDate: Timestamp;
 }
 
-/** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS = [
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.CreateIdentitySource", operationId: "CreateIdentitySource" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.CreatePolicy", operationId: "CreatePolicy" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.CreatePolicyStore", operationId: "CreatePolicyStore" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.CreatePolicyTemplate", operationId: "CreatePolicyTemplate" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.DeleteIdentitySource", operationId: "DeleteIdentitySource" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.DeletePolicy", operationId: "DeletePolicy" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.DeletePolicyStore", operationId: "DeletePolicyStore" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.DeletePolicyTemplate", operationId: "DeletePolicyTemplate" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.GetIdentitySource", operationId: "GetIdentitySource" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.GetPolicy", operationId: "GetPolicy" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.GetPolicyStore", operationId: "GetPolicyStore" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.GetPolicyTemplate", operationId: "GetPolicyTemplate" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.GetSchema", operationId: "GetSchema" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.IsAuthorized", operationId: "IsAuthorized" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.IsAuthorizedWithToken", operationId: "IsAuthorizedWithToken" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.ListIdentitySources", operationId: "ListIdentitySources" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.ListPolicies", operationId: "ListPolicies" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.ListPolicyStores", operationId: "ListPolicyStores" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.ListPolicyTemplates", operationId: "ListPolicyTemplates" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.PutSchema", operationId: "PutSchema" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.UpdateIdentitySource", operationId: "UpdateIdentitySource" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.UpdatePolicy", operationId: "UpdatePolicy" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.UpdatePolicyStore", operationId: "UpdatePolicyStore" },
-  { method: "POST", path: "/#X-Amz-Target=VerifiedPermissions.UpdatePolicyTemplate", operationId: "UpdatePolicyTemplate" },
+/** Error thrown for every non-2xx response. */
+export class VerifiedPermissionsApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "VerifiedPermissionsApiError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export const DEFAULT_REGION = "us-east-1";
+export const DEFAULT_BASE_URL = `https://verifiedpermissions.${DEFAULT_REGION}.amazonaws.com`;
+
+/** Prefix of the `X-Amz-Target` routing header value. */
+export const TARGET_PREFIX = "VerifiedPermissions";
+
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
+/** OpenAPI routing path of an operation, e.g. `/#X-Amz-Target=VerifiedPermissions.GetPolicy`. */
+export function operationPath(operationId: string): string {
+  return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
+}
+
+/**
+ * Appends query parameters to `path`, inserting them before any fragment so
+ * they are actually sent to the server. `undefined` and empty values are
+ * dropped, so optional parameters never leak into the URL.
+ */
+export function appendQuery(
+  path: string,
+  params: Record<string, string | number | undefined> | undefined
+): string {
+  const entries = Object.entries(params ?? {}).filter(
+    ([, value]) => value !== undefined && value !== ""
+  ) as Array<[string, string | number]>;
+  if (entries.length === 0) {
+    return path;
+  }
+  const qs = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
+  const hashAt = path.indexOf("#");
+  const head = hashAt < 0 ? path : path.slice(0, hashAt);
+  const tail = hashAt < 0 ? "" : path.slice(hashAt);
+  return `${head}${head.includes("?") ? "&" : "?"}${qs}${tail}`;
+}
+
+/** Query parameters encoded inside an operation path (before its fragment). */
+export function pathQuery(path: string): Record<string, string> {
+  const queryAt = path.indexOf("?");
+  if (queryAt < 0) {
+    return {};
+  }
+  const hashAt = path.indexOf("#", queryAt);
+  const raw = hashAt < 0 ? path.slice(queryAt + 1) : path.slice(queryAt + 1, hashAt);
+  return Object.fromEntries(new URLSearchParams(raw));
+}
+
+function parseBody(text: string): unknown {
+  if (text.length === 0) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
+
+function backoffMs(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  return Number.isFinite(seconds) && seconds > 0
+    ? Math.min(seconds * 1000, 2000)
+    : 50 * (attempt + 1);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Operation ids in OpenAPI document order. */
+const OPERATIONS = [
+  "CreateIdentitySource",
+  "CreatePolicy",
+  "CreatePolicyStore",
+  "CreatePolicyTemplate",
+  "DeleteIdentitySource",
+  "DeletePolicy",
+  "DeletePolicyStore",
+  "DeletePolicyTemplate",
+  "GetIdentitySource",
+  "GetPolicy",
+  "GetPolicyStore",
+  "GetPolicyTemplate",
+  "GetSchema",
+  "IsAuthorized",
+  "IsAuthorizedWithToken",
+  "ListIdentitySources",
+  "ListPolicies",
+  "ListPolicyStores",
+  "ListPolicyTemplates",
+  "PutSchema",
+  "UpdateIdentitySource",
+  "UpdatePolicy",
+  "UpdatePolicyStore",
+  "UpdatePolicyTemplate",
 ] as const;
 
-export type SdkEndpoint = (typeof SDK_ENDPOINTS)[number];
+/** Every (method, path) pair exposed by this SDK. */
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((operationId) => ({
+  method: "POST",
+  path: operationPath(operationId),
+  operationId,
+}));
+
+export type SdkEndpoint = EndpointSpec;
+
+/** Merges body pagination fields into the request query, caller values winning. */
+function pageOptions(
+  body: { maxResults?: number; nextToken?: string },
+  options: RequestOptions | undefined
+): RequestOptions {
+  return {
+    ...options,
+    query: { maxResults: body.maxResults, nextToken: body.nextToken, ...options?.query },
+  };
+}
 
 /**
  * Client for Amazon Verified Permissions.
@@ -793,17 +788,15 @@ export class VerifiedPermissionsClient {
 
   private async request<T>(
     operationId: string,
-    path: string,
     body: JsonObject,
     options?: RequestOptions
   ): Promise<T> {
-    const merged = { ...pathQuery(path), ...options?.query };
-    const url = this.buildUrl(appendQuery(path, merged));
+    const path = operationPath(operationId);
+    const url = this.buildUrl(appendQuery(path, { ...pathQuery(path), ...options?.query }));
     const payload = JSON.stringify(body);
     const external = options?.signal ?? this.signal;
-    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+    for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const onAbort = (): void => controller.abort();
@@ -820,13 +813,12 @@ export class VerifiedPermissionsClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text);
+        const parsed = parseBody(await response.text());
         if (response.ok) {
           return parsed as T;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new VerifiedPermissionsApiError(
@@ -835,336 +827,147 @@ export class VerifiedPermissionsClient {
           parsed
         );
       } catch (error) {
-        lastError = error;
-        if (error instanceof VerifiedPermissionsApiError) {
+        if (error instanceof VerifiedPermissionsApiError || attempt >= this.maxRetries) {
           throw error;
         }
-        if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
-          continue;
-        }
-        throw error;
+        await sleep(backoffMs(attempt, null));
       } finally {
         clearTimeout(timer);
         external?.removeEventListener("abort", onAbort);
       }
     }
-    throw lastError;
   }
 
   /** Creates a reference to an Amazon Cognito user pool as an identity source. */
-  createIdentitySource(
-    body: CreateIdentitySourceRequest,
-    options?: RequestOptions
-  ): Promise<CreateIdentitySourceResponse> {
-    return this.request<CreateIdentitySourceResponse>(
-      "CreateIdentitySource",
-      operationPath("CreateIdentitySource"),
-      body,
-      options
-    );
+  createIdentitySource(body: CreateIdentitySourceRequest, options?: RequestOptions) {
+    return this.request<CreateIdentitySourceResponse>("CreateIdentitySource", body, options);
   }
 
   /** Creates a Cedar policy and saves it in the specified policy store. */
-  createPolicy(
-    body: CreatePolicyRequest,
-    options?: RequestOptions
-  ): Promise<CreatePolicyResponse> {
-    return this.request<CreatePolicyResponse>(
-      "CreatePolicy",
-      operationPath("CreatePolicy"),
-      body,
-      options
-    );
+  createPolicy(body: CreatePolicyRequest, options?: RequestOptions) {
+    return this.request<CreatePolicyResponse>("CreatePolicy", body, options);
   }
 
   /** Creates a policy store, the container for policy resources. */
-  createPolicyStore(
-    body: CreatePolicyStoreRequest,
-    options?: RequestOptions
-  ): Promise<CreatePolicyStoreResponse> {
-    return this.request<CreatePolicyStoreResponse>(
-      "CreatePolicyStore",
-      operationPath("CreatePolicyStore"),
-      body,
-      options
-    );
+  createPolicyStore(body: CreatePolicyStoreRequest, options?: RequestOptions) {
+    return this.request<CreatePolicyStoreResponse>("CreatePolicyStore", body, options);
   }
 
   /** Creates a policy template that can be instantiated into policies. */
-  createPolicyTemplate(
-    body: CreatePolicyTemplateRequest,
-    options?: RequestOptions
-  ): Promise<CreatePolicyTemplateResponse> {
-    return this.request<CreatePolicyTemplateResponse>(
-      "CreatePolicyTemplate",
-      operationPath("CreatePolicyTemplate"),
-      body,
-      options
-    );
+  createPolicyTemplate(body: CreatePolicyTemplateRequest, options?: RequestOptions) {
+    return this.request<CreatePolicyTemplateResponse>("CreatePolicyTemplate", body, options);
   }
 
   /** Deletes the specified identity source. */
-  deleteIdentitySource(
-    body: DeleteIdentitySourceRequest,
-    options?: RequestOptions
-  ): Promise<DeleteIdentitySourceResponse> {
-    return this.request<DeleteIdentitySourceResponse>(
-      "DeleteIdentitySource",
-      operationPath("DeleteIdentitySource"),
-      body,
-      options
-    );
+  deleteIdentitySource(body: DeleteIdentitySourceRequest, options?: RequestOptions) {
+    return this.request<DeleteIdentitySourceResponse>("DeleteIdentitySource", body, options);
   }
 
   /** Deletes the specified policy from the policy store. */
-  deletePolicy(
-    body: DeletePolicyRequest,
-    options?: RequestOptions
-  ): Promise<DeletePolicyResponse> {
-    return this.request<DeletePolicyResponse>(
-      "DeletePolicy",
-      operationPath("DeletePolicy"),
-      body,
-      options
-    );
+  deletePolicy(body: DeletePolicyRequest, options?: RequestOptions) {
+    return this.request<DeletePolicyResponse>("DeletePolicy", body, options);
   }
 
   /** Deletes the specified policy store. */
-  deletePolicyStore(
-    body: DeletePolicyStoreRequest,
-    options?: RequestOptions
-  ): Promise<DeletePolicyStoreResponse> {
-    return this.request<DeletePolicyStoreResponse>(
-      "DeletePolicyStore",
-      operationPath("DeletePolicyStore"),
-      body,
-      options
-    );
+  deletePolicyStore(body: DeletePolicyStoreRequest, options?: RequestOptions) {
+    return this.request<DeletePolicyStoreResponse>("DeletePolicyStore", body, options);
   }
 
   /** Deletes the specified policy template and its instantiated policies. */
-  deletePolicyTemplate(
-    body: DeletePolicyTemplateRequest,
-    options?: RequestOptions
-  ): Promise<DeletePolicyTemplateResponse> {
-    return this.request<DeletePolicyTemplateResponse>(
-      "DeletePolicyTemplate",
-      operationPath("DeletePolicyTemplate"),
-      body,
-      options
-    );
+  deletePolicyTemplate(body: DeletePolicyTemplateRequest, options?: RequestOptions) {
+    return this.request<DeletePolicyTemplateResponse>("DeletePolicyTemplate", body, options);
   }
 
   /** Retrieves details about the specified identity source. */
-  getIdentitySource(
-    body: GetIdentitySourceRequest,
-    options?: RequestOptions
-  ): Promise<GetIdentitySourceResponse> {
-    return this.request<GetIdentitySourceResponse>(
-      "GetIdentitySource",
-      operationPath("GetIdentitySource"),
-      body,
-      options
-    );
+  getIdentitySource(body: GetIdentitySourceRequest, options?: RequestOptions) {
+    return this.request<GetIdentitySourceResponse>("GetIdentitySource", body, options);
   }
 
   /** Retrieves information about the specified policy. */
-  getPolicy(body: GetPolicyRequest, options?: RequestOptions): Promise<GetPolicyResponse> {
-    return this.request<GetPolicyResponse>(
-      "GetPolicy",
-      operationPath("GetPolicy"),
-      body,
-      options
-    );
+  getPolicy(body: GetPolicyRequest, options?: RequestOptions) {
+    return this.request<GetPolicyResponse>("GetPolicy", body, options);
   }
 
   /** Retrieves details about a policy store. */
-  getPolicyStore(
-    body: GetPolicyStoreRequest,
-    options?: RequestOptions
-  ): Promise<GetPolicyStoreResponse> {
-    return this.request<GetPolicyStoreResponse>(
-      "GetPolicyStore",
-      operationPath("GetPolicyStore"),
-      body,
-      options
-    );
+  getPolicyStore(body: GetPolicyStoreRequest, options?: RequestOptions) {
+    return this.request<GetPolicyStoreResponse>("GetPolicyStore", body, options);
   }
 
   /** Retrieves details for the specified policy template. */
-  getPolicyTemplate(
-    body: GetPolicyTemplateRequest,
-    options?: RequestOptions
-  ): Promise<GetPolicyTemplateResponse> {
-    return this.request<GetPolicyTemplateResponse>(
-      "GetPolicyTemplate",
-      operationPath("GetPolicyTemplate"),
-      body,
-      options
-    );
+  getPolicyTemplate(body: GetPolicyTemplateRequest, options?: RequestOptions) {
+    return this.request<GetPolicyTemplateResponse>("GetPolicyTemplate", body, options);
   }
 
   /** Retrieves the schema of the specified policy store. */
-  getSchema(body: GetSchemaRequest, options?: RequestOptions): Promise<GetSchemaResponse> {
-    return this.request<GetSchemaResponse>(
-      "GetSchema",
-      operationPath("GetSchema"),
-      body,
-      options
-    );
+  getSchema(body: GetSchemaRequest, options?: RequestOptions) {
+    return this.request<GetSchemaResponse>("GetSchema", body, options);
   }
 
   /** Makes an authorization decision for a request. */
-  isAuthorized(
-    body: IsAuthorizedRequest,
-    options?: RequestOptions
-  ): Promise<IsAuthorizedResponse> {
-    return this.request<IsAuthorizedResponse>(
-      "IsAuthorized",
-      operationPath("IsAuthorized"),
-      body,
-      options
-    );
+  isAuthorized(body: IsAuthorizedRequest, options?: RequestOptions) {
+    return this.request<IsAuthorizedResponse>("IsAuthorized", body, options);
   }
 
   /** Makes an authorization decision using an external identity token. */
-  isAuthorizedWithToken(
-    body: IsAuthorizedWithTokenRequest,
-    options?: RequestOptions
-  ): Promise<IsAuthorizedWithTokenResponse> {
-    return this.request<IsAuthorizedWithTokenResponse>(
-      "IsAuthorizedWithToken",
-      operationPath("IsAuthorizedWithToken"),
-      body,
-      options
-    );
+  isAuthorizedWithToken(body: IsAuthorizedWithTokenRequest, options?: RequestOptions) {
+    return this.request<IsAuthorizedWithTokenResponse>("IsAuthorizedWithToken", body, options);
   }
 
   /** Returns a paginated list of identity sources in a policy store. */
-  listIdentitySources(
-    body: ListIdentitySourcesRequest,
-    options?: RequestOptions
-  ): Promise<ListIdentitySourcesResponse> {
+  listIdentitySources(body: ListIdentitySourcesRequest, options?: RequestOptions) {
     return this.request<ListIdentitySourcesResponse>(
       "ListIdentitySources",
-      operationPath("ListIdentitySources"),
       body,
-      {
-        ...options,
-        query: { maxResults: body.maxResults, nextToken: body.nextToken, ...options?.query },
-      }
+      pageOptions(body, options)
     );
   }
 
   /** Returns a paginated list of policies in a policy store. */
-  listPolicies(
-    body: ListPoliciesRequest,
-    options?: RequestOptions
-  ): Promise<ListPoliciesResponse> {
-    return this.request<ListPoliciesResponse>(
-      "ListPolicies",
-      operationPath("ListPolicies"),
-      body,
-      {
-        ...options,
-        query: { maxResults: body.maxResults, nextToken: body.nextToken, ...options?.query },
-      }
-    );
+  listPolicies(body: ListPoliciesRequest, options?: RequestOptions) {
+    return this.request<ListPoliciesResponse>("ListPolicies", body, pageOptions(body, options));
   }
 
   /** Returns a paginated list of policy stores in the account. */
-  listPolicyStores(
-    body: ListPolicyStoresRequest = {},
-    options?: RequestOptions
-  ): Promise<ListPolicyStoresResponse> {
+  listPolicyStores(body: ListPolicyStoresRequest = {}, options?: RequestOptions) {
     return this.request<ListPolicyStoresResponse>(
       "ListPolicyStores",
-      operationPath("ListPolicyStores"),
       body,
-      {
-        ...options,
-        query: { maxResults: body.maxResults, nextToken: body.nextToken, ...options?.query },
-      }
+      pageOptions(body, options)
     );
   }
 
   /** Returns a paginated list of policy templates in a policy store. */
-  listPolicyTemplates(
-    body: ListPolicyTemplatesRequest,
-    options?: RequestOptions
-  ): Promise<ListPolicyTemplatesResponse> {
+  listPolicyTemplates(body: ListPolicyTemplatesRequest, options?: RequestOptions) {
     return this.request<ListPolicyTemplatesResponse>(
       "ListPolicyTemplates",
-      operationPath("ListPolicyTemplates"),
       body,
-      {
-        ...options,
-        query: { maxResults: body.maxResults, nextToken: body.nextToken, ...options?.query },
-      }
+      pageOptions(body, options)
     );
   }
 
   /** Creates or updates the schema of the specified policy store. */
-  putSchema(body: PutSchemaRequest, options?: RequestOptions): Promise<PutSchemaResponse> {
-    return this.request<PutSchemaResponse>(
-      "PutSchema",
-      operationPath("PutSchema"),
-      body,
-      options
-    );
+  putSchema(body: PutSchemaRequest, options?: RequestOptions) {
+    return this.request<PutSchemaResponse>("PutSchema", body, options);
   }
 
   /** Updates the specified identity source. */
-  updateIdentitySource(
-    body: UpdateIdentitySourceRequest,
-    options?: RequestOptions
-  ): Promise<UpdateIdentitySourceResponse> {
-    return this.request<UpdateIdentitySourceResponse>(
-      "UpdateIdentitySource",
-      operationPath("UpdateIdentitySource"),
-      body,
-      options
-    );
+  updateIdentitySource(body: UpdateIdentitySourceRequest, options?: RequestOptions) {
+    return this.request<UpdateIdentitySourceResponse>("UpdateIdentitySource", body, options);
   }
 
   /** Modifies a Cedar static policy in the specified policy store. */
-  updatePolicy(
-    body: UpdatePolicyRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePolicyResponse> {
-    return this.request<UpdatePolicyResponse>(
-      "UpdatePolicy",
-      operationPath("UpdatePolicy"),
-      body,
-      options
-    );
+  updatePolicy(body: UpdatePolicyRequest, options?: RequestOptions) {
+    return this.request<UpdatePolicyResponse>("UpdatePolicy", body, options);
   }
 
   /** Modifies the validation setting for a policy store. */
-  updatePolicyStore(
-    body: UpdatePolicyStoreRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePolicyStoreResponse> {
-    return this.request<UpdatePolicyStoreResponse>(
-      "UpdatePolicyStore",
-      operationPath("UpdatePolicyStore"),
-      body,
-      options
-    );
+  updatePolicyStore(body: UpdatePolicyStoreRequest, options?: RequestOptions) {
+    return this.request<UpdatePolicyStoreResponse>("UpdatePolicyStore", body, options);
   }
 
   /** Updates the specified policy template. */
-  updatePolicyTemplate(
-    body: UpdatePolicyTemplateRequest,
-    options?: RequestOptions
-  ): Promise<UpdatePolicyTemplateResponse> {
-    return this.request<UpdatePolicyTemplateResponse>(
-      "UpdatePolicyTemplate",
-      operationPath("UpdatePolicyTemplate"),
-      body,
-      options
-    );
+  updatePolicyTemplate(body: UpdatePolicyTemplateRequest, options?: RequestOptions) {
+    return this.request<UpdatePolicyTemplateResponse>("UpdatePolicyTemplate", body, options);
   }
 }
 
