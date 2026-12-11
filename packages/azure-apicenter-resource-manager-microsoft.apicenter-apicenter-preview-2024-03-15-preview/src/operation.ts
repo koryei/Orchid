@@ -1,6 +1,7 @@
 /**
  * Shared request primitives for the Azure API Center resource manager SDK.
  */
+import { assertPathParam } from "./guard";
 
 /** Value accepted as a query-string parameter. */
 export type QueryValue = string | number | boolean | null | undefined;
@@ -96,7 +97,12 @@ export interface MetadataSchemaScope extends ServiceScope {
   readonly metadataSchemaName: string;
 }
 
-/** Replace every `{name}` placeholder in a path template with its encoded value. */
+/**
+ * Replace every `{name}` placeholder in a path template with its encoded value.
+ *
+ * Values are validated first, so a hostile value cannot introduce a path
+ * traversal segment, a control character or a second path separator.
+ */
 export function fillPath(template: string, params: object = {}): string {
   const values = params as Record<string, unknown>;
   return template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
@@ -104,6 +110,6 @@ export function fillPath(template: string, params: object = {}): string {
     if (typeof value !== "string" || value.length === 0) {
       throw new Error(`Missing required path parameter: ${name}`);
     }
-    return encodeURIComponent(value);
+    return encodeURIComponent(assertPathParam(name, value));
   });
 }

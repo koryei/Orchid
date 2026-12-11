@@ -8,6 +8,16 @@
  */
 import { ROWS } from "./endpoints";
 import {
+  GuardError,
+  assertHeaderName,
+  assertHeaderValue,
+  assertQueryKey,
+  assertQueryValue,
+  assertSafePath,
+  assertSafePayload,
+  redact,
+} from "./guard";
+import {
   fillPath,
   type ApiScope,
   type CallParams,
@@ -72,6 +82,7 @@ export type {
 };
 export type { EndpointSpec };
 export { fillPath };
+export { GuardError };
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROWS.map(([method, path, operationId]) => ({
@@ -107,6 +118,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** Handler used to obtain a fresh bearer token after a 401. */
+  refreshAccessToken?: () => Promise<string>;
 }
 
 /** Error thrown for non-2xx responses or malformed payloads. */
@@ -125,13 +138,6 @@ export class ApiError extends Error {
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2024-03-15-preview";
 const RETRYABLE_STATUS = new Set<number>([408, 429, 500, 502, 503, 504]);
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -355,22 +361,27 @@ export class OrchidClient {
   declare readonly apiVersions: ApiVersionsResource;
   declare readonly apiDefinitions: ApiDefinitionsResource;
   declare readonly environments: EnvironmentsResource;
-  private readonly accessToken: string | undefined;
+  private token: string | undefined;
+  private readonly knownSecrets: string[];
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly refreshFn: (() => Promise<string>) | undefined;
+  private pendingRefresh: Promise<string> | undefined;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.accessToken = options.accessToken;
+    this.token = options.accessToken;
+    this.knownSecrets = options.accessToken === undefined ? [] : [options.accessToken];
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.refreshFn = options.refreshAccessToken;
     const resources: Record<string, Resource> = {};
     for (const [method, path, operationId] of ROWS) {
       const [group, member] = split(operationId);
@@ -390,7 +401,10 @@ export class OrchidClient {
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Record<string, QueryValue>): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
+    const relative = assertSafePath(path.startsWith("/") ? path : `/${path}`);
+    if (relative.includes("?") || relative.includes("#")) {
+      throw new Error("Query and fragment separators are not allowed in a path");
+    }
     const url = new URL(`${base}${relative}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
@@ -400,10 +414,45 @@ export class OrchidClient {
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(assertQueryKey(key), assertQueryValue(String(value)));
       }
     }
     return url;
+  }
+
+  /** Remove any known credential from a message. */
+  scrub(message: string): string {
+    return redact(message, this.knownSecrets);
+  }
+
+  /**
+   * Exchange the configured refresh handler for a new bearer token.
+   *
+   * Concurrent callers share one in-flight refresh, so a burst of 401s can
+   * never consume the refresh grant more than once.
+   */
+  refreshToken(): Promise<string> {
+    if (this.refreshFn === undefined) {
+      return Promise.reject(new Error("No token refresh handler configured"));
+    }
+    if (this.pendingRefresh === undefined) {
+      const refresh = this.refreshFn;
+      this.pendingRefresh = refresh().then(
+        (token) => {
+          const safe = assertHeaderValue(token);
+          this.token = safe;
+          this.knownSecrets.push(safe);
+          this.pendingRefresh = undefined;
+          return safe;
+        },
+        (error: unknown) => {
+          this.pendingRefresh = undefined;
+          const message = error instanceof Error ? error.message : "Token refresh failed";
+          throw new Error(this.scrub(message));
+        }
+      );
+    }
+    return this.pendingRefresh;
   }
 
   /** Invoke one operation and decode its JSON payload. */
@@ -431,6 +480,23 @@ export class OrchidClient {
     return parseJson(await response.text());
   }
 
+  private buildHeaders(extraHeaders: Record<string, string | undefined>): Headers {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(this.headers)) {
+      headers.set(assertHeaderName(key), assertHeaderValue(value));
+    }
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      if (value !== undefined && value !== "") {
+        headers.set(assertHeaderName(key), assertHeaderValue(value));
+      }
+    }
+    headers.set("Accept", "application/json");
+    if (this.token !== undefined) {
+      headers.set("Authorization", `Bearer ${assertHeaderValue(this.token)}`);
+    }
+    return headers;
+  }
+
   private async send(
     method: string,
     path: string,
@@ -440,6 +506,11 @@ export class OrchidClient {
     signal: AbortSignal | undefined
   ): Promise<Response> {
     const url = this.buildUrl(path, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafePayload(body);
+      payload = JSON.stringify(body);
+    }
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -447,23 +518,11 @@ export class OrchidClient {
       const forwardAbort = (): void => controller.abort();
       signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
-        }
-        for (const [key, value] of Object.entries(extraHeaders)) {
-          if (value !== undefined && value !== "") {
-            headers.set(key, sanitizeHeaderValue(value));
-          }
-        }
-        headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
-        }
+        const headers = this.buildHeaders(extraHeaders);
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
@@ -483,16 +542,21 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          this.scrub(`HTTP ${response.status} for ${method} ${path}`),
+          response.status,
+          parsed
+        );
       } catch (error) {
-        if (error instanceof ApiError) {
+        if (error instanceof ApiError || error instanceof GuardError) {
           throw error;
         }
         if (attempt < this.maxRetries) {
           await sleep(this.baseDelayMs * 2 ** attempt);
           continue;
         }
-        throw error;
+        const message = error instanceof Error ? error.message : "Request failed";
+        throw new Error(this.scrub(message));
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", forwardAbort);

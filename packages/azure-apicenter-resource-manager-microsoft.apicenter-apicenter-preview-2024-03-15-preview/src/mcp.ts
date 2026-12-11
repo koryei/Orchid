@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, OrchidClient, type HeadResult, type OperationRequest } from "./client";
 import { ROWS } from "./endpoints";
+import { assertSafePayload, isSafePayload, isUnsafeKey } from "./guard";
 import { PARAM_DESCRIPTIONS } from "./types";
 
 /** Text content block returned by an MCP tool handler. */
@@ -38,6 +39,9 @@ export interface McpServer {
 const SERVER_NAME =
   "azure-apicenter-resource-manager-microsoft.apicenter-apicenter-preview-2024-03-15-preview";
 const SERVER_VERSION = "0.0.1";
+const MAX_PARAM = 1_024;
+const MAX_FILTER = 2_048;
+const MAX_HEADER = 1_024;
 
 /** Derive the snake_case MCP tool name from an operation id. */
 export function toolName(operationId: string): string {
@@ -49,29 +53,49 @@ function pathParams(path: string): string[] {
   return [...path.matchAll(/\{([^}]+)\}/g)].map((match) => match[1] ?? "").filter(Boolean);
 }
 
-const apiVersionSchema = z
+/** True when a path parameter value stays inside its single path segment. */
+function isSafeSegment(value: string): boolean {
+  if (/[\\\u0000-\u001f\u007f]/.test(value)) {
+    return false;
+  }
+  return !/^\.*$/.test(value);
+}
+
+/** Header-safe text: no CR, LF or NUL, bounded length. */
+const headerSchema = (description: string): z.ZodTypeAny =>
+  z
+    .string()
+    .max(MAX_HEADER)
+    .refine((value) => !/[\r\n\u0000]/.test(value), "Header value must not contain CR, LF or NUL")
+    .optional()
+    .describe(description);
+
+const apiVersionSchema: z.ZodTypeAny = z
   .string()
+  .max(64)
+  .refine((value) => /^[0-9A-Za-z.\-]+$/.test(value), "Invalid api-version")
   .optional()
   .describe("The API version to use with the HTTP request, defaults to 2024-03-15-preview");
 
-const filterSchema = z
+const filterSchema: z.ZodTypeAny = z
   .string()
+  .max(MAX_FILTER)
+  .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), "Filter must not contain control characters")
   .optional()
   .describe("OData filter parameter ($filter) applied to the collection");
 
-const ifMatchSchema = z
-  .string()
-  .optional()
-  .describe("If-Match header: perform the operation only if the resource ETag matches");
+const ifMatchSchema = headerSchema(
+  "If-Match header: perform the operation only if the resource ETag matches"
+);
 
-const ifNoneMatchSchema = z
-  .string()
-  .optional()
-  .describe("If-None-Match header: perform the operation only if the resource ETag differs");
+const ifNoneMatchSchema = headerSchema(
+  "If-None-Match header: perform the operation only if the resource ETag differs"
+);
 
-const bodySchema = z
+const bodySchema: z.ZodTypeAny = z
   .unknown()
   .optional()
+  .refine(isSafePayload, "Body must be a bounded, acyclic JSON value without prototype keys")
   .describe("JSON request body sent to the resource manager");
 
 type Shape = Record<string, z.ZodTypeAny>;
@@ -85,6 +109,8 @@ function schemaFor(method: string, path: string): z.ZodTypeAny {
     shape[name] = z
       .string()
       .min(1)
+      .max(MAX_PARAM)
+      .refine(isSafeSegment, `Unsafe path parameter: ${name}`)
       .describe(PARAM_DESCRIPTIONS[name] ?? `The ${name} path parameter.`);
   }
   shape["apiVersion"] = apiVersionSchema;
@@ -112,10 +138,16 @@ function str(input: Input, key: string): string | undefined {
 function toRequest(method: string, path: string, input: Input): OperationRequest {
   const pathValues: Record<string, string> = {};
   for (const name of pathParams(path)) {
+    if (isUnsafeKey(name)) {
+      throw new Error(`Unsafe path parameter name: ${name}`);
+    }
     const value = str(input, name);
     if (value !== undefined) {
       pathValues[name] = value;
     }
+  }
+  if (input["body"] !== undefined) {
+    assertSafePayload(input["body"]);
   }
   return {
     pathParams: pathValues,
@@ -143,20 +175,19 @@ function textResult(data: unknown): McpToolResult {
   return { content: [{ type: "text", text }] };
 }
 
-function errorResult(error: unknown): McpToolResult {
+/** Convert any failure into a redacted MCP error result. */
+function errorResult(error: unknown, client: OrchidClient): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return {
-      content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }],
+      content: [{ type: "text", text: client.scrub(`Invalid input: ${detail.join("; ")}`) }],
       isError: true,
     };
   }
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
-  return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
-    isError: true,
-  };
+  const text = status > 0 ? `${status}: ${message}` : message;
+  return { content: [{ type: "text", text: client.scrub(text) }], isError: true };
 }
 
 /** Build one tool from a table row, bound to a client. */
@@ -172,15 +203,21 @@ function buildTool(client: OrchidClient, method: string, path: string, operation
     handler: async (input: unknown): Promise<McpToolResult> => {
       let parsed: unknown;
       try {
+        if (!isSafePayload(input)) {
+          return {
+            content: [{ type: "text", text: "Invalid input: unsafe or oversized payload" }],
+            isError: true,
+          };
+        }
         parsed = inputSchema.parse(input);
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, client);
       }
       try {
         const result = await client.execute(method, path, toRequest(method, path, parsed as Input));
         return textResult(result);
       } catch (error) {
-        return errorResult(error);
+        return errorResult(error, client);
       }
     },
   };
@@ -211,7 +248,10 @@ export function createMcpServer(client: OrchidClient): McpServer {
     callTool: async (name, input) => {
       const tool = tools.find((entry) => entry.name === name);
       if (!tool) {
-        return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+        return {
+          content: [{ type: "text", text: client.scrub(`Unknown tool: ${name}`) }],
+          isError: true,
+        };
       }
       return tool.handler(input);
     },
