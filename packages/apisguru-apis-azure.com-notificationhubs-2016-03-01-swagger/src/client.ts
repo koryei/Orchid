@@ -79,6 +79,7 @@ export class ApiError extends Error {
 const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2016-03-01";
 const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_RETRY_DELAY_MS = 2_000;
 const RETRYABLE = [429, 502, 503, 504];
 const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
@@ -245,6 +246,48 @@ export interface OrchidClient {
   getPnsCredentials(params: NotificationHubParams, options?: RequestOptions): Promise<PnsCredentialsResource>;
 }
 
+/** Settle with `promise`, or reject as soon as `signal` aborts. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal, onAbort: () => Error): Promise<T> {
+  if (signal.aborted) {
+    promise.then(
+      () => undefined,
+      () => undefined
+    );
+    return Promise.reject(onAbort());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const listener = (): void => reject(onAbort());
+    signal.addEventListener("abort", listener, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", listener);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", listener);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  });
+}
+
+/** Parse `Retry-After` (delta-seconds or HTTP-date) into milliseconds. */
+function retryAfterMs(value: string | null): number {
+  if (value === null || value.trim() === "") {
+    return 0;
+  }
+  const seconds = Number(value.trim());
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_DELAY_MS) : 0;
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) {
+    return 0;
+  }
+  const delta = at - Date.now();
+  return delta > 0 ? Math.min(delta, MAX_RETRY_DELAY_MS) : 0;
+}
+
 /**
  * Typed client for the Azure Notification Hubs Management API.
  *
@@ -335,12 +378,16 @@ export class OrchidClient {
       { "api-version": options.apiVersion ?? this.apiVersion }
     );
     const payload = body === undefined ? undefined : JSON.stringify(cleanPayload(body));
+    const caller = options.signal;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (caller?.aborted) {
+        throw new Error("Request aborted by caller");
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      caller?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
@@ -358,9 +405,13 @@ export class OrchidClient {
           headers.set("Authorization", headerValue(`Bearer ${token}`));
         }
 
-        const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
+        const response = await abortable(
+          this.fetchFn(url, { method, headers, body: payload, signal: controller.signal }),
+          controller.signal,
+          () => new Error(`${caller?.aborted ? "Request aborted by caller" : "Request timed out"} after ${method} ${pathTemplate}`)
+        );
         const declared = Number(response.headers.get("Content-Length") ?? "0");
-        const text = await response.text();
+        const text = await abortable(response.text(), controller.signal, () => new Error("Request timed out while reading body"));
         if ((Number.isFinite(declared) && declared > this.maxResponseBytes) || text.length > this.maxResponseBytes) {
           throw new ApiError("Response body too large", response.status, undefined);
         }
@@ -388,6 +439,9 @@ export class OrchidClient {
         if (error instanceof ApiError) {
           throw error;
         }
+        if (caller?.aborted) {
+          throw new Error("Request aborted by caller");
+        }
         if (attempt < this.maxRetries) {
           await this.backoff(undefined, attempt);
           continue;
@@ -395,7 +449,7 @@ export class OrchidClient {
         throw new Error(error instanceof Error ? redact(error.message) : "Request failed");
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        caller?.removeEventListener("abort", forwardAbort);
       }
     }
     throw new Error(`Request failed: ${method} ${pathTemplate}`);
@@ -420,9 +474,8 @@ export class OrchidClient {
   }
 
   private async backoff(response: Response | undefined, attempt: number): Promise<void> {
-    const retryAfter = response ? Number(response.headers.get("Retry-After") ?? "0") : 0;
-    const delay =
-      Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * (attempt + 1);
+    const hinted = response ? retryAfterMs(response.headers.get("Retry-After")) : 0;
+    const delay = hinted > 0 ? hinted : this.baseDelayMs * (attempt + 1);
     await new Promise((resolve) => {
       setTimeout(resolve, delay);
     });
