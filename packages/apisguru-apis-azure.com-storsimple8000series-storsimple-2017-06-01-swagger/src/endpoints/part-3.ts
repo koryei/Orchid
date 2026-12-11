@@ -1,0 +1,36 @@
+import type { EndpointRow } from "./types";
+import { BACKUP, DEVICE, HARDWARE_GROUP, VOLUME, VOLUME_CONTAINER, VOLUMES } from "./prefixes";
+
+/** Backups, hardware component groups, device settings, volume containers and volumes. */
+export const PART_3: readonly EndpointRow[] = [
+  ["DELETE", BACKUP, "Backups_Delete"],
+  ["POST", `${BACKUP}/elements/{backupElementName}/clone`, "Backups_Clone"],
+  ["POST", `${BACKUP}/restore`, "Backups_Restore"],
+  ["POST", `${HARDWARE_GROUP}/changeControllerPowerState`, "HardwareComponentGroups_ChangeControllerPowerState"],
+  ["GET", `${DEVICE}/metrics`, "Devices_ListMetrics"],
+  ["GET", `${DEVICE}/metricsDefinitions`, "Devices_ListMetricDefinition"],
+  ["GET", `${DEVICE}/networkSettings/default`, "DeviceSettings_GetNetworkSettings"],
+  ["PATCH", `${DEVICE}/networkSettings/default`, "DeviceSettings_UpdateNetworkSettings"],
+  ["POST", `${DEVICE}/publicEncryptionKey`, "Managers_GetDevicePublicEncryptionKey"],
+  ["POST", `${DEVICE}/scanForUpdates`, "Devices_ScanForUpdates"],
+  ["GET", `${DEVICE}/securitySettings/default`, "DeviceSettings_GetSecuritySettings"],
+  ["PATCH", `${DEVICE}/securitySettings/default`, "DeviceSettings_UpdateSecuritySettings"],
+  ["POST", `${DEVICE}/securitySettings/default/syncRemoteManagementCertificate`, "DeviceSettings_SyncRemotemanagementCertificate"],
+  ["POST", `${DEVICE}/sendTestAlertEmail`, "Alerts_SendTestEmail"],
+  ["GET", `${DEVICE}/timeSettings/default`, "DeviceSettings_GetTimeSettings"],
+  ["PUT", `${DEVICE}/timeSettings/default`, "DeviceSettings_CreateOrUpdateTimeSettings"],
+  ["GET", `${DEVICE}/updateSummary/default`, "Devices_GetUpdateSummary"],
+  ["GET", `${DEVICE}/volumeContainers`, "VolumeContainers_ListByDevice"],
+  ["DELETE", VOLUME_CONTAINER, "VolumeContainers_Delete"],
+  ["GET", VOLUME_CONTAINER, "VolumeContainers_Get"],
+  ["PUT", VOLUME_CONTAINER, "VolumeContainers_CreateOrUpdate"],
+  ["GET", `${VOLUME_CONTAINER}/metrics`, "VolumeContainers_ListMetrics"],
+  ["GET", `${VOLUME_CONTAINER}/metricsDefinitions`, "VolumeContainers_ListMetricDefinition"],
+  ["GET", VOLUMES, "Volumes_ListByVolumeContainer"],
+  ["DELETE", VOLUME, "Volumes_Delete"],
+  ["GET", VOLUME, "Volumes_Get"],
+  ["PUT", VOLUME, "Volumes_CreateOrUpdate"],
+  ["GET", `${VOLUME}/metrics`, "Volumes_ListMetrics"],
+  ["GET", `${VOLUME}/metricsDefinitions`, "Volumes_ListMetricDefinition"],
+  ["GET", `${DEVICE}/volumes`, "Volumes_ListByDevice"],
+];
