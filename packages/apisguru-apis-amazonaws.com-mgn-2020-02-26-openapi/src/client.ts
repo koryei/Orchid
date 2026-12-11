@@ -5,8 +5,9 @@
  * `AbortController`. Every operation of
  * `specs/valid/apisguru-apis-amazonaws.com-mgn-2020-02-26-openapi.json` is
  * exposed as a typed method and listed in {@link SDK_ENDPOINTS}. The wire
- * method and path of each operation live once in the `OPS` table, so the
- * minified bundle stays small: methods only name the operation.
+ * method, path and argument shape of each operation live once in the `OPS`
+ * table; methods are installed from that table, so the minified bundle carries
+ * one short row per endpoint instead of one function per endpoint.
  */
 import {
   assertBoundedInput,
@@ -354,8 +355,12 @@ export interface StartImportRequest extends JsonObject {
   clientToken?: string;
 }
 
-/** `[method, path]` for each operation, keyed by operation ID. */
-const OPS: Record<string, readonly [string, string]> = {
+/**
+ * `[method, path, argTemplate]` per operation, keyed by operation ID.
+ * `argTemplate` names how the method's positional arguments map onto
+ * {@link SendOptions}: `p`/`q` add a path parameter or query, `b` adds a body.
+ */
+const OPS = {
   ArchiveApplication: ["POST", "/ArchiveApplication"],
   ArchiveWave: ["POST", "/ArchiveWave"],
   AssociateApplications: ["POST", "/AssociateApplications"],
@@ -377,14 +382,14 @@ const OPS: Record<string, readonly [string, string]> = {
   DescribeLaunchConfigurationTemplates: ["POST", "/DescribeLaunchConfigurationTemplates"],
   DescribeReplicationConfigurationTemplates: ["POST", "/DescribeReplicationConfigurationTemplates"],
   DescribeSourceServers: ["POST", "/DescribeSourceServers"],
-  DescribeVcenterClients: ["GET", "/DescribeVcenterClients"],
+  DescribeVcenterClients: ["GET", "/DescribeVcenterClients", "q"],
   DisassociateApplications: ["POST", "/DisassociateApplications"],
   DisassociateSourceServers: ["POST", "/DisassociateSourceServers"],
   DisconnectFromService: ["POST", "/DisconnectFromService"],
   FinalizeCutover: ["POST", "/FinalizeCutover"],
   GetLaunchConfiguration: ["POST", "/GetLaunchConfiguration"],
   GetReplicationConfiguration: ["POST", "/GetReplicationConfiguration"],
-  InitializeService: ["POST", "/InitializeService"],
+  InitializeService: ["POST", "/InitializeService", "o"],
   ListApplications: ["POST", "/ListApplications"],
   ListExportErrors: ["POST", "/ListExportErrors"],
   ListExports: ["POST", "/ListExports"],
@@ -392,8 +397,8 @@ const OPS: Record<string, readonly [string, string]> = {
   ListImports: ["POST", "/ListImports"],
   ListManagedAccounts: ["POST", "/ListManagedAccounts"],
   ListSourceServerActions: ["POST", "/ListSourceServerActions"],
-  ListTagsForResource: ["GET", "/tags/{resourceArn}"],
-  TagResource: ["POST", "/tags/{resourceArn}"],
+  ListTagsForResource: ["GET", "/tags/{resourceArn}", "p"],
+  TagResource: ["POST", "/tags/{resourceArn}", "pb"],
   ListTemplateActions: ["POST", "/ListTemplateActions"],
   ListWaves: ["POST", "/ListWaves"],
   MarkAsArchived: ["POST", "/MarkAsArchived"],
@@ -413,7 +418,7 @@ const OPS: Record<string, readonly [string, string]> = {
   TerminateTargetInstances: ["POST", "/TerminateTargetInstances"],
   UnarchiveApplication: ["POST", "/UnarchiveApplication"],
   UnarchiveWave: ["POST", "/UnarchiveWave"],
-  UntagResource: ["DELETE", "/tags/{resourceArn}#tagKeys"],
+  UntagResource: ["DELETE", "/tags/{resourceArn}#tagKeys", "pq"],
   UpdateApplication: ["POST", "/UpdateApplication"],
   UpdateLaunchConfiguration: ["POST", "/UpdateLaunchConfiguration"],
   UpdateLaunchConfigurationTemplate: ["POST", "/UpdateLaunchConfigurationTemplate"],
@@ -421,12 +426,18 @@ const OPS: Record<string, readonly [string, string]> = {
   UpdateReplicationConfigurationTemplate: ["POST", "/UpdateReplicationConfigurationTemplate"],
   UpdateSourceServerReplicationType: ["POST", "/UpdateSourceServerReplicationType"],
   UpdateWave: ["POST", "/UpdateWave"],
-};
+} as const;
+
+/** Operation ID of one row of {@link OPS}. */
+export type OperationId = keyof typeof OPS;
+
+/** One row of {@link OPS}: method, path and an optional argument template. */
+type Row = readonly [string, string, string?];
 
 /** Every (method, path) pair exposed by this SDK. */
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.keys(OPS).map((operationId) => {
-  const [method, path] = OPS[operationId] as readonly [string, string];
-  return { method, path, operationId };
+  const row = OPS[operationId as OperationId] as Row;
+  return { method: row[0], path: row[1], operationId };
 });
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -506,7 +517,8 @@ export function buildRequestUrl(
   return url.toString();
 }
 
-interface SendOptions {
+/** Arguments of one `call`: path parameters, query string and JSON body. */
+export interface SendOptions {
   pathParams?: Record<string, string>;
   query?: QueryOptions;
   body?: JsonObject;
@@ -517,7 +529,8 @@ interface SendOptions {
  *
  * Transport concerns (origin locking, header validation, payload bounds,
  * timeouts, abort signals and retry with backoff) live in one place so every
- * endpoint method stays a thin typed wrapper over {@link MgnClient.call}.
+ * endpoint method stays a thin wrapper over {@link MgnClient.call}. The
+ * wrappers themselves are installed from {@link OPS} on the prototype.
  */
 export class MgnClient {
   private readonly baseUrl: string;
@@ -552,10 +565,10 @@ export class MgnClient {
    * Performs one operation by ID: resolves its method and path from the
    * operation table, then runs the bounded, retrying transport.
    */
-  async call<T>(operationId: string, sendOptions?: SendOptions, options?: RequestOptions): Promise<T> {
-    const op = OPS[operationId] as readonly [string, string];
-    const [method, path] = op;
-    const url = this.buildUrl(path, sendOptions?.pathParams, sendOptions?.query);
+  async call<T>(operationId: OperationId, sendOptions?: SendOptions, options?: RequestOptions): Promise<T> {
+    const row = OPS[operationId] as Row;
+    const method = row[0];
+    const url = this.buildUrl(row[1], sendOptions?.pathParams, sendOptions?.query);
     if (sendOptions?.body !== undefined) {
       assertBoundedInput(sendOptions.body);
     }
@@ -609,336 +622,109 @@ export class MgnClient {
     }
     throw redactError(lastError);
   }
-
-  /** Archive application. */
-  archiveApplication(body: JsonObject, options?: RequestOptions): Promise<Application> {
-    return this.call<Application>("ArchiveApplication", { body }, options);
-  }
-
-  /** Archive wave. */
-  archiveWave(body: JsonObject, options?: RequestOptions): Promise<Wave> {
-    return this.call<Wave>("ArchiveWave", { body }, options);
-  }
-
-  /** Associate applications to wave. */
-  associateApplications(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("AssociateApplications", { body }, options);
-  }
-
-  /** Associate source servers to application. */
-  associateSourceServers(body: AssociateSourceServersRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("AssociateSourceServers", { body }, options);
-  }
-
-  /** Set the lifecycle state of specific Source Servers. */
-  changeServerLifeCycleState(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("ChangeServerLifeCycleState", { body }, options);
-  }
-
-  /** Create application. */
-  createApplication(body: CreateApplicationRequest, options?: RequestOptions): Promise<Application> {
-    return this.call<Application>("CreateApplication", { body }, options);
-  }
-
-  /** Creates a new Launch Configuration Template. */
-  createLaunchConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<LaunchConfigurationTemplate> {
-    return this.call<LaunchConfigurationTemplate>("CreateLaunchConfigurationTemplate", { body }, options);
-  }
-
-  /** Creates a new ReplicationConfigurationTemplate. */
-  createReplicationConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<ReplicationConfigurationTemplate> {
-    return this.call<ReplicationConfigurationTemplate>("CreateReplicationConfigurationTemplate", { body }, options);
-  }
-
-  /** Create wave. */
-  createWave(body: CreateWaveRequest, options?: RequestOptions): Promise<Wave> {
-    return this.call<Wave>("CreateWave", { body }, options);
-  }
-
-  /** Delete application. */
-  deleteApplication(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteApplication", { body }, options);
-  }
-
-  /** Deletes a single Job by ID. */
-  deleteJob(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteJob", { body }, options);
-  }
-
-  /** Deletes a single Launch Configuration Template by ID. */
-  deleteLaunchConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteLaunchConfigurationTemplate", { body }, options);
-  }
-
-  /** Deletes a single Replication Configuration Template by ID. */
-  deleteReplicationConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteReplicationConfigurationTemplate", { body }, options);
-  }
-
-  /** Deletes a single source server by ID. */
-  deleteSourceServer(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteSourceServer", { body }, options);
-  }
-
-  /** Deletes a given vCenter client by ID. */
-  deleteVcenterClient(body: JsonObject, options?: RequestOptions): Promise<void> {
-    return this.call<void>("DeleteVcenterClient", { body }, options);
-  }
-
-  /** Delete wave. */
-  deleteWave(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DeleteWave", { body }, options);
-  }
-
-  /** Retrieves detailed job log items with paging. */
-  describeJobLogItems(body: JsonObject, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeJobLogItems", { body, query }, options);
-  }
-
-  /** Returns a list of Jobs. */
-  describeJobs(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeJobs", { body, query }, options);
-  }
-
-  /** Lists all Launch Configuration Templates, filtered by template IDs. */
-  describeLaunchConfigurationTemplates(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeLaunchConfigurationTemplates", { body, query }, options);
-  }
-
-  /** Lists all ReplicationConfigurationTemplates, filtered by template IDs. */
-  describeReplicationConfigurationTemplates(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeReplicationConfigurationTemplates", { body, query }, options);
-  }
-
-  /** Retrieves all Source Servers or multiple Source Servers by ID. */
-  describeSourceServers(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeSourceServers", { body, query }, options);
-  }
-
-  /** Returns a list of the installed vCenter clients. */
-  describeVcenterClients(query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DescribeVcenterClients", { query }, options);
-  }
-
-  /** Disassociate applications from wave. */
-  disassociateApplications(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DisassociateApplications", { body }, options);
-  }
-
-  /** Disassociate source servers from application. */
-  disassociateSourceServers(body: AssociateSourceServersRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("DisassociateSourceServers", { body }, options);
-  }
-
-  /** Disconnects specific Source Servers from the service. */
-  disconnectFromService(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("DisconnectFromService", { body }, options);
-  }
-
-  /** Finalizes the cutover immediately for specific Source Servers. */
-  finalizeCutover(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("FinalizeCutover", { body }, options);
-  }
-
-  /** Lists all LaunchConfigurations, filtered by Source Server IDs. */
-  getLaunchConfiguration(body: JsonObject, options?: RequestOptions): Promise<LaunchConfiguration> {
-    return this.call<LaunchConfiguration>("GetLaunchConfiguration", { body }, options);
-  }
-
-  /** Lists all ReplicationConfigurations, filtered by Source Server ID. */
-  getReplicationConfiguration(body: JsonObject, options?: RequestOptions): Promise<ReplicationConfiguration> {
-    return this.call<ReplicationConfiguration>("GetReplicationConfiguration", { body }, options);
-  }
-
-  /** Initialize Application Migration Service. */
-  initializeService(options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("InitializeService", undefined, options);
-  }
-
-  /** Retrieves all applications or multiple applications by ID. */
-  listApplications(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListApplications", { body, query }, options);
-  }
-
-  /** List export errors. */
-  listExportErrors(body: JsonObject, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListExportErrors", { body, query }, options);
-  }
-
-  /** List exports. */
-  listExports(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListExports", { body, query }, options);
-  }
-
-  /** List import errors. */
-  listImportErrors(body: JsonObject, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListImportErrors", { body, query }, options);
-  }
-
-  /** List imports. */
-  listImports(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListImports", { body, query }, options);
-  }
-
-  /** List Managed Accounts. */
-  listManagedAccounts(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListManagedAccounts", { body, query }, options);
-  }
-
-  /** List source server post migration custom actions. */
-  listSourceServerActions(body: JsonObject, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListSourceServerActions", { body, query }, options);
-  }
-
-  /** List all tags for a resource. */
-  listTagsForResource(resourceArn: string, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListTagsForResource", { pathParams: { resourceArn } }, options);
-  }
-
-  /** Adds or overwrites only the specified tags for a resource. */
-  tagResource(resourceArn: string, body: TagResourceRequest, options?: RequestOptions): Promise<void> {
-    return this.call<void>("TagResource", { pathParams: { resourceArn }, body }, options);
-  }
-
-  /** List template post migration custom actions. */
-  listTemplateActions(body: JsonObject, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListTemplateActions", { body, query }, options);
-  }
-
-  /** Retrieves all waves or multiple waves by ID. */
-  listWaves(body: JsonObject = {}, query?: QueryOptions, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("ListWaves", { body, query }, options);
-  }
-
-  /** Archives specific Source Servers by ID. */
-  markAsArchived(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("MarkAsArchived", { body }, options);
-  }
-
-  /** Pause Replication. */
-  pauseReplication(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("PauseReplication", { body }, options);
-  }
-
-  /** Put source server post migration custom action. */
-  putSourceServerAction(body: JsonObject, options?: RequestOptions): Promise<SourceServerActionDocument> {
-    return this.call<SourceServerActionDocument>("PutSourceServerAction", { body }, options);
-  }
-
-  /** Put template post migration custom action. */
-  putTemplateAction(body: JsonObject, options?: RequestOptions): Promise<TemplateActionDocument> {
-    return this.call<TemplateActionDocument>("PutTemplateAction", { body }, options);
-  }
-
-  /** Remove source server post migration custom action. */
-  removeSourceServerAction(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("RemoveSourceServerAction", { body }, options);
-  }
-
-  /** Remove template post migration custom action. */
-  removeTemplateAction(body: JsonObject, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("RemoveTemplateAction", { body }, options);
-  }
-
-  /** Resume Replication. */
-  resumeReplication(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("ResumeReplication", { body }, options);
-  }
-
-  /** Causes the data replication initiation sequence to begin immediately. */
-  retryDataReplication(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("RetryDataReplication", { body }, options);
-  }
-
-  /** Launches a Cutover Instance for specific Source Servers. */
-  startCutover(body: StartCutoverRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("StartCutover", { body }, options);
-  }
-
-  /** Start export. */
-  startExport(body: StartExportRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("StartExport", { body }, options);
-  }
-
-  /** Start import. */
-  startImport(body: StartImportRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("StartImport", { body }, options);
-  }
-
-  /** Starts replication for SNAPSHOT_SHIPPING agents. */
-  startReplication(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("StartReplication", { body }, options);
-  }
-
-  /** Launches a Test Instance for specific Source Servers. */
-  startTest(body: StartTestRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("StartTest", { body }, options);
-  }
-
-  /** Stop Replication. */
-  stopReplication(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("StopReplication", { body }, options);
-  }
-
-  /** Starts a job that terminates specific launched EC2 Test and Cutover instances. */
-  terminateTargetInstances(body: TerminateTargetInstancesRequest, options?: RequestOptions): Promise<JsonObject> {
-    return this.call<JsonObject>("TerminateTargetInstances", { body }, options);
-  }
-
-  /** Unarchive application. */
-  unarchiveApplication(body: JsonObject, options?: RequestOptions): Promise<Application> {
-    return this.call<Application>("UnarchiveApplication", { body }, options);
-  }
-
-  /** Unarchive wave. */
-  unarchiveWave(body: JsonObject, options?: RequestOptions): Promise<Wave> {
-    return this.call<Wave>("UnarchiveWave", { body }, options);
-  }
-
-  /** Deletes the specified set of tags from a resource. */
-  untagResource(resourceArn: string, tagKeys: string[], options?: RequestOptions): Promise<void> {
-    return this.call<void>(
-      "UntagResource",
-      { pathParams: { resourceArn }, query: { tagKeys } },
-      options
-    );
-  }
-
-  /** Update application. */
-  updateApplication(body: JsonObject, options?: RequestOptions): Promise<Application> {
-    return this.call<Application>("UpdateApplication", { body }, options);
-  }
-
-  /** Updates multiple LaunchConfigurations by Source Server ID. */
-  updateLaunchConfiguration(body: JsonObject, options?: RequestOptions): Promise<LaunchConfiguration> {
-    return this.call<LaunchConfiguration>("UpdateLaunchConfiguration", { body }, options);
-  }
-
-  /** Updates an existing Launch Configuration Template by ID. */
-  updateLaunchConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<LaunchConfigurationTemplate> {
-    return this.call<LaunchConfigurationTemplate>("UpdateLaunchConfigurationTemplate", { body }, options);
-  }
-
-  /** Updates multiple ReplicationConfigurations by Source Server ID. */
-  updateReplicationConfiguration(body: JsonObject, options?: RequestOptions): Promise<ReplicationConfiguration> {
-    return this.call<ReplicationConfiguration>("UpdateReplicationConfiguration", { body }, options);
-  }
-
-  /** Updates multiple ReplicationConfigurationTemplates by ID. */
-  updateReplicationConfigurationTemplate(body: JsonObject, options?: RequestOptions): Promise<ReplicationConfigurationTemplate> {
-    return this.call<ReplicationConfigurationTemplate>("UpdateReplicationConfigurationTemplate", { body }, options);
-  }
-
-  /** Change between AGENT_BASED and SNAPSHOT_SHIPPING replication types. */
-  updateSourceServerReplicationType(body: JsonObject, options?: RequestOptions): Promise<SourceServer> {
-    return this.call<SourceServer>("UpdateSourceServerReplicationType", { body }, options);
-  }
-
-  /** Update wave. */
-  updateWave(body: JsonObject, options?: RequestOptions): Promise<Wave> {
-    return this.call<Wave>("UpdateWave", { body }, options);
-  }
 }
+
+const ARN_PARAM = "resourceArn";
+
+/** Sends one installed method call using the row's argument template. */
+type Sender = (
+  client: MgnClient,
+  operationId: OperationId,
+  a?: unknown,
+  b?: unknown,
+  c?: unknown
+) => Promise<unknown>;
+
+const SENDERS: Record<string, Sender> = {
+  o: (client, operationId, a) => client.call(operationId, undefined, a as RequestOptions),
+  q: (client, operationId, a, b) =>
+    client.call(operationId, { query: a as QueryOptions }, b as RequestOptions),
+  p: (client, operationId, a, b) =>
+    client.call(operationId, { pathParams: { [ARN_PARAM]: String(a) } }, b as RequestOptions),
+  pb: (client, operationId, a, b, c) =>
+    client.call(
+      operationId,
+      { pathParams: { [ARN_PARAM]: String(a) }, body: b as JsonObject },
+      c as RequestOptions
+    ),
+  pq: (client, operationId, a, b, c) =>
+    client.call(
+      operationId,
+      { pathParams: { [ARN_PARAM]: String(a) }, query: { tagKeys: b as string[] } },
+      c as RequestOptions
+    ),
+  "": (client, operationId, a, b, c) =>
+    client.call(operationId, { body: a as JsonObject, query: b as QueryOptions }, c as RequestOptions),
+};
+
+const proto = MgnClient.prototype as unknown as Record<string, unknown>;
+
+for (const operationId of Object.keys(OPS) as OperationId[]) {
+  const row = OPS[operationId] as Row;
+  const send = SENDERS[row[2] ?? ""] as Sender;
+  proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+    this: MgnClient,
+    a?: unknown,
+    b?: unknown,
+    c?: unknown
+  ): Promise<unknown> {
+    return send(this, operationId, a, b, c);
+  };
+}
+
+/** Turns `PascalCase` operation IDs into `camelCase` method names. */
+type MethodName<K extends string> = K extends `${infer Head}${infer Rest}`
+  ? `${Lowercase<Head>}${Rest}`
+  : K;
+
+/** Signature of an operation that only takes a JSON body and query options. */
+type BodyMethod = (
+  body?: JsonObject,
+  query?: QueryOptions,
+  options?: RequestOptions
+) => Promise<JsonObject>;
+/** Signature of an operation that only takes query options. */
+type QueryMethod = (query?: QueryOptions, options?: RequestOptions) => Promise<JsonObject>;
+/** Signature of an operation that only takes transport options. */
+type OptionsMethod = (options?: RequestOptions) => Promise<JsonObject>;
+/** Signature of an operation that takes one path parameter. */
+type PathMethod = (value: string, options?: RequestOptions) => Promise<JsonObject>;
+/** Signature of an operation that takes one path parameter and a body. */
+type PathBodyMethod = (
+  value: string,
+  body?: JsonObject,
+  options?: RequestOptions
+) => Promise<JsonObject>;
+/** Signature of an operation that takes one path parameter and a query list. */
+type PathQueryMethod = (
+  value: string,
+  tagKeys: string[],
+  options?: RequestOptions
+) => Promise<JsonObject>;
+
+type OptionsOnlyOp = "InitializeService";
+type QueryOnlyOp = "DescribeVcenterClients";
+type PathOp = "ListTagsForResource";
+type PathBodyOp = "TagResource";
+type PathQueryOp = "UntagResource";
+type BodyOp = Exclude<
+  OperationId,
+  OptionsOnlyOp | QueryOnlyOp | PathOp | PathBodyOp | PathQueryOp
+>;
+
+/**
+ * Every operation of the service as a method, installed from {@link OPS}.
+ *
+ * The declarations below are compile-time only: at runtime each method is the
+ * prototype function created by the table loop above.
+ */
+export interface MgnClient
+  extends Record<MethodName<OptionsOnlyOp>, OptionsMethod>,
+    Record<MethodName<QueryOnlyOp>, QueryMethod>,
+    Record<MethodName<PathOp>, PathMethod>,
+    Record<MethodName<PathBodyOp>, PathBodyMethod>,
+    Record<MethodName<PathQueryOp>, PathQueryMethod>,
+    Record<MethodName<BodyOp>, BodyMethod> {}
 
 /** Creates a client with the given configuration. */
 export function createClient(config: MgnClientConfig = {}): MgnClient {
