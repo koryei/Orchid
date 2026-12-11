@@ -89,6 +89,15 @@ const resourceArn = z
   )
   .describe("The Amazon Resource Name (ARN) of the model");
 
+/** Path placeholders of the OpenAPI document, by template name. */
+const PATH_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  projectName,
+  modelVersion,
+  datasetType,
+  jobName,
+  resourceArn,
+};
+
 const clientToken = z
   .string()
   .min(1)
@@ -96,19 +105,20 @@ const clientToken = z
   .regex(/^[a-zA-Z0-9-]+$/, "Idempotency tokens may only contain letters, digits and hyphen")
   .describe("Idempotency token for the call (active for 8 hours)");
 
-const nextToken = z.string().max(2048).describe("Pagination token from a previous call");
-const maxResults = z.number().int().min(1).max(100).describe("Maximum results per page (1-100)");
-const maxResultsAlias = z.string().max(16).describe("Pagination limit");
-const nextTokenAlias = z.string().max(2048).describe("Pagination token");
+const paginationShape = {
+  nextToken: z.string().max(2048).optional().describe("Pagination token from a previous call"),
+  maxResults: z.number().int().min(1).max(100).optional().describe("Maximum results per page (1-100)"),
+  MaxResults: z.string().max(16).optional().describe("Pagination limit"),
+  NextToken: z.string().max(2048).optional().describe("Pagination token"),
+};
 
-const tagKey = z
-  .string()
-  .min(1)
-  .max(128)
-  .describe("The key of a tag attached to the model");
+const paginationKeys = ["nextToken", "maxResults", "MaxResults", "NextToken"] as const;
 
 const tag = z
-  .object({ Key: tagKey, Value: z.string().min(0).max(256).describe("The tag value") })
+  .object({
+    Key: z.string().min(1).max(128).describe("The key of a tag attached to the model"),
+    Value: z.string().min(0).max(256).describe("The tag value"),
+  })
   .strict()
   .describe("A key/value pair attached to the model");
 
@@ -125,32 +135,213 @@ const outputConfig = z
   .strict()
   .describe("The S3 location where Lookout for Vision saves training files");
 
-const paginationShape = {
-  nextToken: nextToken.optional(),
-  maxResults: maxResults.optional(),
-  MaxResults: maxResultsAlias.optional(),
-  NextToken: nextTokenAlias.optional(),
+/** Per-operation request payload beyond the path placeholders. */
+interface Shape {
+  readonly summary: string;
+  readonly body?: z.ZodRawShape;
+  readonly query?: z.ZodRawShape;
+  readonly header?: z.ZodRawShape;
+  readonly expectEmpty?: boolean;
+}
+
+const SHAPES: Readonly<Record<string, Shape>> = {
+  CreateDataset: {
+    summary: "Create a training or test dataset in a project, optionally from an S3 manifest.",
+    body: {
+      DatasetType: datasetType,
+      DatasetSource: z
+        .object({
+          GroundTruthManifest: z
+            .object({
+              S3Object: z
+                .object({
+                  Bucket: z.string().min(3).max(63),
+                  Key: z.string().min(1).max(1024),
+                  VersionId: z.string().min(1).max(1024).optional(),
+                })
+                .strict()
+                .describe("The S3 object holding the manifest"),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict()
+        .optional()
+        .describe("Location of the manifest used to create the dataset"),
+    },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  CreateModel: {
+    summary: "Train a new model version in a project and store evaluation output in S3.",
+    body: {
+      Description: z.string().min(1).max(500).optional(),
+      OutputConfig: outputConfig,
+      KmsKeyId: z.string().min(1).max(2048).optional(),
+      Tags: z.array(tag).max(200).optional(),
+    },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  ListModels: { summary: "List the model versions of a project.", query: paginationShape },
+  CreateProject: {
+    summary: "Create an empty Lookout for Vision project; add datasets afterwards.",
+    body: { ProjectName: projectName },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  ListProjects: {
+    summary: "List the Lookout for Vision projects in the current AWS Region.",
+    query: paginationShape,
+  },
+  DeleteDataset: {
+    summary: "Delete the training or test dataset of a project.",
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+    expectEmpty: true,
+  },
+  DescribeDataset: { summary: "Describe an existing dataset of a project." },
+  DeleteModel: {
+    summary: "Delete a model version that is not currently running.",
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  DescribeModel: { summary: "Describe one version of a model, including status and performance." },
+  DeleteProject: {
+    summary: "Delete a project after its models and datasets have been removed.",
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  DescribeProject: { summary: "Describe a project and the datasets it contains." },
+  DescribeModelPackagingJob: {
+    summary: "Describe a model packaging job that builds a Greengrass component.",
+  },
+  DetectAnomalies: {
+    summary: "Detect anomalies in an image with a running model (classification and segmentation).",
+    header: {
+      "Content-Type": z
+        .string()
+        .min(1)
+        .max(255)
+        .regex(/^[a-z]+\/[a-z0-9.+-]+$/i, "Media types look like image/png or image/jpeg")
+        .describe("Image media type: image/png or image/jpeg"),
+    },
+    body: {
+      Body: z.string().min(1).max(5_242_880).describe("The unencrypted image bytes"),
+    },
+  },
+  ListDatasetEntries: {
+    summary: "List the JSON Lines of a dataset, optionally filtered by label or date.",
+    query: {
+      labeled: z.boolean().optional().describe("Include only labeled entries when set"),
+      anomalyClass: z
+        .string()
+        .min(1)
+        .max(10)
+        .regex(/^(normal|anomaly)$/)
+        .optional()
+        .describe("Filter by 'normal' or 'anomaly'"),
+      createdBefore: z.string().max(64).optional().describe("ISO-8601 upper bound on creation time"),
+      createdAfter: z.string().max(64).optional().describe("ISO-8601 lower bound on creation time"),
+      sourceRefContains: z
+        .string()
+        .min(1)
+        .max(2048)
+        .optional()
+        .describe("Substring search on the source-ref key"),
+      ...paginationShape,
+    },
+  },
+  UpdateDatasetEntries: {
+    summary: "Add or replace JSON Line entries of a dataset.",
+    body: { Changes: z.string().min(1).max(10485760).describe("The JSON Lines to add or replace") },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  ListModelPackagingJobs: {
+    summary: "List the model packaging jobs created for a project.",
+    query: paginationShape,
+  },
+  StartModelPackagingJob: {
+    summary: "Start a model packaging job that produces an AWS IoT Greengrass component.",
+    body: {
+      ModelVersion: z.string().min(1).max(10),
+      JobName: jobName.optional(),
+      Configuration: z
+        .object({
+          Greengrass: z
+            .object({
+              CompilerOptions: z.string().min(3).max(1024).optional(),
+              TargetDevice: z.enum(["jetson_xavier"]).optional(),
+              TargetPlatform: z
+                .object({
+                  Os: z.enum(["LINUX"]),
+                  Arch: z.enum(["ARM64", "X86_64"]),
+                  Accelerator: z.enum(["NVIDIA"]).optional(),
+                })
+                .strict()
+                .optional(),
+              S3OutputLocation: s3Location,
+              ComponentName: z.string().min(1).max(128),
+              ComponentVersion: z.string().min(1).max(64).optional(),
+              ComponentDescription: z.string().min(1).max(256).optional(),
+              Tags: z.array(tag).max(200).optional(),
+            })
+            .strict()
+            .describe("Greengrass component configuration"),
+        })
+        .strict()
+        .describe("The model packaging configuration"),
+      Description: z.string().min(1).max(256).optional(),
+    },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  ListTagsForResource: { summary: "Return the tags attached to a model." },
+  TagResource: {
+    summary: "Attach one or more key/value tags to a model.",
+    body: { Tags: z.array(tag).max(200) },
+    expectEmpty: true,
+  },
+  StartModel: {
+    summary: "Start hosting a model so that DetectAnomalies can be called against it.",
+    body: {
+      MinInferenceUnits: z.number().int().min(1).describe("Minimum inference units"),
+      MaxInferenceUnits: z.number().int().min(1).optional().describe("Maximum inference units"),
+    },
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  StopModel: {
+    summary: "Stop hosting a running model to stop incurring inference charges.",
+    header: { "X-Amzn-Client-Token": clientToken.optional() },
+  },
+  UntagResource: {
+    summary: "Remove one or more tags from a model by key.",
+    query: {
+      tagKeys: z
+        .array(z.string().min(1).max(128).describe("The key of a tag attached to the model"))
+        .min(0)
+        .max(200)
+        .describe("The tag keys to remove"),
+    },
+    expectEmpty: true,
+  },
 };
 
-const paginationKeys = ["nextToken", "maxResults", "MaxResults", "NextToken"] as const;
+/** `CreateDataset` -> `create_dataset`. */
+function toolName(operationId: string): string {
+  return operationId.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+/** Path placeholder names of one OpenAPI path template. */
+function pathKeys(path: string): string[] {
+  return [...path.split("#")[0]!.matchAll(/\{([^}]+)\}/g)].map((match) => match[1]!);
+}
 
 function textResult(data: unknown): McpToolResult {
   if (data === undefined || data === null) {
     return { content: [{ type: "text", text: "{}" }] };
   }
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
-}
-
-function safeMessage(message: string): string {
-  const redacted = redactSecrets(message);
-  return redacted.length > MAX_ERROR_LENGTH ? `${redacted.slice(0, MAX_ERROR_LENGTH)}…` : redacted;
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const redacted = redactSecrets(raw);
+  const safe = redacted.length > MAX_ERROR_LENGTH ? `${redacted.slice(0, MAX_ERROR_LENGTH)}…` : redacted;
   const status = error instanceof ApiError ? error.status : 0;
-  const safe = safeMessage(message);
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
@@ -161,23 +352,37 @@ function errorResult(error: unknown): McpToolResult {
  * Build the semantic MCP tool catalogue bound to a specific SDK client.
  *
  * Exactly one tool is produced per OpenAPI operation, so the catalogue covers
- * 100% of the endpoints declared in {@link OPERATION_IDS}.
+ * 100% of the endpoints declared in {@link SDK_ENDPOINTS}.
  */
 export function createMcpTools(client: LookoutVisionClient): readonly McpTool[] {
-  function define<Schema extends z.ZodTypeAny>(
-    operationId: OperationId,
-    toolName: string,
-    toolDescription: string,
-    schema: Schema,
-    plan: ToolPlan
-  ): McpTool<Schema> {
-    const endpoint = SDK_ENDPOINTS.find((entry) => entry.operationId === operationId);
-    if (!endpoint) {
-      throw new Error(`Unknown operation: ${operationId}`);
+  return SDK_ENDPOINTS.map((endpoint) => {
+    const shape = SHAPES[endpoint.operationId];
+    if (!shape) {
+      throw new Error(`No tool shape for operation: ${endpoint.operationId}`);
     }
+    const placeholders = pathKeys(endpoint.path);
+    const pathShape: z.ZodRawShape = {};
+    for (const key of placeholders) {
+      const schema = PATH_SCHEMAS[key];
+      if (!schema) {
+        throw new Error(`No schema for path parameter: ${key}`);
+      }
+      pathShape[key] = schema;
+    }
+    const schema = z
+      .object({ ...pathShape, ...shape.body, ...shape.query, ...shape.header })
+      .strict();
+    const plan: ToolPlan = {
+      pathKeys: placeholders,
+      queryKeys: Object.keys(shape.query ?? {}),
+      bodyKeys: Object.keys(shape.body ?? {}),
+      headerKeys: Object.keys(shape.header ?? {}),
+      expectEmpty: shape.expectEmpty,
+    };
+    const operationId: OperationId = endpoint.operationId;
     return {
-      name: toolName,
-      description: toolDescription,
+      name: toolName(operationId),
+      description: shape.summary,
       method: endpoint.method,
       path: endpoint.path,
       operationId,
@@ -193,405 +398,23 @@ export function createMcpTools(client: LookoutVisionClient): readonly McpTool[] 
             )
           );
         }
-        const data = parsed.data as Readonly<Record<string, unknown>>;
-        const call = buildCall(data, plan);
+        const call = buildCall(parsed.data as Readonly<Record<string, unknown>>, plan);
         try {
-          const result = await client.request(operationId, {
-            pathParams: call.pathParams,
-            query: call.query,
-            body: call.body,
-            headers: call.headers,
-            expectEmpty: plan.expectEmpty,
-          });
-          return textResult(result);
+          return textResult(
+            await client.request(operationId, {
+              pathParams: call.pathParams,
+              query: call.query,
+              body: call.body,
+              headers: call.headers,
+              expectEmpty: plan.expectEmpty,
+            })
+          );
         } catch (error) {
           return errorResult(error);
         }
       },
     };
-  }
-
-  return [
-    define(
-      "CreateDataset",
-      "create_dataset",
-      "Create a training or test dataset in a project, optionally from an S3 manifest.",
-      z
-        .object({
-          projectName,
-          DatasetType: datasetType,
-          DatasetSource: z
-            .object({
-              GroundTruthManifest: z
-                .object({
-                  S3Object: z
-                    .object({
-                      Bucket: z.string().min(3).max(63),
-                      Key: z.string().min(1).max(1024),
-                      VersionId: z.string().min(1).max(1024).optional(),
-                    })
-                    .strict()
-                    .describe("The S3 object holding the manifest"),
-                })
-                .strict()
-                .optional(),
-            })
-            .strict()
-            .optional()
-            .describe("Location of the manifest used to create the dataset"),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName"],
-        queryKeys: [],
-        bodyKeys: ["DatasetType", "DatasetSource"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "CreateModel",
-      "create_model",
-      "Train a new model version in a project and store evaluation output in S3.",
-      z
-        .object({
-          projectName,
-          Description: z.string().min(1).max(500).optional(),
-          OutputConfig: outputConfig,
-          KmsKeyId: z.string().min(1).max(2048).optional(),
-          Tags: z.array(tag).max(200).optional(),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName"],
-        queryKeys: [],
-        bodyKeys: ["Description", "OutputConfig", "KmsKeyId", "Tags"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "ListModels",
-      "list_models",
-      "List the model versions of a project.",
-      z.object({ projectName, ...paginationShape }).strict(),
-      { pathKeys: ["projectName"], queryKeys: paginationKeys }
-    ),
-    define(
-      "CreateProject",
-      "create_project",
-      "Create an empty Lookout for Vision project; add datasets afterwards.",
-      z
-        .object({
-          ProjectName: projectName,
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: [],
-        queryKeys: [],
-        bodyKeys: ["ProjectName"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "ListProjects",
-      "list_projects",
-      "List the Lookout for Vision projects in the current AWS Region.",
-      z.object({ ...paginationShape }).strict(),
-      { pathKeys: [], queryKeys: paginationKeys }
-    ),
-    define(
-      "DeleteDataset",
-      "delete_dataset",
-      "Delete the training or test dataset of a project.",
-      z
-        .object({
-          projectName,
-          datasetType,
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "datasetType"],
-        queryKeys: [],
-        headerKeys: ["X-Amzn-Client-Token"],
-        expectEmpty: true,
-      }
-    ),
-    define(
-      "DescribeDataset",
-      "describe_dataset",
-      "Describe an existing dataset of a project.",
-      z.object({ projectName, datasetType }).strict(),
-      { pathKeys: ["projectName", "datasetType"], queryKeys: [] }
-    ),
-    define(
-      "DeleteModel",
-      "delete_model",
-      "Delete a model version that is not currently running.",
-      z
-        .object({
-          projectName,
-          modelVersion: z
-            .string()
-            .min(1)
-            .max(10)
-            .regex(/^[1-9][0-9]*$/, "Model version is a positive integer")
-            .describe("The version of the model to delete"),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "modelVersion"],
-        queryKeys: [],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "DescribeModel",
-      "describe_model",
-      "Describe one version of a model, including status and performance.",
-      z.object({ projectName, modelVersion }).strict(),
-      { pathKeys: ["projectName", "modelVersion"], queryKeys: [] }
-    ),
-    define(
-      "DeleteProject",
-      "delete_project",
-      "Delete a project after its models and datasets have been removed.",
-      z
-        .object({
-          projectName,
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName"],
-        queryKeys: [],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "DescribeProject",
-      "describe_project",
-      "Describe a project and the datasets it contains.",
-      z.object({ projectName }).strict(),
-      { pathKeys: ["projectName"], queryKeys: [] }
-    ),
-    define(
-      "DescribeModelPackagingJob",
-      "describe_model_packaging_job",
-      "Describe a model packaging job that builds a Greengrass component.",
-      z.object({ projectName, jobName }).strict(),
-      { pathKeys: ["projectName", "jobName"], queryKeys: [] }
-    ),
-    define(
-      "DetectAnomalies",
-      "detect_anomalies",
-      "Detect anomalies in an image with a running model (classification and segmentation).",
-      z
-        .object({
-          projectName,
-          modelVersion,
-          "Content-Type": z
-            .string()
-            .min(1)
-            .max(255)
-            .regex(/^[a-z]+\/[a-z0-9.+-]+$/i, "Media types look like image/png or image/jpeg")
-            .describe("Image media type: image/png or image/jpeg"),
-          Body: z
-            .string()
-            .min(1)
-            .max(5_242_880)
-            .describe("The unencrypted image bytes"),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "modelVersion"],
-        queryKeys: [],
-        bodyKeys: ["Body"],
-        headerKeys: ["Content-Type"],
-      }
-    ),
-    define(
-      "ListDatasetEntries",
-      "list_dataset_entries",
-      "List the JSON Lines of a dataset, optionally filtered by label or date.",
-      z
-        .object({
-          projectName,
-          datasetType,
-          labeled: z.boolean().optional().describe("Include only labeled entries when set"),
-          anomalyClass: z
-            .string()
-            .min(1)
-            .max(10)
-            .regex(/^(normal|anomaly)$/)
-            .optional()
-            .describe("Filter by 'normal' or 'anomaly'"),
-          createdBefore: z.string().max(64).optional().describe("ISO-8601 upper bound on creation time"),
-          createdAfter: z.string().max(64).optional().describe("ISO-8601 lower bound on creation time"),
-          sourceRefContains: z
-            .string()
-            .min(1)
-            .max(2048)
-            .optional()
-            .describe("Substring search on the source-ref key"),
-          ...paginationShape,
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "datasetType"],
-        queryKeys: [
-          "labeled",
-          "anomalyClass",
-          "createdBefore",
-          "createdAfter",
-          "sourceRefContains",
-          ...paginationKeys,
-        ],
-      }
-    ),
-    define(
-      "UpdateDatasetEntries",
-      "update_dataset_entries",
-      "Add or replace JSON Line entries of a dataset.",
-      z
-        .object({
-          projectName,
-          datasetType,
-          Changes: z.string().min(1).max(10485760).describe("The JSON Lines to add or replace"),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "datasetType"],
-        queryKeys: [],
-        bodyKeys: ["Changes"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "ListModelPackagingJobs",
-      "list_model_packaging_jobs",
-      "List the model packaging jobs created for a project.",
-      z.object({ projectName, ...paginationShape }).strict(),
-      { pathKeys: ["projectName"], queryKeys: paginationKeys }
-    ),
-    define(
-      "StartModelPackagingJob",
-      "start_model_packaging_job",
-      "Start a model packaging job that produces an AWS IoT Greengrass component.",
-      z
-        .object({
-          projectName,
-          ModelVersion: z.string().min(1).max(10),
-          JobName: jobName.optional(),
-          Configuration: z
-            .object({
-              Greengrass: z
-                .object({
-                  CompilerOptions: z.string().min(3).max(1024).optional(),
-                  TargetDevice: z.enum(["jetson_xavier"]).optional(),
-                  TargetPlatform: z
-                    .object({
-                      Os: z.enum(["LINUX"]),
-                      Arch: z.enum(["ARM64", "X86_64"]),
-                      Accelerator: z.enum(["NVIDIA"]).optional(),
-                    })
-                    .strict()
-                    .optional(),
-                  S3OutputLocation: s3Location,
-                  ComponentName: z.string().min(1).max(128),
-                  ComponentVersion: z.string().min(1).max(64).optional(),
-                  ComponentDescription: z.string().min(1).max(256).optional(),
-                  Tags: z.array(tag).max(200).optional(),
-                })
-                .strict()
-                .describe("Greengrass component configuration"),
-            })
-            .strict()
-            .describe("The model packaging configuration"),
-          Description: z.string().min(1).max(256).optional(),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName"],
-        queryKeys: [],
-        bodyKeys: ["ModelVersion", "JobName", "Configuration", "Description"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "ListTagsForResource",
-      "list_tags_for_resource",
-      "Return the tags attached to a model.",
-      z.object({ resourceArn }).strict(),
-      { pathKeys: ["resourceArn"], queryKeys: [] }
-    ),
-    define(
-      "TagResource",
-      "tag_resource",
-      "Attach one or more key/value tags to a model.",
-      z.object({ resourceArn, Tags: z.array(tag).max(200) }).strict(),
-      {
-        pathKeys: ["resourceArn"],
-        queryKeys: [],
-        bodyKeys: ["Tags"],
-        expectEmpty: true,
-      }
-    ),
-    define(
-      "StartModel",
-      "start_model",
-      "Start hosting a model so that DetectAnomalies can be called against it.",
-      z
-        .object({
-          projectName,
-          modelVersion,
-          MinInferenceUnits: z.number().int().min(1).describe("Minimum inference units"),
-          MaxInferenceUnits: z.number().int().min(1).optional().describe("Maximum inference units"),
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "modelVersion"],
-        queryKeys: [],
-        bodyKeys: ["MinInferenceUnits", "MaxInferenceUnits"],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "StopModel",
-      "stop_model",
-      "Stop hosting a running model to stop incurring inference charges.",
-      z
-        .object({
-          projectName,
-          modelVersion,
-          "X-Amzn-Client-Token": clientToken.optional(),
-        })
-        .strict(),
-      {
-        pathKeys: ["projectName", "modelVersion"],
-        queryKeys: [],
-        headerKeys: ["X-Amzn-Client-Token"],
-      }
-    ),
-    define(
-      "UntagResource",
-      "untag_resource",
-      "Remove one or more tags from a model by key.",
-      z
-        .object({
-          resourceArn,
-          tagKeys: z.array(tagKey).min(0).max(200).describe("The tag keys to remove"),
-        })
-        .strict(),
-      { pathKeys: ["resourceArn"], queryKeys: ["tagKeys"], expectEmpty: true }
-    ),
-  ];
+  });
 }
 
 /** Build a semantic MCP server over an SDK client. */
@@ -607,12 +430,9 @@ export function createMcpServer(client: LookoutVisionClient): McpServer {
         description: tool.description,
         inputSchema: tool.inputSchema,
       })),
-    callTool: async (toolName, input) => {
-      const tool = tools.find((entry) => entry.name === toolName);
-      if (!tool) {
-        return { content: [{ type: "text", text: "Unknown tool" }], isError: true };
-      }
-      return tool.handler(input);
+    callTool: async (toolNameToCall, input) => {
+      const tool = tools.find((entry) => entry.name === toolNameToCall);
+      return tool ? tool.handler(input) : { content: [{ type: "text", text: "Unknown tool" }], isError: true };
     },
   };
 }

@@ -2,7 +2,6 @@ import {
   ApiError,
   RETRYABLE_STATUS,
   TokenSource,
-  asResponse,
   decodeBody,
   encodePathParam,
   redactSecrets,
@@ -14,7 +13,7 @@ import {
 } from "./http";
 import { isSafeKey, type PathParams, type Query } from "./query-value";
 
-export { ApiError, TokenSource, redactSecrets } from "./http";
+export { ApiError, RETRYABLE_STATUS, TokenSource, redactSecrets } from "./http";
 export type { FetchLike } from "./http";
 export type { PathParams, Query, QueryValue } from "./query-value";
 
@@ -28,108 +27,40 @@ export interface EndpointSpec {
 /** API version of the Amazon Lookout for Vision REST API. */
 export const API_VERSION = "2020-11-20";
 
-/** Every operation identifier defined by the OpenAPI document. */
-export const OPERATION_IDS = [
-  "CreateDataset",
-  "CreateModel",
-  "ListModels",
-  "CreateProject",
-  "ListProjects",
-  "DeleteDataset",
-  "DescribeDataset",
-  "DeleteModel",
-  "DescribeModel",
-  "DeleteProject",
-  "DescribeProject",
-  "DescribeModelPackagingJob",
-  "DetectAnomalies",
-  "ListDatasetEntries",
-  "UpdateDatasetEntries",
-  "ListModelPackagingJobs",
-  "StartModelPackagingJob",
-  "ListTagsForResource",
-  "TagResource",
-  "StartModel",
-  "StopModel",
-  "UntagResource",
-] as const;
+/** Operation identifier of an endpoint. */
+export type OperationId = string;
 
-/** Union of all operation identifiers of the API. */
-export type OperationId = (typeof OPERATION_IDS)[number];
+/**
+ * Every operation of the OpenAPI document as one compact row:
+ * `<METHOD> <path relative to the API version> <operationId>`.
+ */
+const ROUTES =
+  "POST projects/{projectName}/datasets CreateDataset|POST projects/{projectName}/models CreateModel|" +
+  "GET projects/{projectName}/models ListModels|POST projects CreateProject|GET projects ListProjects|" +
+  "DELETE projects/{projectName}/datasets/{datasetType} DeleteDataset|" +
+  "GET projects/{projectName}/datasets/{datasetType} DescribeDataset|" +
+  "DELETE projects/{projectName}/models/{modelVersion} DeleteModel|" +
+  "GET projects/{projectName}/models/{modelVersion} DescribeModel|" +
+  "DELETE projects/{projectName} DeleteProject|GET projects/{projectName} DescribeProject|" +
+  "GET projects/{projectName}/modelpackagingjobs/{jobName} DescribeModelPackagingJob|" +
+  "POST projects/{projectName}/models/{modelVersion}/detect#Content-Type DetectAnomalies|" +
+  "GET projects/{projectName}/datasets/{datasetType}/entries ListDatasetEntries|" +
+  "PATCH projects/{projectName}/datasets/{datasetType}/entries UpdateDatasetEntries|" +
+  "GET projects/{projectName}/modelpackagingjobs ListModelPackagingJobs|" +
+  "POST projects/{projectName}/modelpackagingjobs StartModelPackagingJob|" +
+  "GET tags/{resourceArn} ListTagsForResource|POST tags/{resourceArn} TagResource|" +
+  "POST projects/{projectName}/models/{modelVersion}/start StartModel|" +
+  "POST projects/{projectName}/models/{modelVersion}/stop StopModel|" +
+  "DELETE tags/{resourceArn}#tagKeys UntagResource";
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: "/2020-11-20/projects/{projectName}/datasets", operationId: "CreateDataset" },
-  { method: "POST", path: "/2020-11-20/projects/{projectName}/models", operationId: "CreateModel" },
-  { method: "GET", path: "/2020-11-20/projects/{projectName}/models", operationId: "ListModels" },
-  { method: "POST", path: "/2020-11-20/projects", operationId: "CreateProject" },
-  { method: "GET", path: "/2020-11-20/projects", operationId: "ListProjects" },
-  {
-    method: "DELETE",
-    path: "/2020-11-20/projects/{projectName}/datasets/{datasetType}",
-    operationId: "DeleteDataset",
-  },
-  {
-    method: "GET",
-    path: "/2020-11-20/projects/{projectName}/datasets/{datasetType}",
-    operationId: "DescribeDataset",
-  },
-  {
-    method: "DELETE",
-    path: "/2020-11-20/projects/{projectName}/models/{modelVersion}",
-    operationId: "DeleteModel",
-  },
-  {
-    method: "GET",
-    path: "/2020-11-20/projects/{projectName}/models/{modelVersion}",
-    operationId: "DescribeModel",
-  },
-  { method: "DELETE", path: "/2020-11-20/projects/{projectName}", operationId: "DeleteProject" },
-  { method: "GET", path: "/2020-11-20/projects/{projectName}", operationId: "DescribeProject" },
-  {
-    method: "GET",
-    path: "/2020-11-20/projects/{projectName}/modelpackagingjobs/{jobName}",
-    operationId: "DescribeModelPackagingJob",
-  },
-  {
-    method: "POST",
-    path: "/2020-11-20/projects/{projectName}/models/{modelVersion}/detect#Content-Type",
-    operationId: "DetectAnomalies",
-  },
-  {
-    method: "GET",
-    path: "/2020-11-20/projects/{projectName}/datasets/{datasetType}/entries",
-    operationId: "ListDatasetEntries",
-  },
-  {
-    method: "PATCH",
-    path: "/2020-11-20/projects/{projectName}/datasets/{datasetType}/entries",
-    operationId: "UpdateDatasetEntries",
-  },
-  {
-    method: "GET",
-    path: "/2020-11-20/projects/{projectName}/modelpackagingjobs",
-    operationId: "ListModelPackagingJobs",
-  },
-  {
-    method: "POST",
-    path: "/2020-11-20/projects/{projectName}/modelpackagingjobs",
-    operationId: "StartModelPackagingJob",
-  },
-  { method: "GET", path: "/2020-11-20/tags/{resourceArn}", operationId: "ListTagsForResource" },
-  { method: "POST", path: "/2020-11-20/tags/{resourceArn}", operationId: "TagResource" },
-  {
-    method: "POST",
-    path: "/2020-11-20/projects/{projectName}/models/{modelVersion}/start",
-    operationId: "StartModel",
-  },
-  {
-    method: "POST",
-    path: "/2020-11-20/projects/{projectName}/models/{modelVersion}/stop",
-    operationId: "StopModel",
-  },
-  { method: "DELETE", path: "/2020-11-20/tags/{resourceArn}#tagKeys", operationId: "UntagResource" },
-];
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = ROUTES.split("|").map((row) => {
+  const [method, path, operationId] = row.split(" ") as [string, string, string];
+  return { method, path: `/${API_VERSION}/${path}`, operationId };
+});
+
+/** Every operation identifier defined by the OpenAPI document. */
+export const OPERATION_IDS: readonly OperationId[] = SDK_ENDPOINTS.map((e) => e.operationId);
 
 /** A key/value pair attached to a Lookout for Vision model. */
 export interface Tag {
@@ -612,6 +543,14 @@ export type PackagingJobRef = { readonly projectName: string; readonly jobName: 
 /** Path parameters of the tagging operations. */
 export type ResourceRef = { readonly resourceArn: string };
 
+function withClientToken(o: MutationOptions): Record<string, string> {
+  const headers: Record<string, string> = { ...o.headers };
+  if (o.clientToken !== undefined) {
+    headers[CLIENT_TOKEN_HEADER] = o.clientToken;
+  }
+  return headers;
+}
+
 /**
  * Typed client for the Amazon Lookout for Vision API.
  *
@@ -655,16 +594,14 @@ export class LookoutVisionClient {
     if (base.username !== "" || base.password !== "") {
       throw new Error("URL credentials are not allowed (SSRF blocked)");
     }
-    const rawPath = pathTemplate.split("#")[0] ?? pathTemplate;
-    const resolved = rawPath.replace(/\{([^}]+)\}/g, (_match, key: string) => {
+    const resolved = pathTemplate.split("#")[0]!.replace(/\{([^}]+)\}/g, (_m, key: string) => {
       const value = pathParams?.[key];
       if (value === undefined) {
         throw new Error(`Missing required path parameter: ${key}`);
       }
       return encodePathParam(value);
     });
-    const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-    const url = new URL(`${base.origin}${relative}`);
+    const url = new URL(`${base.origin}${resolved.startsWith("/") ? resolved : `/${resolved}`}`);
     if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
@@ -692,262 +629,141 @@ export class LookoutVisionClient {
     if (!endpoint) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    const args: CallArgs = {
-      method: endpoint.method,
-      path: endpoint.path,
-      operationId,
-      pathParams: options.pathParams,
-      query: options.query,
-      body: options.body,
-      headers: options.headers,
-      signal: options.signal,
-      expectEmpty: options.expectEmpty,
-    };
-    return asResponse<TOut>(await this.call(args));
+    const args: CallArgs = { ...options, method: endpoint.method, path: endpoint.path, operationId };
+    const raw: unknown = await this.call(args);
+    return (raw === undefined || raw === null ? {} : raw) as TOut;
   }
 
   /** `POST /2020-11-20/projects/{projectName}/datasets` */
-  async createDataset(
-    ref: ProjectRef,
-    input: CreateDatasetRequest,
-    options: MutationOptions = {}
-  ): Promise<CreateDatasetResponse> {
-    return this.request("CreateDataset", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      headers: withClientToken(options),
-    });
+  createDataset(r: ProjectRef, input: CreateDatasetRequest, o: MutationOptions = {}): Promise<CreateDatasetResponse> {
+    return this.request("CreateDataset", { ...o, pathParams: r, body: input, headers: withClientToken(o) });
   }
 
   /** `POST /2020-11-20/projects/{projectName}/models` */
-  async createModel(
-    ref: ProjectRef,
-    input: CreateModelRequest,
-    options: MutationOptions = {}
-  ): Promise<CreateModelResponse> {
-    return this.request("CreateModel", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      headers: withClientToken(options),
-    });
+  createModel(r: ProjectRef, input: CreateModelRequest, o: MutationOptions = {}): Promise<CreateModelResponse> {
+    return this.request("CreateModel", { ...o, pathParams: r, body: input, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/models` */
-  async listModels(
-    ref: ProjectRef,
-    params: PaginationParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListModelsResponse> {
-    return this.request("ListModels", { ...options, pathParams: ref, query: params });
+  listModels(r: ProjectRef, p: PaginationParams = {}, o: RequestOptions = {}): Promise<ListModelsResponse> {
+    return this.request("ListModels", { ...o, pathParams: r, query: p });
   }
 
   /** `POST /2020-11-20/projects` */
-  async createProject(
-    input: CreateProjectRequest,
-    options: MutationOptions = {}
-  ): Promise<CreateProjectResponse> {
-    return this.request("CreateProject", {
-      ...options,
-      body: input,
-      headers: withClientToken(options),
-    });
+  createProject(input: CreateProjectRequest, o: MutationOptions = {}): Promise<CreateProjectResponse> {
+    return this.request("CreateProject", { ...o, body: input, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/projects` */
-  async listProjects(
-    params: PaginationParams = {},
-    options: RequestOptions = {}
-  ): Promise<ListProjectsResponse> {
-    return this.request("ListProjects", { ...options, query: params });
+  listProjects(p: PaginationParams = {}, o: RequestOptions = {}): Promise<ListProjectsResponse> {
+    return this.request("ListProjects", { ...o, query: p });
   }
 
   /** `DELETE /2020-11-20/projects/{projectName}/datasets/{datasetType}` */
-  async deleteDataset(
-    ref: DatasetRef,
-    options: MutationOptions = {}
-  ): Promise<DeleteDatasetResponse> {
-    return this.request("DeleteDataset", {
-      ...options,
-      pathParams: ref,
-      headers: withClientToken(options),
-      expectEmpty: true,
-    });
+  deleteDataset(r: DatasetRef, o: MutationOptions = {}): Promise<DeleteDatasetResponse> {
+    return this.request("DeleteDataset", { ...o, pathParams: r, headers: withClientToken(o), expectEmpty: true });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/datasets/{datasetType}` */
-  async describeDataset(
-    ref: DatasetRef,
-    options: RequestOptions = {}
-  ): Promise<DescribeDatasetResponse> {
-    return this.request("DescribeDataset", { ...options, pathParams: ref });
+  describeDataset(r: DatasetRef, o: RequestOptions = {}): Promise<DescribeDatasetResponse> {
+    return this.request("DescribeDataset", { ...o, pathParams: r });
   }
 
   /** `DELETE /2020-11-20/projects/{projectName}/models/{modelVersion}` */
-  async deleteModel(ref: ModelRef, options: MutationOptions = {}): Promise<DeleteModelResponse> {
-    return this.request("DeleteModel", {
-      ...options,
-      pathParams: ref,
-      headers: withClientToken(options),
-    });
+  deleteModel(r: ModelRef, o: MutationOptions = {}): Promise<DeleteModelResponse> {
+    return this.request("DeleteModel", { ...o, pathParams: r, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/models/{modelVersion}` */
-  async describeModel(
-    ref: ModelRef,
-    options: RequestOptions = {}
-  ): Promise<DescribeModelResponse> {
-    return this.request("DescribeModel", { ...options, pathParams: ref });
+  describeModel(r: ModelRef, o: RequestOptions = {}): Promise<DescribeModelResponse> {
+    return this.request("DescribeModel", { ...o, pathParams: r });
   }
 
   /** `DELETE /2020-11-20/projects/{projectName}` */
-  async deleteProject(
-    ref: ProjectRef,
-    options: MutationOptions = {}
-  ): Promise<DeleteProjectResponse> {
-    return this.request("DeleteProject", {
-      ...options,
-      pathParams: ref,
-      headers: withClientToken(options),
-    });
+  deleteProject(r: ProjectRef, o: MutationOptions = {}): Promise<DeleteProjectResponse> {
+    return this.request("DeleteProject", { ...o, pathParams: r, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/projects/{projectName}` */
-  async describeProject(
-    ref: ProjectRef,
-    options: RequestOptions = {}
-  ): Promise<DescribeProjectResponse> {
-    return this.request("DescribeProject", { ...options, pathParams: ref });
+  describeProject(r: ProjectRef, o: RequestOptions = {}): Promise<DescribeProjectResponse> {
+    return this.request("DescribeProject", { ...o, pathParams: r });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/modelpackagingjobs/{jobName}` */
-  async describeModelPackagingJob(
-    ref: PackagingJobRef,
-    options: RequestOptions = {}
-  ): Promise<DescribeModelPackagingJobResponse> {
-    return this.request("DescribeModelPackagingJob", { ...options, pathParams: ref });
+  describeModelPackagingJob(r: PackagingJobRef, o: RequestOptions = {}): Promise<DescribeModelPackagingJobResponse> {
+    return this.request("DescribeModelPackagingJob", { ...o, pathParams: r });
   }
 
   /** `POST /2020-11-20/projects/{projectName}/models/{modelVersion}/detect#Content-Type` */
-  async detectAnomalies(
-    ref: ModelRef,
+  detectAnomalies(
+    r: ModelRef,
     contentType: string,
     input: DetectAnomaliesRequest,
-    options: RequestOptions = {}
+    o: RequestOptions = {}
   ): Promise<DetectAnomaliesResponse> {
-    const headers: Record<string, string> = { "Content-Type": contentType, ...options.headers };
-    return this.request("DetectAnomalies", {
-      signal: options.signal,
-      pathParams: ref,
-      body: input,
-      headers,
-    });
+    const headers: Record<string, string> = { "Content-Type": contentType, ...o.headers };
+    return this.request("DetectAnomalies", { signal: o.signal, pathParams: r, body: input, headers });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/datasets/{datasetType}/entries` */
-  async listDatasetEntries(
-    ref: DatasetRef,
-    params: ListDatasetEntriesParams = {},
-    options: RequestOptions = {}
+  listDatasetEntries(
+    r: DatasetRef,
+    p: ListDatasetEntriesParams = {},
+    o: RequestOptions = {}
   ): Promise<ListDatasetEntriesResponse> {
-    return this.request("ListDatasetEntries", { ...options, pathParams: ref, query: params });
+    return this.request("ListDatasetEntries", { ...o, pathParams: r, query: p });
   }
 
   /** `PATCH /2020-11-20/projects/{projectName}/datasets/{datasetType}/entries` */
-  async updateDatasetEntries(
-    ref: DatasetRef,
+  updateDatasetEntries(
+    r: DatasetRef,
     input: UpdateDatasetEntriesRequest,
-    options: MutationOptions = {}
+    o: MutationOptions = {}
   ): Promise<UpdateDatasetEntriesResponse> {
-    return this.request("UpdateDatasetEntries", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      headers: withClientToken(options),
-    });
+    return this.request("UpdateDatasetEntries", { ...o, pathParams: r, body: input, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/projects/{projectName}/modelpackagingjobs` */
-  async listModelPackagingJobs(
-    ref: ProjectRef,
-    params: PaginationParams = {},
-    options: RequestOptions = {}
+  listModelPackagingJobs(
+    r: ProjectRef,
+    p: PaginationParams = {},
+    o: RequestOptions = {}
   ): Promise<ListModelPackagingJobsResponse> {
-    return this.request("ListModelPackagingJobs", { ...options, pathParams: ref, query: params });
+    return this.request("ListModelPackagingJobs", { ...o, pathParams: r, query: p });
   }
 
   /** `POST /2020-11-20/projects/{projectName}/modelpackagingjobs` */
-  async startModelPackagingJob(
-    ref: ProjectRef,
+  startModelPackagingJob(
+    r: ProjectRef,
     input: StartModelPackagingJobRequest,
-    options: MutationOptions = {}
+    o: MutationOptions = {}
   ): Promise<StartModelPackagingJobResponse> {
-    return this.request("StartModelPackagingJob", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      headers: withClientToken(options),
-    });
+    return this.request("StartModelPackagingJob", { ...o, pathParams: r, body: input, headers: withClientToken(o) });
   }
 
   /** `GET /2020-11-20/tags/{resourceArn}` */
-  async listTagsForResource(
-    ref: ResourceRef,
-    options: RequestOptions = {}
-  ): Promise<ListTagsForResourceResponse> {
-    return this.request("ListTagsForResource", { ...options, pathParams: ref });
+  listTagsForResource(r: ResourceRef, o: RequestOptions = {}): Promise<ListTagsForResourceResponse> {
+    return this.request("ListTagsForResource", { ...o, pathParams: r });
   }
 
   /** `POST /2020-11-20/tags/{resourceArn}` */
-  async tagResource(
-    ref: ResourceRef,
-    input: TagResourceRequest,
-    options: RequestOptions = {}
-  ): Promise<TagResourceResponse> {
-    return this.request("TagResource", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      expectEmpty: true,
-    });
+  tagResource(r: ResourceRef, input: TagResourceRequest, o: RequestOptions = {}): Promise<TagResourceResponse> {
+    return this.request("TagResource", { ...o, pathParams: r, body: input, expectEmpty: true });
   }
 
   /** `POST /2020-11-20/projects/{projectName}/models/{modelVersion}/start` */
-  async startModel(
-    ref: ModelRef,
-    input: StartModelRequest,
-    options: MutationOptions = {}
-  ): Promise<StartModelResponse> {
-    return this.request("StartModel", {
-      ...options,
-      pathParams: ref,
-      body: input,
-      headers: withClientToken(options),
-    });
+  startModel(r: ModelRef, input: StartModelRequest, o: MutationOptions = {}): Promise<StartModelResponse> {
+    return this.request("StartModel", { ...o, pathParams: r, body: input, headers: withClientToken(o) });
   }
 
   /** `POST /2020-11-20/projects/{projectName}/models/{modelVersion}/stop` */
-  async stopModel(ref: ModelRef, options: MutationOptions = {}): Promise<StopModelResponse> {
-    return this.request("StopModel", {
-      ...options,
-      pathParams: ref,
-      headers: withClientToken(options),
-    });
+  stopModel(r: ModelRef, o: MutationOptions = {}): Promise<StopModelResponse> {
+    return this.request("StopModel", { ...o, pathParams: r, headers: withClientToken(o) });
   }
 
   /** `DELETE /2020-11-20/tags/{resourceArn}#tagKeys` */
-  async untagResource(
-    ref: ResourceRef,
-    tagKeys: readonly string[],
-    options: RequestOptions = {}
-  ): Promise<UntagResourceResponse> {
-    return this.request("UntagResource", {
-      ...options,
-      pathParams: ref,
-      query: { tagKeys },
-      expectEmpty: true,
-    });
+  untagResource(r: ResourceRef, tagKeys: readonly string[], o: RequestOptions = {}): Promise<UntagResourceResponse> {
+    return this.request("UntagResource", { ...o, pathParams: r, query: { tagKeys }, expectEmpty: true });
   }
 
   /**
@@ -957,35 +773,20 @@ export class LookoutVisionClient {
    * always carries the refreshed token, and the rejected token is handed to
    * {@link TokenSource.invalidate} so concurrent 401s converge on one refresh.
    */
-  private async call(args: CallArgs): Promise<unknown> {
-    const url = this.buildUrl(args.path, args.pathParams, args.query);
-    const payload = args.body === undefined ? undefined : JSON.stringify(args.body);
-    const extraHeaders = args.headers ?? {};
-    let lastError: unknown = null;
+  private async call(a: CallArgs): Promise<unknown> {
+    const url = this.buildUrl(a.path, a.pathParams, a.query);
+    const payload = a.body === undefined ? undefined : JSON.stringify(a.body);
+    const extra = a.headers ?? {};
     let refreshed = false;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let onAbort: (() => void) | undefined;
-      const aborted = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(new Error(`Request timed out after ${this.timeoutMs}ms`));
-        }, this.timeoutMs);
-        onAbort = () => {
-          controller.abort();
-          reject(new Error("Request aborted"));
-        };
-        if (args.signal?.aborted === true) {
-          onAbort();
-          return;
-        }
-        args.signal?.addEventListener("abort", onAbort, { once: true });
-      });
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const forward = (): void => controller.abort();
+      a.signal?.addEventListener("abort", forward, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries({ ...this.headers, ...extraHeaders })) {
+        for (const [key, value] of Object.entries({ ...this.headers, ...extra })) {
           headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
@@ -998,22 +799,16 @@ export class LookoutVisionClient {
           headers.set("Authorization", sanitizeHeaderValue(`Bearer ${bearer}`));
         }
 
-        const response = await Promise.race([
-          this.fetchFn(url, {
-            method: args.method,
-            headers,
-            body: payload,
-            signal: controller.signal,
-          }),
-          aborted,
-        ]);
+        const response = await this.fetchFn(url, {
+          method: a.method,
+          headers,
+          body: payload,
+          signal: controller.signal,
+        });
         const decoded = decodeBody(await response.text());
 
         if (response.ok) {
-          if (args.expectEmpty || decoded.value === undefined) {
-            return {};
-          }
-          return decoded.value;
+          return a.expectEmpty || decoded.value === undefined ? {} : decoded.value;
         }
         if (response.status === 401 && this.tokens !== null && !refreshed) {
           refreshed = true;
@@ -1026,7 +821,7 @@ export class LookoutVisionClient {
         }
         const detail = decoded.isJson ? "" : ` (non-JSON body: ${String(decoded.value).slice(0, 80)})`;
         throw new ApiError(
-          redactSecrets(`HTTP ${response.status} for ${args.method} ${args.operationId}${detail}`),
+          redactSecrets(`HTTP ${response.status} for ${a.method} ${a.operationId}${detail}`),
           response.status,
           decoded.value
         );
@@ -1034,43 +829,23 @@ export class LookoutVisionClient {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
-          await sleep(this.baseDelayMs * (attempt + 1));
-          continue;
+        if (attempt >= this.maxRetries) {
+          throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
         }
-        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)));
+        await sleep(this.baseDelayMs * (attempt + 1));
       } finally {
-        if (timer !== undefined) {
-          clearTimeout(timer);
-        }
-        if (onAbort !== undefined) {
-          args.signal?.removeEventListener("abort", onAbort);
-        }
+        clearTimeout(timer);
+        a.signal?.removeEventListener("abort", forward);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw new Error(redactSecrets(lastError.message));
-    }
-    throw new Error(`Request failed: ${args.method} ${args.operationId}`);
+    throw new Error(`Request failed: ${a.method} ${a.operationId}`);
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const headerDelay = retryAfterMs(response.headers.get("Retry-After"));
-    if (headerDelay > 0) {
-      return Math.min(headerDelay, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * (attempt + 1);
+    return headerDelay > 0 ? Math.min(headerDelay, MAX_RETRY_AFTER_MS) : this.baseDelayMs * (attempt + 1);
   }
-}
-
-function withClientToken(options: MutationOptions): Record<string, string> {
-  const headers: Record<string, string> = { ...options.headers };
-  if (options.clientToken !== undefined) {
-    headers[CLIENT_TOKEN_HEADER] = options.clientToken;
-  }
-  return headers;
 }
 
 /** Convenience factory mirroring `new LookoutVisionClient(options)`. */

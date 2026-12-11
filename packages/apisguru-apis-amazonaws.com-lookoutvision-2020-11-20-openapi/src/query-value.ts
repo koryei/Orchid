@@ -48,17 +48,12 @@ export function safeAssign<T extends Record<string, unknown>>(
 export function compactQuery(input: Readonly<Record<string, unknown>>): Record<string, QueryValue> {
   const query: Record<string, QueryValue> = {};
   for (const [key, value] of Object.entries(input)) {
-    if (!isSafeKey(key)) {
-      continue;
-    }
-    if (value === undefined || value === null || value === "") {
+    if (!isSafeKey(key) || value === undefined || value === null || value === "") {
       continue;
     }
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       safeAssign(query, key, value);
-      continue;
-    }
-    if (Array.isArray(value)) {
+    } else if (Array.isArray(value)) {
       const items = value.filter(
         (item): item is string | number => typeof item === "string" || typeof item === "number"
       );

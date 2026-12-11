@@ -29,6 +29,9 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 /** RFC 7230 token characters accepted in a header field name. */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
+/** Path values that could escape a segment or smuggle an encoded separator. */
+const UNSAFE_PATH = /\.\.|\\|[\u0000-\u001f\u007f]|%2e|%2f|%5c|%00|%25/i;
+
 /** Reject CR/LF and other control characters so headers cannot be injected. */
 export function sanitizeHeaderValue(value: string): string {
   if (/[\r\n]/.test(value)) {
@@ -51,26 +54,14 @@ export function sanitizeHeaderName(name: string): string {
 /**
  * Encode one path parameter.
  *
- * Separators are percent-encoded by {@link encodeURIComponent}, so a value can
- * never introduce a new path segment. Traversal sequences, backslashes, NUL
- * bytes, control characters, pre-encoded separators and double-encoded
- * separators are rejected outright.
+ * `encodeURIComponent` percent-encodes separators, so a value can never
+ * introduce a new path segment. Traversal sequences, backslashes, control
+ * characters, pre-encoded separators and double-encoded separators are
+ * rejected outright.
  */
 export function encodePathParam(value: string | number | boolean): string {
   const raw = String(value);
-  const lower = raw.toLowerCase();
-  if (
-    raw.length === 0 ||
-    raw.includes("..") ||
-    raw.includes("\\") ||
-    raw.includes("\0") ||
-    CONTROL_CHARS.test(raw) ||
-    lower.includes("%2e") ||
-    lower.includes("%2f") ||
-    lower.includes("%5c") ||
-    lower.includes("%00") ||
-    lower.includes("%25")
-  ) {
+  if (raw.length === 0 || UNSAFE_PATH.test(raw)) {
     throw new Error(`Unsafe path parameter: ${raw}`);
   }
   return encodeURIComponent(raw);
@@ -191,11 +182,6 @@ export function decodeBody(text: string): DecodedBody {
   } catch {
     return { isJson: false, value: text };
   }
-}
-
-/** Parse a response body, falling back to the raw text when it is not JSON. */
-export function parseBody(text: string): unknown {
-  return decodeBody(text).value;
 }
 
 /**
