@@ -3,9 +3,15 @@
  *
  * Every operation of the OpenAPI document is exposed as a tool with a strict
  * Zod `inputSchema` and an executable `handler` wired to {@link WhatsAppClient}.
+ *
+ * Untrusted arguments are screened before any schema walks them: prototype
+ * polluting keys, oversized strings, deep nesting and huge payloads are
+ * refused up front (denial-of-service guard), and tool names are checked
+ * against a strict allow-list pattern.
  */
 import { z } from "zod";
 import { WhatsAppClient } from "./client";
+import { assertSafePayload } from "./sanitize";
 
 /** A single MCP tool exposing one WhatsApp Business API operation. */
 export interface McpTool {
@@ -26,6 +32,8 @@ interface ToolConfig<S extends z.ZodTypeAny> {
   handler: (input: z.infer<S>, client: WhatsAppClient) => Promise<unknown>;
 }
 
+const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
 /**
  * Builds a strongly typed {@link McpTool}: the handler receives the validated
  * schema output, while the exported tool re-validates untrusted input.
@@ -37,8 +45,10 @@ function defineTool<S extends z.ZodTypeAny>(config: ToolConfig<S>): McpTool {
     method: config.method,
     path: config.path,
     inputSchema: config.inputSchema,
-    handler: (args: unknown, client: WhatsAppClient): Promise<unknown> =>
-      config.handler(config.inputSchema.parse(args), client),
+    handler: (args: unknown, client: WhatsAppClient): Promise<unknown> => {
+      assertSafePayload(args);
+      return config.handler(config.inputSchema.parse(args), client);
+    },
   };
 }
 
@@ -81,24 +91,6 @@ const checkContactSchema = z
     blocking: z.enum(["no_wait", "wait"]).optional().describe("Wait for processing or answer immediately"),
   })
   .strict();
-
-const contactResult = z.object({
-  input: z.string().optional(),
-  status: z.enum(["processing", "valid", "invalid"]).optional(),
-  wa_id: z.string().optional(),
-});
-
-const groupRecord = z.object({ id: z.string().optional(), creation_time: z.number().optional() });
-const groupInfo = z.object({
-  subject: z.string().optional(),
-  creator: z.string().optional(),
-  creation_time: z.number().optional(),
-  admins: z.array(z.string()).optional(),
-  participants: z.array(z.string()).optional(),
-});
-const groupInvite = z.object({ link: z.string().optional() });
-
-const envelopeFields = { meta: z.unknown().optional(), errors: z.array(z.unknown()).optional() };
 
 const mediaProviderSchema = z
   .object({
@@ -166,8 +158,6 @@ const sendMessageSchema = z
     hsm: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
-
-const userRecord = z.object({ username: z.string().optional() });
 
 // ---- tools ---------------------------------------------------------------
 
@@ -642,9 +632,13 @@ export const MCP_TOOLS_BY_NAME: ReadonlyMap<string, McpTool> = new Map(MCP_TOOLS
 
 /**
  * Invokes an MCP tool by name with untrusted arguments.
- * Throws when the tool is unknown or the arguments fail schema validation.
+ * Throws when the tool name is malformed or unknown, or when the arguments are
+ * hostile (unsafe keys, oversized or deeply nested) or fail schema validation.
  */
 export async function callMcpTool(name: string, args: unknown, client: WhatsAppClient): Promise<unknown> {
+  if (typeof name !== "string" || !TOOL_NAME.test(name)) {
+    throw new Error("Invalid MCP tool name");
+  }
   const tool = MCP_TOOLS_BY_NAME.get(name);
   if (!tool) {
     throw new Error(`Unknown MCP tool: ${name}`);

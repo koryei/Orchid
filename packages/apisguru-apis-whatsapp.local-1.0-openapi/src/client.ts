@@ -1,12 +1,13 @@
 /**
  * Zero-dependency TypeScript SDK for the WhatsApp Business API 1.0.
  *
- * Uses only Web Standards: `fetch`, `URL`, `Headers`, `AbortController`,
- * `FormData`, `Blob`. No runtime npm dependencies.
+ * Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`, `FormData`,
+ * `Blob`. No runtime npm dependencies.
  *
- * Every operation of the OpenAPI document is implemented here and declared in
- * {@link SDK_ENDPOINTS}, giving 100% `(METHOD, path)` parity against
- * `specs/valid/apisguru-apis-whatsapp.local-1.0-openapi.json`.
+ * The transport is hostile-input hardened: path parameters cannot escape the
+ * configured origin, base URLs cannot smuggle credentials or a different host,
+ * header names and values are validated, JSON bodies are stripped of
+ * prototype-polluting keys, and errors never carry a bearer token.
  */
 import type {
   ApplicationSettings,
@@ -47,6 +48,7 @@ import type {
   UserLoginResponse,
   UserResponse,
 } from "./types";
+import { guardHeaderName, isUnsafeKey, redactSecrets, redactValue, sanitizeJsonBody, sanitizeUrlForLog } from "./sanitize";
 
 /** A single OpenAPI operation exposed by this SDK. */
 export interface SdkEndpoint {
@@ -108,30 +110,36 @@ export class WhatsAppApiError extends Error {
 const DEFAULT_BASE_URL = "http://whatsapp.local";
 const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504]);
 const TEXTUAL_CONTENT = /^(?:text\/|application\/(?:json|xml|javascript|x-www-form-urlencoded)|[\w.-]+\/[\w.-]+\+(?:json|xml))/i;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 function guardHeader(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Refusing to send a header value containing CR or LF");
+  if (CONTROL_CHARS.test(value)) {
+    throw new Error("Refusing to send a header value containing control characters");
   }
   return value;
 }
 
+/**
+ * Rejects any path parameter that could traverse, re-encode or inject into the
+ * resolved URL. `%` is refused so `%2e%2e` / `%2f` double encodings cannot slip
+ * through, and `..`, `/` and `\` are refused outright.
+ */
 function encodePathValue(raw: string): string {
   if (raw.length === 0) {
     throw new Error("Path parameter must not be empty");
   }
-  if (/[\r\n]/.test(raw)) {
-    throw new Error("Path parameter must not contain CR or LF");
+  if (CONTROL_CHARS.test(raw)) {
+    throw new Error("Path parameter must not contain control characters");
   }
   if (raw.includes("..") || raw.includes("/") || raw.includes("\\") || raw.includes("%")) {
-    throw new Error(`Unsafe path parameter: ${raw}`);
+    throw new Error("Unsafe path parameter: traversal and re-encoding sequences are not allowed");
   }
   return encodeURIComponent(raw);
 }
 
 /**
  * Resolves a templated path against the configured base URL, rejecting any
- * input that could escape the origin (SSRF / path traversal).
+ * input that could escape the origin (SSRF / path traversal / host override).
  */
 export function buildUrl(
   baseUrl: string,
@@ -139,11 +147,24 @@ export function buildUrl(
   pathParams?: Record<string, string | number>,
   query?: Record<string, string | number | boolean | undefined>
 ): string {
+  if (/[\s\\]/.test(baseUrl)) {
+    throw new Error("Base URL must not contain whitespace or backslashes");
+  }
   const base = new URL(baseUrl);
   if (base.protocol !== "http:" && base.protocol !== "https:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
-  const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, name: string) => {
+  if (base.username !== "" || base.password !== "") {
+    throw new Error("Base URL must not embed credentials");
+  }
+  if (base.hostname === "") {
+    throw new Error("Base URL must have a host");
+  }
+  const template = pathTemplate.startsWith("/") ? pathTemplate : `/${pathTemplate}`;
+  if (template.startsWith("//")) {
+    throw new Error("Path template must not be protocol-relative");
+  }
+  const resolved = template.replace(/\{([^}]+)\}/g, (_match, name: string) => {
     const value = pathParams?.[name];
     if (value === undefined) {
       throw new Error(`Missing required path parameter: ${name}`);
@@ -151,14 +172,16 @@ export function buildUrl(
     return encodePathValue(String(value));
   });
   const basePath = base.pathname.replace(/\/+$/, "");
-  const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
-  const url = new URL(`${base.origin}${basePath}${relative}`);
-  if (url.origin !== base.origin) {
+  const url = new URL(`${base.origin}${basePath}${resolved}`);
+  if (url.origin !== base.origin || url.username !== "" || url.password !== "") {
     throw new Error("Resolved URL escaped the configured origin");
   }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
+        if (isUnsafeKey(key)) {
+          throw new Error(`Refusing unsafe query parameter name: ${key}`);
+        }
         url.searchParams.set(key, String(value));
       }
     }
@@ -213,20 +236,31 @@ export class WhatsAppClient {
     this.fetchFn = options.fetch ?? globalThis.fetch;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 5_000;
-    this.timeoutMs = options.timeoutMs ?? 15_000;
+    this.maxRetryDelayMs = options.maxRetryDelayMs ?? 5000;
+    this.timeoutMs = options.timeoutMs ?? 15000;
   }
 
-  /** Resolves the bearer token, collapsing concurrent refreshes into one call. */
+  /** Every secret that must never reach a log or an error message. */
+  private secrets(extra?: string): string[] {
+    return [this.token, this.password, extra].filter((s): s is string => typeof s === "string" && s.length > 0);
+  }
+
+  /**
+   * Resolves the bearer token, collapsing concurrent refreshes into one call.
+   * Rejected refreshes are never cached and tokens are header-safe validated.
+   */
   private async bearerToken(): Promise<string | undefined> {
-    if (this.token) {
-      return this.token;
+    if (this.token !== undefined) {
+      return guardHeader(this.token);
     }
-    if (!this.getToken) {
+    const supplier = this.getToken;
+    if (!supplier) {
       return undefined;
     }
     if (!this.pendingToken) {
-      const refresh = Promise.resolve(this.getToken());
+      const refresh = Promise.resolve()
+        .then(() => supplier())
+        .then((value) => (value === undefined ? undefined : guardHeader(value)));
       this.pendingToken = refresh;
       try {
         return await refresh;
@@ -259,11 +293,11 @@ export class WhatsAppClient {
   private async attempt<T>(method: string, url: string, opts: RequestOptions): Promise<T> {
     const headers = new Headers();
     for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, guardHeader(value));
+      headers.set(guardHeaderName(key), guardHeader(value));
     }
     if (opts.headers) {
       for (const [key, value] of Object.entries(opts.headers)) {
-        headers.set(key, guardHeader(value));
+        headers.set(guardHeaderName(key), guardHeader(value));
       }
     }
     const hasBasic = this.username !== undefined && this.password !== undefined;
@@ -287,7 +321,7 @@ export class WhatsAppClient {
         payload = raw;
       } else {
         headers.set("Content-Type", "application/json");
-        payload = JSON.stringify(raw);
+        payload = JSON.stringify(sanitizeJsonBody(raw));
       }
     }
     const controller = new AbortController();
@@ -296,7 +330,14 @@ export class WhatsAppClient {
       const response = await this.fetchFn(url, { method, headers, body: payload, signal: controller.signal });
       if (!response.ok) {
         const text = await response.text();
-        const error = new WhatsAppApiError(`HTTP ${response.status} for ${method} ${url}`, response.status, parseText(text));
+        const secrets = this.secrets(bearer);
+        const safeUrl = sanitizeUrlForLog(url);
+        const message = redactSecrets(`HTTP ${response.status} for ${method} ${safeUrl}`, secrets);
+        const error = new WhatsAppApiError(
+          message,
+          response.status,
+          redactValue(parseText(text), secrets)
+        );
         const retryAfter = Number(response.headers.get("Retry-After") ?? "");
         if (Number.isFinite(retryAfter) && retryAfter > 0) {
           error.retryAfterMs = retryAfter * 1000;
