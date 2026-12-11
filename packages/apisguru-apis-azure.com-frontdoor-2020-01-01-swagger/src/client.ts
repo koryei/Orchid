@@ -22,6 +22,9 @@ export const DEFAULT_API_VERSION = "2020-01-01";
 
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const CRLF = /[\r\n]/;
+const MAX_BACKOFF_MS = 2_000;
+const TIMEOUT_STATUS = 408;
+const ABORT_STATUS = 499;
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
@@ -48,6 +51,15 @@ export interface CallInit {
   signal?: AbortSignal;
 }
 
+/** OAuth style bearer token hook merged into {@link ClientOptions}. */
+export interface AuthOptions {
+  /** Loader of the bearer token, resolved once and shared by concurrent calls. */
+  getToken?: () => Promise<string>;
+}
+
+/** Full option set accepted by {@link FrontDoorClient}. */
+export type FrontDoorOptions = ClientOptions & AuthOptions;
+
 /** Validate and encode one path segment. */
 function segment(value: string): string {
   if (CRLF.test(value)) {
@@ -62,6 +74,107 @@ function segment(value: string): string {
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Delay requested by a `Retry-After` header, capped at 2 seconds.
+ * Returns `-1` when the header is absent or unparsable so the caller can
+ * fall back to its own exponential backoff.
+ */
+function retryAfterMs(value: string | null): number {
+  if (!value) {
+    return -1;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return seconds > 0 ? Math.min(seconds * 1000, MAX_BACKOFF_MS) : 0;
+  }
+  const at = Date.parse(value);
+  if (Number.isNaN(at)) {
+    return -1;
+  }
+  return Math.min(Math.max(at - Date.now(), 0), MAX_BACKOFF_MS);
+}
+
+/** Single-flight bearer token cache used for OAuth style refresh races. */
+export interface TokenSource {
+  /** Resolve the current token, sharing one in-flight load between callers. */
+  get(): Promise<string>;
+  /** Drop the cached token so the next call loads a fresh one. */
+  clear(): void;
+}
+
+/** Build a single-flight {@link TokenSource} from a token loader. */
+export function tokenSource(load: () => Promise<string>): TokenSource {
+  let pending: Promise<string> | null = null;
+  return {
+    get: (): Promise<string> => {
+      if (pending === null) {
+        pending = load().catch((error: unknown) => {
+          pending = null;
+          throw error;
+        });
+      }
+      return pending;
+    },
+    clear: (): void => {
+      pending = null;
+    },
+  };
+}
+
+interface AttemptGuard {
+  readonly signal: AbortSignal;
+  readonly timedOut: () => boolean;
+  readonly dispose: () => void;
+}
+
+/**
+ * Per-attempt abort signal: the caller signal when given (so the exact
+ * object reaches `fetch`), otherwise a controller armed with the timeout.
+ */
+function guard(timeoutMs: number, caller?: AbortSignal): AttemptGuard {
+  if (caller) {
+    return { signal: caller, timedOut: () => false, dispose: () => {} };
+  }
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    },
+  };
+}
+
+/** Reject with a timeout error if `work` does not settle in `timeoutMs`. */
+function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
+  if (timeoutMs <= 0) {
+    return work;
+  }
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new ApiError(`Request timed out after ${timeoutMs}ms`, TIMEOUT_STATUS, undefined)), timeoutMs);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
   });
 }
 
@@ -81,8 +194,9 @@ export class FrontDoorClient {
   private readonly r: number;
   private readonly d: number;
   private readonly f: FetchLike;
+  private readonly token: TokenSource | undefined;
 
-  constructor(options: ClientOptions = {}) {
+  constructor(options: FrontDoorOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.subscriptionId = options.subscriptionId;
@@ -91,6 +205,7 @@ export class FrontDoorClient {
     this.r = options.maxRetries ?? 2;
     this.d = options.baseDelayMs ?? 50;
     this.f = options.fetch ?? globalThis.fetch;
+    this.token = options.getToken ? tokenSource(options.getToken) : undefined;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -143,6 +258,13 @@ export class FrontDoorClient {
       headers.set(k, v);
     }
     headers.set("Accept", "application/json");
+    if (this.token) {
+      const bearer = await this.token.get();
+      if (CRLF.test(bearer)) {
+        throw new Error("Invalid CRLF sequence");
+      }
+      headers.set("Authorization", `Bearer ${bearer}`);
+    }
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
     if (body !== undefined) {
       headers.set("Content-Type", "application/json");
@@ -150,8 +272,15 @@ export class FrontDoorClient {
     const method = route.method;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (init.signal?.aborted) {
+        throw new ApiError("Request aborted", ABORT_STATUS, init.signal.reason);
+      }
+      const attemptGuard = guard(this.t, init.signal);
       try {
-        const response = await this.f(url, { method, headers, body, signal: init.signal });
+        const response = await withTimeout(
+          this.f(url, { method, headers, body, signal: attemptGuard.signal }),
+          this.t
+        );
         const text = await response.text();
         let data: unknown;
         try {
@@ -165,23 +294,36 @@ export class FrontDoorClient {
         if (response.ok) {
           return data as T;
         }
+        if (response.status === 401) {
+          this.token?.clear();
+        }
         const error = new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
         if (!RETRYABLE.has(response.status) || attempt >= this.r) {
           throw error;
         }
-        const after = Number(response.headers.get("Retry-After") ?? "0");
-        await sleep(after > 0 ? Math.min(after * 1000, 2_000) : this.d * (attempt + 1));
+        const after = retryAfterMs(response.headers.get("Retry-After"));
+        await sleep(after >= 0 ? after : this.d * (attempt + 1));
       } catch (caught) {
-        if (caught instanceof ApiError || attempt >= this.r) {
+        const timedOut = caught instanceof ApiError && caught.status === TIMEOUT_STATUS;
+        if (timedOut || attemptGuard.timedOut()) {
+          if (attempt >= this.r) {
+            throw caught;
+          }
+          await sleep(this.d * (attempt + 1));
+          continue;
+        }
+        if (init.signal?.aborted || caught instanceof ApiError || attempt >= this.r) {
           throw caught;
         }
         await sleep(this.d * (attempt + 1));
+      } finally {
+        attemptGuard.dispose();
       }
     }
   }
 }
 
 /** Convenience factory mirroring `new FrontDoorClient(options)`. */
-export function createClient(options: ClientOptions = {}): FrontDoorClient {
+export function createClient(options: FrontDoorOptions = {}): FrontDoorClient {
   return new FrontDoorClient(options);
 }
