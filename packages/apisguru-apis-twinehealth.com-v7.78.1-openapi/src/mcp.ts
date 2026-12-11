@@ -3,32 +3,58 @@
  *
  * Every OpenAPI operation is exposed as a single MCP tool with a strict Zod
  * input schema and an executable handler wired to {@link TwineHealthClient}.
+ * All tool inputs are bounded before schema parsing, so deeply nested or
+ * oversized hostile payloads are refused instead of exhausting the stack.
  */
 import { z } from "zod";
 import { TwineHealthClient, type ClientConfig, type Json, type ListQuery } from "./client.js";
+import { UnsafeInputError, assertBoundedInput, assertSafePathParam, redactSecrets } from "./security.js";
 
 const json: z.ZodType<Json> = z.lazy(() =>
   z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(json), z.record(json)])
 );
 
-const jsonObject = z.record(json);
+const safeKey = z
+  .string()
+  .min(1)
+  .max(200)
+  .refine((key) => !["__proto__", "constructor", "prototype"].includes(key), {
+    message: "Unsafe key",
+  });
+
+const jsonObject = z.record(safeKey, json);
 const jsonApiBody = z
   .object({ data: z.union([jsonObject, z.array(jsonObject)]), meta: jsonObject.optional() })
   .strict()
   .describe("JSON:API request document ({ data, meta? }).");
 
-const idSchema = z.string().min(1).describe("Resource identifier.");
+const idSchema = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine(
+    (value) => {
+      try {
+        assertSafePathParam(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Unsafe resource identifier" }
+  )
+  .describe("Resource identifier.");
 
 const listShape = {
   "page[number]": z.number().int().min(0).optional().describe("Page number (skip-based paging)."),
   "page[size]": z.number().int().min(0).max(100).optional().describe("Page size (skip-based paging)."),
   "page[limit]": z.number().int().min(0).optional().describe("Page limit (cursor-based paging)."),
-  "page[cursor]": z.string().optional().describe("Page cursor (cursor-based paging)."),
-  "page[after]": z.string().optional().describe("Page cursor for results (cursor-based paging)."),
-  include: z.string().optional().describe("Comma-separated related resources to include."),
-  sort: z.string().optional().describe("Sort expression, e.g. 'start_at' or '-send_time'."),
+  "page[cursor]": z.string().max(2_000).optional().describe("Page cursor (cursor-based paging)."),
+  "page[after]": z.string().max(2_000).optional().describe("Page cursor for results (cursor-based paging)."),
+  include: z.string().max(2_000).optional().describe("Comma-separated related resources to include."),
+  sort: z.string().max(200).optional().describe("Sort expression, e.g. 'start_at' or '-send_time'."),
   filters: z
-    .record(z.union([z.string(), z.number(), z.boolean()]))
+    .record(safeKey, z.union([z.string().max(2_000), z.number(), z.boolean()]))
     .optional()
     .describe("Each entry becomes a filter[<key>] query parameter."),
 };
@@ -68,18 +94,29 @@ function defineTool<Shape extends z.ZodRawShape>(definition: ToolDefinition<Shap
     path: definition.path,
     operationId: definition.operationId,
     inputSchema,
-    handler: async (input, context) =>
-      definition.run(context.client, inputSchema.parse(input) as z.infer<z.ZodObject<Shape>>),
+    handler: async (input, context) => {
+      assertBoundedInput(input);
+      try {
+        return await definition.run(context.client, inputSchema.parse(input) as z.infer<z.ZodObject<Shape>>);
+      } catch (error) {
+        if (error instanceof UnsafeInputError) throw error;
+        if (error instanceof Error && error.name === "ZodError") throw new Error("Invalid MCP tool input");
+        throw new Error(redactSecrets(error instanceof Error ? error.message : "MCP tool call failed"));
+      }
+    },
   };
 }
 
 const idShape = { id: idSchema };
 const bodyShape = { body: jsonApiBody };
 const listOnly = listShape;
-const listWithBody = { ...listShape, body: jsonApiBody };
 
 function asQuery(input: z.infer<z.ZodObject<typeof listShape>>): ListQuery {
   return input;
+}
+
+function enumInclude<Values extends readonly [string, ...string[]]>(values: Values, description: string) {
+  return z.enum(values).optional().describe(description);
 }
 
 export const MCP_TOOLS: readonly McpTool[] = [
@@ -145,7 +182,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "fetchCalendarEvents",
     shape: {
       ...listOnly,
-      include: z.enum(["owner"]).optional().describe("Related resources to include."),
+      include: enumInclude(["owner"], "Related resources to include."),
     },
     run: (client, input) => client.fetchCalendarEvents(asQuery(input)),
   }),
@@ -222,7 +259,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       ...listOnly,
       sort: z.enum(["send_time", "-send_time"]).optional().describe("Sort by send_time."),
       filters: z
-        .record(z.union([z.string(), z.number(), z.boolean()]))
+        .record(safeKey, z.union([z.string().max(2_000), z.number(), z.boolean()]))
         .optional()
         .describe("Supports filter[receiver], filter[sender] and filter[emailType]."),
     },
@@ -270,7 +307,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/health_profile",
     operationId: "fetchHealthProfiles",
-    shape: { ...listOnly, include: z.enum(["patient", "questions"]).optional().describe("Related resources to include.") },
+    shape: { ...listOnly, include: enumInclude(["patient", "questions"], "Related resources to include.") },
     run: (client, input) => client.fetchHealthProfiles(asQuery(input)),
   }),
   defineTool({
@@ -279,7 +316,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/health_profile/{id}",
     operationId: "fetchHealthProfile",
-    shape: { ...idShape, include: z.enum(["patient", "questions"]).optional().describe("Related resources to include.") },
+    shape: { ...idShape, include: enumInclude(["patient", "questions"], "Related resources to include.") },
     run: (client, input) => client.fetchHealthProfile(input.id, { include: input.include }),
   }),
   defineTool({
@@ -288,7 +325,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/health_profile_answer",
     operationId: "fetchHealthProfileAnswers",
-    shape: { ...listOnly, include: z.enum(["patient"]).optional().describe("Related resources to include.") },
+    shape: { ...listOnly, include: enumInclude(["patient"], "Related resources to include.") },
     run: (client, input) => client.fetchHealthProfileAnswers(asQuery(input)),
   }),
   defineTool({
@@ -297,7 +334,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     method: "GET",
     path: "/health_profile_answer/{id}",
     operationId: "fetchHealthProfileAnswer",
-    shape: { ...idShape, include: z.enum(["patient"]).optional().describe("Related resources to include.") },
+    shape: { ...idShape, include: enumInclude(["patient"], "Related resources to include.") },
     run: (client, input) => client.fetchHealthProfileAnswer(input.id, { include: input.include }),
   }),
   defineTool({
@@ -308,7 +345,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "fetchHealthProfileQuestions",
     shape: {
       ...listOnly,
-      include: z.enum(["question_definition", "answer"]).optional().describe("Related resources to include."),
+      include: enumInclude(["question_definition", "answer"], "Related resources to include."),
     },
     run: (client, input) => client.fetchHealthProfileQuestions(asQuery(input)),
   }),
@@ -320,7 +357,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "fetchHealthProfileQuestion",
     shape: {
       ...idShape,
-      include: z.enum(["question_definition", "answer"]).optional().describe("Related resources to include."),
+      include: enumInclude(["question_definition", "answer"], "Related resources to include."),
     },
     run: (client, input) => client.fetchHealthProfileQuestion(input.id, { include: input.include }),
   }),
@@ -350,7 +387,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "createToken",
     shape: {
       ...bodyShape,
-      include: z.enum(["groups", "organization"]).optional().describe("Related resources to include."),
+      include: enumInclude(["groups", "organization"], "Related resources to include."),
     },
     run: (client, input) => client.createToken(input.body, { include: input.include }),
   }),
@@ -479,10 +516,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "fetchPatientPlanSummaries",
     shape: {
       ...listOnly,
-      include: z
-        .enum(["actions", "bundles", "patient", "current_results"])
-        .optional()
-        .describe("Related resources to include."),
+      include: enumInclude(["actions", "bundles", "patient", "current_results"], "Related resources to include."),
     },
     run: (client, input) => client.fetchPatientPlanSummaries(asQuery(input)),
   }),
@@ -494,10 +528,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
     operationId: "fetchPatientPlanSummary",
     shape: {
       ...idShape,
-      include: z
-        .enum(["actions", "bundles", "patient", "current_results"])
-        .optional()
-        .describe("Related resources to include."),
+      include: enumInclude(["actions", "bundles", "patient", "current_results"], "Related resources to include."),
     },
     run: (client, input) => client.fetchPatientPlanSummary(input.id, { include: input.include }),
   }),
@@ -680,7 +711,7 @@ export function createToolContext(config: ClientConfig = {}): McpToolContext {
 
 export async function callTool(name: string, input: unknown, context: McpToolContext): Promise<unknown> {
   const tool = MCP_TOOLS.find((candidate) => candidate.name === name);
-  if (!tool) throw new Error(`Unknown MCP tool: ${name}`);
+  if (!tool) throw new Error("Unknown MCP tool");
   return tool.handler(input, context);
 }
 

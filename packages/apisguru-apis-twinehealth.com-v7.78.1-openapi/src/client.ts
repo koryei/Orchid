@@ -4,6 +4,18 @@
  * Uses only Web Standards (`fetch`, `URL`, `Headers`, `AbortController`) so the
  * same code runs in browsers, Bun, Deno and Node 18+ without polyfills.
  */
+import {
+  RefreshMutex,
+  UnsafeInputError,
+  assertSafeHeader,
+  assertSafePathParam,
+  assertSafeQuery,
+  hasPrototypePollution,
+  limitLength,
+  redactSecrets,
+  safeJsonStringify,
+  sanitizeJsonValue,
+} from "./security.js";
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 export type JsonObject = { readonly [key: string]: Json };
@@ -228,6 +240,8 @@ export interface ClientConfig {
   readonly timeoutMs?: number;
   readonly maxRetries?: number;
   readonly baseDelayMs?: number;
+  /** Called at most once per expired token, even under concurrent 401 responses. */
+  readonly refreshToken?: (expiredToken: string | undefined) => Promise<string>;
 }
 
 export class ApiError extends Error {
@@ -242,30 +256,22 @@ export class ApiError extends Error {
   }
 }
 
+export { UnsafeInputError } from "./security.js";
+
 const DEFAULT_BASE_URL = "https://api.twinehealth.com/pub";
 const JSON_API = "application/vnd.api+json";
 const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const UNSAFE_CHARS = /[\r\n\0]/;
 const PAGE_KEYS = ["page[number]", "page[size]", "page[limit]", "page[cursor]", "page[after]"] as const;
-
-function assertSafeHeader(name: string, value: string): string {
-  if (UNSAFE_CHARS.test(value)) throw new Error(`Unsafe characters in header ${name}`);
-  return value;
-}
-
-function encodePathSegment(value: string): string {
-  if (value.length === 0 || value.includes("..") || value.includes("/") || value.includes("\\") || UNSAFE_CHARS.test(value)) {
-    throw new Error(`Unsafe path parameter: ${value}`);
-  }
-  return encodeURIComponent(value);
-}
+const MAX_RESPONSE_CHARS = 5_000_000;
+const FORBIDDEN_QUERY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function parseBody(text: string): unknown {
-  if (text.length === 0) return undefined;
+  const bounded = limitLength(text, MAX_RESPONSE_CHARS);
+  if (bounded.length === 0) return undefined;
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(bounded) as unknown;
   } catch {
-    return text;
+    return bounded;
   }
 }
 
@@ -283,7 +289,10 @@ export function toQueryParams(query?: ListQuery): QueryParams {
   }
   if (query.include !== undefined) out.include = query.include;
   if (query.sort !== undefined) out.sort = query.sort;
-  for (const [key, value] of Object.entries(query.filters ?? {})) out[`filter[${key}]`] = value;
+  for (const [key, value] of Object.entries(query.filters ?? {})) {
+    if (FORBIDDEN_QUERY_KEYS.has(key)) throw new UnsafeInputError("Unsafe filter parameter name");
+    out[`filter[${key}]`] = value;
+  }
   return out;
 }
 
@@ -298,21 +307,35 @@ export function buildUrl(
   if (base.protocol !== "https:" && base.protocol !== "http:") {
     throw new Error(`Unsupported protocol: ${base.protocol}`);
   }
+  if (base.username !== "" || base.password !== "") throw new UnsafeInputError("Base URL must not embed credentials");
+  for (const forbidden of ["@", "\\", "\r", "\n", "\0"]) {
+    if (pathTemplate.includes(forbidden)) throw new UnsafeInputError("Unsafe path template");
+  }
   const resolved = pathTemplate.replace(/\{([^}]+)\}/g, (_match, key: string) => {
     const value = pathParams?.[key];
     if (value === undefined) throw new Error(`Missing path parameter: ${key}`);
-    return encodePathSegment(value);
+    return assertSafePathParam(value);
   });
   const prefix = base.pathname.replace(/\/+$/, "");
   const suffix = resolved.startsWith("/") ? resolved : `/${resolved}`;
   const url = new URL(`${base.origin}${prefix}${suffix}`);
-  if (url.origin !== base.origin) throw new Error("Resolved URL escaped the configured origin");
+  if (url.origin !== base.origin || url.hostname !== base.hostname) {
+    throw new UnsafeInputError("Resolved URL escaped the configured origin");
+  }
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+      if (value === undefined || value === null) continue;
+      if (FORBIDDEN_QUERY_KEYS.has(key)) throw new UnsafeInputError("Unsafe query parameter name");
+      url.searchParams.set(key, assertSafeQuery(key, String(value)));
     }
   }
   return url;
+}
+
+/** Validates a request body before it is serialised, refusing pollution payloads. */
+export function assertSafeBody(body: unknown): string {
+  if (hasPrototypePollution(body)) throw new UnsafeInputError("Unsafe request body: prototype pollution");
+  return safeJsonStringify(sanitizeJsonValue(body));
 }
 
 export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
@@ -387,6 +410,9 @@ export class TwineHealthClient {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly refreshToken?: (expiredToken: string | undefined) => Promise<string>;
+  private readonly refreshMutex = new RefreshMutex();
+  private token: string | undefined;
 
   constructor(config: ClientConfig = {}) {
     this.baseUrl = config.baseUrl ?? DEFAULT_BASE_URL;
@@ -394,13 +420,32 @@ export class TwineHealthClient {
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.maxRetries = config.maxRetries ?? 2;
     this.baseDelayMs = config.baseDelayMs ?? 50;
+    this.refreshToken = config.refreshToken;
 
     const headers: { [key: string]: string } = { Accept: JSON_API };
     for (const [key, value] of Object.entries(config.headers ?? {})) {
       headers[key] = assertSafeHeader(key, value);
     }
-    if (config.token) headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.token)}`;
+    if (config.token) {
+      this.token = config.token;
+      headers.Authorization = `Bearer ${assertSafeHeader("Authorization", config.token)}`;
+    }
     this.defaultHeaders = headers;
+  }
+
+  private async refresh(expired: string | undefined): Promise<void> {
+    if (!this.refreshToken) return;
+    await this.refreshMutex.run(async () => {
+      if (this.token !== expired) return;
+      const next = await this.refreshToken?.(expired);
+      if (next) {
+        this.token = next;
+        (this.defaultHeaders as { [key: string]: string }).Authorization = `Bearer ${assertSafeHeader(
+          "Authorization",
+          next
+        )}`;
+      }
+    });
   }
 
   private async send<T>(
@@ -414,12 +459,12 @@ export class TwineHealthClient {
     for (;;) {
       const headers = new Headers(this.defaultHeaders);
       for (const [key, value] of Object.entries(options?.headers ?? {})) {
-        headers.set(key, assertSafeHeader(key, value));
+        headers.set(assertSafeHeader(key, key), assertSafeHeader(key, value));
       }
       let body: string | undefined;
       if (options?.body !== undefined) {
         headers.set("Content-Type", JSON_API);
-        body = JSON.stringify(options.body);
+        body = assertSafeBody(options.body);
       }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -429,8 +474,13 @@ export class TwineHealthClient {
       }
       try {
         const response = await this.fetchImpl(url.toString(), { method, headers, body, signal: controller.signal });
-        const text = await response.text();
+        const text = limitLength(await response.text(), MAX_RESPONSE_CHARS);
         if (response.ok) return parseBody(text) as T;
+        if (response.status === 401 && this.refreshToken && attempt < this.maxRetries) {
+          await this.refresh(this.token);
+          attempt += 1;
+          continue;
+        }
         if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("retry-after") ?? "0");
           const delay = retryAfter > 0 ? Math.min(retryAfter * 1000, 2_000) : this.baseDelayMs * 2 ** attempt;
@@ -438,10 +488,13 @@ export class TwineHealthClient {
           attempt += 1;
           continue;
         }
-        throw new ApiError(`Twine Health request failed with status ${response.status}`, response.status, parseBody(text));
+        throw new ApiError(redactSecrets(`Twine Health request failed with status ${response.status}`), response.status, parseBody(text));
       } catch (error) {
         if (error instanceof ApiError) throw error;
-        if (attempt >= this.maxRetries) throw error;
+        if (attempt >= this.maxRetries) {
+          if (error instanceof UnsafeInputError) throw error;
+          throw new Error(redactSecrets(error instanceof Error ? error.message : "Request failed"));
+        }
         await sleep(this.baseDelayMs * 2 ** attempt);
         attempt += 1;
       } finally {
