@@ -157,6 +157,11 @@ interface Extra {
   body?: unknown;
 }
 
+interface RefreshFlight {
+  readonly key: string;
+  readonly promise: Promise<Token>;
+}
+
 /**
  * Zero-dependency TheTVDB v3 client built on `fetch`, `URL`, `Headers` and
  * `AbortController` only. Every route runs through `send()`, so auth, retries,
@@ -170,7 +175,7 @@ export class OrchidClient {
   private readonly defaultHeaders: Record<string, string>;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
-  private refreshInFlight: Promise<Token> | null = null;
+  private refreshInFlight: RefreshFlight | null = null;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(SLASHES, "");
@@ -269,21 +274,42 @@ export class OrchidClient {
     return result.body;
   }
 
-  /** Exchange API key and credentials for a JWT token. */
+  /** Adopt a freshly issued token so later calls authenticate with it. */
+  private adopt(token: Token | null | undefined): Token | undefined {
+    if (typeof token?.token === "string" && token.token.length > 0) {
+      this.token = token.token;
+    }
+    return token ?? undefined;
+  }
+
+  /** Exchange API key and credentials for a JWT token and adopt it. */
   async login(auth: Auth = {}, opts: CallOptions = {}): Promise<Token> {
     sanitizeValue(auth);
     const body = { apikey: auth.apikey ?? this.apiKey, username: auth.username, userkey: auth.userkey };
-    return this.call<Token>("login", opts, { body });
+    const token = await this.call<Token | null>("login", opts, { body });
+    this.adopt(token);
+    return token ?? {};
   }
 
-  /** Refresh the current token; concurrent callers share one request. */
+  /**
+   * Refresh the current token and adopt the rotated one. Concurrent callers
+   * that authenticate the same way share exactly one in-flight request.
+   */
   refreshToken(opts: CallOptions = {}): Promise<Token> {
-    if (!this.refreshInFlight) {
-      this.refreshInFlight = this.call<Token>("refreshToken", opts).finally(() => {
-        this.refreshInFlight = null;
-      });
+    const key = opts.token ?? "";
+    const flight = this.refreshInFlight;
+    if (flight && flight.key === key) {
+      return flight.promise;
     }
-    return this.refreshInFlight;
+    const promise = this.call<Token | null>("refreshToken", opts)
+      .then((token) => this.adopt(token) ?? {})
+      .finally(() => {
+        if (this.refreshInFlight?.promise === promise) {
+          this.refreshInFlight = null;
+        }
+      });
+    this.refreshInFlight = { key, promise };
+    return promise;
   }
 
   getEpisode(id: number, opts: CallOptions = {}): Promise<EpisodeRecordData> {
