@@ -8,6 +8,13 @@ import {
   type PathValue,
   type QueryValue,
 } from "./client";
+import {
+  MAX_PATH_PARAM_LENGTH,
+  MAX_STRING_LENGTH,
+  assertBoundedJson,
+  redactSecrets,
+  sanitizeQueryValue,
+} from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -157,10 +164,20 @@ function pathNamesFor(path: string): readonly string[] {
 const pathSegment = z
   .string()
   .min(1)
-  .max(255)
-  .regex(/^[A-Za-z0-9~._:-]+$/, "must be a plain identifier (no slashes or traversal)");
+  .max(MAX_PATH_PARAM_LENGTH)
+  .regex(/^[A-Za-z0-9~._:-]+$/, "must be a plain identifier (no slashes or traversal)")
+  .refine((value) => !value.includes(".."), "must not contain dot segments");
 
-const bodySchema = z.record(z.string(), z.unknown());
+const bodySchema = z.unknown().superRefine((value, ctx) => {
+  try {
+    assertBoundedJson(value);
+  } catch (error) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: error instanceof Error ? error.message : "Invalid JSON body",
+    });
+  }
+});
 
 /** Tool name derived from the OpenAPI operation id. */
 function toolNameFor(operationId: string): string {
@@ -184,8 +201,9 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   const message = error instanceof Error ? error.message : "Unknown error";
   const status = error instanceof ApiError ? error.status : 0;
+  const safe = redactSecrets(message);
   return {
-    content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
+    content: [{ type: "text", text: status > 0 ? `${status}: ${safe}` : safe }],
     isError: true,
   };
 }
@@ -243,11 +261,15 @@ function buildTool(client: AnalyticsClient, endpoint: EndpointSpec): McpTool {
           query?: Record<string, unknown>;
           body?: unknown;
         };
-        parsed = {
-          path: raw.path ?? {},
-          query: raw.query as Record<string, QueryValue> | undefined,
-          body: raw.body,
-        };
+        const query: Record<string, QueryValue> = {};
+        for (const [key, value] of Object.entries(raw.query ?? {})) {
+          if (typeof value === "string") {
+            query[key] = sanitizeQueryValue(value);
+          } else if (typeof value === "number" || typeof value === "boolean") {
+            query[key] = value;
+          }
+        }
+        parsed = { path: raw.path ?? {}, query, body: raw.body };
       } catch (error) {
         return errorResult(error);
       }
@@ -300,3 +322,4 @@ export const MCP_TOOLS: readonly McpTool[] = createMcpTools(new AnalyticsClient(
 export const MCP_SERVER: McpServer = createMcpServer(new AnalyticsClient());
 
 export type { ClientOptions };
+export { MAX_STRING_LENGTH };

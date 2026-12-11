@@ -3,106 +3,25 @@
  * (`apisguru-apis-googleapis.com-analytics-v3-openapi`).
  *
  * Built on Web Standards only: `fetch`, `URL`, `Headers`, `AbortController`.
+ * Every caller-controlled value (path, query, body, headers, base URL) is
+ * sanitised before it reaches the wire; see `./security`.
  */
 
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
+import { SDK_ENDPOINTS, type EndpointSpec } from "./endpoints";
+import {
+  TokenSource,
+  assertResponseSize,
+  assertSafeKey,
+  parseBaseUrl,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJsonBody,
+  sanitizePathParam,
+  sanitizeQueryValue,
+} from "./security";
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "GET", path: "/data/ga", operationId: "analytics.data.ga.get" },
-  { method: "GET", path: "/data/mcf", operationId: "analytics.data.mcf.get" },
-  { method: "GET", path: "/data/realtime", operationId: "analytics.data.realtime.get" },
-  { method: "GET", path: "/management/accountSummaries", operationId: "analytics.management.accountSummaries.list" },
-  { method: "GET", path: "/management/accounts", operationId: "analytics.management.accounts.list" },
-  { method: "GET", path: "/management/accounts/{accountId}/entityUserLinks", operationId: "analytics.management.accountUserLinks.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/entityUserLinks", operationId: "analytics.management.accountUserLinks.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/entityUserLinks/{linkId}", operationId: "analytics.management.accountUserLinks.delete" },
-  { method: "PUT", path: "/management/accounts/{accountId}/entityUserLinks/{linkId}", operationId: "analytics.management.accountUserLinks.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/filters", operationId: "analytics.management.filters.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/filters", operationId: "analytics.management.filters.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/filters/{filterId}", operationId: "analytics.management.filters.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/filters/{filterId}", operationId: "analytics.management.filters.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/filters/{filterId}", operationId: "analytics.management.filters.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/filters/{filterId}", operationId: "analytics.management.filters.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties", operationId: "analytics.management.webproperties.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties", operationId: "analytics.management.webproperties.insert" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}", operationId: "analytics.management.webproperties.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}", operationId: "analytics.management.webproperties.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}", operationId: "analytics.management.webproperties.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDataSources", operationId: "analytics.management.customDataSources.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDataSources/{customDataSourceId}/deleteUploadData", operationId: "analytics.management.uploads.deleteUploadData" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDataSources/{customDataSourceId}/uploads", operationId: "analytics.management.uploads.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDataSources/{customDataSourceId}/uploads", operationId: "analytics.management.uploads.uploadData" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDataSources/{customDataSourceId}/uploads/{uploadId}", operationId: "analytics.management.uploads.get" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDimensions", operationId: "analytics.management.customDimensions.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDimensions", operationId: "analytics.management.customDimensions.insert" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDimensions/{customDimensionId}", operationId: "analytics.management.customDimensions.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDimensions/{customDimensionId}", operationId: "analytics.management.customDimensions.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customDimensions/{customDimensionId}", operationId: "analytics.management.customDimensions.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customMetrics", operationId: "analytics.management.customMetrics.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customMetrics", operationId: "analytics.management.customMetrics.insert" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customMetrics/{customMetricId}", operationId: "analytics.management.customMetrics.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customMetrics/{customMetricId}", operationId: "analytics.management.customMetrics.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/customMetrics/{customMetricId}", operationId: "analytics.management.customMetrics.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks", operationId: "analytics.management.webPropertyAdWordsLinks.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks", operationId: "analytics.management.webPropertyAdWordsLinks.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks/{webPropertyAdWordsLinkId}", operationId: "analytics.management.webPropertyAdWordsLinks.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks/{webPropertyAdWordsLinkId}", operationId: "analytics.management.webPropertyAdWordsLinks.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks/{webPropertyAdWordsLinkId}", operationId: "analytics.management.webPropertyAdWordsLinks.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityAdWordsLinks/{webPropertyAdWordsLinkId}", operationId: "analytics.management.webPropertyAdWordsLinks.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityUserLinks", operationId: "analytics.management.webpropertyUserLinks.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityUserLinks", operationId: "analytics.management.webpropertyUserLinks.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityUserLinks/{linkId}", operationId: "analytics.management.webpropertyUserLinks.delete" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/entityUserLinks/{linkId}", operationId: "analytics.management.webpropertyUserLinks.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles", operationId: "analytics.management.profiles.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles", operationId: "analytics.management.profiles.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}", operationId: "analytics.management.profiles.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}", operationId: "analytics.management.profiles.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}", operationId: "analytics.management.profiles.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}", operationId: "analytics.management.profiles.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/entityUserLinks", operationId: "analytics.management.profileUserLinks.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/entityUserLinks", operationId: "analytics.management.profileUserLinks.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/entityUserLinks/{linkId}", operationId: "analytics.management.profileUserLinks.delete" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/entityUserLinks/{linkId}", operationId: "analytics.management.profileUserLinks.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments", operationId: "analytics.management.experiments.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments", operationId: "analytics.management.experiments.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments/{experimentId}", operationId: "analytics.management.experiments.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments/{experimentId}", operationId: "analytics.management.experiments.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments/{experimentId}", operationId: "analytics.management.experiments.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/experiments/{experimentId}", operationId: "analytics.management.experiments.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/goals", operationId: "analytics.management.goals.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/goals", operationId: "analytics.management.goals.insert" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/goals/{goalId}", operationId: "analytics.management.goals.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/goals/{goalId}", operationId: "analytics.management.goals.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/goals/{goalId}", operationId: "analytics.management.goals.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks", operationId: "analytics.management.profileFilterLinks.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks", operationId: "analytics.management.profileFilterLinks.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks/{linkId}", operationId: "analytics.management.profileFilterLinks.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks/{linkId}", operationId: "analytics.management.profileFilterLinks.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks/{linkId}", operationId: "analytics.management.profileFilterLinks.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/profileFilterLinks/{linkId}", operationId: "analytics.management.profileFilterLinks.update" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/unsampledReports", operationId: "analytics.management.unsampledReports.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/unsampledReports", operationId: "analytics.management.unsampledReports.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/unsampledReports/{unsampledReportId}", operationId: "analytics.management.unsampledReports.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/profiles/{profileId}/unsampledReports/{unsampledReportId}", operationId: "analytics.management.unsampledReports.get" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences", operationId: "analytics.management.remarketingAudience.list" },
-  { method: "POST", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences", operationId: "analytics.management.remarketingAudience.insert" },
-  { method: "DELETE", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences/{remarketingAudienceId}", operationId: "analytics.management.remarketingAudience.delete" },
-  { method: "GET", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences/{remarketingAudienceId}", operationId: "analytics.management.remarketingAudience.get" },
-  { method: "PATCH", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences/{remarketingAudienceId}", operationId: "analytics.management.remarketingAudience.patch" },
-  { method: "PUT", path: "/management/accounts/{accountId}/webproperties/{webPropertyId}/remarketingAudiences/{remarketingAudienceId}", operationId: "analytics.management.remarketingAudience.update" },
-  { method: "POST", path: "/management/clientId:hashClientId", operationId: "analytics.management.clientId.hashClientId" },
-  { method: "GET", path: "/management/segments", operationId: "analytics.management.segments.list" },
-  { method: "GET", path: "/metadata/{reportType}/columns", operationId: "analytics.metadata.columns.list" },
-  { method: "POST", path: "/provisioning/createAccountTicket", operationId: "analytics.provisioning.createAccountTicket" },
-  { method: "POST", path: "/provisioning/createAccountTree", operationId: "analytics.provisioning.createAccountTree" },
-  { method: "POST", path: "/userDeletion/userDeletionRequests:upsert", operationId: "analytics.userDeletion.userDeletionRequest.upsert" },
-];
+export { SDK_ENDPOINTS, type EndpointSpec };
 
 /** Operation id of every endpoint in {@link SDK_ENDPOINTS}. */
 export type OperationId = string;
@@ -135,6 +54,8 @@ export interface ClientOptions {
   baseDelayMs?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
+  /** OAuth bearer token, or a loader that is refreshed single-flight. */
+  accessToken?: string | (() => string | Promise<string>);
 }
 
 /** Per-call options. */
@@ -265,7 +186,7 @@ export class ApiError extends Error {
   readonly body: unknown;
 
   constructor(message: string, status: number, body: unknown) {
-    super(message);
+    super(redactSecrets(message));
     this.name = "ApiError";
     this.status = status;
     this.body = body;
@@ -274,19 +195,6 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://analytics.googleapis.com/analytics/v3";
 const RETRYABLE = new Set([429, 502, 503, 504]);
-const UNSAFE_PARAM = /\.\.|\/|\\|%2e|%2f/i;
-
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) throw new Error("Invalid CRLF sequence in header value");
-  return value;
-}
-
-function sanitizePathParam(value: PathValue): string {
-  const raw = String(value);
-  if (raw.length === 0) throw new Error("Empty path parameter");
-  if (UNSAFE_PARAM.test(raw)) throw new Error(`Unsafe path parameter: ${raw}`);
-  return encodeURIComponent(raw);
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -295,11 +203,12 @@ function sleep(ms: number): Promise<void> {
 }
 
 function parseBody(text: string, ok: boolean): unknown {
+  assertResponseSize(text);
   if (text.length === 0) return undefined;
   try {
     return JSON.parse(text);
   } catch {
-    if (ok) throw new ApiError("Malformed JSON response", 200, text);
+    if (ok) throw new ApiError("Malformed JSON response", 200, undefined);
     return text;
   }
 }
@@ -321,19 +230,28 @@ export interface InvokeParams {
  */
 export class AnalyticsClient {
   readonly baseUrl: string;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headers: readonly (readonly [string, string])[];
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
+  private readonly tokens: TokenSource | null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.headers = options.headers ?? {};
+    this.baseUrl = parseBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL).toString();
+    this.headers = Object.entries(options.headers ?? {}).map(([name, value]) => [name, value]);
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.fetchFn = options.fetch ?? globalThis.fetch;
+    const token = options.accessToken;
+    if (typeof token === "string") {
+      this.tokens = new TokenSource(() => Promise.resolve(token));
+    } else if (typeof token === "function") {
+      this.tokens = new TokenSource(async () => await token());
+    } else {
+      this.tokens = null;
+    }
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -342,10 +260,7 @@ export class AnalyticsClient {
     pathParams: Record<string, PathValue> = {},
     query?: Record<string, QueryValue>
   ): URL {
-    const base = new URL(this.baseUrl);
-    if (base.protocol !== "https:" && base.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${base.protocol}`);
-    }
+    const base = parseBaseUrl(this.baseUrl);
     const resolved = path.replace(/\{([^}]+)\}/g, (_match, key: string) => {
       const value = pathParams[key];
       if (value === undefined) throw new Error(`Missing required path parameter: ${key}`);
@@ -355,9 +270,11 @@ export class AnalyticsClient {
     const relative = resolved.startsWith("/") ? resolved : `/${resolved}`;
     const url = new URL(`${base.origin}${basePath}${relative}`);
     if (url.origin !== base.origin) throw new Error("URL origin mismatch (SSRF blocked)");
+    if (url.pathname.includes("..")) throw new Error("URL path traversal blocked");
     for (const [key, value] of Object.entries(query ?? {})) {
+      assertSafeKey(key);
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(key, sanitizeQueryValue(String(value)));
       }
     }
     return url;
@@ -392,6 +309,8 @@ export class AnalyticsClient {
     options: RequestOptions
   ): Promise<T> {
     const url = this.buildUrl(path, pathParams, query);
+    const payload = body === undefined ? undefined : JSON.stringify(sanitizeJsonBody(body));
+    let refreshed = false;
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
@@ -400,20 +319,28 @@ export class AnalyticsClient {
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+        for (const [key, value] of this.headers) {
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        }
+        if (this.tokens !== null) {
+          headers.set("Authorization", `Bearer ${await this.tokens.get()}`);
         }
         headers.set("Accept", "application/json");
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
         const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) return parsed as T;
+        if (response.status === 401 && this.tokens !== null && !refreshed && attempt < this.maxRetries) {
+          refreshed = true;
+          this.tokens.invalidate();
+          continue;
+        }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
           const wait =
@@ -434,17 +361,17 @@ export class AnalyticsClient {
     }
   }
 
-  /** `GET /data/ga` — Analytics data for a view (profile). */
+  /** `GET /data/ga` - Analytics data for a view (profile). */
   gaGet(query: GaQueryParams, options: RequestOptions = {}): Promise<GaData> {
     return this.invoke<GaData>("analytics.data.ga.get", { query, options });
   }
 
-  /** `GET /data/mcf` — Multi-Channel Funnels data for a view (profile). */
+  /** `GET /data/mcf` - Multi-Channel Funnels data for a view (profile). */
   mcfGet(query: McfQueryParams, options: RequestOptions = {}): Promise<McfData> {
     return this.invoke<McfData>("analytics.data.mcf.get", { query, options });
   }
 
-  /** `GET /data/realtime` — real time data for a view (profile). */
+  /** `GET /data/realtime` - real time data for a view (profile). */
   realtimeGet(query: RealtimeQueryParams, options: RequestOptions = {}): Promise<RealtimeData> {
     return this.invoke<RealtimeData>("analytics.data.realtime.get", { query, options });
   }
