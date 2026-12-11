@@ -1,15 +1,14 @@
 /**
  * Table-driven description of every Azure Cost Management operation.
  *
- * Each row is `[method, pathTemplate, operationId, kind]` where the path
- * template uses `{parameter}` placeholders filled from the call scope. `kind`
- * selects the calling convention of the SDK method: `0` scope + options,
- * `1` scope + list params, `2` scope + body, `3` options only,
- * `4` scope + dimension params. The SDK method name is derived from the
- * operationId, so nothing is stored twice.
+ * Each row is `[method, pathTemplate, operationId]`; the path template uses
+ * `{parameter}` placeholders filled from the call scope, and the calling
+ * convention is derived from the verb and the last path segment by
+ * {@link kindOf}. The SDK method name is derived from the operationId, so
+ * nothing is stored twice.
  */
 
-const C = "/providers/Microsoft.CostManagement";
+const C = "providers/Microsoft.CostManagement";
 const B = "/providers/Microsoft.Billing/billingAccounts/{billingAccountId}";
 const BD = `${B}/departments/{departmentId}`;
 const D = "/providers/Microsoft.Billing/departments/{departmentId}";
@@ -19,87 +18,106 @@ const R = `${S}/resourceGroups/{resourceGroupName}`;
 const G = `${S}/resourcegroups/{resourceGroupName}`;
 const M = "/providers/Microsoft.Management/managementGroups/{managementGroupId}";
 
-/** Calling convention of a generated SDK method. */
-export type OperationKind = 0 | 1 | 2 | 3 | 4;
+const AL = `/${C}/alerts`;
+const ALI = `${AL}/{alertId}`;
+const ALU = `${ALI}/updateStatus`;
+const ALM = `${ALI}/UpdateStatus`;
+const RP = `/${C}/reports`;
+const RPN = `${RP}/{reportName}`;
+const DM = `/${C}/dimensions`;
+const CN = `/${C}/connectors`;
+const CNN = `${CN}/{connectorName}`;
+const QY = `/${C}/Query`;
 
 /** 100% of the operations defined in the OpenAPI document. */
 export const ROWS = [
-  ["GET", `${BD}${C}/alerts`, "Alerts_ListByDepartment", 1],
-  ["GET", `${BD}${C}/alerts/{alertId}`, "Alerts_GetByDepartment", 0],
-  ["PATCH", `${BD}${C}/alerts/{alertId}/updateStatus`, "Alerts_UpdateDepartmentsAlertStatus", 2],
-  ["GET", `${E}${C}/alerts`, "Alerts_ListByAccount", 1],
-  ["GET", `${E}${C}/alerts/{alertId}`, "Alerts_GetByAccount", 0],
-  ["PATCH", `${E}${C}/alerts/{alertId}/updateStatus`, "Alerts_UpdateEnrollmentAccountAlertStatus", 2],
-  ["POST", `${B}${C}/Query`, "QueryBillingAccount", 2],
-  ["GET", `${B}${C}/alerts`, "Alerts_ListByEnrollment", 1],
-  ["GET", `${B}${C}/alerts/{alertId}`, "Alerts_GetByEnrollment", 0],
-  ["PATCH", `${B}${C}/alerts/{alertId}/updateStatus`, "Alerts_UpdateBillingAccountAlertStatus", 2],
-  ["GET", `${B}${C}/dimensions`, "BillingAccountDimensions_List", 4],
-  ["GET", `${B}${C}/reports`, "Reports_ListByBillingAccount", 0],
-  ["DELETE", `${B}${C}/reports/{reportName}`, "Reports_DeleteByBillingAccount", 0],
-  ["GET", `${B}${C}/reports/{reportName}`, "Reports_GetByBillingAccount", 0],
-  ["PUT", `${B}${C}/reports/{reportName}`, "Reports_CreateOrUpdateByBillingAccount", 2],
-  ["POST", `${B}${C}/reports/{reportName}/run`, "Reports_ExecuteByBillingAccount", 0],
-  ["GET", `${B}${C}/reports/{reportName}/runHistory`, "Reports_GetExecutionHistoryByBillingAccount", 0],
-  ["GET", `${D}${C}/reports`, "Reports_ListByDepartment", 0],
-  ["DELETE", `${D}${C}/reports/{reportName}`, "Reports_DeleteByDepartment", 0],
-  ["GET", `${D}${C}/reports/{reportName}`, "Reports_GetByDepartment", 0],
-  ["PUT", `${D}${C}/reports/{reportName}`, "Reports_CreateOrUpdateByDepartment", 2],
-  ["POST", `${D}${C}/reports/{reportName}/run`, "Reports_ExecuteByDepartment", 0],
-  ["GET", `${D}${C}/reports/{reportName}/runHistory`, "Reports_GetExecutionHistoryByDepartment", 0],
-  ["GET", `${C}/operations`, "Operations_List", 3],
-  ["GET", `${M}${C}/alerts`, "Alerts_ListByManagementGroups", 1],
-  ["GET", `${M}${C}/alerts/{alertId}`, "Alerts_GetAlertByManagementGroups", 0],
-  ["PATCH", `${M}${C}/alerts/{alertId}/UpdateStatus`, "Alerts_UpdateManagementGroupAlertStatus", 2],
-  ["POST", `${S}${C}/Query`, "QuerySubscription", 2],
-  ["GET", `${S}${C}/alerts`, "Alerts_List", 1],
-  ["GET", `${S}${C}/alerts/{alertId}`, "Alerts_GetBySubscription", 0],
-  ["PATCH", `${S}${C}/alerts/{alertId}/updateStatus`, "Alerts_UpdateSubscriptionAlertStatus", 2],
-  ["GET", `${S}${C}/connectors`, "Connector_List", 0],
-  ["GET", `${S}${C}/dimensions`, "SubscriptionDimensions_List", 4],
-  ["GET", `${S}${C}/reports`, "Reports_List", 0],
-  ["DELETE", `${S}${C}/reports/{reportName}`, "Reports_Delete", 0],
-  ["GET", `${S}${C}/reports/{reportName}`, "Reports_Get", 0],
-  ["PUT", `${S}${C}/reports/{reportName}`, "Reports_CreateOrUpdate", 2],
-  ["POST", `${S}${C}/reports/{reportName}/run`, "Reports_Execute", 0],
-  ["GET", `${S}${C}/reports/{reportName}/runHistory`, "Reports_GetExecutionHistory", 0],
-  ["GET", `${R}${C}/alerts`, "Alerts_ListByResourceGroupName", 1],
-  ["GET", `${R}${C}/alerts/{alertId}`, "Alerts_GetByResourceGroupName", 0],
-  ["PATCH", `${R}${C}/alerts/{alertId}/updateStatus`, "Alerts_UpdateResourceGroupNameAlertStatus", 2],
-  ["GET", `${R}${C}/dimensions`, "ResourceGroupDimensions_List", 4],
-  ["GET", `${R}${C}/reports`, "Reports_ListByResourceGroupName", 0],
-  ["DELETE", `${R}${C}/reports/{reportName}`, "Reports_DeleteByResourceGroupName", 0],
-  ["GET", `${R}${C}/reports/{reportName}`, "Reports_GetByResourceGroupName", 0],
-  ["PUT", `${R}${C}/reports/{reportName}`, "Reports_CreateOrUpdateByResourceGroupName", 2],
-  ["POST", `${R}${C}/reports/{reportName}/run`, "Reports_ExecuteByResourceGroupName", 0],
-  ["GET", `${R}${C}/reports/{reportName}/runHistory`, "Reports_GetExecutionHistoryByResourceGroupName", 0],
-  ["POST", `${G}${C}/Query`, "QueryResourceGroup", 2],
-  ["GET", `${G}${C}/connectors`, "Connector_ListByResourceGroupName", 0],
-  ["DELETE", `${G}${C}/connectors/{connectorName}`, "Connector_Delete", 0],
-  ["GET", `${G}${C}/connectors/{connectorName}`, "Connector_Get", 0],
-  ["PATCH", `${G}${C}/connectors/{connectorName}`, "Connector_Update", 2],
-  ["PUT", `${G}${C}/connectors/{connectorName}`, "Connector_CreateOrUpdate", 2],
+  ["GET", `${BD}${AL}`, "Alerts_ListByDepartment"],
+  ["GET", `${BD}${ALI}`, "Alerts_GetByDepartment"],
+  ["PATCH", `${BD}${ALU}`, "Alerts_UpdateDepartmentsAlertStatus"],
+  ["GET", `${E}${AL}`, "Alerts_ListByAccount"],
+  ["GET", `${E}${ALI}`, "Alerts_GetByAccount"],
+  ["PATCH", `${E}${ALU}`, "Alerts_UpdateEnrollmentAccountAlertStatus"],
+  ["POST", `${B}${QY}`, "QueryBillingAccount"],
+  ["GET", `${B}${AL}`, "Alerts_ListByEnrollment"],
+  ["GET", `${B}${ALI}`, "Alerts_GetByEnrollment"],
+  ["PATCH", `${B}${ALU}`, "Alerts_UpdateBillingAccountAlertStatus"],
+  ["GET", `${B}${DM}`, "BillingAccountDimensions_List"],
+  ["GET", `${B}${RP}`, "Reports_ListByBillingAccount"],
+  ["DELETE", `${B}${RPN}`, "Reports_DeleteByBillingAccount"],
+  ["GET", `${B}${RPN}`, "Reports_GetByBillingAccount"],
+  ["PUT", `${B}${RPN}`, "Reports_CreateOrUpdateByBillingAccount"],
+  ["POST", `${B}${RPN}/run`, "Reports_ExecuteByBillingAccount"],
+  ["GET", `${B}${RPN}/runHistory`, "Reports_GetExecutionHistoryByBillingAccount"],
+  ["GET", `${D}${RP}`, "Reports_ListByDepartment"],
+  ["DELETE", `${D}${RPN}`, "Reports_DeleteByDepartment"],
+  ["GET", `${D}${RPN}`, "Reports_GetByDepartment"],
+  ["PUT", `${D}${RPN}`, "Reports_CreateOrUpdateByDepartment"],
+  ["POST", `${D}${RPN}/run`, "Reports_ExecuteByDepartment"],
+  ["GET", `${D}${RPN}/runHistory`, "Reports_GetExecutionHistoryByDepartment"],
+  ["GET", `/${C}/operations`, "Operations_List"],
+  ["GET", `${M}${AL}`, "Alerts_ListByManagementGroups"],
+  ["GET", `${M}${ALI}`, "Alerts_GetAlertByManagementGroups"],
+  ["PATCH", `${M}${ALM}`, "Alerts_UpdateManagementGroupAlertStatus"],
+  ["POST", `${S}${QY}`, "QuerySubscription"],
+  ["GET", `${S}${AL}`, "Alerts_List"],
+  ["GET", `${S}${ALI}`, "Alerts_GetBySubscription"],
+  ["PATCH", `${S}${ALU}`, "Alerts_UpdateSubscriptionAlertStatus"],
+  ["GET", `${S}${CN}`, "Connector_List"],
+  ["GET", `${S}${DM}`, "SubscriptionDimensions_List"],
+  ["GET", `${S}${RP}`, "Reports_List"],
+  ["DELETE", `${S}${RPN}`, "Reports_Delete"],
+  ["GET", `${S}${RPN}`, "Reports_Get"],
+  ["PUT", `${S}${RPN}`, "Reports_CreateOrUpdate"],
+  ["POST", `${S}${RPN}/run`, "Reports_Execute"],
+  ["GET", `${S}${RPN}/runHistory`, "Reports_GetExecutionHistory"],
+  ["GET", `${R}${AL}`, "Alerts_ListByResourceGroupName"],
+  ["GET", `${R}${ALI}`, "Alerts_GetByResourceGroupName"],
+  ["PATCH", `${R}${ALU}`, "Alerts_UpdateResourceGroupNameAlertStatus"],
+  ["GET", `${R}${DM}`, "ResourceGroupDimensions_List"],
+  ["GET", `${R}${RP}`, "Reports_ListByResourceGroupName"],
+  ["DELETE", `${R}${RPN}`, "Reports_DeleteByResourceGroupName"],
+  ["GET", `${R}${RPN}`, "Reports_GetByResourceGroupName"],
+  ["PUT", `${R}${RPN}`, "Reports_CreateOrUpdateByResourceGroupName"],
+  ["POST", `${R}${RPN}/run`, "Reports_ExecuteByResourceGroupName"],
+  ["GET", `${R}${RPN}/runHistory`, "Reports_GetExecutionHistoryByResourceGroupName"],
+  ["POST", `${G}${QY}`, "QueryResourceGroup"],
+  ["GET", `${G}${CN}`, "Connector_ListByResourceGroupName"],
+  ["DELETE", `${G}${CNN}`, "Connector_Delete"],
+  ["GET", `${G}${CNN}`, "Connector_Get"],
+  ["PATCH", `${G}${CNN}`, "Connector_Update"],
+  ["PUT", `${G}${CNN}`, "Connector_CreateOrUpdate"],
 ] as const;
 
 /** One row of the operation table. */
 export type Row = (typeof ROWS)[number];
 
-/** Percent-encode one path segment, preventing path traversal via ids. */
-export function seg(value: string): string {
-  if (value.length === 0) {
-    throw new Error("Path parameter must not be empty");
+/**
+ * Calling convention of a generated SDK method: `2` sends a JSON body,
+ * `1` adds list parameters, `4` adds dimension parameters, `0` is plain.
+ */
+export function kindOf(method: string, path: string): number {
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    return 2;
   }
-  if (/[\\/]/.test(value)) {
-    throw new Error(`Path parameter must not contain a slash: ${value}`);
-  }
-  return encodeURIComponent(value);
+  const tail = path.slice(path.lastIndexOf("/") + 1);
+  return tail === "alerts" ? 1 : tail === "dimensions" ? 4 : 0;
 }
 
 /** Fill every `{parameter}` placeholder of a path template from `scope`. */
 export function fill(template: string, scope: Record<string, unknown>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => {
     const value = scope[key];
-    return seg(typeof value === "string" ? value : `missing:${key}`);
+    if (typeof value !== "string" && typeof value !== "number") {
+      throw new Error(`Missing path parameter: ${key}`);
+    }
+    const text = String(value);
+    if (!text) {
+      throw new Error("Path parameter must not be empty");
+    }
+    if (/[\\/]/.test(text)) {
+      throw new Error(`Path parameter must not contain a slash: ${text}`);
+    }
+    return encodeURIComponent(text);
   });
 }
 

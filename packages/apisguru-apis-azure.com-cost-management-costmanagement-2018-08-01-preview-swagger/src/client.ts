@@ -16,20 +16,8 @@ import {
   type RequestOptions,
   type TokenProvider,
 } from "./http";
-import { ROWS, fill, methodName } from "./endpoints";
-import type {
-  Alert,
-  AlertListResult,
-  ConnectorDefinition,
-  ConnectorDefinitionListResult,
-  DimensionsListResult,
-  OperationListResult,
-  QueryResult,
-  Report,
-  ReportDefinition,
-  ReportExecutionListResult,
-  ReportListResult,
-} from "./types";
+import type { QueryResult } from "./query";
+import { ROWS, fill, kindOf, methodName } from "./endpoints";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -137,11 +125,124 @@ export interface ClientOptions {
   fetch?: FetchLike;
 }
 
+/*
+ * Response models used by the typed method surface. They mirror the schemas of
+ * the OpenAPI document; every member is optional because the service omits
+ * read-only fields. They live here so the client stays a leaf module.
+ */
+
+/** An alert raised by a cost-entity. */
+export interface Alert {
+  id?: string;
+  name?: string;
+  type?: string;
+  properties?: Record<string, unknown>;
+}
+
+/** Result of listing alerts. */
+export interface AlertListResult {
+  value?: Alert[];
+  nextLink?: string;
+}
+
+/** One dimension of a scope. */
+export interface Dimension {
+  name?: string;
+  properties?: Record<string, unknown>;
+}
+
+/** Result of listing dimensions. */
+export interface DimensionsListResult {
+  value?: Dimension[];
+}
+
+/** Dataset of a report. */
+export interface ReportDataset {
+  aggregation?: Record<string, { name?: string; function?: string }>;
+  configuration?: { columns?: string[] };
+  filter?: Record<string, unknown>;
+  granularity?: string;
+  grouping?: Array<{ type?: string; name?: string }>;
+}
+
+/** The definition of a report or usage query. */
+export interface ReportDefinition {
+  type?: string;
+  timeframe?: string;
+  timePeriod?: { from?: string; to?: string };
+  dataset?: ReportDataset;
+}
+
+/** Properties of a stored report. */
+export interface ReportProperties {
+  definition?: ReportDefinition;
+  deliveryInfo?: { destination?: { resourceId?: string; container?: string; rootFolderPath?: string } };
+  format?: string;
+  schedule?: {
+    recurrence?: string;
+    recurrencePeriod?: { from?: string; to?: string };
+    status?: string;
+  };
+}
+
+/** A stored report resource. */
+export interface Report {
+  id?: string;
+  name?: string;
+  type?: string;
+  tags?: Record<string, string>;
+  properties?: ReportProperties;
+}
+
+/** Result of listing reports. */
+export interface ReportListResult {
+  value?: Report[];
+}
+
+/** A report execution. */
+export interface ReportExecution {
+  id?: string;
+  name?: string;
+  properties?: Record<string, unknown>;
+}
+
+/** Result of listing the execution history of a report. */
+export interface ReportExecutionListResult {
+  value?: ReportExecution[];
+}
+
+/** A Cost Management REST API operation. */
+export interface Operation {
+  name?: string;
+  display?: { provider?: string; resource?: string; operation?: string };
+}
+
+/** Result of listing Cost Management operations. */
+export interface OperationListResult {
+  value?: Operation[];
+  nextLink?: string;
+}
+
+/** The connector model definition. */
+export interface ConnectorDefinition {
+  id?: string;
+  name?: string;
+  kind?: string;
+  location?: string;
+  tags?: Record<string, string>;
+  properties?: Record<string, unknown>;
+}
+
+/** Result of listing connector definitions. */
+export interface ConnectorDefinitionListResult {
+  value?: ConnectorDefinition[];
+}
+
 type Query = Record<string, QueryValue>;
 
 const EMPTY: Record<string, never> = {};
 
-function buildQuery(params: Query): Query {
+function compact(params: Query): Query {
   const out: Query = {};
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") {
@@ -152,7 +253,7 @@ function buildQuery(params: Query): Query {
 }
 
 function listQuery(params: ListParams): Query {
-  return buildQuery({ $filter: params.filter, $skiptoken: params.skiptoken, $top: params.top });
+  return compact({ $filter: params.filter, $skiptoken: params.skiptoken, $top: params.top });
 }
 
 function dimensionsQuery(params: DimensionsParams): Query {
@@ -187,14 +288,12 @@ class OrchidClientBase {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Query): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
+    const base = this.baseUrl.replace(/\/+$/, "");
+    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    const origin = new URL(base).origin;
-    if (url.origin !== origin) {
+    if (url.origin !== new URL(base).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     url.searchParams.set("api-version", this.apiVersion);
@@ -206,7 +305,7 @@ class OrchidClientBase {
     return url;
   }
 
-  /** Perform one request against a path template resolved by the caller. */
+  /** Perform one request against a path template resolved from `scope`. */
   call<T>(
     method: string,
     template: string,
@@ -226,16 +325,11 @@ class OrchidClientBase {
  * list parameters and `c` the per-call options.
  */
 function operation(method: string, template: string, kind: number) {
-  return function generated(
-    this: OrchidClientBase,
-    a?: unknown,
-    b?: unknown,
-    c?: unknown
-  ): Promise<unknown> {
-    const scopeless = kind === 3;
-    const scope = (scopeless ? EMPTY : ((a ?? EMPTY) as Record<string, unknown>));
-    const middle = scopeless ? undefined : b;
-    const options = ((scopeless ? a : c) ?? EMPTY) as RequestOptions;
+  return function generated(this: OrchidClientBase, a?: unknown, b?: unknown, c?: unknown): Promise<unknown> {
+    const global = kind === 0 && !template.includes("{");
+    const scope = global ? EMPTY : ((a ?? EMPTY) as Record<string, unknown>);
+    const middle = global ? undefined : b;
+    const options = ((global ? a : c) ?? EMPTY) as RequestOptions;
     const query: Query =
       kind === 1
         ? listQuery((middle ?? EMPTY) as ListParams)
@@ -247,8 +341,8 @@ function operation(method: string, template: string, kind: number) {
 }
 
 const prototype = OrchidClientBase.prototype as unknown as Record<string, unknown>;
-for (const [method, template, operationId, kind] of ROWS) {
-  prototype[methodName(operationId)] = operation(method, template, kind);
+for (const [method, template, operationId] of ROWS) {
+  prototype[methodName(operationId)] = operation(method, template, kindOf(method, template));
 }
 
 /** Typed operation surface generated from the operation table. */
@@ -326,3 +420,4 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
 
 export { ApiError };
 export type { FetchLike, QueryValue, RequestOptions, TokenProvider };
+export type { Query, QueryColumn, QueryProperties, QueryResult } from "./query";

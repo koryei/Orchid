@@ -8,7 +8,7 @@
  */
 import { z } from "zod";
 import { ApiError, OrchidClient, SDK_ENDPOINTS, type ClientOptions } from "./client";
-import { ROWS, fill, methodName } from "./endpoints";
+import { ROWS, kindOf, methodName } from "./endpoints";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -113,10 +113,7 @@ const reportSchema = z
         schedule: z
           .object({
             recurrence: z.enum(["Daily", "Weekly", "Monthly", "Annually"]),
-            recurrencePeriod: z
-              .object({ from: z.string(), to: z.string().optional() })
-              .strict()
-              .optional(),
+            recurrencePeriod: z.object({ from: z.string(), to: z.string().optional() }).strict().optional(),
             status: z.enum(["Active", "Inactive"]).optional(),
           })
           .strict()
@@ -167,8 +164,7 @@ function textResult(data: unknown): McpToolResult {
   if (data === undefined || data === null) {
     return { content: [{ type: "text", text: "OK" }] };
   }
-  const text = typeof data === "string" ? data : JSON.stringify(data);
-  return { content: [{ type: "text", text }] };
+  return { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data) }] };
 }
 
 function errorResult(error: unknown): McpToolResult {
@@ -185,7 +181,7 @@ function errorResult(error: unknown): McpToolResult {
 }
 
 /** Body schema of the operations that accept a JSON payload. */
-function bodySchema(path: string): z.ZodTypeAny | undefined {
+function bodySchema(path: string): z.ZodTypeAny {
   if (path.endsWith("/Query")) {
     return reportDefinitionSchema;
   }
@@ -195,10 +191,7 @@ function bodySchema(path: string): z.ZodTypeAny | undefined {
   if (path.includes("/connectors/{connectorName}")) {
     return connectorSchema;
   }
-  if (path.includes("/reports/{reportName}")) {
-    return reportSchema;
-  }
-  return undefined;
+  return reportSchema;
 }
 
 interface ToolSpec {
@@ -208,23 +201,22 @@ interface ToolSpec {
   readonly method: string;
   readonly path: string;
   readonly schema: z.ZodTypeAny;
-  readonly hasBody: boolean;
-  readonly hasParams: boolean;
-  readonly hasDimensions: boolean;
+  readonly kind: number;
 }
 
-const SPECS: readonly ToolSpec[] = ROWS.map(([method, path, operationId, kind]) => {
+const ENDPOINT_BY_OPERATION = new Map(SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint]));
+
+const SPECS: readonly ToolSpec[] = ROWS.map(([method, path, operationId]) => {
+  const kind = kindOf(method, path);
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const match of path.matchAll(/\{(\w+)\}/g)) {
     const key = match[1] ?? "";
     shape[key] = PATH_FIELDS[key] ?? z.string().min(1);
   }
-  const body = kind === 2 ? bodySchema(path) : undefined;
-  if (body) {
-    shape.body = body;
+  if (kind === 2) {
+    shape.body = bodySchema(path);
   }
-  const params = kind === 1 || kind === 4;
-  Object.assign(shape, kind === 4 ? dimensionFields : params ? listFields : {});
+  Object.assign(shape, kind === 4 ? dimensionFields : kind === 1 ? listFields : {});
   return {
     operationId,
     name: toToolName(operationId),
@@ -232,21 +224,18 @@ const SPECS: readonly ToolSpec[] = ROWS.map(([method, path, operationId, kind]) 
     method,
     path,
     schema: z.object(shape).strict(),
-    hasBody: body !== undefined,
-    hasParams: params,
-    hasDimensions: kind === 4,
+    kind,
   };
 });
-
-const ENDPOINT_BY_OPERATION = new Map(SDK_ENDPOINTS.map((endpoint) => [endpoint.operationId, endpoint]));
 
 function bindTool(client: OrchidClient, spec: ToolSpec): McpTool {
   const endpoint = ENDPOINT_BY_OPERATION.get(spec.operationId);
   if (!endpoint) {
     throw new Error(`Unknown operationId in MCP tool catalogue: ${spec.operationId}`);
   }
-  const callable = client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  const invoke = callable[spec.methodName];
+  const invoke = (client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[
+    spec.methodName
+  ];
   if (typeof invoke !== "function") {
     throw new Error(`Missing SDK method for operationId: ${spec.operationId}`);
   }
@@ -270,17 +259,14 @@ function bindTool(client: OrchidClient, spec: ToolSpec): McpTool {
           scope[key] = fields[key];
         }
       }
-      const params = spec.hasParams
-        ? spec.hasDimensions
-          ? { filter: fields.filter, skiptoken: fields.skiptoken, top: fields.top, expand: fields.expand }
-          : { filter: fields.filter, skiptoken: fields.skiptoken, top: fields.top }
-        : undefined;
-      const args: unknown[] = [scope, spec.hasBody ? fields.body : params];
-      if (!spec.hasBody) {
-        args.push({});
-      }
+      const middle =
+        spec.kind === 2
+          ? fields.body
+          : spec.kind === 1 || spec.kind === 4
+            ? { filter: fields.filter, skiptoken: fields.skiptoken, top: fields.top, expand: fields.expand }
+            : undefined;
       try {
-        return textResult(await invoke.apply(client, args));
+        return textResult(await invoke.apply(client, [scope, middle, {}]));
       } catch (error) {
         return errorResult(error);
       }

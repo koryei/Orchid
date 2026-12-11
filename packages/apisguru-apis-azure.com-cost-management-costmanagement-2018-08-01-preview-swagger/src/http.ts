@@ -20,28 +20,19 @@ export interface RequestOptions {
 
 /** Error thrown for non-2xx responses or malformed payloads. */
 export class ApiError extends Error {
-  /** HTTP status code of the failing response. */
-  readonly status: number;
-  /** Parsed response body, or the raw text when it is not valid JSON. */
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown
+  ) {
     super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
   }
 }
 
 /** Error thrown when a single attempt exceeds the configured timeout. */
 export class TimeoutError extends Error {
-  /** Timeout that was exceeded, in milliseconds. */
-  readonly timeoutMs: number;
-
-  constructor(timeoutMs: number) {
+  constructor(readonly timeoutMs: number) {
     super(`Request timed out after ${timeoutMs}ms`);
-    this.name = "TimeoutError";
-    this.timeoutMs = timeoutMs;
   }
 }
 
@@ -60,59 +51,8 @@ export interface TokenProviderOptions {
  */
 export type TokenProvider = (options: TokenProviderOptions) => Promise<string>;
 
-/** Single-flight cache around a {@link TokenProvider}. */
-export class TokenCache {
-  private readonly provider: TokenProvider;
-  private token: string | undefined;
-  private pending: Promise<string> | undefined;
-
-  constructor(provider: TokenProvider) {
-    this.provider = provider;
-  }
-
-  /** Cached token, if one was already obtained. */
-  get current(): string | undefined {
-    return this.token;
-  }
-
-  /** Return a token, sharing one in-flight refresh between concurrent callers. */
-  async get(forceRefresh = false): Promise<string> {
-    if (forceRefresh) {
-      this.token = undefined;
-    }
-    if (this.token !== undefined) {
-      return this.token;
-    }
-    if (this.pending === undefined) {
-      this.pending = this.provider({ forceRefresh })
-        .then((value) => {
-          this.token = value;
-          return value;
-        })
-        .finally(() => {
-          this.pending = undefined;
-        });
-    }
-    return this.pending;
-  }
-
-  /** Drop the cached token when it is the one the service rejected, then refresh. */
-  async refresh(stale: string | undefined): Promise<string> {
-    if (this.token === stale) {
-      this.token = undefined;
-    }
-    if (this.token !== undefined) {
-      return this.token;
-    }
-    return this.get(true);
-  }
-}
-
 /** Statuses that are worth retrying: rate limits and transient outages. */
-const RETRYABLE_STATUS: ReadonlySet<number> = new Set([429, 502, 503, 504]);
-
-/** Upper bound applied to a server supplied `Retry-After`, in milliseconds. */
-const MAX_RETRY_AFTER_MS = 2_000;
+const RETRYABLE = new Set([429, 502, 503, 504]);
 
 /** Reject header values that could smuggle a second header (CRLF injection). */
 export function sanitizeHeaderValue(value: string): string {
@@ -130,22 +70,16 @@ export function sanitizeHeaderValue(value: string): string {
  * unparseable values.
  */
 export function parseRetryAfter(header: string | null, now: number = Date.now()): number | undefined {
-  if (header === null) {
+  const value = header?.trim();
+  if (!value) {
     return undefined;
   }
-  const trimmed = header.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-  const seconds = Number(trimmed);
+  const seconds = Number(value);
   if (Number.isFinite(seconds) && seconds >= 0) {
     return seconds * 1000;
   }
-  const date = Date.parse(trimmed);
-  if (Number.isNaN(date)) {
-    return undefined;
-  }
-  return Math.max(0, date - now);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
 }
 
 /**
@@ -155,8 +89,8 @@ export function parseRetryAfter(header: string | null, now: number = Date.now())
  * JSON on a successful response is an error, while malformed JSON on an error
  * response is preserved as raw text so callers can still inspect it.
  */
-export function parseBody(text: string, ok: boolean): unknown {
-  if (text.length === 0) {
+function parseBody(text: string, ok: boolean): unknown {
+  if (!text) {
     return undefined;
   }
   try {
@@ -170,7 +104,7 @@ export function parseBody(text: string, ok: boolean): unknown {
 }
 
 /** Abort-aware delay used between retry attempts. */
-export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error("The operation was aborted"));
@@ -192,7 +126,7 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 export interface TransportOptions {
   /** Fetch implementation, defaults to `globalThis.fetch` at call time. */
   fetch?: FetchLike;
-  /** Per-attempt timeout in milliseconds (default 30000). */
+  /** Per-attempt timeout in milliseconds (default 30000, `0` disables it). */
   timeoutMs?: number;
   /** Retries for 429/502/503/504, timeouts and network failures (default 2). */
   maxRetries?: number;
@@ -206,10 +140,6 @@ export interface TransportOptions {
   tokenProvider?: TokenProvider;
 }
 
-interface AttemptState {
-  timedOut: boolean;
-}
-
 /**
  * Retrying HTTP transport: honours `Retry-After`, caps the number of retries,
  * never retries a caller abort, and refreshes OAuth tokens exactly once per
@@ -220,9 +150,11 @@ export class HttpTransport {
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
-  private readonly headers: Readonly<Record<string, string>>;
+  private readonly headers: Record<string, string>;
   private readonly accessToken: string | undefined;
-  private readonly tokens: TokenCache | undefined;
+  private readonly provider: TokenProvider | undefined;
+  private cached: string | undefined;
+  private pending: Promise<string> | undefined;
 
   constructor(options: TransportOptions = {}) {
     this.fetchOption = options.fetch;
@@ -231,32 +163,32 @@ export class HttpTransport {
     this.baseDelayMs = options.baseDelayMs ?? 50;
     this.headers = options.headers ?? {};
     this.accessToken = options.accessToken;
-    this.tokens = options.tokenProvider ? new TokenCache(options.tokenProvider) : undefined;
+    this.provider = options.tokenProvider;
   }
 
-  /** True when a rejected bearer token can be refreshed and retried. */
-  get canRefresh(): boolean {
-    return this.tokens !== undefined;
-  }
-
-  /** Cached OAuth token, when a provider is configured and already resolved. */
-  get currentToken(): string | undefined {
-    return this.tokens?.current ?? this.accessToken;
-  }
-
-  /** Resolve the bearer token for the next attempt. */
-  async token(): Promise<string | undefined> {
-    if (this.tokens) {
-      return this.tokens.get();
+  /** Resolve the bearer token, sharing one in-flight refresh between callers. */
+  private async token(force = false): Promise<string | undefined> {
+    if (!this.provider) {
+      return this.accessToken;
     }
-    return this.accessToken;
+    if (force) {
+      this.cached = undefined;
+    }
+    if (this.cached !== undefined) {
+      return this.cached;
+    }
+    this.pending ??= this.provider({ forceRefresh: force })
+      .then((value) => (this.cached = value))
+      .finally(() => {
+        this.pending = undefined;
+      });
+    return this.pending;
   }
 
   /** Perform one logical request, retrying transient failures. */
   async request<T>(method: string, url: URL, body: unknown, options: RequestOptions = {}): Promise<T> {
     const signal = options.signal;
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    const label = `${method} ${url.pathname}`;
     let attempt = 0;
     let authRetried = false;
 
@@ -265,14 +197,25 @@ export class HttpTransport {
         throw new Error("The operation was aborted");
       }
       const token = await this.token();
-      const state: AttemptState = { timedOut: false };
+      const timeout = this.timeoutMs > 0 ? AbortSignal.timeout(this.timeoutMs) : undefined;
+      const control = signal && timeout ? AbortSignal.any([signal, timeout]) : (signal ?? timeout);
       let response: Response;
       let text: string;
       try {
-        const headers = this.buildHeaders(payload !== undefined, token);
-        const result = await this.execute(url, { method, headers, body: payload }, signal, state);
-        response = result.response;
-        text = result.text;
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(this.headers)) {
+          headers.set(key, sanitizeHeaderValue(value));
+        }
+        headers.set("Accept", "application/json");
+        if (payload !== undefined) {
+          headers.set("Content-Type", "application/json");
+        }
+        if (token) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
+        }
+        const fetchFn: FetchLike = this.fetchOption ?? globalThis.fetch;
+        response = await fetchFn(url, { method, headers, body: payload, signal: control });
+        text = await response.text();
       } catch (error) {
         if (signal?.aborted) {
           throw error;
@@ -282,7 +225,7 @@ export class HttpTransport {
           await sleep(this.baseDelayMs * attempt, signal);
           continue;
         }
-        if (state.timedOut) {
+        if (timeout?.aborted) {
           throw new TimeoutError(this.timeoutMs);
         }
         throw error;
@@ -292,65 +235,24 @@ export class HttpTransport {
       if (response.ok) {
         return parsed as T;
       }
-      if (response.status === 401 && !authRetried && this.tokens) {
+      if (response.status === 401 && !authRetried && this.provider) {
         authRetried = true;
-        await this.tokens.refresh(token);
+        if (this.cached === token) {
+          this.cached = undefined;
+        }
+        await this.token(true);
         continue;
       }
-      if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-        const delay = this.retryDelay(response, attempt);
+      if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
+        const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
         attempt += 1;
-        await sleep(delay, signal);
+        await sleep(
+          retryAfter === undefined ? this.baseDelayMs * attempt : Math.min(retryAfter, 2_000),
+          signal
+        );
         continue;
       }
-      throw new ApiError(`HTTP ${response.status} for ${label}`, response.status, parsed);
-    }
-  }
-
-  private buildHeaders(hasBody: boolean, token: string | undefined): Headers {
-    const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(key, sanitizeHeaderValue(value));
-    }
-    headers.set("Accept", "application/json");
-    if (hasBody) {
-      headers.set("Content-Type", "application/json");
-    }
-    if (token !== undefined && token.length > 0) {
-      headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
-    }
-    return headers;
-  }
-
-  private retryDelay(response: Response, attempt: number): number {
-    const retryAfter = parseRetryAfter(response.headers.get("Retry-After"));
-    if (retryAfter !== undefined) {
-      return Math.min(retryAfter, MAX_RETRY_AFTER_MS);
-    }
-    return this.baseDelayMs * (attempt + 1);
-  }
-
-  private async execute(
-    url: URL,
-    init: RequestInit,
-    signal: AbortSignal | undefined,
-    state: AttemptState
-  ): Promise<{ response: Response; text: string }> {
-    const fetchFn: FetchLike = this.fetchOption ?? globalThis.fetch;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      state.timedOut = true;
-      controller.abort();
-    }, this.timeoutMs);
-    const forwardAbort = (): void => controller.abort();
-    signal?.addEventListener("abort", forwardAbort, { once: true });
-    try {
-      const response = await fetchFn(url, { ...init, signal: controller.signal });
-      const text = await response.text();
-      return { response, text };
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", forwardAbort);
+      throw new ApiError(`HTTP ${response.status} for ${method} ${url.pathname}`, response.status, parsed);
     }
   }
 }
