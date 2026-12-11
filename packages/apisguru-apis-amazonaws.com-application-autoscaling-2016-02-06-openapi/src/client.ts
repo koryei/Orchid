@@ -1,15 +1,12 @@
 /**
- * Zero-dependency TypeScript SDK for AWS Application Auto Scaling
- * (`apisguru-apis-amazonaws.com-application-autoscaling-2016-02-06-openapi`).
+ * Zero-dependency TypeScript SDK for AWS Application Auto Scaling.
  *
- * Pure Web Standards only: `fetch`, `URL`, `Headers` and `AbortController`.
- * The service speaks the AWS JSON protocol: every operation is an HTTP `POST`
- * to `/#X-Amz-Target=AnyScaleFrontendService.<Operation>` with an
- * `X-Amz-Target` header and a JSON request body.
+ * Every operation is a `POST /#X-Amz-Target=AnyScaleFrontendService.<Op>` with
+ * an `X-Amz-Target` header and a JSON body (AWS JSON 1.1). Requests are
+ * hardened: origin-pinned URLs, traversal-free paths, CRLF-free headers,
+ * bounded payload inspection and credential redaction.
  *
- * Every request is hardened: origin-pinned URLs (SSRF), traversal-free paths
- * and query values, CRLF-free headers, bounded payload inspection and
- * credential redaction in error messages. See `./hardening`.
+ * All public types live in `./types` and are re-exported here.
  */
 
 import { describeHttpError } from "./error-message";
@@ -24,17 +21,39 @@ import {
   sanitizeHeaderValue,
 } from "./hardening";
 import { retryDelayMs } from "./retry-policy";
+import type {
+  CallOptions,
+  ClientOptions,
+  DeleteScalingPolicyParams,
+  DeleteScheduledActionParams,
+  DeregisterScalableTargetParams,
+  DescribeScalableTargetsParams,
+  DescribeScalableTargetsResponse,
+  DescribeScalingActivitiesParams,
+  DescribeScalingActivitiesResponse,
+  DescribeScalingPoliciesParams,
+  DescribeScalingPoliciesResponse,
+  DescribeScheduledActionsParams,
+  DescribeScheduledActionsResponse,
+  EndpointSpec,
+  FetchLike,
+  JsonObject,
+  ListTagsForResourceParams,
+  ListTagsForResourceResponse,
+  PutScalingPolicyParams,
+  PutScalingPolicyResponse,
+  PutScheduledActionParams,
+  QueryValue,
+  RegisterScalableTargetParams,
+  RegisterScalableTargetResponse,
+  TagResourceParams,
+  UntagResourceParams,
+} from "./types";
 
+export * from "./types";
 export * from "./hardening";
 export * from "./error-message";
 export * from "./retry-policy";
-
-/** One OpenAPI operation exposed by this SDK. */
-export interface EndpointSpec {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-}
 
 /** Prefix of the `X-Amz-Target` header used by every operation. */
 export const TARGET_PREFIX = "AnyScaleFrontendService";
@@ -42,334 +61,53 @@ export const TARGET_PREFIX = "AnyScaleFrontendService";
 /** Content type of the AWS JSON 1.1 wire protocol. */
 export const JSON_CONTENT_TYPE = "application/x-amz-json-1.1";
 
-/**
- * Path template for an operation. The whole API is one JSON-RPC style
- * endpoint per operation, so the operation id is part of the path.
- */
+/** Path template for an operation: the whole API is one JSON-RPC style endpoint. */
 export function targetPath(operationId: string): string {
   return `/#X-Amz-Target=${TARGET_PREFIX}.${operationId}`;
 }
 
-/** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = [
-  { method: "POST", path: targetPath("DeleteScalingPolicy"), operationId: "DeleteScalingPolicy" },
-  { method: "POST", path: targetPath("DeleteScheduledAction"), operationId: "DeleteScheduledAction" },
-  { method: "POST", path: targetPath("DeregisterScalableTarget"), operationId: "DeregisterScalableTarget" },
-  { method: "POST", path: targetPath("DescribeScalableTargets"), operationId: "DescribeScalableTargets" },
-  { method: "POST", path: targetPath("DescribeScalingActivities"), operationId: "DescribeScalingActivities" },
-  { method: "POST", path: targetPath("DescribeScalingPolicies"), operationId: "DescribeScalingPolicies" },
-  { method: "POST", path: targetPath("DescribeScheduledActions"), operationId: "DescribeScheduledActions" },
-  { method: "POST", path: targetPath("ListTagsForResource"), operationId: "ListTagsForResource" },
-  { method: "POST", path: targetPath("PutScalingPolicy"), operationId: "PutScalingPolicy" },
-  { method: "POST", path: targetPath("PutScheduledAction"), operationId: "PutScheduledAction" },
-  { method: "POST", path: targetPath("RegisterScalableTarget"), operationId: "RegisterScalableTarget" },
-  { method: "POST", path: targetPath("TagResource"), operationId: "TagResource" },
-  { method: "POST", path: targetPath("UntagResource"), operationId: "UntagResource" },
+/** Operation ids of every OpenAPI operation, in document order. */
+const OPS: readonly string[] = [
+  "DeleteScalingPolicy",
+  "DeleteScheduledAction",
+  "DeregisterScalableTarget",
+  "DescribeScalableTargets",
+  "DescribeScalingActivities",
+  "DescribeScalingPolicies",
+  "DescribeScheduledActions",
+  "ListTagsForResource",
+  "PutScalingPolicy",
+  "PutScheduledAction",
+  "RegisterScalableTarget",
+  "TagResource",
+  "UntagResource",
 ];
 
-/** Minimal fetch signature the SDK depends on (Web Standard subset). */
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+/** 100% of the operations defined in the OpenAPI document. */
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map((operationId) => ({
+  method: "POST",
+  path: targetPath(operationId),
+  operationId,
+}));
 
-/** Value accepted as a query-string parameter. */
-export type QueryValue = string | number | boolean | null | undefined;
+/** Validation directives per operation (see {@link CHECKS}). */
+const VALIDATION: Readonly<Record<string, string>> = {
+  DeleteScalingPolicy: "pr",
+  DeleteScheduledAction: "sr",
+  DeregisterScalableTarget: "r",
+  DescribeScalableTargets: "m",
+  DescribeScalingActivities: "mi",
+  DescribeScalingPolicies: "mi",
+  DescribeScheduledActions: "mi",
+  ListTagsForResource: "a",
+  PutScalingPolicy: "pr",
+  PutScheduledAction: "sr",
+  RegisterScalableTarget: "rc",
+  TagResource: "at",
+  UntagResource: "ak",
+};
 
-/** A JSON object used as a request or response body. */
-export type JsonObject = Record<string, unknown>;
-
-/** Namespace of the AWS service that provides a scalable resource. */
-export type ServiceNamespace =
-  | "ecs"
-  | "elasticmapreduce"
-  | "ec2"
-  | "appstream"
-  | "dynamodb"
-  | "rds"
-  | "sagemaker"
-  | "custom-resource"
-  | "comprehend"
-  | "lambda"
-  | "cassandra"
-  | "kafka"
-  | "elasticache"
-  | "neptune";
-
-/** Type of a scaling policy. */
-export type PolicyType = "StepScaling" | "TargetTrackingScaling";
-
-/** Status of a scaling activity. */
-export type ScalingActivityStatusCode =
-  | "Pending"
-  | "InProgress"
-  | "Successful"
-  | "Overridden"
-  | "Unfulfilled"
-  | "Failed";
-
-/** Map of tag key to tag value. */
-export type TagMap = Record<string, string>;
-
-/** Suspension flags for a scalable target. */
-export interface SuspendedState {
-  readonly DynamicScalingInSuspended?: boolean;
-  readonly DynamicScalingOutSuspended?: boolean;
-  readonly ScheduledScalingSuspended?: boolean;
-}
-
-/** A CloudWatch alarm attached to a scaling policy. */
-export interface Alarm {
-  readonly AlarmName: string;
-  readonly AlarmARN: string;
-}
-
-/** A registered scalable target. */
-export interface ScalableTarget {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly MinCapacity: number;
-  readonly MaxCapacity: number;
-  readonly RoleARN: string;
-  readonly CreationTime: string;
-  readonly SuspendedState?: SuspendedState;
-  readonly ScalableTargetARN?: string;
-}
-
-/** A scaling activity record. */
-export interface ScalingActivity {
-  readonly ActivityId: string;
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly Description: string;
-  readonly Cause: string;
-  readonly StartTime: string;
-  readonly EndTime?: string;
-  readonly StatusCode: ScalingActivityStatusCode;
-  readonly StatusMessage?: string;
-  readonly Details?: string;
-}
-
-/** A scaling policy attached to a scalable target. */
-export interface ScalingPolicy {
-  readonly PolicyARN: string;
-  readonly PolicyName: string;
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly PolicyType: PolicyType;
-  readonly CreationTime: string;
-  readonly Alarms?: readonly Alarm[];
-  readonly StepScalingPolicyConfiguration?: JsonObject;
-  readonly TargetTrackingScalingPolicyConfiguration?: JsonObject;
-}
-
-/** A scheduled action attached to a scalable target. */
-export interface ScheduledAction {
-  readonly ScheduledActionName: string;
-  readonly ScheduledActionARN: string;
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly Schedule: string;
-  readonly ResourceId: string;
-  readonly CreationTime: string;
-  readonly Timezone?: string;
-  readonly StartTime?: string;
-  readonly EndTime?: string;
-  readonly ScalableTargetAction?: { readonly MinCapacity?: number; readonly MaxCapacity?: number };
-}
-
-/** Response of `DescribeScalableTargets`. */
-export interface DescribeScalableTargetsResponse {
-  readonly ScalableTargets?: readonly ScalableTarget[];
-  readonly NextToken?: string;
-}
-
-/** Response of `DescribeScalingActivities`. */
-export interface DescribeScalingActivitiesResponse {
-  readonly ScalingActivities?: readonly ScalingActivity[];
-  readonly NextToken?: string;
-}
-
-/** Response of `DescribeScalingPolicies`. */
-export interface DescribeScalingPoliciesResponse {
-  readonly ScalingPolicies?: readonly ScalingPolicy[];
-  readonly NextToken?: string;
-}
-
-/** Response of `DescribeScheduledActions`. */
-export interface DescribeScheduledActionsResponse {
-  readonly ScheduledActions?: readonly ScheduledAction[];
-  readonly NextToken?: string;
-}
-
-/** Response of `PutScalingPolicy`. */
-export interface PutScalingPolicyResponse {
-  readonly PolicyARN: string;
-  readonly Alarms?: readonly Alarm[];
-}
-
-/** Response of `RegisterScalableTarget`. */
-export interface RegisterScalableTargetResponse {
-  readonly ScalableTargetARN?: string;
-}
-
-/** Response of `ListTagsForResource`. */
-export interface ListTagsForResourceResponse {
-  readonly Tags?: TagMap;
-}
-
-/** Shared per-call fields for every operation. */
-export interface CallOptions {
-  /** Per-call headers, typically the `X-Amz-*` SigV4 values. */
-  readonly headers?: Readonly<Record<string, string>>;
-  /** Caller-owned abort signal. */
-  readonly signal?: AbortSignal;
-}
-
-/** Pagination fields shared by the describe operations. */
-export interface PageOptions {
-  readonly MaxResults?: number;
-  readonly NextToken?: string;
-}
-
-/** Parameters of `DeleteScalingPolicy`. */
-export interface DeleteScalingPolicyParams extends CallOptions {
-  readonly PolicyName: string;
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-}
-
-/** Parameters of `DeleteScheduledAction`. */
-export interface DeleteScheduledActionParams extends CallOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ScheduledActionName: string;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-}
-
-/** Parameters of `DeregisterScalableTarget`. */
-export interface DeregisterScalableTargetParams extends CallOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-}
-
-/** Parameters of `DescribeScalableTargets`. */
-export interface DescribeScalableTargetsParams extends CallOptions, PageOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceIds?: readonly string[];
-  readonly ScalableDimension?: string;
-}
-
-/** Parameters of `DescribeScalingActivities`. */
-export interface DescribeScalingActivitiesParams extends CallOptions, PageOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId?: string;
-  readonly ScalableDimension?: string;
-  readonly IncludeNotScaledActivities?: boolean;
-}
-
-/** Parameters of `DescribeScalingPolicies`. */
-export interface DescribeScalingPoliciesParams extends CallOptions, PageOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly PolicyNames?: readonly string[];
-  readonly ResourceId?: string;
-  readonly ScalableDimension?: string;
-}
-
-/** Parameters of `DescribeScheduledActions`. */
-export interface DescribeScheduledActionsParams extends CallOptions, PageOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ScheduledActionNames?: readonly string[];
-  readonly ResourceId?: string;
-  readonly ScalableDimension?: string;
-}
-
-/** Parameters of `ListTagsForResource`. */
-export interface ListTagsForResourceParams extends CallOptions {
-  readonly ResourceARN: string;
-}
-
-/** Parameters of `PutScalingPolicy`. */
-export interface PutScalingPolicyParams extends CallOptions {
-  readonly PolicyName: string;
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly PolicyType?: PolicyType;
-  readonly StepScalingPolicyConfiguration?: JsonObject;
-  readonly TargetTrackingScalingPolicyConfiguration?: JsonObject;
-}
-
-/** Parameters of `PutScheduledAction`. */
-export interface PutScheduledActionParams extends CallOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ScheduledActionName: string;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly Schedule?: string;
-  readonly Timezone?: string;
-  readonly StartTime?: string;
-  readonly EndTime?: string;
-  readonly ScalableTargetAction?: { readonly MinCapacity?: number; readonly MaxCapacity?: number };
-}
-
-/** Parameters of `RegisterScalableTarget`. */
-export interface RegisterScalableTargetParams extends CallOptions {
-  readonly ServiceNamespace: ServiceNamespace;
-  readonly ResourceId: string;
-  readonly ScalableDimension: string;
-  readonly MinCapacity?: number;
-  readonly MaxCapacity?: number;
-  readonly RoleARN?: string;
-  readonly SuspendedState?: SuspendedState;
-  readonly Tags?: TagMap;
-}
-
-/** Parameters of `TagResource`. */
-export interface TagResourceParams extends CallOptions {
-  readonly ResourceARN: string;
-  readonly Tags: TagMap;
-}
-
-/** Parameters of `UntagResource`. */
-export interface UntagResourceParams extends CallOptions {
-  readonly ResourceARN: string;
-  readonly TagKeys: readonly string[];
-}
-
-/** Constructor options for {@link ApplicationAutoScalingClient}. */
-export interface ClientOptions {
-  /** API root, defaults to the regional Application Auto Scaling endpoint. */
-  readonly baseUrl?: string;
-  /** AWS region used to derive the default base URL (default `us-east-1`). */
-  readonly region?: string;
-  /** Extra headers merged into every request. */
-  readonly headers?: Readonly<Record<string, string>>;
-  /** Per-attempt timeout in milliseconds (default 15000). */
-  readonly timeoutMs?: number;
-  /** Retries for 429/500/502/503/504 and network failures (default 2). */
-  readonly maxRetries?: number;
-  /** Base backoff delay in milliseconds (default 50). */
-  readonly baseDelayMs?: number;
-  /** Injectable fetch implementation (default `globalThis.fetch`). */
-  readonly fetch?: FetchLike;
-}
-
-/** Error thrown for non-2xx responses or malformed payloads. */
-export class ApiError extends Error {
-  readonly status: number;
-  readonly body: unknown;
-
-  constructor(message: string, status: number, body: unknown) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.body = body;
-  }
-}
-
-interface RequestInit_2 {
+interface RequestOptions {
   readonly body?: JsonObject;
   readonly query?: Readonly<Record<string, QueryValue>>;
   readonly headers?: Readonly<Record<string, string>>;
@@ -379,12 +117,95 @@ interface RequestInit_2 {
 const DEFAULT_REGION = "us-east-1";
 const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
 const MAX_RESULTS_LIMIT = 50;
-const MAX_POLICY_NAME = 256;
+const MAX_NAME = 256;
 const MAX_RESOURCE_ID = 1600;
 const MAX_TAG_KEY = 128;
 const MAX_TAG_VALUE = 256;
 const MAX_QUERY_VALUE_LENGTH = 4096;
-const RESOURCE_ARN_PATTERN = /^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target\/[a-zA-Z0-9-]+$/;
+const ARN_PATTERN = /^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target\/[a-zA-Z0-9-]+$/;
+const SECRET_HEADER_PATTERN = /token|secret|password|credential|authorization|signature|key|session/i;
+
+function assertText(value: unknown, field: string, max: number): void {
+  if (typeof value !== "string" || value.length < 1) {
+    throw new RangeError(`${field} is required`);
+  }
+  if (value.length > max) {
+    throw new RangeError(`${field} must be at most ${max} characters`);
+  }
+}
+
+function assertArn(value: unknown): void {
+  if (typeof value !== "string" || !ARN_PATTERN.test(value)) {
+    throw new TypeError(
+      "ResourceARN must match ^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target/[a-zA-Z0-9-]+$"
+    );
+  }
+}
+
+function assertMaxResults(value: unknown): void {
+  if (value === undefined) {
+    return;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_RESULTS_LIMIT) {
+    throw new RangeError(`MaxResults must be an integer between 1 and ${MAX_RESULTS_LIMIT}`);
+  }
+}
+
+function assertTags(value: unknown): void {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Tags must be a map of tag keys to tag values");
+  }
+  for (const [key, tagValue] of Object.entries(value)) {
+    assertText(key, "tag key", MAX_TAG_KEY);
+    if (typeof tagValue !== "string" || tagValue.length > MAX_TAG_VALUE) {
+      throw new RangeError(`tag value must be at most ${MAX_TAG_VALUE} characters`);
+    }
+  }
+}
+
+function assertTagKeys(value: unknown): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new RangeError("TagKeys must contain at least one tag key");
+  }
+  for (const key of value) {
+    assertText(key, "tag key", MAX_TAG_KEY);
+  }
+}
+
+function assertCapacity(value: unknown, field: string): void {
+  if (value === undefined) {
+    return;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new RangeError(`${field} must be a non-negative integer`);
+  }
+}
+
+/** Per-directive parameter checks referenced by {@link VALIDATION}. */
+const CHECKS: Readonly<Record<string, (params: JsonObject) => void>> = {
+  p: (p) => assertText(p.PolicyName, "PolicyName", MAX_NAME),
+  s: (p) => assertText(p.ScheduledActionName, "ScheduledActionName", MAX_NAME),
+  r: (p) => assertText(p.ResourceId, "ResourceId", MAX_RESOURCE_ID),
+  a: (p) => assertArn(p.ResourceARN),
+  t: (p) => assertTags(p.Tags),
+  k: (p) => assertTagKeys(p.TagKeys),
+  m: (p) => assertMaxResults(p.MaxResults),
+  i: (p) => {
+    if (p.ResourceId !== undefined) {
+      assertText(p.ResourceId, "ResourceId", MAX_RESOURCE_ID);
+    }
+  },
+  c: (p) => {
+    assertCapacity(p.MinCapacity, "MinCapacity");
+    assertCapacity(p.MaxCapacity, "MaxCapacity");
+  },
+};
+
+function validate(operationId: string, params: JsonObject): void {
+  for (const code of VALIDATION[operationId] ?? "") {
+    CHECKS[code]?.(params);
+  }
+}
 
 function defaultBaseUrl(region: string): string {
   return `https://application-autoscaling.${region}.amazonaws.com`;
@@ -415,55 +236,23 @@ function parseBody(text: string, ok: boolean): unknown {
   }
 }
 
-function assertNonEmpty(value: string, field: string, max: number): void {
-  if (value.length < 1) {
-    throw new RangeError(`${field} is required`);
-  }
-  if (value.length > max) {
-    throw new RangeError(`${field} must be at most ${max} characters`);
-  }
+/** Values of credential-bearing headers, used to scrub error messages. */
+function collectSecrets(headers: Readonly<Record<string, string>>): readonly string[] {
+  return Object.entries(headers)
+    .filter(([key, value]) => SECRET_HEADER_PATTERN.test(key) && value.length >= 4)
+    .map(([, value]) => value);
 }
 
-function assertResourceArn(value: string): void {
-  if (!RESOURCE_ARN_PATTERN.test(value)) {
-    throw new TypeError("ResourceARN must match ^arn:.+:application-autoscaling:.+:[0-9]+:scalable-target/[a-zA-Z0-9-]+$");
-  }
-}
+/** Error thrown for non-2xx responses or malformed payloads. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
 
-function assertMaxResults(value: number | undefined): void {
-  if (value === undefined) {
-    return;
-  }
-  if (!Number.isInteger(value) || value < 1 || value > MAX_RESULTS_LIMIT) {
-    throw new RangeError(`MaxResults must be an integer between 1 and ${MAX_RESULTS_LIMIT}`);
-  }
-}
-
-function assertTagMap(tags: TagMap): void {
-  for (const [key, value] of Object.entries(tags)) {
-    assertNonEmpty(key, "tag key", MAX_TAG_KEY);
-    if (value.length > MAX_TAG_VALUE) {
-      throw new RangeError(`tag value must be at most ${MAX_TAG_VALUE} characters`);
-    }
-  }
-}
-
-function stripCall<T extends CallOptions>(params: T): { headers?: Readonly<Record<string, string>>; signal?: AbortSignal } {
-  return { headers: params.headers, signal: params.signal };
-}
-
-function assertOptionalResourceId(value: string | undefined): void {
-  if (value !== undefined) {
-    assertNonEmpty(value, "ResourceId", MAX_RESOURCE_ID);
-  }
-}
-
-function assertOptionalCapacity(value: number | undefined, field: string): void {
-  if (value === undefined) {
-    return;
-  }
-  if (!Number.isInteger(value) || value < 0) {
-    throw new RangeError(`${field} must be a non-negative integer`);
+  constructor(message: string, status: number, body: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
   }
 }
 
@@ -518,8 +307,7 @@ export class ApplicationAutoScalingClient {
 
   /** Invoke any operation by its OpenAPI operation id. */
   async call<T>(operationId: string, body: JsonObject = {}, options: CallOptions = {}): Promise<T> {
-    const known = SDK_ENDPOINTS.some((entry) => entry.operationId === operationId);
-    if (!known) {
+    if (!SDK_ENDPOINTS.some((entry) => entry.operationId === operationId)) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
     return this.request<T>(operationId, { body, headers: options.headers, signal: options.signal });
@@ -527,237 +315,115 @@ export class ApplicationAutoScalingClient {
 
   /** `DeleteScalingPolicy` - deletes a scaling policy for a scalable target. */
   async deleteScalingPolicy(params: DeleteScalingPolicyParams): Promise<JsonObject> {
-    assertNonEmpty(params.PolicyName, "PolicyName", MAX_POLICY_NAME);
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    return this.request<JsonObject>("DeleteScalingPolicy", {
-      body: {
-        PolicyName: params.PolicyName,
-        ServiceNamespace: params.ServiceNamespace,
-        ResourceId: params.ResourceId,
-        ScalableDimension: params.ScalableDimension,
-      },
-      ...stripCall(params),
-    });
+    return this.send<JsonObject>("DeleteScalingPolicy", params);
   }
 
   /** `DeleteScheduledAction` - deletes a scheduled action for a scalable target. */
   async deleteScheduledAction(params: DeleteScheduledActionParams): Promise<JsonObject> {
-    assertNonEmpty(params.ScheduledActionName, "ScheduledActionName", MAX_POLICY_NAME);
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    return this.request<JsonObject>("DeleteScheduledAction", {
-      body: {
-        ServiceNamespace: params.ServiceNamespace,
-        ScheduledActionName: params.ScheduledActionName,
-        ResourceId: params.ResourceId,
-        ScalableDimension: params.ScalableDimension,
-      },
-      ...stripCall(params),
-    });
+    return this.send<JsonObject>("DeleteScheduledAction", params);
   }
 
   /** `DeregisterScalableTarget` - deregisters a scalable target. */
   async deregisterScalableTarget(params: DeregisterScalableTargetParams): Promise<JsonObject> {
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    return this.request<JsonObject>("DeregisterScalableTarget", {
-      body: {
-        ServiceNamespace: params.ServiceNamespace,
-        ResourceId: params.ResourceId,
-        ScalableDimension: params.ScalableDimension,
-      },
-      ...stripCall(params),
-    });
+    return this.send<JsonObject>("DeregisterScalableTarget", params);
   }
 
   /** `DescribeScalableTargets` - lists scalable targets in a namespace. */
   async describeScalableTargets(
     params: DescribeScalableTargetsParams
   ): Promise<DescribeScalableTargetsResponse> {
-    assertMaxResults(params.MaxResults);
-    const body: JsonObject = { ServiceNamespace: params.ServiceNamespace };
-    if (params.ResourceIds !== undefined) body.ResourceIds = params.ResourceIds;
-    if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
-    if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
-    if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    return this.request<DescribeScalableTargetsResponse>("DescribeScalableTargets", {
-      body,
-      query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...stripCall(params),
-    });
+    return this.send<DescribeScalableTargetsResponse>("DescribeScalableTargets", params);
   }
 
   /** `DescribeScalingActivities` - lists scaling activities in a namespace. */
   async describeScalingActivities(
     params: DescribeScalingActivitiesParams
   ): Promise<DescribeScalingActivitiesResponse> {
-    assertMaxResults(params.MaxResults);
-    assertOptionalResourceId(params.ResourceId);
-    const body: JsonObject = { ServiceNamespace: params.ServiceNamespace };
-    if (params.ResourceId !== undefined) body.ResourceId = params.ResourceId;
-    if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
-    if (params.IncludeNotScaledActivities !== undefined) {
-      body.IncludeNotScaledActivities = params.IncludeNotScaledActivities;
-    }
-    if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
-    if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    return this.request<DescribeScalingActivitiesResponse>("DescribeScalingActivities", {
-      body,
-      query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...stripCall(params),
-    });
+    return this.send<DescribeScalingActivitiesResponse>("DescribeScalingActivities", params);
   }
 
   /** `DescribeScalingPolicies` - lists scaling policies in a namespace. */
   async describeScalingPolicies(
     params: DescribeScalingPoliciesParams
   ): Promise<DescribeScalingPoliciesResponse> {
-    assertMaxResults(params.MaxResults);
-    assertOptionalResourceId(params.ResourceId);
-    const body: JsonObject = { ServiceNamespace: params.ServiceNamespace };
-    if (params.PolicyNames !== undefined) body.PolicyNames = params.PolicyNames;
-    if (params.ResourceId !== undefined) body.ResourceId = params.ResourceId;
-    if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
-    if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
-    if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    return this.request<DescribeScalingPoliciesResponse>("DescribeScalingPolicies", {
-      body,
-      query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...stripCall(params),
-    });
+    return this.send<DescribeScalingPoliciesResponse>("DescribeScalingPolicies", params);
   }
 
   /** `DescribeScheduledActions` - lists scheduled actions in a namespace. */
   async describeScheduledActions(
     params: DescribeScheduledActionsParams
   ): Promise<DescribeScheduledActionsResponse> {
-    assertMaxResults(params.MaxResults);
-    assertOptionalResourceId(params.ResourceId);
-    const body: JsonObject = { ServiceNamespace: params.ServiceNamespace };
-    if (params.ScheduledActionNames !== undefined) body.ScheduledActionNames = params.ScheduledActionNames;
-    if (params.ResourceId !== undefined) body.ResourceId = params.ResourceId;
-    if (params.ScalableDimension !== undefined) body.ScalableDimension = params.ScalableDimension;
-    if (params.MaxResults !== undefined) body.MaxResults = params.MaxResults;
-    if (params.NextToken !== undefined) body.NextToken = params.NextToken;
-    return this.request<DescribeScheduledActionsResponse>("DescribeScheduledActions", {
-      body,
-      query: { MaxResults: params.MaxResults, NextToken: params.NextToken },
-      ...stripCall(params),
-    });
+    return this.send<DescribeScheduledActionsResponse>("DescribeScheduledActions", params);
   }
 
   /** `ListTagsForResource` - returns the tags of a scalable target. */
   async listTagsForResource(params: ListTagsForResourceParams): Promise<ListTagsForResourceResponse> {
-    assertResourceArn(params.ResourceARN);
-    return this.request<ListTagsForResourceResponse>("ListTagsForResource", {
-      body: { ResourceARN: params.ResourceARN },
-      ...stripCall(params),
-    });
+    return this.send<ListTagsForResourceResponse>("ListTagsForResource", params);
   }
 
   /** `PutScalingPolicy` - creates or updates a scaling policy. */
   async putScalingPolicy(params: PutScalingPolicyParams): Promise<PutScalingPolicyResponse> {
-    assertNonEmpty(params.PolicyName, "PolicyName", MAX_POLICY_NAME);
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    const body: JsonObject = {
-      PolicyName: params.PolicyName,
-      ServiceNamespace: params.ServiceNamespace,
-      ResourceId: params.ResourceId,
-      ScalableDimension: params.ScalableDimension,
-    };
-    if (params.PolicyType !== undefined) body.PolicyType = params.PolicyType;
-    if (params.StepScalingPolicyConfiguration !== undefined) {
-      body.StepScalingPolicyConfiguration = params.StepScalingPolicyConfiguration;
-    }
-    if (params.TargetTrackingScalingPolicyConfiguration !== undefined) {
-      body.TargetTrackingScalingPolicyConfiguration = params.TargetTrackingScalingPolicyConfiguration;
-    }
-    return this.request<PutScalingPolicyResponse>("PutScalingPolicy", { body, ...stripCall(params) });
+    return this.send<PutScalingPolicyResponse>("PutScalingPolicy", params);
   }
 
   /** `PutScheduledAction` - creates or updates a scheduled action. */
   async putScheduledAction(params: PutScheduledActionParams): Promise<JsonObject> {
-    assertNonEmpty(params.ScheduledActionName, "ScheduledActionName", MAX_POLICY_NAME);
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    const body: JsonObject = {
-      ServiceNamespace: params.ServiceNamespace,
-      ScheduledActionName: params.ScheduledActionName,
-      ResourceId: params.ResourceId,
-      ScalableDimension: params.ScalableDimension,
-    };
-    if (params.Schedule !== undefined) body.Schedule = params.Schedule;
-    if (params.Timezone !== undefined) body.Timezone = params.Timezone;
-    if (params.StartTime !== undefined) body.StartTime = params.StartTime;
-    if (params.EndTime !== undefined) body.EndTime = params.EndTime;
-    if (params.ScalableTargetAction !== undefined) {
-      body.ScalableTargetAction = params.ScalableTargetAction;
-    }
-    return this.request<JsonObject>("PutScheduledAction", { body, ...stripCall(params) });
+    return this.send<JsonObject>("PutScheduledAction", params);
   }
 
   /** `RegisterScalableTarget` - registers or updates a scalable target. */
   async registerScalableTarget(
     params: RegisterScalableTargetParams
   ): Promise<RegisterScalableTargetResponse> {
-    assertNonEmpty(params.ResourceId, "ResourceId", MAX_RESOURCE_ID);
-    assertOptionalCapacity(params.MinCapacity, "MinCapacity");
-    assertOptionalCapacity(params.MaxCapacity, "MaxCapacity");
-    const body: JsonObject = {
-      ServiceNamespace: params.ServiceNamespace,
-      ResourceId: params.ResourceId,
-      ScalableDimension: params.ScalableDimension,
-    };
-    if (params.MinCapacity !== undefined) body.MinCapacity = params.MinCapacity;
-    if (params.MaxCapacity !== undefined) body.MaxCapacity = params.MaxCapacity;
-    if (params.RoleARN !== undefined) body.RoleARN = params.RoleARN;
-    if (params.SuspendedState !== undefined) body.SuspendedState = params.SuspendedState;
-    if (params.Tags !== undefined) {
-      assertTagMap(params.Tags);
-      body.Tags = params.Tags;
-    }
-    return this.request<RegisterScalableTargetResponse>("RegisterScalableTarget", {
-      body,
-      ...stripCall(params),
-    });
+    return this.send<RegisterScalableTargetResponse>("RegisterScalableTarget", params);
   }
 
   /** `TagResource` - tags a scalable target. */
   async tagResource(params: TagResourceParams): Promise<JsonObject> {
-    assertResourceArn(params.ResourceARN);
-    assertTagMap(params.Tags);
-    return this.request<JsonObject>("TagResource", {
-      body: { ResourceARN: params.ResourceARN, Tags: params.Tags },
-      ...stripCall(params),
-    });
+    return this.send<JsonObject>("TagResource", params);
   }
 
   /** `UntagResource` - removes tags from a scalable target. */
   async untagResource(params: UntagResourceParams): Promise<JsonObject> {
-    assertResourceArn(params.ResourceARN);
-    if (params.TagKeys.length === 0) {
-      throw new RangeError("TagKeys must contain at least one tag key");
+    return this.send<JsonObject>("UntagResource", params);
+  }
+
+  /** Validate, split and send one operation's parameters. */
+  private async send<T>(operationId: string, params: object): Promise<T> {
+    const values = params as unknown as JsonObject;
+    validate(operationId, values);
+    const body: JsonObject = {};
+    for (const [key, value] of Object.entries(values)) {
+      if (key !== "headers" && key !== "signal" && value !== undefined) {
+        body[key] = value;
+      }
     }
-    for (const key of params.TagKeys) {
-      assertNonEmpty(key, "tag key", MAX_TAG_KEY);
-    }
-    return this.request<JsonObject>("UntagResource", {
-      body: { ResourceARN: params.ResourceARN, TagKeys: params.TagKeys },
-      ...stripCall(params),
+    return this.request<T>(operationId, {
+      body,
+      query: {
+        MaxResults: body.MaxResults as QueryValue,
+        NextToken: body.NextToken as QueryValue,
+      },
+      headers: values.headers as Record<string, string> | undefined,
+      signal: values.signal as AbortSignal | undefined,
     });
   }
 
-  private async request<T>(operationId: string, init: RequestInit_2 = {}): Promise<T> {
+  private async request<T>(operationId: string, init: RequestOptions = {}): Promise<T> {
     const path = targetPath(operationId);
-    assertSafePayload(init.body ?? {});
-    const url = this.buildUrl(path, init.query);
-    const payload = JSON.stringify(init.body ?? {});
+    const body = init.body ?? {};
+    assertSafePayload(body);
+    const payload = JSON.stringify(body);
     if (payload.length > MAX_PAYLOAD_LENGTH) {
       throw new RangeError(`Request payload must be at most ${MAX_PAYLOAD_LENGTH} characters`);
     }
-    const mergedHeaders: Record<string, string> = { ...this.headers, ...(init.headers ?? {}) };
-    for (const [name, value] of Object.entries(mergedHeaders)) {
+    const url = this.buildUrl(path, init.query);
+    const merged: Record<string, string> = { ...this.headers, ...(init.headers ?? {}) };
+    for (const [name, value] of Object.entries(merged)) {
       assertHeaderName(name);
       sanitizeHeaderValue(value);
     }
-    const secrets = collectSecretValues(mergedHeaders);
+    const secrets = collectSecrets(merged);
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -769,10 +435,7 @@ export class ApplicationAutoScalingClient {
       const forwardAbort = (): void => controller.abort();
       init.signal?.addEventListener("abort", forwardAbort, { once: true });
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(mergedHeaders)) {
-          headers.set(key, value);
-        }
+        const headers = new Headers(merged);
         headers.set("Content-Type", JSON_CONTENT_TYPE);
         headers.set("X-Amz-Target", `${TARGET_PREFIX}.${operationId}`);
         headers.set("Accept", "application/json");
@@ -783,8 +446,7 @@ export class ApplicationAutoScalingClient {
           body: payload,
           signal: controller.signal,
         });
-        const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(await response.text(), response.ok);
 
         if (response.ok) {
           return (parsed === undefined ? {} : parsed) as T;
@@ -821,21 +483,7 @@ export class ApplicationAutoScalingClient {
   }
 }
 
-/** Values of credential-bearing headers, used to scrub error messages. */
-function collectSecretValues(headers: Readonly<Record<string, string>>): readonly string[] {
-  const secrets: string[] = [];
-  for (const [key, value] of Object.entries(headers)) {
-    if (SECRET_HEADER_PATTERN.test(key) && value.length >= 4) {
-      secrets.push(value);
-    }
-  }
-  return secrets;
-}
-
 /** Convenience factory mirroring `new ApplicationAutoScalingClient(options)`. */
 export function createClient(options: ClientOptions = {}): ApplicationAutoScalingClient {
   return new ApplicationAutoScalingClient(options);
 }
-
-/** Header names whose values are treated as credentials when redacting errors. */
-const SECRET_HEADER_PATTERN = /token|secret|password|credential|authorization|signature|key|session/i;
