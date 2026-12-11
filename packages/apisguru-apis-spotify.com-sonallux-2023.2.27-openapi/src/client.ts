@@ -1,15 +1,14 @@
 /**
- * Zero-dependency TypeScript SDK for the Spotify Web API
- * (`apisguru-apis-spotify.com-sonallux-2023.2.27-openapi`).
+ * Zero-dependency TypeScript SDK for the Spotify Web API.
  *
- * Built exclusively on Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers` and `AbortController`.
- * One compact route table drives both the typed operation surface and the `SDK_ENDPOINTS` manifest,
- * which covers 100% of the OpenAPI operations.
+ * Pure Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`, `AbortController`.
+ * One compact route table drives the typed surface and the `SDK_ENDPOINTS` manifest, so
+ * the runtime carries every route exactly once and 100% of the OpenAPI operations are covered.
  *
- * Hostile input handling: path parameters are traversal-checked after repeated percent-decoding,
- * header names/values are CRLF and NUL checked, JSON payloads are depth/node/key checked against
- * prototype pollution, response bodies are size capped, access tokens are redacted from every
- * error message, and OAuth token refresh is single-flight so concurrent 401s never race.
+ * Hardened against hostile input: path parameters are traversal-checked after repeated
+ * percent-decoding, header names/values are control-character checked, JSON payloads are
+ * depth/node/key checked against prototype pollution, response bodies are size capped,
+ * tokens are redacted from errors, and OAuth refresh is single-flight.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -36,7 +35,7 @@ export type Json = JsonValue | undefined;
 /** Value accepted as a query-string or path parameter. */
 export type QueryValue = string | number | boolean | null | undefined | readonly string[];
 
-/** Shorthand for the parameter bag accepted by every operation method. */
+/** Parameter bag accepted by every operation method. */
 export type Params = Readonly<Record<string, QueryValue>>;
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
@@ -92,101 +91,73 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://api.spotify.com/v1";
-const RETRYABLE_STATUS = new Set<number>([429, 500, 502, 503, 504]);
-const MAX_RETRY_DELAY_MS = 2_000;
-const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-const MAX_JSON_DEPTH = 64;
-const MAX_JSON_NODES = 200_000;
-const UNSAFE_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-const HEADER_NAME_PATTERN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const UNSAFE_PATH_CHARS = /[/\\:]|\.\.|^\.$|[\u0000-\u001f\u007f]/;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const CRLF = /[\r\n]/;
-const REDACTED = "[REDACTED]";
+const BASE = "https://api.spotify.com/v1";
+const RETRYABLE = [429, 500, 502, 503, 504];
+const MAX_WAIT = 2_000;
+const MAX_DEPTH = 64;
+const MAX_NODES = 200_000;
+const UNSAFE_KEYS = ["__proto__", "constructor", "prototype"];
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+const UNSAFE_PATH = /[/\\:]|\.\.|^\.$/;
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function redactSecrets(text: string, secret: string | undefined): string {
-  if (secret === undefined || secret.length === 0) {
-    return text;
+function redact(text: string, secret: string | undefined): string {
+  return secret === undefined || secret.length === 0 ? text : text.split(secret).join("[REDACTED]");
+}
+
+function setHeader(headers: Record<string, string>, name: string, value: string): void {
+  if (!HEADER_NAME.test(name)) {
+    throw new Error(`Invalid header name: ${name.replace(CONTROL, "?")}`);
   }
-  return text.split(secret).join(REDACTED);
-}
-
-function sanitizeHeaderName(name: string): string {
-  if (!HEADER_NAME_PATTERN.test(name)) {
-    throw new Error(`Invalid header name: ${name.replace(CONTROL_CHARS, "?")}`);
-  }
-  return name;
-}
-
-function sanitizeHeaderValue(value: string): string {
-  if (CRLF.test(value) || value.includes("\u0000")) {
+  if (CONTROL.test(value)) {
     throw new Error("Invalid CRLF sequence in header value");
   }
-  return value;
+  headers[name] = value;
 }
 
-function fullyDecode(value: string): string {
+/** Decode repeatedly so double- and triple-encoded traversal payloads cannot slip through. */
+function decode(value: string): string {
   let current = value;
-  for (let round = 0; round < 3; round += 1) {
-    let next: string;
+  for (let round = 0; round < 3 && /%[\da-f]{2}/i.test(current); round += 1) {
     try {
-      next = decodeURIComponent(current);
+      current = decodeURIComponent(current);
     } catch {
-      return current;
+      break;
     }
-    if (next === current) {
-      return current;
-    }
-    current = next;
   }
   return current;
-}
-
-function assertSafePathValue(name: string, value: string): string {
-  if (UNSAFE_PATH_CHARS.test(fullyDecode(value))) {
-    throw new Error(`Unsafe path parameter "${name}"`);
-  }
-  return value;
 }
 
 /**
  * Iteratively reject JSON that is too deep, too large, or carries prototype-polluting keys.
  * Iterative on purpose: a recursive walk would itself be a stack-overflow denial of service.
  */
-function assertSafeJson(value: unknown): void {
-  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+function assertSafeJson(root: unknown): void {
+  const stack: [unknown, number][] = [[root, 0]];
   let nodes = 0;
   while (stack.length > 0) {
-    const entry = stack.pop();
-    if (entry === undefined) {
-      break;
-    }
-    const { node, depth } = entry;
+    const [node, depth] = stack.pop() as [unknown, number];
     nodes += 1;
-    if (nodes > MAX_JSON_NODES) {
+    if (nodes > MAX_NODES) {
       throw new Error("JSON payload has too many values");
     }
-    if (depth > MAX_JSON_DEPTH) {
+    if (depth > MAX_DEPTH) {
       throw new Error("JSON payload is nested too deeply");
     }
     if (Array.isArray(node)) {
       for (const item of node) {
-        stack.push({ node: item, depth: depth + 1 });
+        stack.push([item, depth + 1]);
       }
     } else if (node !== null && typeof node === "object") {
-      const record = node as Record<string, unknown>;
-      for (const key of Object.keys(record)) {
-        if (UNSAFE_JSON_KEYS.has(key)) {
+      for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+        if (UNSAFE_KEYS.includes(key)) {
           throw new Error(`Unsafe JSON key "${key}"`);
         }
-        stack.push({ node: record[key], depth: depth + 1 });
+        stack.push([value, depth + 1]);
       }
     }
   }
@@ -207,8 +178,8 @@ function parseBody(text: string, ok: boolean): Json {
 }
 
 /**
- * Typed client for the Spotify Web API covering every OpenAPI operation. Each operation method is
- * bound in the constructor from the route table, so the runtime carries the routes only once.
+ * Typed client for the Spotify Web API covering every OpenAPI operation. Each operation method
+ * is bound in the constructor from the route table, so the runtime carries the routes only once.
  *
  * @example
  * const client = new OrchidClient({ accessToken });
@@ -216,47 +187,46 @@ function parseBody(text: string, ok: boolean): Json {
  */
 export class OrchidClient {
   readonly baseUrl: string;
-  private accessToken: string | undefined;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly maxResponseBytes: number;
-  private readonly fetchFn: FetchLike;
-  private readonly refreshAccessToken: (() => Promise<string>) | undefined;
-  private refreshInFlight: Promise<string> | null = null;
+  private k: string | undefined;
+  private readonly h: Readonly<Record<string, string>>;
+  private readonly t: number;
+  private readonly r: number;
+  private readonly d: number;
+  private readonly m: number;
+  private readonly f: FetchLike;
+  private readonly g: (() => Promise<string>) | undefined;
+  private refresh: Promise<string> | null = null;
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    this.accessToken = options.accessToken;
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.maxResponseBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
-    this.refreshAccessToken = options.refreshAccessToken;
+    this.baseUrl = (options.baseUrl ?? BASE).replace(/\/+$/, "");
+    this.k = options.accessToken;
+    this.h = options.headers ?? {};
+    this.t = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.m = options.maxResponseBytes ?? 8 * 1024 * 1024;
+    this.f = options.fetch ?? globalThis.fetch;
+    this.g = options.refreshAccessToken;
     const bound = this as unknown as Record<string, (...args: never[]) => Promise<Json>>;
-    for (const op of OPS) {
-      const hasParams = op.code === 1 || op.code === 2 || op.code === 4;
-      const hasBody = op.code >= 2;
-      const bodyIndex = hasParams ? 1 : 0;
-      bound[op.name] = (...args: never[]) =>
+    for (const [method, path, operationId, code] of OPS) {
+      const params = (code & 1) === 1;
+      const body = (code & 2) === 2;
+      const bodyIndex = params ? 1 : 0;
+      bound[operationId.replace(/-(\w)/g, (_match, char: string) => char.toUpperCase())] = (...args: never[]) =>
         this.send({
-          method: op.method,
-          path: op.path,
-          params: hasParams ? (args[0] as Params | undefined) : undefined,
-          body: hasBody ? (args[bodyIndex] as JsonValue | undefined) : undefined,
-          contentType: op.code === 4 ? "image/jpeg" : undefined,
-          options: args[hasBody ? bodyIndex + 1 : hasParams ? 1 : 0] as RequestOptions | undefined,
+          method,
+          path,
+          params: params ? (args[0] as Params | undefined) : undefined,
+          body: body ? (args[bodyIndex] as JsonValue | undefined) : undefined,
+          contentType: (code & 4) === 4 ? "image/jpeg" : undefined,
+          options: args[body ? bodyIndex + 1 : params ? 1 : 0] as RequestOptions | undefined,
         });
     }
   }
 
   /** Build a URL for an endpoint, substituting path parameters and appending the rest as query. */
   buildUrl(path: string, params: Params = {}): URL {
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    let resolved = relative;
+    let resolved = path.startsWith("/") ? path : `/${path}`;
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined || value === null) {
@@ -265,7 +235,10 @@ export class OrchidClient {
       const placeholder = `{${key}}`;
       const text = Array.isArray(value) ? value.join(",") : String(value);
       if (resolved.includes(placeholder)) {
-        resolved = resolved.split(placeholder).join(encodeURIComponent(assertSafePathValue(key, text)));
+        if (UNSAFE_PATH.test(decode(text)) || CONTROL.test(text)) {
+          throw new Error(`Unsafe path parameter "${key}"`);
+        }
+        resolved = resolved.replace(placeholder, encodeURIComponent(text));
       } else {
         query.set(key, text);
       }
@@ -283,9 +256,7 @@ export class OrchidClient {
     if (url.origin !== new URL(this.baseUrl).origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    query.forEach((value, key) => {
-      url.searchParams.set(key, value);
-    });
+    url.search = query.toString();
     return url;
   }
 
@@ -293,7 +264,7 @@ export class OrchidClient {
   async send(request: OperationRequest): Promise<Json> {
     const { method, path, params, body, contentType, options } = request;
     const url = this.buildUrl(path, params);
-    const upperMethod = method.toUpperCase();
+    const httpMethod = method.toUpperCase();
     if (body !== undefined) {
       assertSafeJson(body);
     }
@@ -305,89 +276,87 @@ export class OrchidClient {
           : JSON.stringify(body);
     let attempt = 0;
     let refreshed = false;
-    let lastError: unknown = null;
 
-    while (attempt <= this.maxRetries) {
+    while (attempt <= this.r) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), this.t);
+      const signal = options?.signal;
       const forwardAbort = (): void => controller.abort();
-      if (options?.signal) {
-        if (options.signal.aborted) {
+      if (signal) {
+        if (signal.aborted) {
           controller.abort();
         } else {
-          options.signal.addEventListener("abort", forwardAbort, { once: true });
+          signal.addEventListener("abort", forwardAbort, { once: true });
         }
       }
       try {
-        const headers = new Headers();
-        for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
+        const headers: Record<string, string> = {};
+        for (const [key, value] of Object.entries(this.h)) {
+          setHeader(headers, key, value);
         }
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (this.k !== undefined) {
+          setHeader(headers, "Authorization", `Bearer ${this.k}`);
         }
-        headers.set("Accept", "application/json");
+        headers.Accept = "application/json";
         if (payload !== undefined) {
-          headers.set("Content-Type", contentType ?? "application/json");
+          headers["Content-Type"] = contentType ?? "application/json";
         }
 
-        const response = await this.fetchFn(url, {
-          method: upperMethod,
+        const response = await this.f(url, {
+          method: httpMethod,
           headers,
           body: payload,
           signal: controller.signal,
         });
-        const declared = Number(response.headers.get("Content-Length") ?? Number.NaN);
-        if (Number.isFinite(declared) && declared > this.maxResponseBytes) {
-          throw new ApiError(`Response body exceeds ${this.maxResponseBytes} characters`, response.status, undefined);
-        }
+        const declared = Number(response.headers.get("Content-Length"));
         const raw = await response.text();
-        if (raw.length > this.maxResponseBytes) {
-          throw new ApiError(`Response body exceeds ${this.maxResponseBytes} characters`, response.status, undefined);
+        if (declared > this.m || raw.length > this.m) {
+          throw new ApiError(`Response body exceeds ${this.m} characters`, response.status, undefined);
         }
-        const text = redactSecrets(raw, this.accessToken);
-        const parsed = parseBody(text, response.ok);
+        const parsed = parseBody(redact(raw, this.k), response.ok);
 
         if (response.ok) {
           return parsed;
         }
-        if (response.status === 401 && !refreshed && this.refreshAccessToken !== undefined) {
+        if (response.status === 401 && !refreshed && this.g !== undefined) {
           refreshed = true;
           try {
             await this.refreshToken();
           } catch (refreshError) {
             const detail = refreshError instanceof Error ? refreshError.message : "unknown error";
-            throw new ApiError(`Token refresh failed: ${redactSecrets(detail, this.accessToken)}`, 401, undefined);
+            throw new ApiError(`Token refresh failed: ${redact(detail, this.k)}`, 401, undefined);
           }
           continue;
         }
-        if (RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
+        if (RETRYABLE.includes(response.status) && attempt < this.r) {
           attempt += 1;
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${upperMethod} ${path}`, response.status, parsed);
+        throw new ApiError(`HTTP ${response.status} for ${httpMethod} ${path}`, response.status, parsed);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
-        lastError = error;
-        if (attempt < this.maxRetries) {
+        if (attempt < this.r) {
           attempt += 1;
-          await sleep(this.baseDelayMs * attempt);
+          await sleep(this.d * attempt);
           continue;
         }
-        throw this.redactError(error);
+        if (error instanceof Error) {
+          const message = redact(error.message, this.k);
+          if (message !== error.message) {
+            throw new Error(message);
+          }
+        }
+        throw error;
       } finally {
         clearTimeout(timer);
-        options?.signal?.removeEventListener("abort", forwardAbort);
+        signal?.removeEventListener("abort", forwardAbort);
       }
     }
 
-    if (lastError instanceof Error) {
-      throw this.redactError(lastError);
-    }
-    throw new Error(`Request failed: ${upperMethod} ${path}`);
+    throw new Error(`Request failed: ${httpMethod} ${path}`);
   }
 
   /**
@@ -395,264 +364,158 @@ export class OrchidClient {
    * burst of 401s can never fire a refresh storm or leak a half-updated token.
    */
   private refreshToken(): Promise<string> {
-    if (this.refreshInFlight !== null) {
-      return this.refreshInFlight;
+    if (this.refresh !== null) {
+      return this.refresh;
     }
-    const provider = this.refreshAccessToken;
+    const provider = this.g;
     if (provider === undefined) {
       throw new Error("Token refresh is not configured");
     }
     const pending = provider().then((token) => {
-      this.accessToken = token;
+      this.k = token;
       return token;
     });
-    this.refreshInFlight = pending.finally(() => {
-      this.refreshInFlight = null;
+    this.refresh = pending.finally(() => {
+      this.refresh = null;
     });
-    return this.refreshInFlight;
-  }
-
-  private redactError(error: unknown): unknown {
-    if (error instanceof Error) {
-      const message = redactSecrets(error.message, this.accessToken);
-      if (message !== error.message) {
-        return new Error(message);
-      }
-    }
-    return error;
+    return this.refresh;
   }
 
   private retryDelay(response: Response, attempt: number): number {
     const header = response.headers.get("Retry-After");
     const seconds = header === null ? Number.NaN : Number(header);
     if (Number.isFinite(seconds) && seconds >= 0) {
-      return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+      return Math.min(seconds * 1000, MAX_WAIT);
     }
-    return Math.min(this.baseDelayMs * 2 ** attempt, MAX_RETRY_DELAY_MS);
+    return Math.min(this.d * 2 ** attempt, MAX_WAIT);
   }
 }
 
-/** Typed operation surface bound from the route table at construction time. */
+/**
+ * Typed operation surface bound from the route table at construction time. Parameter names are
+ * abbreviated: `p` = parameter bag, `b` = JSON body, `o` = per-call options.
+ */
 export interface OrchidClient {
-  /** `GET /albums` (get-multiple-albums) */
-  getMultipleAlbums(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /albums/{id}` (get-an-album) */
-  getAnAlbum(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /albums/{id}/tracks` (get-an-albums-tracks) */
-  getAnAlbumsTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /artists` (get-multiple-artists) */
-  getMultipleArtists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /artists/{id}` (get-an-artist) */
-  getAnArtist(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /artists/{id}/albums` (get-an-artists-albums) */
-  getAnArtistsAlbums(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /artists/{id}/related-artists` (get-an-artists-related-artists) */
-  getAnArtistsRelatedArtists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /artists/{id}/top-tracks` (get-an-artists-top-tracks) */
-  getAnArtistsTopTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audio-analysis/{id}` (get-audio-analysis) */
-  getAudioAnalysis(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audio-features` (get-several-audio-features) */
-  getSeveralAudioFeatures(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audio-features/{id}` (get-audio-features) */
-  getAudioFeatures(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audiobooks` (get-multiple-audiobooks) */
-  getMultipleAudiobooks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audiobooks/{id}` (get-an-audiobook) */
-  getAnAudiobook(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /audiobooks/{id}/chapters` (get-audiobook-chapters) */
-  getAudiobookChapters(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /browse/categories` (get-categories) */
-  getCategories(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /browse/categories/{category_id}` (get-a-category) */
-  getACategory(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /browse/categories/{category_id}/playlists` (get-a-categories-playlists) */
-  getACategoriesPlaylists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /browse/featured-playlists` (get-featured-playlists) */
-  getFeaturedPlaylists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /browse/new-releases` (get-new-releases) */
-  getNewReleases(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /chapters` (get-several-chapters) */
-  getSeveralChapters(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /chapters/{id}` (get-a-chapter) */
-  getAChapter(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /episodes` (get-multiple-episodes) */
-  getMultipleEpisodes(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /episodes/{id}` (get-an-episode) */
-  getAnEpisode(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /markets` (get-available-markets) */
-  getAvailableMarkets(options?: RequestOptions): Promise<Json>;
-  /** `GET /me` (get-current-users-profile) */
-  getCurrentUsersProfile(options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/albums` (remove-albums-user) */
-  removeAlbumsUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/albums` (get-users-saved-albums) */
-  getUsersSavedAlbums(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/albums` (save-albums-user) */
-  saveAlbumsUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/albums/contains` (check-users-saved-albums) */
-  checkUsersSavedAlbums(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/audiobooks` (remove-audiobooks-user) */
-  removeAudiobooksUser(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/audiobooks` (get-users-saved-audiobooks) */
-  getUsersSavedAudiobooks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/audiobooks` (save-audiobooks-user) */
-  saveAudiobooksUser(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/audiobooks/contains` (check-users-saved-audiobooks) */
-  checkUsersSavedAudiobooks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/episodes` (remove-episodes-user) */
-  removeEpisodesUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/episodes` (get-users-saved-episodes) */
-  getUsersSavedEpisodes(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/episodes` (save-episodes-user) */
-  saveEpisodesUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/episodes/contains` (check-users-saved-episodes) */
-  checkUsersSavedEpisodes(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/following` (unfollow-artists-users) */
-  unfollowArtistsUsers(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/following` (get-followed) */
-  getFollowed(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/following` (follow-artists-users) */
-  followArtistsUsers(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/following/contains` (check-current-user-follows) */
-  checkCurrentUserFollows(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/player` (get-information-about-the-users-current-playback) */
-  getInformationAboutTheUsersCurrentPlayback(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player` (transfer-a-users-playback) */
-  transferAUsersPlayback(body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/player/currently-playing` (get-the-users-currently-playing-track) */
-  getTheUsersCurrentlyPlayingTrack(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/player/devices` (get-a-users-available-devices) */
-  getAUsersAvailableDevices(options?: RequestOptions): Promise<Json>;
-  /** `POST /me/player/next` (skip-users-playback-to-next-track) */
-  skipUsersPlaybackToNextTrack(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/pause` (pause-a-users-playback) */
-  pauseAUsersPlayback(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/play` (start-a-users-playback) */
-  startAUsersPlayback(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `POST /me/player/previous` (skip-users-playback-to-previous-track) */
-  skipUsersPlaybackToPreviousTrack(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/player/queue` (get-queue) */
-  getQueue(options?: RequestOptions): Promise<Json>;
-  /** `POST /me/player/queue` (add-to-queue) */
-  addToQueue(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/player/recently-played` (get-recently-played) */
-  getRecentlyPlayed(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/repeat` (set-repeat-mode-on-users-playback) */
-  setRepeatModeOnUsersPlayback(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/seek` (seek-to-position-in-currently-playing-track) */
-  seekToPositionInCurrentlyPlayingTrack(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/shuffle` (toggle-shuffle-for-users-playback) */
-  toggleShuffleForUsersPlayback(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/player/volume` (set-volume-for-users-playback) */
-  setVolumeForUsersPlayback(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/playlists` (get-a-list-of-current-users-playlists) */
-  getAListOfCurrentUsersPlaylists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/shows` (remove-shows-user) */
-  removeShowsUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/shows` (get-users-saved-shows) */
-  getUsersSavedShows(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/shows` (save-shows-user) */
-  saveShowsUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/shows/contains` (check-users-saved-shows) */
-  checkUsersSavedShows(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/top/artists` (get-users-top-artists) */
-  getUsersTopArtists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/top/tracks` (get-users-top-tracks) */
-  getUsersTopTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /me/tracks` (remove-tracks-user) */
-  removeTracksUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/tracks` (get-users-saved-tracks) */
-  getUsersSavedTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /me/tracks` (save-tracks-user) */
-  saveTracksUser(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /me/tracks/contains` (check-users-saved-tracks) */
-  checkUsersSavedTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /playlists/{playlist_id}` (get-playlist) */
-  getPlaylist(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /playlists/{playlist_id}` (change-playlist-details) */
-  changePlaylistDetails(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /playlists/{playlist_id}/followers` (unfollow-playlist) */
-  unfollowPlaylist(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /playlists/{playlist_id}/followers` (follow-playlist) */
-  followPlaylist(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /playlists/{playlist_id}/followers/contains` (check-if-user-follows-playlist) */
-  checkIfUserFollowsPlaylist(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /playlists/{playlist_id}/images` (get-playlist-cover) */
-  getPlaylistCover(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `PUT /playlists/{playlist_id}/images` (upload-custom-playlist-cover) */
-  uploadCustomPlaylistCover(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `DELETE /playlists/{playlist_id}/tracks` (remove-tracks-playlist) */
-  removeTracksPlaylist(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /playlists/{playlist_id}/tracks` (get-playlists-tracks) */
-  getPlaylistsTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `POST /playlists/{playlist_id}/tracks` (add-tracks-to-playlist) */
-  addTracksToPlaylist(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `PUT /playlists/{playlist_id}/tracks` (reorder-or-replace-playlists-tracks) */
-  reorderOrReplacePlaylistsTracks(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
-  /** `GET /recommendations` (get-recommendations) */
-  getRecommendations(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /recommendations/available-genre-seeds` (get-recommendation-genres) */
-  getRecommendationGenres(options?: RequestOptions): Promise<Json>;
-  /** `GET /search` (search) */
-  search(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /shows` (get-multiple-shows) */
-  getMultipleShows(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /shows/{id}` (get-a-show) */
-  getAShow(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /shows/{id}/episodes` (get-a-shows-episodes) */
-  getAShowsEpisodes(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /tracks` (get-several-tracks) */
-  getSeveralTracks(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /tracks/{id}` (get-track) */
-  getTrack(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /users/{user_id}` (get-users-profile) */
-  getUsersProfile(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `GET /users/{user_id}/playlists` (get-list-users-playlists) */
-  getListUsersPlaylists(params?: Params, options?: RequestOptions): Promise<Json>;
-  /** `POST /users/{user_id}/playlists` (create-playlist) */
-  createPlaylist(params?: Params, body?: JsonValue, options?: RequestOptions): Promise<Json>;
+  getMultipleAlbums(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnAlbum(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnAlbumsTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  getMultipleArtists(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnArtist(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnArtistsAlbums(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnArtistsRelatedArtists(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnArtistsTopTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAudioAnalysis(p?: Params, o?: RequestOptions): Promise<Json>;
+  getSeveralAudioFeatures(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAudioFeatures(p?: Params, o?: RequestOptions): Promise<Json>;
+  getMultipleAudiobooks(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnAudiobook(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAudiobookChapters(p?: Params, o?: RequestOptions): Promise<Json>;
+  getCategories(p?: Params, o?: RequestOptions): Promise<Json>;
+  getACategory(p?: Params, o?: RequestOptions): Promise<Json>;
+  getACategoriesPlaylists(p?: Params, o?: RequestOptions): Promise<Json>;
+  getFeaturedPlaylists(p?: Params, o?: RequestOptions): Promise<Json>;
+  getNewReleases(p?: Params, o?: RequestOptions): Promise<Json>;
+  getSeveralChapters(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAChapter(p?: Params, o?: RequestOptions): Promise<Json>;
+  getMultipleEpisodes(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAnEpisode(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAvailableMarkets(o?: RequestOptions): Promise<Json>;
+  getCurrentUsersProfile(o?: RequestOptions): Promise<Json>;
+  removeAlbumsUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getUsersSavedAlbums(p?: Params, o?: RequestOptions): Promise<Json>;
+  saveAlbumsUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkUsersSavedAlbums(p?: Params, o?: RequestOptions): Promise<Json>;
+  removeAudiobooksUser(p?: Params, o?: RequestOptions): Promise<Json>;
+  getUsersSavedAudiobooks(p?: Params, o?: RequestOptions): Promise<Json>;
+  saveAudiobooksUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkUsersSavedAudiobooks(p?: Params, o?: RequestOptions): Promise<Json>;
+  removeEpisodesUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getUsersSavedEpisodes(p?: Params, o?: RequestOptions): Promise<Json>;
+  saveEpisodesUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkUsersSavedEpisodes(p?: Params, o?: RequestOptions): Promise<Json>;
+  unfollowArtistsUsers(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getFollowed(p?: Params, o?: RequestOptions): Promise<Json>;
+  followArtistsUsers(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkCurrentUserFollows(p?: Params, o?: RequestOptions): Promise<Json>;
+  getInformationAboutTheUsersCurrentPlayback(p?: Params, o?: RequestOptions): Promise<Json>;
+  transferAUsersPlayback(b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getTheUsersCurrentlyPlayingTrack(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAUsersAvailableDevices(o?: RequestOptions): Promise<Json>;
+  skipUsersPlaybackToNextTrack(p?: Params, o?: RequestOptions): Promise<Json>;
+  pauseAUsersPlayback(p?: Params, o?: RequestOptions): Promise<Json>;
+  startAUsersPlayback(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  skipUsersPlaybackToPreviousTrack(p?: Params, o?: RequestOptions): Promise<Json>;
+  getQueue(o?: RequestOptions): Promise<Json>;
+  addToQueue(p?: Params, o?: RequestOptions): Promise<Json>;
+  getRecentlyPlayed(p?: Params, o?: RequestOptions): Promise<Json>;
+  setRepeatModeOnUsersPlayback(p?: Params, o?: RequestOptions): Promise<Json>;
+  seekToPositionInCurrentlyPlayingTrack(p?: Params, o?: RequestOptions): Promise<Json>;
+  toggleShuffleForUsersPlayback(p?: Params, o?: RequestOptions): Promise<Json>;
+  setVolumeForUsersPlayback(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAListOfCurrentUsersPlaylists(p?: Params, o?: RequestOptions): Promise<Json>;
+  removeShowsUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getUsersSavedShows(p?: Params, o?: RequestOptions): Promise<Json>;
+  saveShowsUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkUsersSavedShows(p?: Params, o?: RequestOptions): Promise<Json>;
+  getUsersTopArtists(p?: Params, o?: RequestOptions): Promise<Json>;
+  getUsersTopTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  removeTracksUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getUsersSavedTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  saveTracksUser(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkUsersSavedTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  getPlaylist(p?: Params, o?: RequestOptions): Promise<Json>;
+  changePlaylistDetails(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  unfollowPlaylist(p?: Params, o?: RequestOptions): Promise<Json>;
+  followPlaylist(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  checkIfUserFollowsPlaylist(p?: Params, o?: RequestOptions): Promise<Json>;
+  getPlaylistCover(p?: Params, o?: RequestOptions): Promise<Json>;
+  uploadCustomPlaylistCover(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  removeTracksPlaylist(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getPlaylistsTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  addTracksToPlaylist(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  reorderOrReplacePlaylistsTracks(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  getRecommendations(p?: Params, o?: RequestOptions): Promise<Json>;
+  getRecommendationGenres(o?: RequestOptions): Promise<Json>;
+  search(p?: Params, o?: RequestOptions): Promise<Json>;
+  getMultipleShows(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAShow(p?: Params, o?: RequestOptions): Promise<Json>;
+  getAShowsEpisodes(p?: Params, o?: RequestOptions): Promise<Json>;
+  getSeveralTracks(p?: Params, o?: RequestOptions): Promise<Json>;
+  getTrack(p?: Params, o?: RequestOptions): Promise<Json>;
+  getUsersProfile(p?: Params, o?: RequestOptions): Promise<Json>;
+  getListUsersPlaylists(p?: Params, o?: RequestOptions): Promise<Json>;
+  createPlaylist(p?: Params, b?: JsonValue, o?: RequestOptions): Promise<Json>;
+  searchItems(p?: Params, o?: RequestOptions): Promise<Json>;
 }
 
-interface Operation extends EndpointSpec {
-  readonly name: string;
-  readonly code: number;
-}
+/** `[method, path, operationId, argument-shape code]`. */
+type Row = readonly [string, string, string, number];
 
 /**
- * Compact route table. Entries are `<code><operationId> /path`, separated by `;`, grouped per HTTP
- * method (`G` GET, `P` POST, `U` PUT, `D` DELETE). The argument shape code is `0` options only,
- * `1` params + options, `2` params + body + options, `3` body + options, and `4` params + body
- * (`image/jpeg`) + options.
+ * Compact route table, grouped per HTTP method. Each entry is `<code><operationId> /path`,
+ * separated by `;`. The code is a bit mask over the arguments: `1` parameter bag first,
+ * `2` JSON body, `4` raw `image/jpeg` body. So `0` = options only, `1` = params,
+ * `2` = body, `3` = params + body, `7` = params + image body.
  */
-const ROUTES: Readonly<Record<string, string>> = {
-  G: "1get-multiple-albums /albums;1get-an-album /albums/{id};1get-an-albums-tracks /albums/{id}/tracks;1get-multiple-artists /artists;1get-an-artist /artists/{id};1get-an-artists-albums /artists/{id}/albums;1get-an-artists-related-artists /artists/{id}/related-artists;1get-an-artists-top-tracks /artists/{id}/top-tracks;1get-audio-analysis /audio-analysis/{id};1get-several-audio-features /audio-features;1get-audio-features /audio-features/{id};1get-multiple-audiobooks /audiobooks;1get-an-audiobook /audiobooks/{id};1get-audiobook-chapters /audiobooks/{id}/chapters;1get-categories /browse/categories;1get-a-category /browse/categories/{category_id};1get-a-categories-playlists /browse/categories/{category_id}/playlists;1get-featured-playlists /browse/featured-playlists;1get-new-releases /browse/new-releases;1get-several-chapters /chapters;1get-a-chapter /chapters/{id};1get-multiple-episodes /episodes;1get-an-episode /episodes/{id};0get-available-markets /markets;0get-current-users-profile /me;1get-users-saved-albums /me/albums;1check-users-saved-albums /me/albums/contains;1get-users-saved-audiobooks /me/audiobooks;1check-users-saved-audiobooks /me/audiobooks/contains;1get-users-saved-episodes /me/episodes;1check-users-saved-episodes /me/episodes/contains;1get-followed /me/following;1check-current-user-follows /me/following/contains;1get-information-about-the-users-current-playback /me/player;1get-the-users-currently-playing-track /me/player/currently-playing;0get-a-users-available-devices /me/player/devices;0get-queue /me/player/queue;1get-recently-played /me/player/recently-played;1get-a-list-of-current-users-playlists /me/playlists;1get-users-saved-shows /me/shows;1check-users-saved-shows /me/shows/contains;1get-users-top-artists /me/top/artists;1get-users-top-tracks /me/top/tracks;1get-users-saved-tracks /me/tracks;1check-users-saved-tracks /me/tracks/contains;1get-playlist /playlists/{playlist_id};1check-if-user-follows-playlist /playlists/{playlist_id}/followers/contains;1get-playlist-cover /playlists/{playlist_id}/images;1get-playlists-tracks /playlists/{playlist_id}/tracks;1get-recommendations /recommendations;0get-recommendation-genres /recommendations/available-genre-seeds;1search /search;1get-multiple-shows /shows;1get-a-show /shows/{id};1get-a-shows-episodes /shows/{id}/episodes;1get-several-tracks /tracks;1get-track /tracks/{id};1get-users-profile /users/{user_id};1get-list-users-playlists /users/{user_id}/playlists;",
-  P: "1skip-users-playback-to-next-track /me/player/next;1add-to-queue /me/player/queue;1skip-users-playback-to-previous-track /me/player/previous;2add-tracks-to-playlist /playlists/{playlist_id}/tracks;2create-playlist /users/{user_id}/playlists;",
-  U: "2save-albums-user /me/albums;1save-audiobooks-user /me/audiobooks;2save-episodes-user /me/episodes;2follow-artists-users /me/following;3transfer-a-users-playback /me/player;1pause-a-users-playback /me/player/pause;2start-a-users-playback /me/player/play;1set-repeat-mode-on-users-playback /me/player/repeat;1seek-to-position-in-currently-playing-track /me/player/seek;1toggle-shuffle-for-users-playback /me/player/shuffle;1set-volume-for-users-playback /me/player/volume;2save-shows-user /me/shows;2save-tracks-user /me/tracks;2change-playlist-details /playlists/{playlist_id};2follow-playlist /playlists/{playlist_id}/followers;4upload-custom-playlist-cover /playlists/{playlist_id}/images;2reorder-or-replace-playlists-tracks /playlists/{playlist_id}/tracks;",
-  D: "2remove-albums-user /me/albums;1remove-audiobooks-user /me/audiobooks;2remove-episodes-user /me/episodes;2unfollow-artists-users /me/following;1unfollow-playlist /playlists/{playlist_id}/followers;2remove-tracks-playlist /playlists/{playlist_id}/tracks;2remove-shows-user /me/shows;2remove-tracks-user /me/tracks;",
-};
+const ROUTES: readonly (readonly [string, string])[] = [
+  ["GET", "1get-multiple-albums /albums;1get-an-album /albums/{id};1get-an-albums-tracks /albums/{id}/tracks;1get-multiple-artists /artists;1get-an-artist /artists/{id};1get-an-artists-albums /artists/{id}/albums;1get-an-artists-related-artists /artists/{id}/related-artists;1get-an-artists-top-tracks /artists/{id}/top-tracks;1get-audio-analysis /audio-analysis/{id};1get-several-audio-features /audio-features;1get-audio-features /audio-features/{id};1get-multiple-audiobooks /audiobooks;1get-an-audiobook /audiobooks/{id};1get-audiobook-chapters /audiobooks/{id}/chapters;1get-categories /browse/categories;1get-a-category /browse/categories/{category_id};1get-a-categories-playlists /browse/categories/{category_id}/playlists;1get-featured-playlists /browse/featured-playlists;1get-new-releases /browse/new-releases;1get-several-chapters /chapters;1get-a-chapter /chapters/{id};1get-multiple-episodes /episodes;1get-an-episode /episodes/{id};0get-available-markets /markets;0get-current-users-profile /me;1get-users-saved-albums /me/albums;1check-users-saved-albums /me/albums/contains;1get-users-saved-audiobooks /me/audiobooks;1check-users-saved-audiobooks /me/audiobooks/contains;1get-users-saved-episodes /me/episodes;1check-users-saved-episodes /me/episodes/contains;1get-followed /me/following;1check-current-user-follows /me/following/contains;1get-information-about-the-users-current-playback /me/player;1get-the-users-currently-playing-track /me/player/currently-playing;0get-a-users-available-devices /me/player/devices;0get-queue /me/player/queue;1get-recently-played /me/player/recently-played;1get-a-list-of-current-users-playlists /me/playlists;1get-users-saved-shows /me/shows;1check-users-saved-shows /me/shows/contains;1get-users-top-artists /me/top/artists;1get-users-top-tracks /me/top/tracks;1get-users-saved-tracks /me/tracks;1check-users-saved-tracks /me/tracks/contains;1get-playlist /playlists/{playlist_id};1check-if-user-follows-playlist /playlists/{playlist_id}/followers/contains;1get-playlist-cover /playlists/{playlist_id}/images;1get-playlists-tracks /playlists/{playlist_id}/tracks;1get-recommendations /recommendations;0get-recommendation-genres /recommendations/available-genre-seeds;1search /search;1get-multiple-shows /shows;1get-a-show /shows/{id};1get-a-shows-episodes /shows/{id}/episodes;1get-several-tracks /tracks;1get-track /tracks/{id};1get-users-profile /users/{user_id};1get-list-users-playlists /users/{user_id}/playlists;"],
+  ["POST", "1skip-users-playback-to-next-track /me/player/next;1add-to-queue /me/player/queue;1skip-users-playback-to-previous-track /me/player/previous;3add-tracks-to-playlist /playlists/{playlist_id}/tracks;3create-playlist /users/{user_id}/playlists;"],
+  ["PUT", "3save-albums-user /me/albums;1save-audiobooks-user /me/audiobooks;3save-episodes-user /me/episodes;3follow-artists-users /me/following;2transfer-a-users-playback /me/player;1pause-a-users-playback /me/player/pause;3start-a-users-playback /me/player/play;1set-repeat-mode-on-users-playback /me/player/repeat;1seek-to-position-in-currently-playing-track /me/player/seek;1toggle-shuffle-for-users-playback /me/player/shuffle;1set-volume-for-users-playback /me/player/volume;3save-shows-user /me/shows;3save-tracks-user /me/tracks;3change-playlist-details /playlists/{playlist_id};3follow-playlist /playlists/{playlist_id}/followers;7upload-custom-playlist-cover /playlists/{playlist_id}/images;3reorder-or-replace-playlists-tracks /playlists/{playlist_id}/tracks;"],
+  ["DELETE", "3remove-albums-user /me/albums;1remove-audiobooks-user /me/audiobooks;3remove-episodes-user /me/episodes;3unfollow-artists-users /me/following;1unfollow-playlist /playlists/{playlist_id}/followers;3remove-tracks-playlist /playlists/{playlist_id}/tracks;3remove-shows-user /me/shows;3remove-tracks-user /me/tracks;"],
+];
 
-const METHODS: Readonly<Record<string, string>> = { G: "GET", P: "POST", U: "PUT", D: "DELETE" };
-
-const OPS: readonly Operation[] = Object.keys(METHODS).flatMap((group) =>
-  (ROUTES[group] ?? "")
+const OPS: readonly Row[] = ROUTES.flatMap(([method, routes]) =>
+  routes
     .split(";")
     .filter((entry) => entry.length > 0)
-    .map((entry) => {
+    .map((entry): Row => {
       const space = entry.indexOf(" ");
-      const operationId = entry.slice(1, space);
-      return {
-        method: METHODS[group] ?? group,
-        code: Number(entry.charAt(0)),
-        operationId,
-        name: operationId.replace(/-(\w)/g, (_match, char: string) => char.toUpperCase()),
-        path: entry.slice(space + 1),
-      };
+      return [method, entry.slice(space + 1), entry.slice(1, space), Number(entry.charAt(0))];
     })
 );
 
 /** Every operation of the Spotify Web API. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(({ method, path, operationId }) => ({
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = OPS.map(([method, path, operationId]) => ({
   method,
   path,
   operationId,
@@ -663,15 +526,7 @@ export function createClient(options: ClientOptions = {}): OrchidClient {
   return new OrchidClient(options);
 }
 
-/** Alias of {@link OrchidClient.search} kept for the `search` OpenAPI operation name. */
-export interface OrchidClient {
-  searchItems(params?: Params, options?: RequestOptions): Promise<Json>;
-}
-
-/**
- * Alias of {@link OrchidClient.search}: the OpenAPI operation is named `search`, and the SDK also
- * exposes the previous `searchItems` spelling so existing call sites keep working.
- */
+/** Alias of {@link OrchidClient.search} kept for call sites using the previous spelling. */
 OrchidClient.prototype.searchItems = function searchItems(
   this: OrchidClient,
   params?: Params,
