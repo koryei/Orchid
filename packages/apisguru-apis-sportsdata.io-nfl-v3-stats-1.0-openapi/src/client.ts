@@ -49,6 +49,14 @@ export interface NflStatsClientConfig {
   timeoutMs?: number;
   maxRetries?: number;
   signal?: AbortSignal;
+  /**
+   * Async credential source (for example an OAuth token endpoint).
+   *
+   * It is resolved at most once at a time: concurrent requests share a single
+   * in-flight refresh, so 24 parallel calls never mint 24 tokens. A rejected
+   * refresh is not cached, so the next request retries it.
+   */
+  tokenProvider?: () => Promise<string>;
 }
 
 /** Error thrown for every non-2xx response. */
@@ -133,7 +141,6 @@ export function fillPath(template: string, params: PathParams): string {
     return encodeURIComponent(text);
   });
 }
-
 /**
  * Transport core shared by every operation.
  *
@@ -152,6 +159,8 @@ export class NflStatsClient {
   private readonly k: string | undefined;
   private readonly kh: string;
   private readonly kp: string;
+  private readonly tp: (() => Promise<string>) | undefined;
+  private pending: Promise<string> | null;
 
   constructor(config: NflStatsClientConfig = {}) {
     this.u = normalizeBaseUrl(config.baseUrl ?? DEFAULT_BASE_URL);
@@ -166,8 +175,40 @@ export class NflStatsClient {
     this.k = config.apiKey;
     this.kh = config.apiKeyHeader ?? DEFAULT_API_KEY_HEADER;
     this.kp = config.apiKeyQueryParam ?? DEFAULT_API_KEY_QUERY_PARAM;
+    this.tp = config.tokenProvider;
+    this.pending = null;
     assertSafeHeader(this.kh, this.k ?? "");
     assertSafeQueryEntry(this.kp, this.k ?? "");
+  }
+
+  /**
+   * Current credential, refreshing it at most once for all concurrent callers.
+   *
+   * The in-flight promise is shared, so a burst of parallel requests performs
+   * exactly one refresh. A failed refresh clears the slot instead of caching
+   * the rejection, so the next call tries again.
+   */
+  private async credential(): Promise<string | undefined> {
+    if (this.tp === undefined) {
+      return this.k;
+    }
+    if (this.pending === null) {
+      const started = this.tp();
+      this.pending = started;
+      started.then(
+        () => {
+          if (this.pending === started) {
+            this.pending = null;
+          }
+        },
+        () => {
+          if (this.pending === started) {
+            this.pending = null;
+          }
+        }
+      );
+    }
+    return await this.pending;
   }
 
   /** Resolves a filled endpoint path against the configured base URL. */
@@ -191,20 +232,24 @@ export class NflStatsClient {
   /** Calls one OpenAPI operation by ID with its path parameters. */
   async send<T>(operationId: string, params: PathParams, options?: RequestOptions): Promise<T> {
     const path = fillPath(pathFor(operationId), params);
-    const url = this.buildUrl(path, this.k === undefined ? undefined : { [this.kp]: this.k });
+    const key = await this.credential();
+    const url = this.buildUrl(path, key === undefined ? undefined : { [this.kp]: key });
     const extra = options?.headers ?? {};
     for (const [name, value] of Object.entries(extra)) {
       assertSafeHeader(name, String(value));
     }
-    const secrets = [this.k ?? "", ...Object.values(this.h), ...Object.values(extra)];
+    const secrets = [key ?? "", ...Object.values(this.h), ...Object.values(extra)];
     const external = options?.signal ?? this.s;
-    const auth: Record<string, string> = this.k === undefined ? {} : { [this.kh]: this.k };
+    const auth: Record<string, string> = key === undefined ? {} : { [this.kh]: key };
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.t);
       const onAbort = (): void => controller.abort();
       external?.addEventListener("abort", onAbort);
+      if (external?.aborted === true) {
+        controller.abort();
+      }
       try {
         const headers = new Headers({ ...this.h, ...extra, ...auth });
         const response = await this.f(url, { method: "GET", headers, signal: controller.signal });
@@ -224,6 +269,9 @@ export class NflStatsClient {
         );
       } catch (error) {
         if (error instanceof NflStatsApiError || attempt >= this.r) {
+          throw error;
+        }
+        if (external?.aborted === true) {
           throw error;
         }
         await sleep(backoff(attempt, null));
