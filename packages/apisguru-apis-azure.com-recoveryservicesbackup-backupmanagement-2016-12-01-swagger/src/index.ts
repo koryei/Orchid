@@ -42,6 +42,20 @@ export {
 } from "./client";
 
 export {
+  MAX_DEPTH,
+  MAX_VALUE_LENGTH,
+  bounded,
+  redact,
+  safeError,
+  safeHeaderName,
+  safeHeaderValue,
+  safeInput,
+  safeKey,
+  safePayload,
+  safeSegment,
+} from "./security";
+
+export {
   MCP_SERVER,
   MCP_TOOLS,
   createMcpServer,

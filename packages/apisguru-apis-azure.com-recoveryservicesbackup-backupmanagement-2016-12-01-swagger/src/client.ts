@@ -4,6 +4,16 @@
  *
  * Uses only Web Standards: `fetch`, `URL`, `Headers` and `AbortController`.
  */
+import {
+  bounded,
+  redact,
+  safeError,
+  safeHeaderName,
+  safeHeaderValue,
+  safeKey,
+  safePayload,
+  safeSegment,
+} from "./security";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -301,6 +311,12 @@ export interface ClientOptions {
   apiVersion?: string;
   /** OAuth2 bearer token sent as `Authorization: Bearer <token>`. */
   token?: string;
+  /**
+   * OAuth refresh callback invoked at most once per 401 storm. Concurrent
+   * requests awaiting a refresh share a single in-flight promise so the
+   * refresh endpoint is never raced.
+   */
+  refreshToken?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -356,17 +372,22 @@ interface SendOptions {
   readonly signal?: AbortSignal;
 }
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** Parse a base URL, rejecting non-HTTP protocols and embedded credentials. */
+function parseBase(baseUrl: string): URL {
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported protocol: ${parsed.protocol}`);
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0) {
+    throw new Error("Base URL must not embed credentials");
+  }
+  return parsed;
 }
 
 /** Substitute and encode every `{param}` of a path template. */
@@ -382,10 +403,7 @@ function fill(template: string, params: object): string {
     if (value === undefined || value.length === 0) {
       throw new Error(`Missing path parameter: ${key}`);
     }
-    if (value === "." || value === "..") {
-      throw new Error("Path traversal segment rejected");
-    }
-    return encodeURIComponent(value);
+    return encodeURIComponent(safeSegment(key, value));
   });
 }
 
@@ -419,17 +437,23 @@ const lq = (params: FilterOptions): Query => ({ "$filter": params.filter, "$skip
 export class BackupManagementClient {
   readonly baseUrl: string;
   readonly apiVersion: string;
-  private readonly token: string | undefined;
+  private token: string | undefined;
+  private readonly refreshToken: (() => Promise<string>) | undefined;
+  private refreshing: Promise<string> | undefined;
   private readonly headers: Readonly<Record<string, string>>;
+  private readonly origin: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
+    const base = parseBase(options.baseUrl ?? DEFAULT_BASE_URL);
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
+    this.origin = base.origin;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
-    this.token = options.token;
+    this.token = options.token === undefined ? undefined : safeHeaderValue(options.token);
+    this.refreshToken = options.refreshToken;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
@@ -439,17 +463,23 @@ export class BackupManagementClient {
 
   /** Build a same-origin URL for a known endpoint path. */
   buildUrl(path: string, query?: Query): URL {
+    if (!path.startsWith("/") || path.includes("//") || path.includes("..") || path.includes("\\")) {
+      throw new Error("Invalid endpoint path");
+    }
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const url = new URL(`${base}${path.startsWith("/") ? path : `/${path}`}`);
+    const url = new URL(`${base}${path}`);
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new Error(`Unsupported protocol: ${url.protocol}`);
     }
-    if (url.origin !== new URL(base).origin) {
+    if (url.username.length > 0 || url.password.length > 0) {
+      throw new Error("URL must not embed credentials");
+    }
+    if (url.origin !== this.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        url.searchParams.set(safeKey(key), bounded(key, String(value)));
       }
     }
     return url;
@@ -790,26 +820,59 @@ export class BackupManagementClient {
     };
   }
 
-  /** Transport with timeout, abort forwarding and retry/backoff. */
+  /**
+   * Refresh the bearer token at most once per 401 storm.
+   *
+   * Callers that observed the same stale token await the same in-flight
+   * promise, so a burst of concurrent 401s performs exactly one refresh.
+   */
+  private async refresh(failedToken: string | undefined): Promise<void> {
+    if (this.token !== failedToken) {
+      return;
+    }
+    const refresh = this.refreshToken;
+    if (refresh === undefined) {
+      return;
+    }
+    if (this.refreshing === undefined) {
+      this.refreshing = (async (): Promise<string> => {
+        const next = await refresh();
+        this.token = safeHeaderValue(next);
+        return this.token;
+      })();
+    }
+    try {
+      await this.refreshing;
+    } finally {
+      this.refreshing = undefined;
+    }
+  }
+
+  /** Transport with timeout, abort forwarding, retry/backoff and 401 refresh. */
   private async send(method: string, path: string, options: SendOptions): Promise<RawResult> {
     const url = this.buildUrl(path, { ...options.query, "api-version": this.apiVersion });
+    if (options.body !== undefined) {
+      safePayload(options.body);
+    }
     const bodyText = options.body === undefined ? undefined : JSON.stringify(options.body);
+    let refreshed = false;
 
     for (let attempt = 0; ; attempt += 1) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      const token = this.token;
       try {
         const headers = new Headers({ Accept: "application/json" });
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(safeHeaderName(key), safeHeaderValue(value));
         }
         if (bodyText !== undefined) {
           headers.set("Content-Type", "application/json");
         }
-        if (this.token !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.token)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${safeHeaderValue(token)}`);
         }
 
         const response = await this.fetchFn(url, {
@@ -823,17 +886,22 @@ export class BackupManagementClient {
         if (response.ok) {
           return { status: response.status, headers: response.headers, data };
         }
+        if (response.status === 401 && !refreshed && this.refreshToken !== undefined && attempt < this.maxRetries) {
+          refreshed = true;
+          await this.refresh(token);
+          continue;
+        }
         if (RETRYABLE.has(response.status) && attempt < this.maxRetries) {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, data);
+        throw new ApiError(redact(`HTTP ${response.status} for ${method} ${path}`, token), response.status, data);
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
         }
         if (attempt >= this.maxRetries) {
-          throw error;
+          throw safeError(error, token);
         }
         await sleep(this.baseDelayMs * (attempt + 1));
       } finally {

@@ -16,6 +16,7 @@ import {
   type ResourceOf,
   type TokenInformation,
 } from "./client";
+import { MAX_VALUE_LENGTH, redact, safeInput, safeSegment } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -58,19 +59,52 @@ const CONTAINER = `${VAULT}/backupFabrics/{fabricName}/protectionContainers/{con
 const ITEM = `${CONTAINER}/protectedItems/{protectedItemName}`;
 const POINT = `${ITEM}/recoveryPoints/{recoveryPointId}`;
 
-const subscriptionId = z.string().min(1).describe("The subscription Id.");
-const resourceGroupName = z.string().min(1).describe("Resource group of the Recovery Services vault.");
-const vaultName = z.string().min(1).describe("The name of the Recovery Services vault.");
-const fabricName = z.string().min(1).describe("Fabric name.");
-const containerName = z.string().min(1).describe("Container name.");
-const protectedItemName = z.string().min(1).describe("Backed up item name.");
-const recoveryPointId = z.string().min(1).describe("Recovery point ID.");
-const operationId = z.string().min(1).describe("Operation ID.");
-const policyName = z.string().min(1).describe("Backup policy name.");
-const jobName = z.string().min(1).describe("Job name.");
-const backupEngineName = z.string().min(1).describe("Name of the backup management server.");
-const filter = z.string().optional().describe("OData filter options.");
-const skipToken = z.string().optional().describe("skipToken filter.");
+/** Longest accepted string in a tool input. */
+const MAX_PARAM = MAX_VALUE_LENGTH;
+
+/** Longest accepted tag map. */
+const MAX_TAGS = 256;
+
+/** Header/CRLF control characters. */
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f]/;
+
+const isSegment = (value: string): boolean => {
+  try {
+    safeSegment("param", value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const pathParam = (description: string) =>
+  z
+    .string()
+    .min(1)
+    .max(MAX_PARAM, "Value too long")
+    .refine(isSegment, "Path parameter must be a single segment without traversal")
+    .describe(description);
+
+const queryParam = (description: string) =>
+  z
+    .string()
+    .max(MAX_PARAM, "Value too long")
+    .refine((value) => !CONTROL.test(value), "Control characters rejected")
+    .describe(description);
+
+const subscriptionId = pathParam("The subscription Id.");
+const resourceGroupName = pathParam("Resource group of the Recovery Services vault.");
+const vaultName = pathParam("The name of the Recovery Services vault.");
+const fabricName = pathParam("Fabric name.");
+const containerName = pathParam("Container name.");
+const protectedItemName = pathParam("Backed up item name.");
+const recoveryPointId = pathParam("Recovery point ID.");
+const operationId = pathParam("Operation ID.");
+const policyName = pathParam("Backup policy name.");
+const jobName = pathParam("Job name.");
+const backupEngineName = pathParam("Name of the backup management server.");
+const filter = queryParam("OData filter options.").optional();
+const skipToken = queryParam("skipToken filter.").optional();
 
 const vaultIn = { subscriptionId, resourceGroupName, vaultName };
 
@@ -95,12 +129,15 @@ const jobOpSchema = z.object({ ...vaultIn, jobName, operationId }).strict();
 
 const resourceSchema = z
   .object({
-    eTag: z.string().optional(),
-    id: z.string().optional(),
-    location: z.string().optional(),
-    name: z.string().optional(),
-    tags: z.record(z.string()).optional(),
-    type: z.string().optional(),
+    eTag: queryParam("Entity tag.").optional(),
+    id: queryParam("Resource id.").optional(),
+    location: queryParam("Resource location.").optional(),
+    name: queryParam("Resource name.").optional(),
+    tags: z
+      .record(queryParam("Tag value."))
+      .refine((tags) => Object.keys(tags).length <= MAX_TAGS, "Too many tag entries")
+      .optional(),
+    type: queryParam("Resource type.").optional(),
   })
   .strict();
 
@@ -111,34 +148,34 @@ function envelope<Props extends z.ZodTypeAny>(properties: Props) {
 const protectedItemBodySchema = envelope(
   z
     .object({
-      backupManagementType: z.string().optional(),
-      containerName: z.string().optional(),
-      lastRecoveryPoint: z.string().optional(),
-      policyId: z.string().optional(),
-      protectedItemType: z.string().optional(),
-      sourceResourceId: z.string().optional(),
-      workloadType: z.string().optional(),
+      backupManagementType: queryParam("Backup management type.").optional(),
+      containerName: queryParam("Container name.").optional(),
+      lastRecoveryPoint: queryParam("Last recovery point.").optional(),
+      policyId: queryParam("Policy id.").optional(),
+      protectedItemType: queryParam("Protected item type.").optional(),
+      sourceResourceId: queryParam("Source resource id.").optional(),
+      workloadType: queryParam("Workload type.").optional(),
     })
     .strict()
 );
 
 const backupRequestBodySchema = envelope(
-  z.object({ objectType: z.string().min(1).describe("Workload-specific request discriminator.") }).strict()
+  z.object({ objectType: queryParam("Workload-specific request discriminator.").pipe(z.string().min(1)) }).strict()
 );
 
 const ilrRequestBodySchema = envelope(
-  z.object({ objectType: z.string().min(1).describe("Workload-specific ILR discriminator.") }).strict()
+  z.object({ objectType: queryParam("Workload-specific ILR discriminator.").pipe(z.string().min(1)) }).strict()
 );
 
 const restoreRequestBodySchema = envelope(
-  z.object({ objectType: z.string().min(1).describe("Workload-specific restore discriminator.") }).strict()
+  z.object({ objectType: queryParam("Workload-specific restore discriminator.").pipe(z.string().min(1)) }).strict()
 );
 
 const protectionPolicyBodySchema = envelope(
   z
     .object({
-      backupManagementType: z.string().min(1),
-      protectedItemsCount: z.number().int().optional(),
+      backupManagementType: queryParam("Backup management type.").pipe(z.string().min(1)),
+      protectedItemsCount: z.number().int().min(0).optional(),
     })
     .strict()
 );
@@ -146,9 +183,9 @@ const protectionPolicyBodySchema = envelope(
 const vaultConfigBodySchema = envelope(
   z
     .object({
-      enhancedSecurityState: z.string().optional(),
-      storageType: z.string().optional(),
-      storageTypeState: z.string().optional(),
+      enhancedSecurityState: queryParam("Enhanced security state.").optional(),
+      storageType: queryParam("Storage type.").optional(),
+      storageTypeState: queryParam("Storage type state.").optional(),
     })
     .strict()
 );
@@ -166,7 +203,7 @@ function textResult(data: unknown): McpToolResult {
 }
 
 function errorResult(error: unknown): McpToolResult {
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const message = redact(error instanceof Error ? error.message : "Unknown error");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -179,6 +216,11 @@ async function run<Schema extends z.ZodTypeAny, Out>(
   input: unknown,
   execute: (parsed: z.infer<Schema>) => Promise<Out>
 ): Promise<McpToolResult> {
+  try {
+    safeInput(input);
+  } catch (error) {
+    return errorResult(error);
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     return errorResult(new Error(parsed.error.issues.map((issue) => issue.message).join("; ")));
