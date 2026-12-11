@@ -12,7 +12,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "bench": "bun bench/bench.ts"
   },
   "dependencies": {
     "zod": "^3.24.2"

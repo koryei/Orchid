@@ -195,12 +195,16 @@ export type TokenFetcher = () => Promise<string>;
  *
  * Concurrent callers share exactly one in-flight refresh, so a burst of
  * requests can never race multiple token exchanges (and never leak a token
- * through a rejected promise message).
+ * through a rejected promise message). {@link invalidate} starts a new epoch:
+ * waiters already attached to the old flight still settle with its result,
+ * but no caller arriving after invalidation can join it, and a late
+ * resolution of the old flight can never repopulate the cache.
  */
 export class TokenRefresher {
   private readonly fetcher: TokenFetcher;
   private token: string | null = null;
   private inFlight: Promise<string> | null = null;
+  private epoch = 0;
   private refreshes = 0;
 
   constructor(fetcher: TokenFetcher) {
@@ -217,9 +221,11 @@ export class TokenRefresher {
     return this.token;
   }
 
-  /** Drops the cached token so the next call refreshes again. */
+  /** Drops the cached token and detaches any in-flight exchange. */
   invalidate(): void {
     this.token = null;
+    this.inFlight = null;
+    this.epoch += 1;
   }
 
   /** Returns a cached token or joins the single in-flight refresh. */
@@ -230,15 +236,20 @@ export class TokenRefresher {
     if (this.inFlight !== null) {
       return this.inFlight;
     }
+    const epoch = this.epoch;
     this.refreshes += 1;
     const pending: Promise<string> = this.fetcher().then(
       (token: string) => {
-        this.token = token;
-        this.inFlight = null;
+        if (epoch === this.epoch) {
+          this.token = token;
+          this.inFlight = null;
+        }
         return token;
       },
       (error: unknown) => {
-        this.inFlight = null;
+        if (epoch === this.epoch) {
+          this.inFlight = null;
+        }
         throw toSafeError(error);
       }
     );

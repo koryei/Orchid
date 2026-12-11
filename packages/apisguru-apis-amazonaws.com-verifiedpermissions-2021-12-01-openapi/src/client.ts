@@ -827,6 +827,9 @@ export class VerifiedPermissionsClient {
           parsed
         );
       } catch (error) {
+        if (external?.aborted === true) {
+          throw error;
+        }
         if (error instanceof VerifiedPermissionsApiError || attempt >= this.maxRetries) {
           throw error;
         }
