@@ -67,9 +67,25 @@ export {
   type SubscriptionParams,
   type SupportedOptimizationTypesResult,
   type Tags,
+  type TokenProvider,
   type ValidateCustomDomainInput,
   type ValidateCustomDomainOutput,
 } from "./client";
+
+export {
+  TokenResolver,
+  assertBoundedInput,
+  assertHttpProtocol,
+  assertNoCredentials,
+  assertPinnedOrigin,
+  assertRelativePath,
+  encodePathValue,
+  isForbiddenKey,
+  redactSecret,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+  sanitizeJson,
+} from "./security";
 
 export {
   MCP_SERVER,

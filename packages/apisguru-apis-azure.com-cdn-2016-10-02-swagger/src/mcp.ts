@@ -19,6 +19,7 @@ import {
   type SupportedOptimizationTypesResult,
   type ValidateCustomDomainOutput,
 } from "./client";
+import { assertBoundedInput, isForbiddenKey, redactSecret } from "./security";
 
 /** Text content block returned by an MCP tool handler. */
 export interface McpTextContent {
@@ -67,30 +68,58 @@ const CUSTOM_DOMAIN = `${CUSTOM_DOMAINS}/{customDomainName}`;
 const ORIGINS = `${ENDPOINT}/origins`;
 const ORIGIN = `${ORIGINS}/{originName}`;
 
+/** Reject control characters so no schema value can inject CRLF headers. */
+const noControlChars = (value: string): boolean => !/[\u0000-\u001f\u007f]/.test(value);
+
 const apiVersionSchema = z
   .string()
   .min(1)
+  .max(32)
+  .regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$/i, "Invalid api-version")
   .optional()
   .describe("Version of the API to be used with the client request, e.g. 2016-10-02");
 
 const subscriptionIdSchema = z
   .string()
   .min(1)
+  .max(128)
+  .refine(noControlChars, "Control characters are not allowed")
   .describe("Azure Subscription ID that uniquely identifies the Microsoft Azure subscription");
 
 const resourceGroupNameSchema = z
   .string()
   .min(1)
   .max(90)
+  .refine(noControlChars, "Control characters are not allowed")
   .describe("Name of the resource group within the Azure subscription");
 
-const profileNameSchema = z.string().min(1).describe("Name of the CDN profile, unique within the resource group");
+const profileNameSchema = z
+  .string()
+  .min(1)
+  .max(260)
+  .refine(noControlChars, "Control characters are not allowed")
+  .describe("Name of the CDN profile, unique within the resource group");
 
-const endpointNameSchema = z.string().min(1).describe("Name of the endpoint under the profile, unique globally");
+const endpointNameSchema = z
+  .string()
+  .min(1)
+  .max(260)
+  .refine(noControlChars, "Control characters are not allowed")
+  .describe("Name of the endpoint under the profile, unique globally");
 
-const customDomainNameSchema = z.string().min(1).describe("Name of the custom domain within an endpoint");
+const customDomainNameSchema = z
+  .string()
+  .min(1)
+  .max(260)
+  .refine(noControlChars, "Control characters are not allowed")
+  .describe("Name of the custom domain within an endpoint");
 
-const originNameSchema = z.string().min(1).describe("Name of the origin, unique within the endpoint");
+const originNameSchema = z
+  .string()
+  .min(1)
+  .max(260)
+  .refine(noControlChars, "Control characters are not allowed")
+  .describe("Name of the origin, unique within the endpoint");
 
 const baseParamsSchema = z.object({ apiVersion: apiVersionSchema }).strict();
 
@@ -233,13 +262,42 @@ const originUpdateBodySchema = z
   })
   .strict();
 
-const contentPathsSchema = z.object({ contentPaths: z.array(z.string()) }).strict();
+const contentPathSchema = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine(noControlChars, "Control characters are not allowed");
 
-const checkNameAvailabilityBodySchema = z
-  .object({ name: z.string(), type: z.enum(["Microsoft.Cdn/Profiles/Endpoints"]) })
+const contentPathsSchema = z
+  .object({ contentPaths: z.array(contentPathSchema).max(1000) })
   .strict();
 
-const validateCustomDomainBodySchema = z.object({ hostName: z.string().min(1) }).strict();
+const checkNameAvailabilityBodySchema = z
+  .object({ name: z.string().min(1).max(260), type: z.enum(["Microsoft.Cdn/Profiles/Endpoints"]) })
+  .strict();
+
+const validateCustomDomainBodySchema = z
+  .object({ hostName: z.string().min(1).max(253).refine(noControlChars, "Control characters are not allowed") })
+  .strict();
+
+/** Strip `__proto__`, `constructor` and `prototype` keys from untrusted input. */
+function stripPolluted(input: unknown): unknown {
+  if (Array.isArray(input)) {
+    return input.map(stripPolluted);
+  }
+  if (input !== null && typeof input === "object") {
+    const source = input as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(source)) {
+      if (isForbiddenKey(key)) {
+        continue;
+      }
+      out[key] = stripPolluted(source[key]);
+    }
+    return out;
+  }
+  return input;
+}
 
 function textResult(data: unknown): McpToolResult {
   let text: string;
@@ -258,7 +316,8 @@ function errorResult(error: unknown): McpToolResult {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
     return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecret(raw, "Bearer");
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -273,7 +332,8 @@ async function run<Schema extends z.ZodTypeAny, Out>(
 ): Promise<McpToolResult> {
   let parsed: z.infer<Schema>;
   try {
-    parsed = schema.parse(input);
+    assertBoundedInput(input);
+    parsed = schema.parse(stripPolluted(input));
   } catch (error) {
     return errorResult(error);
   }
