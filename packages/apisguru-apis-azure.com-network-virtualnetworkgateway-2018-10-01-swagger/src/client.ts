@@ -445,6 +445,8 @@ const BASE_URL = "https://management.azure.com";
 const API_VERSION = "2018-10-01";
 /** Status codes worth retrying. */
 const RETRY = [429, 502, 503, 504];
+/** Upper bound applied to a server supplied `Retry-After` delay. */
+const MAX_RETRY_AFTER_MS = 2_000;
 
 /** Response, request body, depth, node, header, path and query caps. */
 const MAX_RESP = 16 * 1024 * 1024;
@@ -610,6 +612,23 @@ async function readCapped(response: Response): Promise<string> {
   return text;
 }
 
+/** Delay requested by a `Retry-After` header, clamped to a sane maximum. */
+function retryAfterMs(response: Response, fallbackMs: number): number {
+  const seconds = Number(response.headers.get("Retry-After") ?? "0");
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return fallbackMs;
+  }
+  return Math.min(seconds * 1e3, MAX_RETRY_AFTER_MS);
+}
+
+/** The caller cancelled the request: never retried. */
+class AbortedError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? `Request aborted: ${cause.message}` : "Request aborted");
+    this.name = "AbortError";
+  }
+}
+
 /** Extra query parameters forwarded by the diagnostic operations. */
 type ExtraQuery = { readonly peer?: string; readonly gatewayVip?: string };
 
@@ -632,6 +651,8 @@ export class OrchidClient {
   private p: Promise<string | undefined> | null = null;
   /** Last resolved token, reused until the provider is asked to refresh. */
   private t: string | undefined = undefined;
+  /** Refresh generation, bumped by {@link invalidateToken} to discard stale results. */
+  private g = 0;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? BASE_URL;
@@ -678,7 +699,10 @@ export class OrchidClient {
 
   /**
    * Resolve the bearer token exactly once across concurrent callers.
-   * A shared in-flight promise prevents a refresh stampede / token race.
+   *
+   * A shared in-flight promise prevents a refresh stampede / token race, and
+   * it is cleared as soon as it settles so a failed refresh can be retried and
+   * a token resolved after {@link invalidateToken} is never cached again.
    */
   private async resolveToken(): Promise<string | undefined> {
     const source = this.c.accessToken;
@@ -689,7 +713,8 @@ export class OrchidClient {
       return this.t;
     }
     if (this.p === null) {
-      this.p = (async () => {
+      const generation = this.g;
+      const pending = (async () => {
         const token = await source();
         if (typeof token !== "string" || token.length === 0) {
           return undefined;
@@ -697,19 +722,33 @@ export class OrchidClient {
         if (CTRL.test(token)) {
           throw unsafe("Bad token");
         }
-        return (this.t = token);
+        if (generation === this.g) {
+          this.t = token;
+        }
+        return token;
       })();
+      this.p = pending;
+      pending.then(
+        () => {
+          if (this.p === pending) {
+            this.p = null;
+          }
+        },
+        () => {
+          if (this.p === pending) {
+            this.p = null;
+          }
+        }
+      );
     }
-    try {
-      return await this.p;
-    } finally {
-      this.p = null;
-    }
+    return this.p;
   }
 
   /** Drop the cached token so the next request refreshes it. */
   invalidateToken(): void {
     this.t = undefined;
+    this.g += 1;
+    this.p = null;
   }
 
   /** Build the request headers once per request. */
@@ -742,7 +781,8 @@ export class OrchidClient {
     options: RequestOptions & ExtraQuery,
     body?: unknown
   ): Promise<T> {
-    const { maxRetries = 2, baseDelayMs = 50 } = this.c;
+    const { maxRetries = 2, baseDelayMs = 50, timeoutMs = 15_000 } = this.c;
+    const callerSignal = options.signal;
     const url = this.buildUrl(pathTemplate, pathParams as PathParams, {
       "api-version": options.apiVersion ?? this.c.apiVersion ?? API_VERSION,
       peer: options.peer,
@@ -757,10 +797,13 @@ export class OrchidClient {
     const fetchFn = this.c.fetch ?? globalThis.fetch;
 
     for (let attempt = 0; ; attempt += 1) {
+      if (callerSignal?.aborted) {
+        throw new AbortedError(callerSignal.reason);
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.c.timeoutMs ?? 15_000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      callerSignal?.addEventListener("abort", forwardAbort, { once: true });
       try {
         const response = await fetchFn(url, { method, headers, body: payload, signal: controller.signal });
         const parsed = parseBody(await readCapped(response), response.ok, response.status);
@@ -768,8 +811,7 @@ export class OrchidClient {
           return parsed as T;
         }
         if (attempt < maxRetries && RETRY.includes(response.status)) {
-          const retryAfter = Number(response.headers.get("Retry-After") ?? "0");
-          await sleep(retryAfter > 0 ? Math.min(retryAfter * 1e3, 2e3) : baseDelayMs * (attempt + 1));
+          await sleep(retryAfterMs(response, baseDelayMs * (attempt + 1)));
           continue;
         }
         throw new ApiError(
@@ -778,13 +820,16 @@ export class OrchidClient {
           parsed
         );
       } catch (error) {
+        if (callerSignal?.aborted) {
+          throw new AbortedError(callerSignal.reason);
+        }
         if (error instanceof ApiError || error instanceof UnsafeInputError || attempt >= maxRetries) {
           throw error;
         }
         await sleep(baseDelayMs * (attempt + 1));
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
     }
   }
