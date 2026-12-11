@@ -1,9 +1,9 @@
 /**
- * Zero-dependency TypeScript SDK for the Twilio Super SIM API
- * (`apisguru-apis-twilio.com-twilio_supersim_v1-1.55.0-openapi`).
+ * Zero-dependency TypeScript SDK for the Twilio Super SIM API.
  *
- * Uses only Web Standards: `fetch`, `URL`, `URLSearchParams`, `Headers`,
- * `AbortController`, `TextEncoder` and `btoa`.
+ * Every operation is one row of the endpoint table; a single generic request
+ * pipeline built on Web Standards (`fetch`, `URL`, `URLSearchParams`,
+ * `Headers`, `AbortController`, `TextEncoder`, `btoa`) serves them all.
  */
 
 /** One OpenAPI operation exposed by this SDK. */
@@ -13,57 +13,55 @@ export interface EndpointSpec {
   readonly operationId: string;
 }
 
-/** Route table: operation id -> [HTTP method, OpenAPI path]. */
-const ROUTES: Record<string, readonly [string, string]> = {
-  ListEsimProfile: ["GET", "/v1/ESimProfiles"],
-  CreateEsimProfile: ["POST", "/v1/ESimProfiles"],
-  FetchEsimProfile: ["GET", "/v1/ESimProfiles/{Sid}"],
-  ListFleet: ["GET", "/v1/Fleets"],
-  CreateFleet: ["POST", "/v1/Fleets"],
-  FetchFleet: ["GET", "/v1/Fleets/{Sid}"],
-  UpdateFleet: ["POST", "/v1/Fleets/{Sid}"],
-  ListIpCommand: ["GET", "/v1/IpCommands"],
-  CreateIpCommand: ["POST", "/v1/IpCommands"],
-  FetchIpCommand: ["GET", "/v1/IpCommands/{Sid}"],
-  ListNetworkAccessProfile: ["GET", "/v1/NetworkAccessProfiles"],
-  CreateNetworkAccessProfile: ["POST", "/v1/NetworkAccessProfiles"],
-  ListNetworkAccessProfileNetwork: [
-    "GET",
-    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-  ],
-  CreateNetworkAccessProfileNetwork: [
-    "POST",
-    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks",
-  ],
-  DeleteNetworkAccessProfileNetwork: [
-    "DELETE",
-    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-  ],
-  FetchNetworkAccessProfileNetwork: [
-    "GET",
-    "/v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid}",
-  ],
-  FetchNetworkAccessProfile: ["GET", "/v1/NetworkAccessProfiles/{Sid}"],
-  UpdateNetworkAccessProfile: ["POST", "/v1/NetworkAccessProfiles/{Sid}"],
-  ListNetwork: ["GET", "/v1/Networks"],
-  FetchNetwork: ["GET", "/v1/Networks/{Sid}"],
-  ListSettingsUpdate: ["GET", "/v1/SettingsUpdates"],
-  ListSim: ["GET", "/v1/Sims"],
-  CreateSim: ["POST", "/v1/Sims"],
-  FetchSim: ["GET", "/v1/Sims/{Sid}"],
-  UpdateSim: ["POST", "/v1/Sims/{Sid}"],
-  ListBillingPeriod: ["GET", "/v1/Sims/{SimSid}/BillingPeriods"],
-  ListSimIpAddress: ["GET", "/v1/Sims/{SimSid}/IpAddresses"],
-  ListSmsCommand: ["GET", "/v1/SmsCommands"],
-  CreateSmsCommand: ["POST", "/v1/SmsCommands"],
-  FetchSmsCommand: ["GET", "/v1/SmsCommands/{Sid}"],
-  ListUsageRecord: ["GET", "/v1/UsageRecords"],
-};
+/** `METHOD path operationId` rows covering the whole OpenAPI document. */
+const TABLE = `
+GET /v1/ESimProfiles ListEsimProfile
+POST /v1/ESimProfiles CreateEsimProfile
+GET /v1/ESimProfiles/{Sid} FetchEsimProfile
+GET /v1/Fleets ListFleet
+POST /v1/Fleets CreateFleet
+GET /v1/Fleets/{Sid} FetchFleet
+POST /v1/Fleets/{Sid} UpdateFleet
+GET /v1/IpCommands ListIpCommand
+POST /v1/IpCommands CreateIpCommand
+GET /v1/IpCommands/{Sid} FetchIpCommand
+GET /v1/NetworkAccessProfiles ListNetworkAccessProfile
+POST /v1/NetworkAccessProfiles CreateNetworkAccessProfile
+GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks ListNetworkAccessProfileNetwork
+POST /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks CreateNetworkAccessProfileNetwork
+DELETE /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid} DeleteNetworkAccessProfileNetwork
+GET /v1/NetworkAccessProfiles/{NetworkAccessProfileSid}/Networks/{Sid} FetchNetworkAccessProfileNetwork
+GET /v1/NetworkAccessProfiles/{Sid} FetchNetworkAccessProfile
+POST /v1/NetworkAccessProfiles/{Sid} UpdateNetworkAccessProfile
+GET /v1/Networks ListNetwork
+GET /v1/Networks/{Sid} FetchNetwork
+GET /v1/SettingsUpdates ListSettingsUpdate
+GET /v1/Sims ListSim
+POST /v1/Sims CreateSim
+GET /v1/Sims/{Sid} FetchSim
+POST /v1/Sims/{Sid} UpdateSim
+GET /v1/Sims/{SimSid}/BillingPeriods ListBillingPeriod
+GET /v1/Sims/{SimSid}/IpAddresses ListSimIpAddress
+GET /v1/SmsCommands ListSmsCommand
+POST /v1/SmsCommands CreateSmsCommand
+GET /v1/SmsCommands/{Sid} FetchSmsCommand
+GET /v1/UsageRecords ListUsageRecord
+`;
 
 /** 100% of the operations defined in the OpenAPI document. */
-export const SDK_ENDPOINTS: readonly EndpointSpec[] = Object.entries(ROUTES).map(
-  ([operationId, [method, path]]) => ({ method, path, operationId })
-);
+export const SDK_ENDPOINTS: readonly EndpointSpec[] = TABLE.trim()
+  .split("\n")
+  .map((row) => row.split(" "))
+  .map(([method = "", path = "", operationId = ""]) => ({ method, path, operationId }));
+
+const PARAM = /\{(\w+)\}/g;
+
+/** Names of the `{Path}` parameters of one OpenAPI path template. */
+const paramsOf = (path: string): readonly string[] =>
+  [...path.matchAll(PARAM)].map((match) => match[1] ?? "");
+
+/** Operation id -> camelCase method name. */
+const camel = (id: string): string => id.charAt(0).toLowerCase() + id.slice(1);
 
 /** Minimal fetch signature the SDK depends on (Web Standard subset). */
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -471,37 +469,21 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = "https://supersim.twilio.com";
-const RETRYABLE_STATUS = new Set<number>([429, 502, 503, 504]);
-const PATH_PARAM = /\{([A-Za-z0-9_]+)\}/g;
-const POLLUTION_KEYS = new Set<string>(["__proto__", "constructor", "prototype"]);
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const BASE = "https://supersim.twilio.com";
+const RETRYABLE = new Set<number>([429, 502, 503, 504]);
+const UNSAFE = new Set<string>(["__proto__", "constructor", "prototype"]);
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const TRAVERSAL = /(?:\.\.|[\\/]|%2e|%2f|%5c|%00)/i;
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
-const REDACTED = "[REDACTED]";
-const MAX_REDACT_DEPTH = 12;
-const MAX_RETRY_AFTER_MS = 2_000;
+const MARK = "[REDACTED]";
+const MAX_DEPTH = 12;
+const MAX_WAIT = 2_000;
 
 /** Reject keys that could mutate object prototypes. */
 export function assertSafeKey(key: string): void {
-  if (POLLUTION_KEYS.has(key)) {
+  if (UNSAFE.has(key)) {
     throw new Error(`Prototype pollution blocked: ${key}`);
   }
-}
-
-/** Strip CR/LF and NUL characters so headers cannot be injected. */
-function safeHeaderValue(value: string): string {
-  if (CONTROL_CHARS.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
-  }
-  return value;
-}
-
-function safeHeaderName(name: string): string {
-  if (!HEADER_NAME.test(name)) {
-    throw new Error("Invalid header name");
-  }
-  return name;
 }
 
 /** Replace any known secret with a fixed marker before it reaches a message. */
@@ -509,50 +491,27 @@ export function redactSecrets(message: string, secrets: readonly (string | undef
   let out = message;
   for (const secret of secrets) {
     if (secret !== undefined && secret.length >= 3) {
-      out = out.split(secret).join(REDACTED);
+      out = out.split(secret).join(MARK);
     }
   }
   return out;
 }
 
 /** Recursively redact secrets from an arbitrary parsed response body. */
-export function redactValue(value: unknown, secrets: readonly (string | undefined)[]): unknown {
-  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
-  const seen = new Set<unknown>();
-  while (stack.length > 0) {
-    const next = stack.pop();
-    if (next === undefined || next.depth > MAX_REDACT_DEPTH) {
-      continue;
-    }
-    const current = next.value;
-    if (typeof current === "string" || current === null || typeof current !== "object") {
-      continue;
-    }
-    if (seen.has(current)) {
-      continue;
-    }
-    seen.add(current);
-    const depth = next.depth + 1;
-    if (Array.isArray(current)) {
-      for (let i = 0; i < current.length; i += 1) {
-        const item: unknown = current[i];
-        if (typeof item === "string") {
-          current[i] = redactSecrets(item, secrets);
-        } else {
-          stack.push({ value: item, depth });
-        }
-      }
-      continue;
-    }
-    const record = current as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-      const item = record[key];
-      if (typeof item === "string") {
-        record[key] = redactSecrets(item, secrets);
-      } else {
-        stack.push({ value: item, depth });
-      }
-    }
+export function redactValue(
+  value: unknown,
+  secrets: readonly (string | undefined)[],
+  depth = 0
+): unknown {
+  if (typeof value === "string") {
+    return redactSecrets(value, secrets);
+  }
+  if (value === null || typeof value !== "object" || depth > MAX_DEPTH) {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    record[key] = redactValue(record[key], secrets, depth + 1);
   }
   return value;
 }
@@ -581,7 +540,7 @@ function encodeSegment(name: string, value: string): string {
   if (value.length === 0) {
     throw new Error(`Empty path parameter: ${name}`);
   }
-  if (TRAVERSAL.test(value) || CONTROL_CHARS.test(value)) {
+  if (TRAVERSAL.test(value) || CONTROL.test(value)) {
     throw new Error(`Invalid path parameter ${name}`);
   }
   return encodeURIComponent(value);
@@ -606,9 +565,15 @@ function toFormBody(fields: Record<string, FormValue>): URLSearchParams {
   return body;
 }
 
+function headerValue(value: string): string {
+  if (CONTROL.test(value)) {
+    throw new Error("Invalid CRLF sequence in header value");
+  }
+  return value;
+}
+
 /** Base64-encode a UTF-8 string without Node-only globals. */
-const base64 = (input: string): string =>
-  btoa(String.fromCharCode(...new TextEncoder().encode(input)));
+const base64 = (input: string): string => btoa(String.fromCharCode(...new TextEncoder().encode(input)));
 
 /** Milliseconds requested by a `Retry-After` header, or 0 when absent/invalid. */
 export function retryAfterMs(response: Response): number {
@@ -617,13 +582,13 @@ export function retryAfterMs(response: Response): number {
     return 0;
   }
   if (/^\d+(?:\.\d+)?$/.test(header.trim())) {
-    return Math.min(Number(header) * 1000, MAX_RETRY_AFTER_MS);
+    return Math.min(Number(header) * 1000, MAX_WAIT);
   }
   const date = Date.parse(header);
   if (Number.isNaN(date)) {
     return 0;
   }
-  return Math.min(Math.max(date - Date.now(), 0), MAX_RETRY_AFTER_MS);
+  return Math.min(Math.max(date - Date.now(), 0), MAX_WAIT);
 }
 
 /**
@@ -635,75 +600,54 @@ export function retryAfterMs(response: Response): number {
  * cache with the stale token.
  */
 export class TokenStore {
-  private readonly provider: AuthProvider;
-  private credentials: AuthCredentials | null = null;
-  private refreshInFlight: Promise<AuthCredentials> | null = null;
-  private tokenGeneration = 0;
-  private readonly onRefresh: () => void;
+  private readonly p: AuthProvider;
+  private c: AuthCredentials | null = null;
+  private f: Promise<AuthCredentials> | null = null;
+  private g = 0;
 
-  constructor(provider: AuthProvider, onRefresh: () => void = () => undefined) {
-    this.provider = provider;
-    this.onRefresh = onRefresh;
+  constructor(provider: AuthProvider) {
+    this.p = provider;
   }
 
-  /** Provider calls started so far (useful for diagnostics). */
+  /** Credentials currently cached, if any. */
   get cached(): AuthCredentials | null {
-    return this.credentials;
+    return this.c;
   }
 
   /** Resolve credentials, coalescing concurrent refreshes into one call. */
   async get(): Promise<AuthCredentials> {
-    if (this.credentials !== null) {
-      return this.credentials;
+    if (this.c !== null) {
+      return this.c;
     }
-    if (this.refreshInFlight === null) {
-      const generation = this.tokenGeneration;
-      this.onRefresh();
-      this.refreshInFlight = Promise.resolve()
-        .then(() => this.provider())
+    if (this.f === null) {
+      const g = this.g;
+      this.f = Promise.resolve()
+        .then(() => this.p())
         .then((fresh) => {
-          if (generation === this.tokenGeneration) {
-            this.credentials = fresh;
+          if (g === this.g) {
+            this.c = fresh;
           }
           return fresh;
         })
         .finally(() => {
-          this.refreshInFlight = null;
+          this.f = null;
         });
     }
-    return this.refreshInFlight;
+    return this.f;
   }
 
   /** Force the next request to fetch fresh credentials. */
   invalidate(): void {
-    this.tokenGeneration += 1;
-    this.credentials = null;
+    this.g += 1;
+    this.c = null;
   }
-}
-
-/** One executable operation row. */
-interface Operation {
-  readonly method: string;
-  readonly path: string;
-  readonly pathParams: readonly string[];
-  readonly sendForm: boolean;
-}
-
-const OPERATIONS = new Map<string, Operation>();
-for (const [operationId, [method, path]] of Object.entries(ROUTES)) {
-  OPERATIONS.set(operationId, {
-    method,
-    path,
-    pathParams: [...path.matchAll(PATH_PARAM)].map((match) => match[1] ?? ""),
-    sendForm: method !== "GET" && method !== "DELETE",
-  });
 }
 
 /**
  * Typed client for the Twilio Super SIM API.
  *
- * One generic request pipeline serves every operation; the operation table
- * (`ROUTES`) is the single source of truth for method, path and operation id.
+ * One generic request pipeline serves every operation; {@link SDK_ENDPOINTS}
+ * is the single source of truth for method, path and operation id.
  *
  * @example
  * const client = new SupersimClient({ accountSid, authToken });
@@ -711,48 +655,45 @@ for (const [operationId, [method, path]] of Object.entries(ROUTES)) {
  */
 export class SupersimClient {
   readonly baseUrl: string;
-  private readonly accountSid: string | undefined;
-  private readonly authToken: string | undefined;
-  private readonly tokens: TokenStore | null;
-  private readonly headers: Readonly<Record<string, string>>;
-  private readonly timeoutMs: number;
-  private readonly maxRetries: number;
-  private readonly baseDelayMs: number;
-  private readonly fetchFn: FetchLike;
+  private s: string | undefined;
+  private t: string | undefined;
+  private k: TokenStore | null;
+  private h: Readonly<Record<string, string>>;
+  private to: number;
+  private r: number;
+  private d: number;
+  private f: FetchLike;
 
   static {
-    for (const operationId of OPERATIONS.keys()) {
-      Object.defineProperty(SupersimClient.prototype, operationId, {
-        value: function (this: SupersimClient, ...args: unknown[]): Promise<unknown> {
-          const operation = OPERATIONS.get(operationId);
-          if (operation === undefined) {
-            throw new Error(`Unknown operation: ${operationId}`);
-          }
+    for (const { method, path, operationId } of SDK_ENDPOINTS) {
+      const names = paramsOf(path);
+      const form = method !== "GET" && method !== "DELETE";
+      Object.defineProperty(SupersimClient.prototype, camel(operationId), {
+        value(this: SupersimClient, ...args: unknown[]): Promise<unknown> {
           const pathParams: Record<string, string> = {};
-          for (let i = 0; i < operation.pathParams.length; i += 1) {
-            pathParams[operation.pathParams[i] ?? ""] = String(args[i]);
-          }
-          const params = (args[operation.pathParams.length] ?? {}) as Record<string, QueryValue>;
-          const options = (args[operation.pathParams.length + 1] ?? {}) as RequestOptions;
-          return operation.sendForm
-            ? this.send(operation, pathParams, {}, params, options)
-            : this.send(operation, pathParams, params, undefined, options);
+          names.forEach((name, i) => {
+            pathParams[name] = String(args[i]);
+          });
+          const params = (args[names.length] ?? {}) as Record<string, QueryValue>;
+          const options = (args[names.length + 1] ?? {}) as RequestOptions;
+          return form
+            ? this.send(method, path, pathParams, {}, params, options)
+            : this.send(method, path, pathParams, params, undefined, options);
         },
       });
     }
   }
 
   constructor(options: ClientOptions = {}) {
-    this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
-    this.accountSid = options.accountSid;
-    this.authToken = options.authToken;
-    this.tokens =
-      options.authProvider === undefined ? null : new TokenStore(options.authProvider);
-    this.headers = options.headers ?? {};
-    this.timeoutMs = options.timeoutMs ?? 15_000;
-    this.maxRetries = options.maxRetries ?? 2;
-    this.baseDelayMs = options.baseDelayMs ?? 50;
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.baseUrl = options.baseUrl ?? BASE;
+    this.s = options.accountSid;
+    this.t = options.authToken;
+    this.k = options.authProvider === undefined ? null : new TokenStore(options.authProvider);
+    this.h = options.headers ?? {};
+    this.to = options.timeoutMs ?? 15_000;
+    this.r = options.maxRetries ?? 2;
+    this.d = options.baseDelayMs ?? 50;
+    this.f = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
@@ -763,7 +704,7 @@ export class SupersimClient {
   ): URL {
     const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
     const relative = path.startsWith("/") ? path : `/${path}`;
-    const resolved = relative.replace(PATH_PARAM, (_match, name: string) => {
+    const resolved = relative.replace(PARAM, (_match, name: string) => {
       const value = pathParams[name];
       if (value === undefined) {
         throw new Error(`Missing path parameter: ${name}`);
@@ -796,19 +737,19 @@ export class SupersimClient {
   }
 
   /** Resolve credentials for one request (static Basic auth or provider). */
-  private async currentCredentials(): Promise<AuthCredentials | null> {
-    if (this.tokens !== null) {
-      return this.tokens.get();
+  private async creds(): Promise<AuthCredentials | null> {
+    if (this.k !== null) {
+      return this.k.get();
     }
-    if (this.accountSid === undefined || this.authToken === undefined) {
+    if (this.s === undefined || this.t === undefined) {
       return null;
     }
-    return { accountSid: this.accountSid, authToken: this.authToken };
+    return { accountSid: this.s, authToken: this.t };
   }
 
   /** Replace leaked credentials with a marker before an error escapes. */
-  private redactError(error: unknown): unknown {
-    const secrets = [this.authToken, this.accountSid, this.tokens?.cached?.authToken];
+  private redact(error: unknown): unknown {
+    const secrets = [this.t, this.s, this.k?.cached?.authToken];
     if (error instanceof ApiError) {
       const message = redactSecrets(error.message, secrets);
       const body =
@@ -824,20 +765,21 @@ export class SupersimClient {
   }
 
   /** Build request headers, including Basic auth when credentials exist. */
-  private async requestHeaders(form: Record<string, FormValue> | undefined): Promise<Headers> {
+  private async headers(form: Record<string, FormValue> | undefined): Promise<Headers> {
     const headers = new Headers();
-    for (const [key, value] of Object.entries(this.headers)) {
-      headers.set(safeHeaderName(key), safeHeaderValue(value));
+    for (const [key, value] of Object.entries(this.h)) {
+      if (!HEADER_NAME.test(key)) {
+        throw new Error("Invalid header name");
+      }
+      headers.set(key, headerValue(value));
     }
     headers.set("Accept", "application/json");
     if (form !== undefined) {
       headers.set("Content-Type", "application/x-www-form-urlencoded");
     }
-    const credentials = await this.currentCredentials();
+    const credentials = await this.creds();
     if (credentials !== null) {
-      const pair = `${safeHeaderValue(credentials.accountSid)}:${safeHeaderValue(
-        credentials.authToken
-      )}`;
+      const pair = `${headerValue(credentials.accountSid)}:${headerValue(credentials.authToken)}`;
       headers.set("Authorization", `Basic ${base64(pair)}`);
     }
     return headers;
@@ -845,13 +787,14 @@ export class SupersimClient {
 
   /** Execute one operation with timeout, retries and redaction. */
   private async send(
-    operation: Operation,
+    method: string,
+    path: string,
     pathParams: Record<string, string>,
     query: Record<string, QueryValue>,
     form: Record<string, FormValue> | undefined,
     options: RequestOptions
   ): Promise<unknown> {
-    const url = this.buildUrl(operation.path, pathParams, query);
+    const url = this.buildUrl(path, pathParams, query);
     const body = form === undefined ? undefined : toFormBody(form).toString();
     for (let index = 0; ; index += 1) {
       const controller = new AbortController();
@@ -859,14 +802,14 @@ export class SupersimClient {
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, this.timeoutMs);
-      const forwardAbort = (): void => controller.abort();
-      options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      }, this.to);
+      const forward = (): void => controller.abort();
+      options.signal?.addEventListener("abort", forward, { once: true });
       let wait: number | null = null;
       try {
-        const headers = await this.requestHeaders(form);
-        const response = await this.fetchFn(url, {
-          method: operation.method,
+        const headers = await this.headers(form);
+        const response = await this.f(url, {
+          method,
           headers,
           body,
           signal: controller.signal,
@@ -876,27 +819,23 @@ export class SupersimClient {
           return parsed;
         }
         if (response.status === 401) {
-          this.tokens?.invalidate();
+          this.k?.invalidate();
         }
-        if (RETRYABLE_STATUS.has(response.status) && index < this.maxRetries) {
-          wait = retryAfterMs(response) || this.baseDelayMs * (index + 1);
+        if (RETRYABLE.has(response.status) && index < this.r) {
+          wait = retryAfterMs(response) || this.d * (index + 1);
         } else {
-          throw new ApiError(
-            `HTTP ${response.status} for ${operation.method} ${operation.path}`,
-            response.status,
-            parsed
-          );
+          throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
         }
       } catch (error) {
-        if (error instanceof ApiError || index >= this.maxRetries) {
-          const reason = timedOut ? `request timed out after ${this.timeoutMs}ms` : "";
+        if (error instanceof ApiError || index >= this.r) {
+          const reason = timedOut ? `request timed out after ${this.to}ms` : "";
           const failure = reason.length > 0 && error instanceof Error ? new Error(reason) : error;
-          throw this.redactError(failure);
+          throw this.redact(failure);
         }
-        wait = this.baseDelayMs * (index + 1);
+        wait = this.d * (index + 1);
       } finally {
         clearTimeout(timer);
-        options.signal?.removeEventListener("abort", forwardAbort);
+        options.signal?.removeEventListener("abort", forward);
       }
       if (wait !== null) {
         await delay(wait);
@@ -906,7 +845,7 @@ export class SupersimClient {
 }
 
 /**
- * Typed operation signature for every row of `ROUTES`, merged into
+ * Typed operation signature for every row of the endpoint table, merged into
  * {@link SupersimClient}. These declarations are erased at build time; the
  * runtime implementation is installed once from the table.
  */
@@ -1027,14 +966,4 @@ export interface SupersimClient {
 /** Convenience factory mirroring `new SupersimClient(options)`. */
 export function createClient(options: ClientOptions = {}): SupersimClient {
   return new SupersimClient(options);
-}
-
-// The dispatch table is keyed by OpenAPI operation id; expose every operation
-// under the camelCase method name declared by the interface above.
-for (const operationId of OPERATIONS.keys()) {
-  const name = operationId.charAt(0).toLowerCase() + operationId.slice(1);
-  const descriptor = Object.getOwnPropertyDescriptor(SupersimClient.prototype, operationId);
-  if (descriptor !== undefined) {
-    Object.defineProperty(SupersimClient.prototype, name, descriptor);
-  }
 }
