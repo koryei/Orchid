@@ -70,6 +70,7 @@ export class WorklinkApiError extends Error {
 export const DEFAULT_REGION = "us-east-1";
 export const DEFAULT_BASE_URL = `https://worklink.${DEFAULT_REGION}.amazonaws.com`;
 
+const JSON_TYPE = "application/json";
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 /** Amazon Resource Name of a WorkLink resource. */
@@ -473,157 +474,73 @@ export interface UpdateIdentityProviderConfigurationRequest extends JsonObject {
   IdentityProviderSamlMetadata?: string;
 }
 
-/** One endpoint of the OpenAPI document with its executable operation. */
-interface OperationDefinition {
-  readonly method: string;
-  readonly path: string;
-  readonly operationId: string;
-  readonly deprecated: boolean;
+/**
+ * Every operation of the OpenAPI document, in specification order.
+ *
+ * The path of an operation is its operation id with a lower-cased first
+ * letter and its method is POST; the exceptions are listed in
+ * {@link OPERATION_OVERRIDES}.
+ */
+const OPERATION_NAMES =
+  "AssociateDomain AssociateWebsiteAuthorizationProvider AssociateWebsiteCertificateAuthority CreateFleet DeleteFleet DescribeAuditStreamConfiguration DescribeCompanyNetworkConfiguration DescribeDevice DescribeDevicePolicyConfiguration DescribeDomain DescribeFleetMetadata DescribeIdentityProviderConfiguration DescribeWebsiteCertificateAuthority DisassociateDomain DisassociateWebsiteAuthorizationProvider DisassociateWebsiteCertificateAuthority ListDevices ListDomains ListFleets ListTagsForResource TagResource ListWebsiteAuthorizationProviders ListWebsiteCertificateAuthorities RestoreDomainAccess RevokeDomainAccess SignOutUser UntagResource UpdateAuditStreamConfiguration UpdateCompanyNetworkConfiguration UpdateDevicePolicyConfiguration UpdateDomainMetadata UpdateFleetMetadata UpdateIdentityProviderConfiguration".split(
+    " "
+  );
+
+/** Operations whose method or path differs from the operation id convention. */
+const OPERATION_OVERRIDES: Record<string, readonly [string, string]> = {
+  ListTagsForResource: ["GET", "/tags/{ResourceArn}"],
+  TagResource: ["POST", "/tags/{ResourceArn}"],
+  UntagResource: ["DELETE", "/tags/{ResourceArn}#tagKeys"],
+  UpdateFleetMetadata: ["POST", "/UpdateFleetMetadata"],
+};
+
+/**
+ * Operations whose first argument is a `{ResourceArn}` path parameter, mapped
+ * to their argument shape: `"options"` (resource ARN, options), `"body"`
+ * (resource ARN, body, options) or `"tagKeys"` (resource ARN, tag keys,
+ * options).
+ */
+const RESOURCE_OPERATIONS: Record<string, "options" | "body" | "tagKeys"> = {
+  ListTagsForResource: "options",
+  TagResource: "body",
+  UntagResource: "tagKeys",
+};
+
+/** Operations that echo pagination parameters into the query string. */
+const PAGED_OPERATIONS = new Set([
+  "ListDevices",
+  "ListDomains",
+  "ListFleets",
+  "ListWebsiteAuthorizationProviders",
+  "ListWebsiteCertificateAuthorities",
+]);
+
+function operationMethod(operationId: string): string {
+  return OPERATION_OVERRIDES[operationId]?.[0] ?? "POST";
 }
 
-const OPERATIONS: readonly OperationDefinition[] = [
-  { method: "POST", path: "/associateDomain", operationId: "AssociateDomain", deprecated: true },
-  {
-    method: "POST",
-    path: "/associateWebsiteAuthorizationProvider",
-    operationId: "AssociateWebsiteAuthorizationProvider",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/associateWebsiteCertificateAuthority",
-    operationId: "AssociateWebsiteCertificateAuthority",
-    deprecated: true,
-  },
-  { method: "POST", path: "/createFleet", operationId: "CreateFleet", deprecated: true },
-  { method: "POST", path: "/deleteFleet", operationId: "DeleteFleet", deprecated: true },
-  {
-    method: "POST",
-    path: "/describeAuditStreamConfiguration",
-    operationId: "DescribeAuditStreamConfiguration",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/describeCompanyNetworkConfiguration",
-    operationId: "DescribeCompanyNetworkConfiguration",
-    deprecated: true,
-  },
-  { method: "POST", path: "/describeDevice", operationId: "DescribeDevice", deprecated: true },
-  {
-    method: "POST",
-    path: "/describeDevicePolicyConfiguration",
-    operationId: "DescribeDevicePolicyConfiguration",
-    deprecated: true,
-  },
-  { method: "POST", path: "/describeDomain", operationId: "DescribeDomain", deprecated: true },
-  {
-    method: "POST",
-    path: "/describeFleetMetadata",
-    operationId: "DescribeFleetMetadata",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/describeIdentityProviderConfiguration",
-    operationId: "DescribeIdentityProviderConfiguration",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/describeWebsiteCertificateAuthority",
-    operationId: "DescribeWebsiteCertificateAuthority",
-    deprecated: true,
-  },
-  { method: "POST", path: "/disassociateDomain", operationId: "DisassociateDomain", deprecated: true },
-  {
-    method: "POST",
-    path: "/disassociateWebsiteAuthorizationProvider",
-    operationId: "DisassociateWebsiteAuthorizationProvider",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/disassociateWebsiteCertificateAuthority",
-    operationId: "DisassociateWebsiteCertificateAuthority",
-    deprecated: true,
-  },
-  { method: "POST", path: "/listDevices", operationId: "ListDevices", deprecated: true },
-  { method: "POST", path: "/listDomains", operationId: "ListDomains", deprecated: true },
-  { method: "POST", path: "/listFleets", operationId: "ListFleets", deprecated: true },
-  {
-    method: "GET",
-    path: "/tags/{ResourceArn}",
-    operationId: "ListTagsForResource",
-    deprecated: true,
-  },
-  { method: "POST", path: "/tags/{ResourceArn}", operationId: "TagResource", deprecated: true },
-  {
-    method: "POST",
-    path: "/listWebsiteAuthorizationProviders",
-    operationId: "ListWebsiteAuthorizationProviders",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/listWebsiteCertificateAuthorities",
-    operationId: "ListWebsiteCertificateAuthorities",
-    deprecated: true,
-  },
-  { method: "POST", path: "/restoreDomainAccess", operationId: "RestoreDomainAccess", deprecated: true },
-  { method: "POST", path: "/revokeDomainAccess", operationId: "RevokeDomainAccess", deprecated: true },
-  { method: "POST", path: "/signOutUser", operationId: "SignOutUser", deprecated: true },
-  {
-    method: "DELETE",
-    path: "/tags/{ResourceArn}#tagKeys",
-    operationId: "UntagResource",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/updateAuditStreamConfiguration",
-    operationId: "UpdateAuditStreamConfiguration",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/updateCompanyNetworkConfiguration",
-    operationId: "UpdateCompanyNetworkConfiguration",
-    deprecated: true,
-  },
-  {
-    method: "POST",
-    path: "/updateDevicePolicyConfiguration",
-    operationId: "UpdateDevicePolicyConfiguration",
-    deprecated: true,
-  },
-  { method: "POST", path: "/updateDomainMetadata", operationId: "UpdateDomainMetadata", deprecated: true },
-  { method: "POST", path: "/UpdateFleetMetadata", operationId: "UpdateFleetMetadata", deprecated: true },
-  {
-    method: "POST",
-    path: "/updateIdentityProviderConfiguration",
-    operationId: "UpdateIdentityProviderConfiguration",
-    deprecated: true,
-  },
-];
+function operationPathTemplate(operationId: string): string {
+  return (
+    OPERATION_OVERRIDES[operationId]?.[1] ??
+    `/${operationId.charAt(0).toLowerCase()}${operationId.slice(1)}`
+  );
+}
 
 /** Every operation identifier of the OpenAPI document, in specification order. */
-export const OPERATION_IDS: string[] = OPERATIONS.map((op) => op.operationId);
+export const OPERATION_IDS: string[] = [...OPERATION_NAMES];
 
 /** Identifier of one operation. */
 export type OperationId = string;
 
 /** Every (method, path) pair exposed by this SDK. */
-export const SDK_ENDPOINTS: EndpointSpec[] = OPERATIONS.map((op) => ({
-  method: op.method,
-  path: op.path,
-  operationId: op.operationId,
+export const SDK_ENDPOINTS: EndpointSpec[] = OPERATION_NAMES.map((operationId) => ({
+  method: operationMethod(operationId),
+  path: operationPathTemplate(operationId),
+  operationId,
 }));
 
 /** Operations that the upstream specification marks as deprecated. */
-export const DEPRECATED_OPERATION_IDS: string[] = OPERATIONS.filter((op) => op.deprecated).map(
-  (op) => op.operationId
-);
+export const DEPRECATED_OPERATION_IDS: string[] = [...OPERATION_NAMES];
 
 function parseBody(text: string): unknown {
   if (text.trim().length === 0) {
@@ -639,11 +556,10 @@ function parseBody(text: string): unknown {
 function errorCode(body: unknown): string | undefined {
   if (body !== null && typeof body === "object") {
     const record = body as Record<string, unknown>;
-    const raw = record["code"] ?? record["__type"] ?? record["Code"];
+    const raw = record.code ?? record.__type ?? record.Code;
     if (typeof raw === "string") {
       const at = raw.indexOf("#");
-      const code = at < 0 ? raw : raw.slice(at + 1);
-      return redactMessage(code);
+      return redactMessage(at < 0 ? raw : raw.slice(at + 1));
     }
   }
   return undefined;
@@ -655,12 +571,12 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function backoffMs(attempt: number, baseDelayMs: number, retryAfter: string | null): number {
+function backoffMs(attempt: number, retryAfter: string | null): number {
   const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
   if (Number.isFinite(seconds) && seconds > 0) {
     return Math.min(seconds * 1000, 2000);
   }
-  return baseDelayMs * (attempt + 1);
+  return 50 * (attempt + 1);
 }
 
 /** Per-call knobs shared by every generated endpoint method. */
@@ -670,18 +586,20 @@ export interface CallOptions extends RequestOptions {
 }
 
 /** Pagination parameters echoed into the query string of list operations. */
-function pageQuery(body: { NextToken?: NextToken; MaxResults?: MaxResults }): Record<
-  string,
-  string | number | undefined
-> {
-  return { NextToken: body.NextToken, MaxResults: body.MaxResults };
+function pageQuery(body: JsonObject): Record<string, string | number | undefined> {
+  return {
+    NextToken: body.NextToken as string | undefined,
+    MaxResults: body.MaxResults as number | undefined,
+  };
 }
 
 /**
  * Client for Amazon WorkLink.
  *
  * Transport concerns (timeouts, abort signals, retry with backoff) live in one
- * place so each endpoint method stays a thin, typed wrapper.
+ * place, and every endpoint method is installed from the operation table as a
+ * thin wrapper around {@link WorklinkClient.invoke}. The typed method
+ * signatures are declared by the {@link WorklinkClient} interface below.
  */
 export class WorklinkClient {
   private readonly baseUrl: string;
@@ -692,12 +610,43 @@ export class WorklinkClient {
   private readonly signal: AbortSignal | undefined;
   private readonly credentials: CredentialSource | undefined;
 
+  static {
+    const proto = WorklinkClient.prototype as unknown as Record<string, unknown>;
+    for (const operationId of OPERATION_NAMES) {
+      const kind = RESOURCE_OPERATIONS[operationId];
+      proto[operationId.charAt(0).toLowerCase() + operationId.slice(1)] = function (
+        this: WorklinkClient,
+        a?: unknown,
+        b?: unknown,
+        c?: unknown
+      ): Promise<unknown> {
+        const body = (kind === "body" ? b : kind === undefined ? a : undefined) as
+          | JsonObject
+          | undefined;
+        const options = (kind === undefined ? b : kind === "options" ? b : c) as
+          | RequestOptions
+          | undefined;
+        let query: CallOptions["query"];
+        if (kind === "tagKeys") {
+          query = { tagKeys: b as readonly string[] };
+        } else if (PAGED_OPERATIONS.has(operationId)) {
+          query = pageQuery(body ?? {});
+        }
+        return this.invoke(operationId, body ?? (kind === undefined ? {} : undefined), {
+          ...options,
+          pathParams: kind === undefined ? undefined : { ResourceArn: String(a) },
+          query,
+        });
+      };
+    }
+  }
+
   constructor(config: WorklinkClientConfig = {}) {
     const region = config.region ?? DEFAULT_REGION;
     this.baseUrl = (config.baseUrl ?? `https://worklink.${region}.amazonaws.com`).replace(/\/+$/, "");
     const defaults: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json",
+      "Content-Type": JSON_TYPE,
+      Accept: JSON_TYPE,
       ...config.headers,
     };
     for (const [name, value] of Object.entries(defaults)) {
@@ -722,31 +671,13 @@ export class WorklinkClient {
     pathParams: Record<string, string> = {},
     query: Record<string, string | number | boolean | readonly string[] | undefined> = {}
   ): string {
-    const op = OPERATIONS.find((candidate) => candidate.operationId === operationId);
-    if (op === undefined) {
+    if (!OPERATION_NAMES.includes(operationId)) {
       throw new Error(`Unknown operation: ${operationId}`);
     }
-    return appendQuery(fillPath(op.path, pathParams), query);
+    return appendQuery(fillPath(operationPathTemplate(operationId), pathParams), query);
   }
 
-  private async requestHeaders(options?: CallOptions): Promise<Headers> {
-    const headers = new Headers();
-    for (const [name, value] of Object.entries(this.defaultHeaders)) {
-      assertSafeHeader(name, value);
-      headers.set(name, value);
-    }
-    for (const [name, value] of Object.entries(options?.headers ?? {})) {
-      assertSafeHeader(name, value);
-      headers.set(name, value);
-    }
-    if (this.credentials !== undefined) {
-      const token = await this.credentials.get();
-      assertSafeHeader("Authorization", token);
-      headers.set("Authorization", token);
-    }
-    return headers;
-  }
-
+  /** Sends one operation and resolves with its parsed response body. */
   private async invoke<T>(
     operationId: string,
     body: JsonObject | undefined,
@@ -755,11 +686,10 @@ export class WorklinkClient {
     if (body !== undefined) {
       assertBounded(body);
     }
-    const path = this.operationPath(operationId, options?.pathParams, options?.query);
-    const url = this.buildUrl(path);
+    const url = this.buildUrl(this.operationPath(operationId, options?.pathParams, options?.query));
     const payload = body === undefined ? undefined : JSON.stringify(sanitizePayload(body));
     const external = options?.signal ?? this.signal;
-    const method = OPERATIONS.find((op) => op.operationId === operationId)?.method ?? "POST";
+    const method = operationMethod(operationId);
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       const controller = new AbortController();
@@ -772,7 +702,20 @@ export class WorklinkClient {
         external.addEventListener("abort", onAbort);
       }
       try {
-        const headers = await this.requestHeaders(options);
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(this.defaultHeaders)) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
+        for (const [name, value] of Object.entries(options?.headers ?? {})) {
+          assertSafeHeader(name, value);
+          headers.set(name, value);
+        }
+        if (this.credentials !== undefined) {
+          const token = await this.credentials.get();
+          assertSafeHeader("Authorization", token);
+          headers.set("Authorization", token);
+        }
         const response = await this.fetchImpl(url, {
           method,
           headers,
@@ -783,8 +726,12 @@ export class WorklinkClient {
         if (response.ok) {
           return parsed as T;
         }
-        if (external?.aborted !== true && RETRYABLE_STATUS.has(response.status) && attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, response.headers.get("Retry-After")));
+        if (
+          external?.aborted !== true &&
+          RETRYABLE_STATUS.has(response.status) &&
+          attempt < this.maxRetries
+        ) {
+          await sleep(backoffMs(attempt, response.headers.get("Retry-After")));
           continue;
         }
         throw new WorklinkApiError(
@@ -802,7 +749,7 @@ export class WorklinkClient {
           throw error;
         }
         if (attempt < this.maxRetries) {
-          await sleep(backoffMs(attempt, 50, null));
+          await sleep(backoffMs(attempt, null));
           continue;
         }
         const reason = error instanceof Error ? redactMessage(error.message) : "unknown error";
@@ -814,336 +761,159 @@ export class WorklinkClient {
     }
     throw new WorklinkApiError(`Request failed for ${operationId}`, 0, null);
   }
+}
 
+/** Typed endpoint methods of {@link WorklinkClient}, one per OpenAPI operation. */
+export interface WorklinkClient {
   /** Specifies a domain to be associated to Amazon WorkLink. */
   associateDomain(
     body: AssociateDomainRequest,
     options?: RequestOptions
-  ): Promise<AssociateDomainResponse> {
-    return this.invoke<AssociateDomainResponse>("AssociateDomain", body, options);
-  }
-
+  ): Promise<AssociateDomainResponse>;
   /** Associates a website authorization provider with a specified fleet. */
   associateWebsiteAuthorizationProvider(
     body: AssociateWebsiteAuthorizationProviderRequest,
     options?: RequestOptions
-  ): Promise<AssociateWebsiteAuthorizationProviderResponse> {
-    return this.invoke<AssociateWebsiteAuthorizationProviderResponse>(
-      "AssociateWebsiteAuthorizationProvider",
-      body,
-      options
-    );
-  }
-
+  ): Promise<AssociateWebsiteAuthorizationProviderResponse>;
   /** Imports the root certificate of a certificate authority used by associated websites. */
   associateWebsiteCertificateAuthority(
     body: AssociateWebsiteCertificateAuthorityRequest,
     options?: RequestOptions
-  ): Promise<AssociateWebsiteCertificateAuthorityResponse> {
-    return this.invoke<AssociateWebsiteCertificateAuthorityResponse>(
-      "AssociateWebsiteCertificateAuthority",
-      body,
-      options
-    );
-  }
-
+  ): Promise<AssociateWebsiteCertificateAuthorityResponse>;
   /** Creates a fleet of resources that delivers associated websites to users. */
-  createFleet(body: CreateFleetRequest, options?: RequestOptions): Promise<CreateFleetResponse> {
-    return this.invoke<CreateFleetResponse>("CreateFleet", body, options);
-  }
-
+  createFleet(body: CreateFleetRequest, options?: RequestOptions): Promise<CreateFleetResponse>;
   /** Deletes a fleet, preventing users from accessing previously associated websites. */
-  deleteFleet(body: DeleteFleetRequest, options?: RequestOptions): Promise<DeleteFleetResponse> {
-    return this.invoke<DeleteFleetResponse>("DeleteFleet", body, options);
-  }
-
+  deleteFleet(body: DeleteFleetRequest, options?: RequestOptions): Promise<DeleteFleetResponse>;
   /** Describes the configuration for delivering audit streams to the customer account. */
   describeAuditStreamConfiguration(
     body: DescribeAuditStreamConfigurationRequest,
     options?: RequestOptions
-  ): Promise<DescribeAuditStreamConfigurationResponse> {
-    return this.invoke<DescribeAuditStreamConfigurationResponse>(
-      "DescribeAuditStreamConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DescribeAuditStreamConfigurationResponse>;
   /** Describes the networking configuration used to access internal websites. */
   describeCompanyNetworkConfiguration(
     body: DescribeCompanyNetworkConfigurationRequest,
     options?: RequestOptions
-  ): Promise<DescribeCompanyNetworkConfigurationResponse> {
-    return this.invoke<DescribeCompanyNetworkConfigurationResponse>(
-      "DescribeCompanyNetworkConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DescribeCompanyNetworkConfigurationResponse>;
   /** Provides information about a user's device. */
   describeDevice(
     body: DescribeDeviceRequest,
     options?: RequestOptions
-  ): Promise<DescribeDeviceResponse> {
-    return this.invoke<DescribeDeviceResponse>("DescribeDevice", body, options);
-  }
-
+  ): Promise<DescribeDeviceResponse>;
   /** Describes the device policy configuration for the specified fleet. */
   describeDevicePolicyConfiguration(
     body: DescribeDevicePolicyConfigurationRequest,
     options?: RequestOptions
-  ): Promise<DescribeDevicePolicyConfigurationResponse> {
-    return this.invoke<DescribeDevicePolicyConfigurationResponse>(
-      "DescribeDevicePolicyConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DescribeDevicePolicyConfigurationResponse>;
   /** Provides information about the domain. */
   describeDomain(
     body: DescribeDomainRequest,
     options?: RequestOptions
-  ): Promise<DescribeDomainResponse> {
-    return this.invoke<DescribeDomainResponse>("DescribeDomain", body, options);
-  }
-
+  ): Promise<DescribeDomainResponse>;
   /** Provides basic information for the specified fleet. */
   describeFleetMetadata(
     body: DescribeFleetMetadataRequest,
     options?: RequestOptions
-  ): Promise<DescribeFleetMetadataResponse> {
-    return this.invoke<DescribeFleetMetadataResponse>("DescribeFleetMetadata", body, options);
-  }
-
+  ): Promise<DescribeFleetMetadataResponse>;
   /** Describes the identity provider configuration of the specified fleet. */
   describeIdentityProviderConfiguration(
     body: DescribeIdentityProviderConfigurationRequest,
     options?: RequestOptions
-  ): Promise<DescribeIdentityProviderConfigurationResponse> {
-    return this.invoke<DescribeIdentityProviderConfigurationResponse>(
-      "DescribeIdentityProviderConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DescribeIdentityProviderConfigurationResponse>;
   /** Provides information about the certificate authority. */
   describeWebsiteCertificateAuthority(
     body: DescribeWebsiteCertificateAuthorityRequest,
     options?: RequestOptions
-  ): Promise<DescribeWebsiteCertificateAuthorityResponse> {
-    return this.invoke<DescribeWebsiteCertificateAuthorityResponse>(
-      "DescribeWebsiteCertificateAuthority",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DescribeWebsiteCertificateAuthorityResponse>;
   /** Disassociates a domain from Amazon WorkLink. */
   disassociateDomain(
     body: DisassociateDomainRequest,
     options?: RequestOptions
-  ): Promise<DisassociateDomainResponse> {
-    return this.invoke<DisassociateDomainResponse>("DisassociateDomain", body, options);
-  }
-
+  ): Promise<DisassociateDomainResponse>;
   /** Disassociates a website authorization provider from a specified fleet. */
   disassociateWebsiteAuthorizationProvider(
     body: DisassociateWebsiteAuthorizationProviderRequest,
     options?: RequestOptions
-  ): Promise<DisassociateWebsiteAuthorizationProviderResponse> {
-    return this.invoke<DisassociateWebsiteAuthorizationProviderResponse>(
-      "DisassociateWebsiteAuthorizationProvider",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DisassociateWebsiteAuthorizationProviderResponse>;
   /** Removes a certificate authority. */
   disassociateWebsiteCertificateAuthority(
     body: DisassociateWebsiteCertificateAuthorityRequest,
     options?: RequestOptions
-  ): Promise<DisassociateWebsiteCertificateAuthorityResponse> {
-    return this.invoke<DisassociateWebsiteCertificateAuthorityResponse>(
-      "DisassociateWebsiteCertificateAuthority",
-      body,
-      options
-    );
-  }
-
+  ): Promise<DisassociateWebsiteCertificateAuthorityResponse>;
   /** Retrieves a list of devices registered with the specified fleet. */
-  listDevices(body: ListDevicesRequest, options?: RequestOptions): Promise<ListDevicesResponse> {
-    return this.invoke<ListDevicesResponse>("ListDevices", body, {
-      ...options,
-      query: pageQuery(body),
-    });
-  }
-
+  listDevices(body: ListDevicesRequest, options?: RequestOptions): Promise<ListDevicesResponse>;
   /** Retrieves a list of domains associated to a specified fleet. */
-  listDomains(body: ListDomainsRequest, options?: RequestOptions): Promise<ListDomainsResponse> {
-    return this.invoke<ListDomainsResponse>("ListDomains", body, {
-      ...options,
-      query: pageQuery(body),
-    });
-  }
-
+  listDomains(body: ListDomainsRequest, options?: RequestOptions): Promise<ListDomainsResponse>;
   /** Retrieves a list of fleets for the current account and Region. */
-  listFleets(
-    body: ListFleetsRequest = {},
-    options?: RequestOptions
-  ): Promise<ListFleetsResponse> {
-    return this.invoke<ListFleetsResponse>("ListFleets", body, {
-      ...options,
-      query: pageQuery(body),
-    });
-  }
-
+  listFleets(body?: ListFleetsRequest, options?: RequestOptions): Promise<ListFleetsResponse>;
   /** Retrieves a list of tags for the specified resource. */
   listTagsForResource(
     resourceArn: string,
     options?: RequestOptions
-  ): Promise<ListTagsForResourceResponse> {
-    return this.invoke<ListTagsForResourceResponse>("ListTagsForResource", undefined, {
-      ...options,
-      pathParams: { ResourceArn: resourceArn },
-    });
-  }
-
+  ): Promise<ListTagsForResourceResponse>;
   /** Adds or overwrites one or more tags for the specified resource. */
   tagResource(
     resourceArn: string,
     body: TagResourceRequest,
     options?: RequestOptions
-  ): Promise<TagResourceResponse> {
-    return this.invoke<TagResourceResponse>("TagResource", body, {
-      ...options,
-      pathParams: { ResourceArn: resourceArn },
-    });
-  }
-
+  ): Promise<TagResourceResponse>;
   /** Retrieves a list of website authorization providers for a specified fleet. */
   listWebsiteAuthorizationProviders(
     body: ListWebsiteAuthorizationProvidersRequest,
     options?: RequestOptions
-  ): Promise<ListWebsiteAuthorizationProvidersResponse> {
-    return this.invoke<ListWebsiteAuthorizationProvidersResponse>(
-      "ListWebsiteAuthorizationProviders",
-      body,
-      { ...options, query: pageQuery(body) }
-    );
-  }
-
+  ): Promise<ListWebsiteAuthorizationProvidersResponse>;
   /** Retrieves a list of certificate authorities added for the current account and Region. */
   listWebsiteCertificateAuthorities(
     body: ListWebsiteCertificateAuthoritiesRequest,
     options?: RequestOptions
-  ): Promise<ListWebsiteCertificateAuthoritiesResponse> {
-    return this.invoke<ListWebsiteCertificateAuthoritiesResponse>(
-      "ListWebsiteCertificateAuthorities",
-      body,
-      { ...options, query: pageQuery(body) }
-    );
-  }
-
+  ): Promise<ListWebsiteCertificateAuthoritiesResponse>;
   /** Moves a domain to ACTIVE status if it was in the INACTIVE status. */
   restoreDomainAccess(
     body: RestoreDomainAccessRequest,
     options?: RequestOptions
-  ): Promise<RestoreDomainAccessResponse> {
-    return this.invoke<RestoreDomainAccessResponse>("RestoreDomainAccess", body, options);
-  }
-
+  ): Promise<RestoreDomainAccessResponse>;
   /** Moves a domain to INACTIVE status if it was in the ACTIVE status. */
   revokeDomainAccess(
     body: RevokeDomainAccessRequest,
     options?: RequestOptions
-  ): Promise<RevokeDomainAccessResponse> {
-    return this.invoke<RevokeDomainAccessResponse>("RevokeDomainAccess", body, options);
-  }
-
+  ): Promise<RevokeDomainAccessResponse>;
   /** Signs the user out from all of their devices. */
-  signOutUser(body: SignOutUserRequest, options?: RequestOptions): Promise<SignOutUserResponse> {
-    return this.invoke<SignOutUserResponse>("SignOutUser", body, options);
-  }
-
+  signOutUser(body: SignOutUserRequest, options?: RequestOptions): Promise<SignOutUserResponse>;
   /** Removes one or more tags from the specified resource. */
   untagResource(
     resourceArn: string,
     tagKeys: readonly string[],
     options?: RequestOptions
-  ): Promise<UntagResourceResponse> {
-    return this.invoke<UntagResourceResponse>("UntagResource", undefined, {
-      ...options,
-      pathParams: { ResourceArn: resourceArn },
-      query: { tagKeys },
-    });
-  }
-
+  ): Promise<UntagResourceResponse>;
   /** Updates the audit stream configuration for the fleet. */
   updateAuditStreamConfiguration(
     body: UpdateAuditStreamConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UpdateAuditStreamConfigurationResponse> {
-    return this.invoke<UpdateAuditStreamConfigurationResponse>(
-      "UpdateAuditStreamConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<UpdateAuditStreamConfigurationResponse>;
   /** Updates the company network configuration for the fleet. */
   updateCompanyNetworkConfiguration(
     body: UpdateCompanyNetworkConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UpdateCompanyNetworkConfigurationResponse> {
-    return this.invoke<UpdateCompanyNetworkConfigurationResponse>(
-      "UpdateCompanyNetworkConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<UpdateCompanyNetworkConfigurationResponse>;
   /** Updates the device policy configuration for the fleet. */
   updateDevicePolicyConfiguration(
     body: UpdateDevicePolicyConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UpdateDevicePolicyConfigurationResponse> {
-    return this.invoke<UpdateDevicePolicyConfigurationResponse>(
-      "UpdateDevicePolicyConfiguration",
-      body,
-      options
-    );
-  }
-
+  ): Promise<UpdateDevicePolicyConfigurationResponse>;
   /** Updates domain metadata, such as DisplayName. */
   updateDomainMetadata(
     body: UpdateDomainMetadataRequest,
     options?: RequestOptions
-  ): Promise<UpdateDomainMetadataResponse> {
-    return this.invoke<UpdateDomainMetadataResponse>("UpdateDomainMetadata", body, options);
-  }
-
+  ): Promise<UpdateDomainMetadataResponse>;
   /** Updates fleet metadata, such as DisplayName. */
   updateFleetMetadata(
     body: UpdateFleetMetadataRequest,
     options?: RequestOptions
-  ): Promise<UpdateFleetMetadataResponse> {
-    return this.invoke<UpdateFleetMetadataResponse>("UpdateFleetMetadata", body, options);
-  }
-
+  ): Promise<UpdateFleetMetadataResponse>;
   /** Updates the identity provider configuration for the fleet. */
   updateIdentityProviderConfiguration(
     body: UpdateIdentityProviderConfigurationRequest,
     options?: RequestOptions
-  ): Promise<UpdateIdentityProviderConfigurationResponse> {
-    return this.invoke<UpdateIdentityProviderConfigurationResponse>(
-      "UpdateIdentityProviderConfiguration",
-      body,
-      options
-    );
-  }
+  ): Promise<UpdateIdentityProviderConfigurationResponse>;
 }
 
 /** Creates a client with the given configuration. */
