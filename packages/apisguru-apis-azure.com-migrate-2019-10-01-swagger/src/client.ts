@@ -7,6 +7,7 @@
  * `SDK_ENDPOINTS` and the request pipeline are all driven by that table, so no
  * endpoint is written out twice.
  */
+import { isAborted } from "./abort";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -770,6 +771,9 @@ export class OrchidClient {
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      if (isAborted(options)) {
+        throw lastError ?? new Error(`Request aborted: ${method} ${pathTemplate}`);
+      }
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
@@ -808,7 +812,7 @@ export class OrchidClient {
           throw error;
         }
         lastError = error;
-        if (attempt < this.maxRetries) {
+        if (attempt < this.maxRetries && !isAborted(options)) {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
