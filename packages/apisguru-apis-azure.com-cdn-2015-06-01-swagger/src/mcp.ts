@@ -1,7 +1,9 @@
 import { z } from "zod";
 import {
   ApiError,
+  FORBIDDEN_KEYS,
   OrchidClient,
+  redactSecrets,
   type CheckNameAvailabilityInput,
   type CheckNameAvailabilityOutput,
   type ClientOptions,
@@ -60,6 +62,19 @@ export interface McpServer {
 const SERVER_NAME = "apisguru-apis-azure.com-cdn-2015-06-01-swagger";
 const SERVER_VERSION = "0.0.1";
 
+/** Longest accepted string value in any tool input. */
+const MAX_TEXT_LENGTH = 4096;
+/** Longest accepted ARM path segment (names, ids). */
+const MAX_SEGMENT_LENGTH = 256;
+/** Maximum number of entries accepted in an array input. */
+const MAX_ARRAY_LENGTH = 256;
+/** Maximum number of keys accepted in a record input. */
+const MAX_RECORD_KEYS = 64;
+/** Maximum accepted JSON nesting depth for tool inputs. */
+const MAX_INPUT_DEPTH = 16;
+/** Maximum accepted serialized tool input size in bytes. */
+const MAX_INPUT_BYTES = 262_144;
+
 /* ------------------------------------------------------------------ */
 /* OpenAPI path templates                                              */
 /* ------------------------------------------------------------------ */
@@ -76,44 +91,122 @@ const ORIGINS = `${ENDPOINT}/origins`;
 const ORIGIN = `${ORIGINS}/{originName}`;
 
 /* ------------------------------------------------------------------ */
-/* Shared Zod schema fragments                                         */
+/* Input hardening helpers                                            */
 /* ------------------------------------------------------------------ */
+
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+function decodeRepeatedly(value: string): string {
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      return decoded;
+    }
+  }
+  return decoded;
+}
+
+function containsTraversal(value: string): boolean {
+  const segments = decodeRepeatedly(value).replace(/\\/g, "/").split("/");
+  return segments.some((segment) => segment === ".." || segment === ".");
+}
+
+/** Measure the depth and key safety of an untrusted value before Zod parses it. */
+function assertBounded(value: unknown, depth = 0): void {
+  if (depth > MAX_INPUT_DEPTH) {
+    throw new Error("Tool input nesting is too deep");
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_LENGTH) {
+      throw new Error("Tool input array is too long");
+    }
+    for (const item of value) {
+      assertBounded(item, depth + 1);
+    }
+    return;
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length > MAX_RECORD_KEYS) {
+    throw new Error("Tool input object has too many keys");
+  }
+  for (const key of keys) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Prototype pollution attempt detected: ${key}`);
+    }
+    assertBounded(record[key], depth + 1);
+  }
+}
+
+function serializedSize(input: unknown): number {
+  try {
+    const text = JSON.stringify(input);
+    return text === undefined ? 0 : new TextEncoder().encode(text).length;
+  } catch {
+    throw new Error("Tool input must be JSON serializable");
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared Zod schema fragments                                        */
+/* ------------------------------------------------------------------ */
+
+/** Plain text accepted anywhere in a request body or query value. */
+function safeText(label: string, base: z.ZodString = z.string()): z.ZodType<string> {
+  return base.max(MAX_TEXT_LENGTH).refine((value) => !CONTROL_CHARACTER.test(value), {
+    message: `${label} must not contain control characters`,
+  });
+}
+
+/** A single ARM path segment: bounded, no control characters, no traversal. */
+function pathSegment(label: string): z.ZodType<string> {
+  return z
+    .string()
+    .min(1)
+    .max(MAX_SEGMENT_LENGTH)
+    .refine((value) => !CONTROL_CHARACTER.test(value), {
+      message: `${label} must not contain control characters`,
+    })
+    .refine((value) => !containsTraversal(value), {
+      message: `${label} must not contain path traversal sequences`,
+    });
+}
 
 const apiVersionSchema = z
   .string()
-  .min(1)
+  .max(32)
+  .regex(/^\d{4}-\d{2}-\d{2}(?:-preview)?$/, {
+    message: "apiVersion must look like 2015-06-01",
+  })
   .optional()
   .describe("Version of the API to be used with the client request, e.g. 2015-06-01");
 
-const subscriptionIdSchema = z
-  .string()
-  .min(1)
-  .describe("Azure Subscription ID");
+const subscriptionIdSchema = pathSegment("subscriptionId").describe("Azure Subscription ID");
 
-const resourceGroupNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the resource group within the Azure subscription");
+const resourceGroupNameSchema = pathSegment("resourceGroupName").describe(
+  "Name of the resource group within the Azure subscription"
+);
 
-const profileNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the CDN profile within the resource group");
+const profileNameSchema = pathSegment("profileName").describe(
+  "Name of the CDN profile within the resource group"
+);
 
-const endpointNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the endpoint within the CDN profile");
+const endpointNameSchema = pathSegment("endpointName").describe(
+  "Name of the endpoint within the CDN profile"
+);
 
-const customDomainNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the custom domain within an endpoint");
+const customDomainNameSchema = pathSegment("customDomainName").describe(
+  "Name of the custom domain within an endpoint"
+);
 
-const originNameSchema = z
-  .string()
-  .min(1)
-  .describe("Name of the origin, unique within the endpoint");
+const originNameSchema = pathSegment("originName").describe(
+  "Name of the origin, unique within the endpoint"
+);
 
 const profilePathFields = {
   subscriptionId: subscriptionIdSchema,
@@ -132,31 +225,48 @@ const skuSchema = z
   .strict();
 
 const tagsSchema = z
-  .record(z.string(), z.string())
+  .record(
+    z
+      .string()
+      .max(128)
+      .refine((key) => !FORBIDDEN_KEYS.has(key), { message: "forbidden tag key" }),
+    safeText("tag value", z.string().max(256))
+  )
+  .refine((tags) => Object.keys(tags).length <= MAX_RECORD_KEYS, { message: "too many tags" })
   .describe("Resource tags as key/value string pairs");
+
+function hostNameSchema(label: string): z.ZodType<string> {
+  return safeText(label, z.string().min(1)).refine((value) => !/\s/.test(value), {
+    message: `${label} must not contain whitespace`,
+  });
+}
+
+const portSchema = z.number().int().min(1).max(65535);
 
 const deepCreatedOriginSchema = z
   .object({
-    name: z.string().min(1).describe("Origin name"),
+    name: pathSegment("origin name"),
     properties: z
       .object({
-        hostName: z.string().min(1).describe("Address of the origin"),
-        httpPort: z.number().int().optional().describe("HTTP port, between 1 and 65535"),
-        httpsPort: z.number().int().optional().describe("HTTPS port, between 1 and 65535"),
+        hostName: hostNameSchema("hostName"),
+        httpPort: portSchema.optional().describe("HTTP port, between 1 and 65535"),
+        httpsPort: portSchema.optional().describe("HTTPS port, between 1 and 65535"),
       })
       .strict()
       .optional(),
   })
   .strict();
 
+const contentTypesSchema = z.array(safeText("content type", z.string().max(128))).max(MAX_ARRAY_LENGTH);
+
 const endpointPropertiesUpdateSchema = z
   .object({
-    contentTypesToCompress: z.array(z.string()).optional(),
+    contentTypesToCompress: contentTypesSchema.optional(),
     isCompressionEnabled: z.boolean().optional(),
     isHttpAllowed: z.boolean().optional(),
     isHttpsAllowed: z.boolean().optional(),
-    originHostHeader: z.string().optional(),
-    originPath: z.string().optional(),
+    originHostHeader: safeText("originHostHeader").optional(),
+    originPath: safeText("originPath").optional(),
     queryStringCachingBehavior: z
       .enum(["IgnoreQueryString", "BypassCaching", "UseQueryString", "NotSet"])
       .optional(),
@@ -165,7 +275,7 @@ const endpointPropertiesUpdateSchema = z
 
 const profileCreateBodySchema = z
   .object({
-    location: z.string().min(1).describe("Profile location"),
+    location: pathSegment("location").describe("Profile location"),
     tags: tagsSchema.optional(),
     properties: z
       .object({
@@ -184,17 +294,21 @@ const profileUpdateBodySchema = z
 
 const endpointCreateBodySchema = z
   .object({
-    location: z.string().min(1).describe("Endpoint location"),
+    location: pathSegment("location").describe("Endpoint location"),
     tags: tagsSchema.optional(),
     properties: z
       .object({
-        origins: z.array(deepCreatedOriginSchema).min(1).describe("Origins served by the endpoint"),
-        contentTypesToCompress: z.array(z.string()).optional(),
+        origins: z
+          .array(deepCreatedOriginSchema)
+          .min(1)
+          .max(MAX_ARRAY_LENGTH)
+          .describe("Origins served by the endpoint"),
+        contentTypesToCompress: contentTypesSchema.optional(),
         isCompressionEnabled: z.boolean().optional(),
         isHttpAllowed: z.boolean().optional(),
         isHttpsAllowed: z.boolean().optional(),
-        originHostHeader: z.string().optional(),
-        originPath: z.string().optional(),
+        originHostHeader: safeText("originHostHeader").optional(),
+        originPath: safeText("originPath").optional(),
         queryStringCachingBehavior: z
           .enum(["IgnoreQueryString", "BypassCaching", "UseQueryString", "NotSet"])
           .optional(),
@@ -214,7 +328,7 @@ const customDomainBodySchema = z
   .object({
     properties: z
       .object({
-        hostName: z.string().min(1).describe("Host name of the custom domain"),
+        hostName: hostNameSchema("hostName").describe("Host name of the custom domain"),
       })
       .strict()
       .optional(),
@@ -225,9 +339,9 @@ const originBodySchema = z
   .object({
     properties: z
       .object({
-        hostName: z.string().min(1).describe("Address of the origin"),
-        httpPort: z.number().int().optional(),
-        httpsPort: z.number().int().optional(),
+        hostName: hostNameSchema("hostName").describe("Address of the origin"),
+        httpPort: portSchema.optional(),
+        httpsPort: portSchema.optional(),
       })
       .strict()
       .optional(),
@@ -236,13 +350,17 @@ const originBodySchema = z
 
 const contentPathsSchema = z
   .object({
-    contentPaths: z.array(z.string()).min(1).describe("Content paths to act upon"),
+    contentPaths: z
+      .array(safeText("content path"))
+      .min(1)
+      .max(MAX_ARRAY_LENGTH)
+      .describe("Content paths to act upon"),
   })
   .strict();
 
 const checkNameAvailabilityBodySchema = z
   .object({
-    name: z.string().min(1).describe("The resource name to validate"),
+    name: pathSegment("name").describe("The resource name to validate"),
     type: z
       .literal("Microsoft.Cdn/Profiles/Endpoints")
       .describe("Type of CDN resource used in CheckNameAvailability"),
@@ -251,7 +369,7 @@ const checkNameAvailabilityBodySchema = z
 
 const validateCustomDomainBodySchema = z
   .object({
-    hostName: z.string().min(1).describe("Host name of the custom domain to validate"),
+    hostName: hostNameSchema("hostName").describe("Host name of the custom domain to validate"),
   })
   .strict();
 
@@ -274,9 +392,13 @@ function textResult(data: unknown): McpToolResult {
 function errorResult(error: unknown): McpToolResult {
   if (error instanceof z.ZodError) {
     const detail = error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`);
-    return { content: [{ type: "text", text: `Invalid input: ${detail.join("; ")}` }], isError: true };
+    return {
+      content: [{ type: "text", text: redactSecrets(`Invalid input: ${detail.join("; ")}`) }],
+      isError: true,
+    };
   }
-  const message = error instanceof Error ? error.message : "Unknown error";
+  const raw = error instanceof Error ? error.message : "Unknown error";
+  const message = redactSecrets(raw);
   const status = error instanceof ApiError ? error.status : 0;
   return {
     content: [{ type: "text", text: status > 0 ? `${status}: ${message}` : message }],
@@ -286,7 +408,13 @@ function errorResult(error: unknown): McpToolResult {
 
 /** Normalise a validated body to a plain JSON object before it is serialised. */
 function jsonBody(value: unknown): JsonObject {
-  const json: JsonValue = JSON.parse(JSON.stringify(value));
+  assertBounded(value);
+  let json: JsonValue;
+  try {
+    json = JSON.parse(JSON.stringify(value)) as JsonValue;
+  } catch {
+    throw new Error("Request body must be JSON serializable");
+  }
   if (typeof json !== "object" || json === null || Array.isArray(json)) {
     throw new Error("Request body must be a JSON object");
   }
@@ -312,6 +440,17 @@ function defineTool<Schema extends z.ZodType>(def: ToolDefinition<Schema>): McpT
     operationId: def.operationId,
     inputSchema: def.inputSchema,
     handler: async (input: unknown): Promise<McpToolResult> => {
+      if (serializedSize(input) > MAX_INPUT_BYTES) {
+        return {
+          content: [{ type: "text", text: "Invalid input: payload too large" }],
+          isError: true,
+        };
+      }
+      try {
+        assertBounded(input);
+      } catch (error) {
+        return errorResult(error);
+      }
       const parsed = def.inputSchema.safeParse(input);
       if (!parsed.success) {
         return errorResult(parsed.error);
@@ -434,7 +573,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: PROFILE,
       operationId: "Profiles_Update",
       inputSchema: z
-        .object({ ...profilePathFields, apiVersion: apiVersionSchema, body: profileUpdateBodySchema })
+        .object({
+          ...profilePathFields,
+          apiVersion: apiVersionSchema,
+          body: profileUpdateBodySchema,
+        })
         .strict(),
       execute: async (input): Promise<Profile> =>
         client.profilesUpdate({
@@ -452,7 +595,11 @@ export function createMcpTools(client: OrchidClient): readonly McpTool[] {
       path: PROFILE,
       operationId: "Profiles_Create",
       inputSchema: z
-        .object({ ...profilePathFields, apiVersion: apiVersionSchema, body: profileCreateBodySchema })
+        .object({
+          ...profilePathFields,
+          apiVersion: apiVersionSchema,
+          body: profileCreateBodySchema,
+        })
         .strict(),
       execute: async (input): Promise<Profile> =>
         client.profilesCreate({

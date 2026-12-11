@@ -5,6 +5,24 @@
  * Built exclusively on Web Standards: `fetch`, `URL`, `Headers` and
  * `AbortController`. No runtime npm dependency is required.
  */
+import {
+  CONTROL_CHARACTER,
+  FORBIDDEN_KEYS,
+  assertSafeJson,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./redact";
+
+export {
+  CONTROL_CHARACTER,
+  FORBIDDEN_KEYS,
+  MAX_JSON_DEPTH,
+  assertSafeJson,
+  redactSecrets,
+  sanitizeHeaderName,
+  sanitizeHeaderValue,
+} from "./redact";
 
 /** One OpenAPI operation exposed by this SDK. */
 export interface EndpointSpec {
@@ -107,6 +125,11 @@ export interface ClientOptions {
   apiVersion?: string;
   /** Bearer token sent as an `Authorization` header. */
   accessToken?: string;
+  /**
+   * Supplies the bearer token, refreshing it when needed. Concurrent requests
+   * share a single in-flight refresh so a token can never be rotated twice.
+   */
+  accessTokenProvider?: () => Promise<string>;
   /** Extra headers merged into every request. */
   headers?: Record<string, string>;
   /** Per-attempt timeout in milliseconds (default 15000). */
@@ -115,6 +138,8 @@ export interface ClientOptions {
   maxRetries?: number;
   /** Base backoff delay in milliseconds (default 50). */
   baseDelayMs?: number;
+  /** Maximum serialized request body size in bytes (default 4 MiB). */
+  maxBodyBytes?: number;
   /** Injectable fetch implementation (default `globalThis.fetch`). */
   fetch?: FetchLike;
 }
@@ -139,19 +164,38 @@ export class ApiError extends Error {
 
 const DEFAULT_BASE_URL = "https://management.azure.com";
 const DEFAULT_API_VERSION = "2015-06-01";
+const DEFAULT_MAX_BODY_BYTES = 4_194_304;
+const MAX_RAW_BODY_ECHO = 512;
 const RETRYABLE_STATUS: ReadonlySet<number> = new Set<number>([429, 502, 503, 504]);
 
-function sanitizeHeaderValue(value: string): string {
-  if (/[\r\n]/.test(value)) {
-    throw new Error("Invalid CRLF sequence in header value");
+function decodeRepeatedly(value: string): string {
+  let decoded = value;
+  for (let pass = 0; pass < 3; pass += 1) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      return decoded;
+    }
   }
-  return value;
+  return decoded;
+}
+
+/** Reject `..`/`.` traversal segments, including percent-encoded variants. */
+function assertNoTraversal(value: string, label: string): void {
+  if (CONTROL_CHARACTER.test(value)) {
+    throw new Error(`Invalid control character in path parameter: ${label}`);
+  }
+  const segments = decodeRepeatedly(value).replace(/\\/g, "/").split("/");
+  if (segments.some((segment) => segment === ".." || segment === ".")) {
+    throw new Error(`Path traversal detected in path parameter: ${label}`);
+  }
 }
 
 function encodeSegment(value: string, label: string): string {
   if (value.length === 0) {
     throw new Error(`Missing required path parameter: ${label}`);
   }
+  assertNoTraversal(value, label);
   return encodeURIComponent(value);
 }
 
@@ -159,6 +203,10 @@ function expandPath(template: string, params: Record<string, string>): string {
   return template.replace(/\{([^{}]+)\}/g, (_match: string, name: string) =>
     encodeSegment(params[name] ?? "", name)
   );
+}
+
+function hasDotSegment(pathname: string): boolean {
+  return pathname.split("/").some((segment) => segment === ".." || segment === ".");
 }
 
 function sleep(ms: number): Promise<void> {
@@ -175,9 +223,9 @@ function parseBody(text: string, ok: boolean): unknown {
     return JSON.parse(text) as unknown;
   } catch {
     if (ok) {
-      throw new ApiError("Malformed JSON response", 200, text);
+      throw new ApiError("Malformed JSON response", 200, text.slice(0, MAX_RAW_BODY_ECHO));
     }
-    return text;
+    return text.slice(0, MAX_RAW_BODY_ECHO);
   }
 }
 
@@ -480,8 +528,30 @@ export interface OriginParams extends EndpointParams {
 /* Client                                                             */
 /* ------------------------------------------------------------------ */
 
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+function redactError(error: unknown, secret?: string): unknown {
+  if (!(error instanceof Error)) {
+    return new Error("Request failed");
+  }
+  const message = redactSecrets(error.message, secret);
+  if (message === error.message) {
+    return error;
+  }
+  const wrapped = new Error(message);
+  wrapped.name = error.name;
+  return wrapped;
+}
+
 /**
  * Typed client for the Azure CDN Management API.
+ *
+ * Every path parameter is percent-encoded and screened for traversal, the
+ * request origin can never be overridden by caller input, header values are
+ * CRLF-checked, bodies are prototype-pollution checked and size limited, and
+ * bearer credentials are never echoed back in errors.
  *
  * @example
  * const client = new OrchidClient({ accessToken: token });
@@ -495,37 +565,61 @@ export class OrchidClient {
   readonly baseUrl: string;
   private readonly apiVersion: string;
   private readonly accessToken: string | undefined;
+  private readonly tokenProvider: (() => Promise<string>) | undefined;
+  private refreshPromise: Promise<string> | null = null;
   private readonly headers: Readonly<Record<string, string>>;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
   private readonly baseDelayMs: number;
+  private readonly maxBodyBytes: number;
   private readonly fetchFn: FetchLike;
 
   constructor(options: ClientOptions = {}) {
     this.baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.apiVersion = options.apiVersion ?? DEFAULT_API_VERSION;
     this.accessToken = options.accessToken;
+    this.tokenProvider = options.accessTokenProvider;
     this.headers = options.headers ?? {};
     this.timeoutMs = options.timeoutMs ?? 15_000;
     this.maxRetries = options.maxRetries ?? 2;
     this.baseDelayMs = options.baseDelayMs ?? 50;
+    this.maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
   /** Build a same-origin URL for a known endpoint path. */
-  buildUrl(path: string, query?: Record<string, QueryValue>): URL {
-    const base = this.baseUrl.endsWith("/") ? this.baseUrl.slice(0, -1) : this.baseUrl;
-    const relative = path.startsWith("/") ? path : `/${path}`;
-    const url = new URL(`${base}${relative}`);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error(`Unsupported protocol: ${url.protocol}`);
+  buildUrl(path: string, query: Record<string, QueryValue> = {}): URL {
+    let base: URL;
+    try {
+      base = new URL(this.baseUrl);
+    } catch {
+      throw new Error("Invalid base URL");
     }
-    if (url.origin !== new URL(base).origin) {
+    if (base.protocol !== "https:" && base.protocol !== "http:") {
+      throw new Error(`Unsupported protocol: ${base.protocol}`);
+    }
+    if (base.username !== "" || base.password !== "") {
+      throw new Error("Base URL must not contain credentials");
+    }
+    const basePath = base.pathname.endsWith("/") ? base.pathname.slice(0, -1) : base.pathname;
+    const relative = path.startsWith("/") ? path : `/${path}`;
+    const url = new URL(`${base.origin}${basePath}${relative}`);
+    if (url.origin !== base.origin) {
       throw new Error("URL origin mismatch (SSRF blocked)");
     }
-    for (const [key, value] of Object.entries(query ?? {})) {
+    if (hasDotSegment(url.pathname)) {
+      throw new Error("Path traversal detected in request URL");
+    }
+    for (const [key, value] of Object.entries(query)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        throw new Error(`Prototype pollution attempt detected: ${key}`);
+      }
       if (value !== undefined && value !== null && value !== "") {
-        url.searchParams.set(key, String(value));
+        const text = String(value);
+        if (CONTROL_CHARACTER.test(text)) {
+          throw new Error("Invalid control character in query parameter");
+        }
+        url.searchParams.set(key, text);
       }
     }
     return url;
@@ -545,6 +639,14 @@ export class OrchidClient {
   ): Promise<T> {
     const path = expandPath(pathTemplate, pathParams);
     const url = this.buildUrl(path, query);
+    let payload: string | undefined;
+    if (body !== undefined) {
+      assertSafeJson(body);
+      payload = JSON.stringify(body);
+      if (byteLength(payload) > this.maxBodyBytes) {
+        throw new Error(`Request body exceeds limit of ${this.maxBodyBytes} bytes`);
+      }
+    }
     let lastError: unknown = null;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
@@ -552,24 +654,27 @@ export class OrchidClient {
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       const forwardAbort = (): void => controller.abort();
       options.signal?.addEventListener("abort", forwardAbort, { once: true });
+      let token: string | undefined;
       try {
+        token = await this.resolveToken();
         const headers = new Headers();
         for (const [key, value] of Object.entries(this.headers)) {
-          headers.set(key, sanitizeHeaderValue(value));
+          headers.set(sanitizeHeaderName(key), sanitizeHeaderValue(value));
         }
         headers.set("Accept", "application/json");
-        if (this.accessToken !== undefined) {
-          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(this.accessToken)}`);
+        if (token !== undefined) {
+          headers.set("Authorization", `Bearer ${sanitizeHeaderValue(token)}`);
         }
         const init: RequestInit = { method, headers, signal: controller.signal };
-        if (body !== undefined) {
+        if (payload !== undefined) {
           headers.set("Content-Type", "application/json");
-          init.body = JSON.stringify(body);
+          init.body = payload;
         }
 
         const response = await this.fetchFn(url, init);
         const text = await response.text();
-        const parsed = parseBody(text, response.ok);
+        const scrubbed = token === undefined ? text : redactSecrets(text, token);
+        const parsed = parseBody(scrubbed, response.ok);
 
         if (response.ok) {
           return parsed as T;
@@ -578,7 +683,11 @@ export class OrchidClient {
           await sleep(this.retryDelay(response, attempt));
           continue;
         }
-        throw new ApiError(`HTTP ${response.status} for ${method} ${path}`, response.status, parsed);
+        throw new ApiError(
+          `HTTP ${response.status} for ${method} ${path}`,
+          response.status,
+          parsed
+        );
       } catch (error) {
         if (error instanceof ApiError) {
           throw error;
@@ -588,7 +697,7 @@ export class OrchidClient {
           await sleep(this.baseDelayMs * (attempt + 1));
           continue;
         }
-        throw error;
+        throw redactError(error, token);
       } finally {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", forwardAbort);
@@ -599,6 +708,27 @@ export class OrchidClient {
       throw lastError;
     }
     throw new Error(`Request failed: ${method} ${path}`);
+  }
+
+  /**
+   * Resolve the bearer token, collapsing concurrent refreshes into a single
+   * in-flight request so a rotating token is never used twice.
+   */
+  private resolveToken(): Promise<string | undefined> | string | undefined {
+    if (this.tokenProvider === undefined) {
+      return this.accessToken;
+    }
+    if (this.refreshPromise === null) {
+      this.refreshPromise = (async (): Promise<string> => {
+        try {
+          const provider = this.tokenProvider;
+          return provider === undefined ? "" : await provider();
+        } finally {
+          this.refreshPromise = null;
+        }
+      })();
+    }
+    return this.refreshPromise;
   }
 
   private retryDelay(response: Response, attempt: number): number {
@@ -693,7 +823,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
+  /** `DELETE .../profiles/{profileName}` */
   async profilesDeleteIfExists(
     params: ProfileParams,
     options: RequestOptions = {}
@@ -708,7 +838,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
+  /** `GET .../profiles/{profileName}` */
   async profilesGet(params: ProfileParams, options: RequestOptions = {}): Promise<Profile> {
     return this.execute<Profile>(
       "GET",
@@ -720,7 +850,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
+  /** `PATCH .../profiles/{profileName}` */
   async profilesUpdate(
     params: ProfileParams & { body: JsonObject },
     options: RequestOptions = {}
@@ -735,7 +865,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT /subscriptions/{subscriptionId}/resourceGroups/{resourceGroupName}/providers/Microsoft.Cdn/profiles/{profileName}` */
+  /** `PUT .../profiles/{profileName}` */
   async profilesCreate(
     params: ProfileParams & { body: JsonObject },
     options: RequestOptions = {}
@@ -765,7 +895,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../profiles/{profileName}/endpoints/{endpointName}` */
+  /** `DELETE .../endpoints/{endpointName}` */
   async endpointsDeleteIfExists(
     params: EndpointParams,
     options: RequestOptions = {}
@@ -780,7 +910,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../profiles/{profileName}/endpoints/{endpointName}` */
+  /** `GET .../endpoints/{endpointName}` */
   async endpointsGet(params: EndpointParams, options: RequestOptions = {}): Promise<Endpoint> {
     return this.execute<Endpoint>(
       "GET",
@@ -792,7 +922,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../profiles/{profileName}/endpoints/{endpointName}` */
+  /** `PATCH .../endpoints/{endpointName}` */
   async endpointsUpdate(
     params: EndpointParams & { body: JsonObject },
     options: RequestOptions = {}
@@ -807,7 +937,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../profiles/{profileName}/endpoints/{endpointName}` */
+  /** `PUT .../endpoints/{endpointName}` */
   async endpointsCreate(
     params: EndpointParams & { body: JsonObject },
     options: RequestOptions = {}
@@ -837,7 +967,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../endpoints/{endpointName}/customDomains/{customDomainName}` */
+  /** `DELETE .../customDomains/{customDomainName}` */
   async customDomainsDeleteIfExists(
     params: CustomDomainParams,
     options: RequestOptions = {}
@@ -852,7 +982,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../endpoints/{endpointName}/customDomains/{customDomainName}` */
+  /** `GET .../customDomains/{customDomainName}` */
   async customDomainsGet(
     params: CustomDomainParams,
     options: RequestOptions = {}
@@ -867,7 +997,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../endpoints/{endpointName}/customDomains/{customDomainName}` */
+  /** `PATCH .../customDomains/{customDomainName}` */
   async customDomainsUpdate(
     params: CustomDomainParams & { body: CustomDomainParameters },
     options: RequestOptions = {}
@@ -882,7 +1012,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../endpoints/{endpointName}/customDomains/{customDomainName}` */
+  /** `PUT .../customDomains/{customDomainName}` */
   async customDomainsCreate(
     params: CustomDomainParams & { body: CustomDomainParameters },
     options: RequestOptions = {}
@@ -897,7 +1027,7 @@ export class OrchidClient {
     );
   }
 
-  /** `POST .../profiles/{profileName}/endpoints/{endpointName}/load` */
+  /** `POST .../endpoints/{endpointName}/load` */
   async endpointsLoadContent(
     params: EndpointParams & { body: LoadParameters },
     options: RequestOptions = {}
@@ -927,7 +1057,7 @@ export class OrchidClient {
     );
   }
 
-  /** `DELETE .../endpoints/{endpointName}/origins/{originName}` */
+  /** `DELETE .../origins/{originName}` */
   async originsDeleteIfExists(
     params: OriginParams,
     options: RequestOptions = {}
@@ -942,7 +1072,7 @@ export class OrchidClient {
     );
   }
 
-  /** `GET .../endpoints/{endpointName}/origins/{originName}` */
+  /** `GET .../origins/{originName}` */
   async originsGet(params: OriginParams, options: RequestOptions = {}): Promise<Origin> {
     return this.execute<Origin>(
       "GET",
@@ -954,7 +1084,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PATCH .../endpoints/{endpointName}/origins/{originName}` */
+  /** `PATCH .../origins/{originName}` */
   async originsUpdate(
     params: OriginParams & { body: OriginParameters },
     options: RequestOptions = {}
@@ -969,7 +1099,7 @@ export class OrchidClient {
     );
   }
 
-  /** `PUT .../endpoints/{endpointName}/origins/{originName}` */
+  /** `PUT .../origins/{originName}` */
   async originsCreate(
     params: OriginParams & { body: OriginParameters },
     options: RequestOptions = {}
